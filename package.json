@@ -1,0 +1,18 @@
+{
+  "name": "airpcombat",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/server"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces",
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces",
+    "agent:demo": "npm run agent:demo --workspace @airpcombat/server",
+    "agent:live": "npm run agent:live --workspace @airpcombat/server"
+  }
+}

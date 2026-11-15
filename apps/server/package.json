@@ -1,0 +1,23 @@
+{
+  "name": "@airpcombat/server",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "test": "npm run build && node --test dist/agent/agent.test.js",
+    "agent:demo": "npm run build && node dist/agent/example.js",
+    "agent:live": "npm run build && node --env-file-if-exists=.env dist/agent/example.js --live"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.5.2",
+    "@earendil-works/pi-ai": "1.5.2"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2"
+  }
+}
