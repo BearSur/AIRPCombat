@@ -7,6 +7,7 @@ import { createWorldAgent } from '../agent/createWorldAgent.js';
 import { BattleSession } from './BattleSession.js';
 import { getAgentStats, setAgentLog } from '../agent/aiMetrics.js';
 import { AiCallLog } from '../agent/aiCallLog.js';
+import { shutdownAgentRaindrop } from '../agent/raindrop.js';
 import { finalReplyText, formatAiStats, narrativeState } from './chatPresentation.js';
 
 // 将高度与角色位置渲染为终端地图，不引入其他地形字段。
@@ -164,5 +165,6 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
         terminal.off('SIGINT', stop);
         terminal.close();
         log.close(getAgentStats(agent));
+        await shutdownAgentRaindrop(agent);
     }
 }
