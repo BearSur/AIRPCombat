@@ -9,23 +9,21 @@ const world = new World(battleMap);
 const hero = new Unit({
     id: world.idGenerator.next('unit'),
     name: '勇者',
-    HP: 100,
-    MP: 100,
-    SP: 2100,
-    maxHP: 100,
-    maxMP: 100,
-    maxSP: 2100,
+    resources: {
+        HP: { name: '生命值', current: 100, max: 100 },
+        MP: { name: '魔力', current: 100, max: 100 },
+        SP: { name: '体力', current: 2100, max: 2100 },
+    },
     gridPosition: new GridPosition(1, 2),
 });
 const goblin = new Unit({
     id: world.idGenerator.next('unit'),
     name: '哥布林',
-    HP: 50,
-    MP: 50,
-    SP: 50,
-    maxHP: 50,
-    maxMP: 50,
-    maxSP: 50,
+    resources: {
+        HP: { name: '生命值', current: 50, max: 50 },
+        MP: { name: '魔力', current: 50, max: 50 },
+        SP: { name: '体力', current: 50, max: 50 },
+    },
     gridPosition: new GridPosition(5, 3),
 });
 
