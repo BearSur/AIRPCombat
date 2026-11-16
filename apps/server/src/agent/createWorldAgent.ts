@@ -6,7 +6,7 @@ import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 // import type 只导入类型；下面的普通 import 导入可调用的工具工厂函数。
 import type { World } from '../Battle/World/World.js';
 import { createGetWorldStateTool } from './getWorldStateTool.js';
-import { MoveUnitTool } from './MoveUnitTool.js';
+import { battleAgentPrompt, createBattleTools } from './createBattleTools.js';
 
 // 紧凑版；展开版见 createWorldAgentExpanded.ts。
 // world: World 是参数类型，): Agent 是返回类型。此函数创建 Agent，尚未向模型提问。
@@ -33,7 +33,7 @@ export function createWorldAgent(world: World): Agent {
     }
 
     const tool = createGetWorldStateTool(world);
-    const moveTool = new MoveUnitTool(world);
+    const battleTools = createBattleTools(world);
 
     // new 调用构造函数；圆括号里只有一个参数，即 { ... } 创建的配置对象。
     const agent = new Agent({
@@ -41,10 +41,9 @@ export function createWorldAgent(world: World): Agent {
         initialState: {
             // 左边 model 是配置成员名，右边 model 是上面找到的模型变量。
             model: model,
-            systemPrompt:
-                '你是这个游戏世界的助手。回答世界状态相关问题前，必须调用 get_world_state 获取当前数据。',
-            // 数组包含读取和移动工具；注册它们不会立即执行。
-            tools: [tool, moveTool],
+            systemPrompt: battleAgentPrompt,
+            // 注册完整查询与战斗工具；注册本身不会执行工具。
+            tools: [tool, ...battleTools],
         },
 
         // => 定义箭头函数（类似 lambda）；这里把函数交给 Agent 保存，没有调用它。

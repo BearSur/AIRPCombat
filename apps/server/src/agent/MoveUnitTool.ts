@@ -2,21 +2,27 @@ import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import type { TextContent } from '@earendil-works/pi-ai';
 import type { World } from '../Battle/World/World.js';
 import type { Unit } from '../Battle/Unit/Unit.js';
+import { readObject } from './toolHelpers.js';
 
 // 移动工具：模型提供单位 ID 和目标坐标，工具修改创建时绑定的世界。
 // export 允许其他文件导入这个类；implements 检查它是否符合 Pi 工具接口。
 export class MoveUnitTool implements AgentTool {
+    // 向模型解释移动的参数和边界。
     public description: string;
+    // 界面展示名称。
     public label: string;
+    // 模型调用名称。
     public name: string;
+    // 移动参数的 JSON Schema。
     public parameters: object;
 
+    // 此工具绑定的战斗世界。
     private world: World;
 
     // 工具名称和参数格式是固定的；构造时只需要传入要操作的世界。
     constructor(world: World) {
         this.world = world;
-        this.description = '按单位 ID 将单位移动到目标格子，ID 可通过 get_world_state 查询。坐标从 0 开始，必须是地图范围内的整数。';
+        this.description = '按单位 ID 将单位移动到目标格子，ID 可通过 get_units 或 get_battle_state 查询。坐标从 0 开始，必须是地图范围内的整数；移动距离、地形、占位及移动消耗由 Agent 判定，此工具只修改位置。';
         this.label = '移动单位';
         this.name = 'move_unit';
 
@@ -40,6 +46,7 @@ export class MoveUnitTool implements AgentTool {
     // Pi 传入参数对象 params。unknown 表示使用它之前，需要先检查实际类型。
     // throw 抛出的错误会被 Pi 转成失败的工具结果，再交给模型。
     public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
+        readObject(params, ['unitId', 'x', 'y']);
         // typeof 检查运行时类型；null 在 JavaScript 中也会得到 object，所以单独排除。
         if (typeof params !== 'object' || params === null) {
             throw new Error('移动参数必须是对象');

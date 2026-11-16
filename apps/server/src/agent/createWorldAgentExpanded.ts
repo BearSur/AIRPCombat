@@ -13,7 +13,7 @@ import type {
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import type { World } from '../Battle/World/World.js';
 import { createGetWorldStateToolExpanded } from './getWorldStateToolExpanded.js';
-import { MoveUnitTool } from './MoveUnitTool.js';
+import { battleAgentPrompt, createBattleTools } from './createBattleTools.js';
 
 // 与紧凑版接收相同的世界、创建相同配置的 Agent，但使用展开版工具工厂。
 export function createWorldAgentExpanded(world: World): Agent {
@@ -44,11 +44,9 @@ export function createWorldAgentExpanded(world: World): Agent {
     // AgentTool[] 是工具对象数组；push 放入工具，不执行工具。
     const tools: AgentTool[] = [];
     tools.push(tool);
-    const moveTool = new MoveUnitTool(world);
-    tools.push(moveTool);
+    tools.push(...createBattleTools(world));
 
-    const systemPrompt: string =
-        '你是这个游戏世界的助手。回答世界状态相关问题前，必须调用 get_world_state 获取当前数据。';
+    const systemPrompt: string = battleAgentPrompt;
 
     // 先准备好每个值，再创建一层状态对象，避免在 new Agent 内多层嵌套。
     // Pi 把 systemPrompt 标为 readonly，因此创建时填写，不能创建后再给该成员赋值。
