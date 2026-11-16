@@ -12,7 +12,7 @@ const item = new Item({
 // item.id === 'item_1'
 ```
 
-支持 `unit`、`skill`、`item`、`equipment`、`buff` 五种前缀，各自从 1 递增；`Unit`、`Skill`、`Item` 和 `Equipment` 通过配置对象的 `id` 字段传入 ID，Buff 通过构造函数的第一个参数传入。`readonly` 在 TypeScript 中禁止创建后重新赋值。
+支持 `unit`、`skill`、`item`、`equipment`、`buff` 五种前缀，各自从 1 递增；`Unit`、`Skill`、`Item`、`Equipment` 和 `BuffInstance` 均通过配置对象的 `id` 字段传入 ID。`readonly` 在 TypeScript 中禁止创建后重新赋值。
 
 修改属性、移动、转移物品或将已有 Buff 添加到单位时保留原 ID，只有创建新实体才申请新 ID；名称可以重复，工具通过 ID 引用实体，例如 `move_unit({ unitId: 'unit_1', x: 3, y: 4 })`。
 
@@ -122,3 +122,33 @@ const sword = new Equipment({
 运行时保留 `Map<string, string>`；两类的 `toJSON()` 使用 `Object.fromEntries` 转成普通对象，因此 `JSON.stringify(world)` 和两版 `get_world_state` 工具能完整输出嵌套物品、装备、效果、特殊规则及穿戴状态。JSON 解析后若需重建实例，应将效果和规则用 `new Map(Object.entries(...))` 转回 Map，并传入原 ID。
 
 这里只描述数据结构，不执行物品使用、数量扣除、穿脱、槽位冲突检测或效果结算。
+
+# Buff 实例
+
+`BuffInstance` 使用 `BuffInstanceOptions` 配置对象构造，仍保存在所属单位的 `Unit.buffInstance` 集合中。
+
+```ts
+const burning = new BuffInstance({
+  id: world.idGenerator.next('buff'),
+  name: '燃烧',
+  description: '持续受到火焰伤害。',
+  sourceId: 'unit_1',
+  remainingRounds: 3,
+  effect: new Map([
+    ['伤害', '每次触发造成1d6点火焰伤害。'],
+  ]),
+  specialRules: new Map([
+    ['触发时机', '所属单位回合开始时触发伤害。'],
+    ['轮数扣减', '所属单位回合结束时扣减1轮。'],
+    ['解除条件', '剩余轮数为0或被水浇灭时解除。'],
+    ['叠加规则', '同来源再次施加时刷新轮数，不叠加伤害。'],
+  ]),
+});
+// 创建 Unit 时传入 buffInstance: [burning]，或添加到已有单位的 buffInstance 集合。
+```
+
+迁移旧构造调用时，将位置参数改为具名配置；`casterId` 替换为可省略的 `sourceId`，可引用角色、陷阱等来源实体；`remaining` 替换为必填的 `remainingRounds: number | null`，不再提供默认值。`0` 表示到期，`null` 表示由特殊规则决定持续或解除，不代表到期。
+
+`effect` 分类描述效果；`specialRules` 描述触发时机、轮数扣减时机、解除条件和叠加规则。两个 Map 均可省略，每个实例分别创建独立空 Map。`toJSON()` 将 Map 转成普通对象，让 `JSON.stringify(world)` 和两版 `get_world_state` 工具完整输出条目；省略的来源不输出，轮数 `0` 和 `null` 原样保留。恢复时传入原 ID，并使用 `new Map(Object.entries(...))` 恢复两个 Map。
+
+本次只保存数据和规则文字，不执行触发、扣轮数、叠加或移除；即使轮数为0，实例仍保留在所属单位集合中，等待以后实现规则处理。
