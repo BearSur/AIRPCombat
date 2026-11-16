@@ -1,4 +1,5 @@
 export class Item {
+    readonly id: string;
 
     name: string;
     description: string;
@@ -6,7 +7,8 @@ export class Item {
     count: number=1;
     effect:Map<string,string>;
 
-    constructor(name: string, description: string) {
+    constructor(id: string, name: string, description: string) {
+        this.id = id;
         this.name = name;
         this.description = description;
         this.effect = new Map();

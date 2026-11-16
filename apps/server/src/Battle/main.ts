@@ -5,10 +5,9 @@ import {World} from "./World/World.js";
 import { createWorldAgent } from '../agent/createWorldAgent.js';
 
 const battleMap = new BattleMap(10,8);
-const hero = new Unit('勇者',100,100,2100,100,100,2100,new GridPosition(1,2),[],[],[],[]);
-const goblin = new Unit('哥布林',50,50,50,50,50,50,new GridPosition(5,3),[],[],[],[]);
-
 const world = new World(battleMap);
+const hero = new Unit(world.idGenerator.next('unit'),'勇者',100,100,2100,100,100,2100,new GridPosition(1,2),[],[],[],[]);
+const goblin = new Unit(world.idGenerator.next('unit'),'哥布林',50,50,50,50,50,50,new GridPosition(5,3),[],[],[],[]);
 
 world.units.push(hero);
 world.units.push(goblin);
@@ -39,7 +38,7 @@ agent.subscribe((event) => {
 });
 
 // 真正开始请求模型，并等待整个调用过程结束。
-await agent.prompt('把勇者移动到 (3, 4)，然后读取世界状态确认位置。');
+await agent.prompt('把勇者（ID：' + hero.id + '）移动到 (3, 4)，然后读取世界状态确认位置。');
 
 if (agent.state.errorMessage) {
     console.error('Agent 运行失败：', agent.state.errorMessage);

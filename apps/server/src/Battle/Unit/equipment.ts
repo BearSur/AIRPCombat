@@ -1,4 +1,5 @@
 export class Equipment {
+    readonly id: string;
 
     name: string;
     //装备类型，是剑，抑或是护盾
@@ -7,7 +8,8 @@ export class Equipment {
     location: string;
     description: string;
     effect:Map<string,string>;
-    constructor(name: string, type: string, location: string, description: string) {
+    constructor(id: string, name: string, type: string, location: string, description: string) {
+        this.id = id;
         this.name = name;
         this.type = type;
         this.location = location;

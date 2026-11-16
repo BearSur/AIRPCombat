@@ -7,7 +7,7 @@ import {BuffInstance} from "./BuffInstance.js"
 export class Unit {
   //基本属性
   //用string，让id本身具有一定语义，例如unit_1,unit_2之类，方便AI识别;id创建后不再更改
-  id: string='';
+  readonly id: string;
   teamId:string='';
   name: string;
   HP: number;
@@ -29,8 +29,9 @@ export class Unit {
   equipments: Equipment[]=[];
 
   // 使用传入的数据创建单位。
-  constructor(name: string, HP: number, MP:number, SP:number, MaxHP:number,MaxMP:number,MaxSP:number,gridPosition: GridPosition,
+  constructor(id: string, name: string, HP: number, MP:number, SP:number, MaxHP:number,MaxMP:number,MaxSP:number,gridPosition: GridPosition,
               skills:Skill[], items:Item[], buffs:BuffInstance[], equipments:Equipment[]) {
+    this.id = id;
     this.name = name;
     this.HP = HP;
     this.MP = MP;
