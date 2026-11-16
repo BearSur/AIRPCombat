@@ -5,7 +5,8 @@ import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
 import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
 import { createWorldAgent } from '../agent/createWorldAgent.js';
 import { BattleSession } from './BattleSession.js';
-import { getAgentStats } from '../agent/aiMetrics.js';
+import { getAgentStats, setAgentLog } from '../agent/aiMetrics.js';
+import { AiCallLog } from '../agent/aiCallLog.js';
 import { finalReplyText, formatAiStats, narrativeState } from './chatPresentation.js';
 
 // 将高度与角色位置渲染为终端地图，不引入其他地形字段。
@@ -56,6 +57,12 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
         return;
     }
     const agent = createWorldAgent(encounter.world, encounter.rules);
+    const log = new AiCallLog(undefined, () => ({
+        round: encounter.world.battleState.round,
+        phase: encounter.world.battleState.phase,
+        currentUnitId: new BattleFlow(encounter.world).currentUnitId,
+    }));
+    setAgentLog(agent, log);
     const session = new BattleSession(encounter, agent);
     const terminal = createInterface({ input: stdin, output: stdout, terminal: Boolean(stdin.isTTY) });
     const lines = terminal[Symbol.asyncIterator]();
@@ -84,6 +91,7 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
     });
     console.log(`\n${encounter.title}\n你们刚走近营地，哥布林打手迎了上来，弓手在高台上举起短弓。`);
     console.log('你指挥战士和法师，可以直接聊天或描述行动。输入 /help 查看命令。');
+    console.log(`日志：${log.path}`);
     try {
         while (!quitting && encounter.world.battleState.phase !== 'finished') {
             let input: string | undefined;
@@ -153,5 +161,6 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
         process.off('SIGINT', stop);
         terminal.off('SIGINT', stop);
         terminal.close();
+        log.close(getAgentStats(agent));
     }
 }

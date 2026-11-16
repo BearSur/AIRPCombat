@@ -1,14 +1,25 @@
 import type { Agent, StreamFn } from '@earendil-works/pi-agent-core';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
+import type { AiCallLog, AiRequestInfo } from './aiCallLog.js';
 
 // 一次实际模型请求的结果，不包含工具执行或玩家输入等待。
 export interface AiCallRecord {
     // 从调用 streamFn 到模型响应结束的毫秒数，包含服务等待与流式接收。
     durationMs: number;
+    // 非缓存输入 token。
+    uncachedInputTokens: number;
+    // 缓存读取 token，属于输入，不再叠加到 totalTokens。
+    cacheReadTokens: number;
+    // 缓存写入 token，属于输入，不再叠加到 totalTokens。
+    cacheWriteTokens: number;
+    // 全部输入 token：非缓存输入、缓存读与缓存写之和。
+    inputTokens: number;
     // 服务上报的总 token，缓存和推理子项不重复累加。
     totalTokens: number;
     // 服务上报的输出 token，包含其已计入的推理 token。
     outputTokens: number;
+    // 推理 token 是输出的子项；服务未提供时省略，不再次累加。
+    reasoningTokens?: number;
     // 请求是否失败或取消。
     failed: boolean;
     // 是否缺少可用的 token 用量，缺失时不估算。
@@ -41,12 +52,19 @@ export class AiMetrics {
     private readonly records: AiCallRecord[] = [];
     // 毫秒单调时钟，不受系统时间调整影响。
     private readonly now: () => number;
+    // 可选的会话日志；不影响现有内存统计与请求策略。
+    private log?: AiCallLog;
 
     // 默认使用 performance.now，测试可提供确定性的时钟。
     constructor(now = () => performance.now()) { this.now = now; }
 
+    // 将后续实际模型调用写入指定的会话日志。
+    setLog(log: AiCallLog): void { this.log = log; }
+
     // 发起模型调用时开始计时，返回只会结算一次的完成回调。
-    beginCall(): (message?: AssistantMessage) => void {
+    beginCall(info?: AiRequestInfo): (message?: AssistantMessage) => void {
+        const log = this.log;
+        const callId = log?.startCall(info);
         const startedAt = this.now();
         let completed = false;
         return message => {
@@ -54,13 +72,20 @@ export class AiMetrics {
             completed = true;
             const failed = !message || message.stopReason === 'error' || message.stopReason === 'aborted';
             const usage = message?.usage;
-            this.records.push({
+            const record: AiCallRecord = {
                 durationMs: Math.max(0, this.now() - startedAt),
+                uncachedInputTokens: usage?.input ?? 0,
+                cacheReadTokens: usage?.cacheRead ?? 0,
+                cacheWriteTokens: usage?.cacheWrite ?? 0,
+                inputTokens: (usage?.input ?? 0) + (usage?.cacheRead ?? 0) + (usage?.cacheWrite ?? 0),
                 totalTokens: usage?.totalTokens ?? 0,
                 outputTokens: usage?.output ?? 0,
+                reasoningTokens: usage?.reasoning,
                 failed,
                 missingUsage: !usage || (failed && usage.totalTokens === 0),
-            });
+            };
+            this.records.push(record);
+            if (log && callId !== undefined) log.finishCall(callId, record, message);
         };
     }
 
@@ -84,7 +109,12 @@ export class AiMetrics {
 // 包装实际请求入口；监听 result 不消费或替换模型事件流。
 export function measureModelCalls(streamFn: StreamFn, metrics: AiMetrics): StreamFn {
     return async (model, context, options) => {
-        const finish = metrics.beginCall();
+        // 只记录规模，不将上下文正文写入日志；序列化开销也不计入模型耗时。
+        const finish = metrics.beginCall({
+            provider: model.provider, model: model.id,
+            messageCount: context.messages.length,
+            contextBytes: Buffer.byteLength(JSON.stringify(context.messages), 'utf8'),
+        });
         try {
             const stream = await streamFn(model, context, options);
             void stream.result().then(message => finish(message), () => finish());
@@ -114,4 +144,11 @@ export function getAgentStats(agent: Agent): AiStats {
     const metrics = agentMetrics.get(agent);
     if (!metrics) throw new Error('此 Agent 未安装调用统计');
     return metrics.snapshot();
+}
+
+// 给已经安装统计的 Agent 附加日志，不重复包装模型请求入口。
+export function setAgentLog(agent: Agent, log: AiCallLog): void {
+    const metrics = agentMetrics.get(agent);
+    if (!metrics) throw new Error('此 Agent 未安装调用统计');
+    metrics.setLog(log);
 }
