@@ -6,8 +6,28 @@ import { createWorldAgent } from '../agent/createWorldAgent.js';
 
 const battleMap = new BattleMap(10,8);
 const world = new World(battleMap);
-const hero = new Unit(world.idGenerator.next('unit'),'勇者',100,100,2100,100,100,2100,new GridPosition(1,2),[],[],[],[]);
-const goblin = new Unit(world.idGenerator.next('unit'),'哥布林',50,50,50,50,50,50,new GridPosition(5,3),[],[],[],[]);
+const hero = new Unit({
+    id: world.idGenerator.next('unit'),
+    name: '勇者',
+    HP: 100,
+    MP: 100,
+    SP: 2100,
+    maxHP: 100,
+    maxMP: 100,
+    maxSP: 2100,
+    gridPosition: new GridPosition(1, 2),
+});
+const goblin = new Unit({
+    id: world.idGenerator.next('unit'),
+    name: '哥布林',
+    HP: 50,
+    MP: 50,
+    SP: 50,
+    maxHP: 50,
+    maxMP: 50,
+    maxSP: 50,
+    gridPosition: new GridPosition(5, 3),
+});
 
 world.units.push(hero);
 world.units.push(goblin);

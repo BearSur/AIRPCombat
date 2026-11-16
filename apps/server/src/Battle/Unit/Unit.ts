@@ -3,6 +3,24 @@ import {Item} from "./item.js";
 import {Equipment} from "./equipment.js";
 import {GridPosition} from "../World/GridPosition.js";
 import {BuffInstance} from "./BuffInstance.js"
+
+// 创建单位时的配置；带 ? 的集合可以省略。
+export interface UnitOptions {
+  id: string;
+  name: string;
+  HP: number;
+  MP: number;
+  SP: number;
+  maxHP: number;
+  maxMP: number;
+  maxSP: number;
+  gridPosition: GridPosition;
+  skills?: Skill[];
+  items?: Item[];
+  buffInstance?: BuffInstance[];
+  equipments?: Equipment[];
+}
+
 // 战斗单位，保存名称、当前生命值和地图上的格子坐标。
 export class Unit {
   //基本属性
@@ -20,29 +38,29 @@ export class Unit {
 
   //当前在哪一格
   gridPosition: GridPosition;
-  skills:Skill[]=[];
+  skills:Skill[];
   //物品，
-  items: Item[]=[];
+  items: Item[];
   //角色身上的buff
-  buffInstance: BuffInstance[]=[];//具体的buff实例
+  buffInstance: BuffInstance[];//具体的buff实例
   //装备
-  equipments: Equipment[]=[];
+  equipments: Equipment[];
 
-  // 使用传入的数据创建单位。
-  constructor(id: string, name: string, HP: number, MP:number, SP:number, MaxHP:number,MaxMP:number,MaxSP:number,gridPosition: GridPosition,
-              skills:Skill[], items:Item[], buffs:BuffInstance[], equipments:Equipment[]) {
-    this.id = id;
-    this.name = name;
-    this.HP = HP;
-    this.MP = MP;
-    this.SP = SP;
-    this.maxHP = MaxHP;
-    this.maxMP = MaxMP;
-    this.maxSP = MaxSP;
-    this.gridPosition=gridPosition;
-    this.skills = skills;
-    this.items = items;
-    this.buffInstance = buffs;
-    this.equipments = equipments;
+  // 接收一个配置对象，按字段名取值。
+  constructor(options: UnitOptions) {
+    this.id = options.id;
+    this.name = options.name;
+    this.HP = options.HP;
+    this.MP = options.MP;
+    this.SP = options.SP;
+    this.maxHP = options.maxHP;
+    this.maxMP = options.maxMP;
+    this.maxSP = options.maxSP;
+    this.gridPosition = options.gridPosition;
+    // 未提供集合时，为当前单位创建独立的空数组。
+    this.skills = options.skills ?? [];
+    this.items = options.items ?? [];
+    this.buffInstance = options.buffInstance ?? [];
+    this.equipments = options.equipments ?? [];
   }
 }
