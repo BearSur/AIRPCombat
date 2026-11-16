@@ -5,10 +5,11 @@ import { createRaindropPiAgent } from '@raindrop-ai/pi-agent';
 // 按 Agent 保存关闭操作，重复挂载不会重复上传同一次调用。
 const shutdownHandlers = new WeakMap<Agent, () => Promise<void>>();
 
-// 配置 Write Key 后订阅模型与工具事件；未配置时保持原有 Agent 行为。
+// 配置本地 Workshop 或云端 Write Key 后订阅模型与工具事件。
 export function trackAgentWithRaindrop(agent: Agent): Agent {
     const writeKey = process.env.RAINDROP_WRITE_KEY?.trim();
-    if (!writeKey || shutdownHandlers.has(agent)) return agent;
+    const localWorkshopUrl = process.env.RAINDROP_LOCAL_DEBUGGER?.trim() || null;
+    if ((!writeKey && !localWorkshopUrl) || shutdownHandlers.has(agent)) return agent;
 
     const client = createRaindropPiAgent({
         // 使用独立的 Raindrop 写入凭证，不复用模型服务密钥。
@@ -25,8 +26,8 @@ export function trackAgentWithRaindrop(agent: Agent): Agent {
         redactPii: true,
         // 退出时最多等待五秒发送剩余数据。
         flushTimeoutMs: 5_000,
-        // 当前只接入云端，不自动探测本地 Workshop。
-        localWorkshopUrl: null,
+        // 显式指定本地接收地址；未配置时关闭自动探测。
+        localWorkshopUrl,
     });
     const unsubscribe = client.subscribe(agent, { runName: 'AIRPCombat 战斗 Agent' });
     let shutdown: Promise<void> | undefined;
