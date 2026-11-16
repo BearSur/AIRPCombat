@@ -154,10 +154,10 @@ test('流程工具拒绝过期阶段，逐阶段轮转并保留最终结束原�
     await assert.rejects(call('advance_phase', { expectedPhase: 'turn_end' }));
 });
 
-test('工具列表唯一且未注册留给用户的掷骰工具，移动保留基础边界检查', async () => {
+test('工具列表唯一且包含已完成的掷骰工具，移动保留基础边界检查', async () => {
     const { world, tools, call } = fixture();
-    assert.equal(new Set(tools.map(tool => tool.name)).size, 10);
-    assert.equal(tools.some(tool => tool.name === 'roll_dice'), false);
+    assert.equal(new Set(tools.map(tool => tool.name)).size, 11);
+    assert.equal(tools.some(tool => tool.name === 'roll_dice'), true);
     const move = tools.find(tool => tool.name === 'move_unit')!;
     await assert.rejects(move.execute('test', { unitId: 'unit_1', x: 5, y: 1 }));
     await assert.rejects(move.execute('test', { unitId: 'unit_1', x: 1, y: 1, extra: true }));
@@ -165,4 +165,12 @@ test('工具列表唯一且未注册留给用户的掷骰工具，移动保留�
     await move.execute('test', { unitId: 'unit_1', x: 4, y: 4 });
     assert.equal(world.units[0]!.gridPosition.x, 4);
     await assert.rejects(call('get_battle_state', { unexpected: 1 }));
+});
+
+test('已注册的掷骰工具可产生最大点数，修正值只加一次且省略时为零', async context => {
+    context.mock.method(Math, 'random', () => 0.999999);
+    const { call } = fixture();
+    const result = await call('roll_dice', { count: 2, sides: 6, modifier: 3 });
+    assert.deepEqual(result, { rolls: [6, 6], modifier: 3, total: 15 });
+    assert.deepEqual(await call('roll_dice', { count: 1, sides: 20 }), { rolls: [20], modifier: 0, total: 20 });
 });

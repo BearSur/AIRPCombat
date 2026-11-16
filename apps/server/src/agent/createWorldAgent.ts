@@ -10,7 +10,7 @@ import { battleAgentPrompt, createBattleTools } from './createBattleTools.js';
 
 // 紧凑版；展开版见 createWorldAgentExpanded.ts。
 // world: World 是参数类型，): Agent 是返回类型。此函数创建 Agent，尚未向模型提问。
-export function createWorldAgent(world: World): Agent {
+export function createWorldAgent(world: World, additionalInstructions = ''): Agent {
     // process.env 是 Node.js 的环境变量入口；! 表示逻辑非，空值会进入分支。
     if (!process.env.DEEPSEEK_API_KEY) {
         // new Error 创建错误对象；throw 抛出错误并中止当前正常执行流程。
@@ -41,7 +41,8 @@ export function createWorldAgent(world: World): Agent {
         initialState: {
             // 左边 model 是配置成员名，右边 model 是上面找到的模型变量。
             model: model,
-            systemPrompt: battleAgentPrompt,
+            // 场景可补充角色控制权和规则，通用工具不绑定具体遭遇。
+            systemPrompt: [battleAgentPrompt, additionalInstructions].filter(Boolean).join('\n\n'),
             // 注册完整查询与战斗工具；注册本身不会执行工具。
             tools: [tool, ...battleTools],
         },

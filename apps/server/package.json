@@ -8,9 +8,11 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc",
-    "test": "npm run build && node --test dist/agent/agent.test.js",
-    "agent:demo": "npm run build && node dist/agent/example.js",
-    "agent:live": "npm run build && node --env-file-if-exists=.env dist/agent/example.js --live"
+    "test": "npm run build && node --test dist/agent/battleTools.test.js dist/Battle/Unit/*.test.js dist/cli/battleCli.test.js",
+    "battle": "npm run build && node --env-file-if-exists=.env dist/cli/main.js",
+    "battle:preview": "npm run build && node dist/cli/main.js --preview",
+    "agent:demo": "npm run battle:preview",
+    "agent:live": "npm run battle"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.5.2",

@@ -1,58 +1,83 @@
 # AIRPCombat
 
-运行 `npm run agent:demo` 后，终端会显示 `get_battle_state` 的调用记录，以及包含当前回合和行动者的回答。这个示例使用官方 faux provider，也就是按预设顺序返回模型消息的内存模拟器。Pi Agent Core 收到第一条消息中的工具请求后，会执行读取战斗状态的回调，再把结果交给模拟器生成回答，因此无需 API Key 就能检查完整的工具调用流程。Agent 封装位于 `apps/server/src/agent`，业务代码通过该模块的入口使用它。目前 workspace 只有后端，尚未创建 React 前端。
+使用 Agent 作为战斗运行时的 CRPG 原型。程序保存世界、推进阶段并提供数据工具；Agent 阅读规则，判断技能、伤害、Buff 和胜负。当前提供四人战斗 CLI，尚无前端。
 
-## 安装和运行
+## 运行
 
-请使用 Node.js 22.19.0 或更新版本，并在 `AIRPCombat` 目录执行以下命令。根目录的 npm workspace 配置会将任务转交给 `apps/server`；后端 `package.json` 声明了 `@earendil-works/pi-agent-core` 和 `@earendil-works/pi-ai`，两者均固定为 `1.5.2`。
+需要 Node.js 22.19.0 或更新版本，在仓库根目录执行：
 
 ```sh
 npm install
-npm run typecheck
-npm run build
-npm test
-npm run agent:demo
+npm run battle:preview
 ```
 
-TypeScript 使用 `NodeNext` 模块配置，编译产物写入 `apps/server/dist`。测试会检查工具实际返回的数据是否进入模型的下一轮回答，并在离线状态下检查模型选择及缺少环境变量时的行为。此时无需配置真实模型服务。项目代码保持严格类型检查；`skipLibCheck` 跳过第三方声明检查，因为传递依赖中的 Google SDK 声明引用了未安装的可选 MCP 类型。
+预览不需要密钥，也不会请求模型，会展示四个角色、地图高度和场景规则。
 
-## 在后端使用 Agent
-
-例如，在 `apps/server/src` 目录下创建业务文件，并在启动进程时载入后端环境变量后，可以这样回答“当前轮到谁行动”：
-
-```ts
-import { createBattleAgent, readAgentConfig } from './agent/index.js';
-
-const agent = createBattleAgent(readAgentConfig(), async () => ({
-  round: 1,
-  activeActor: 'hero',
-}));
-
-const result = await agent.prompt('请读取当前战斗状态，告诉我轮到谁行动。');
-console.log(result.text);
-console.log(result.toolCalls);
-```
-
-`readAgentConfig()` 只读取进程环境变量；后面的 `agent:live` 脚本会负责载入 `.env`，自行编写的启动脚本也需要完成这一步。
-
-`createBattleAgent` 的第二个参数是异步读取战斗状态的函数。模型请求 `get_battle_state` 时，模块调用该函数并将返回值交给模型。`prompt()` 等待这一过程结束，返回回答文本 `text` 和本次完成的工具名称列表 `toolCalls`。同一个实例保留对话上下文，应等待上一次 `prompt()` 完成后再发起下一次请求；需要取消正在执行的请求时，调用 `agent.abort()`。业务层只需依赖模块导出的接口，不需要导入 Pi 类型。
-
-## 接入真实模型
-
-先在项目根目录复制环境变量模板，再填写后端配置：
+真实交互战斗使用 DeepSeek。复制模板并填写本机密钥：
 
 ```sh
 cp apps/server/.env.example apps/server/.env
 ```
 
-使用 DeepSeek 时，配置内容如下，API Key 由你填入本机文件。随后在项目根目录执行 `npm run agent:live`，脚本会读取后端 `.env`，使用真实模型运行同一份战斗状态示例。该请求会访问模型服务，并可能产生费用。
-
 ```dotenv
-AGENT_PROVIDER=deepseek
 AGENT_MODEL=deepseek-flash
 DEEPSEEK_API_KEY=你的实际密钥
 ```
 
-当前封装也支持 OpenAI：将 `AGENT_PROVIDER` 改为 `openai`，将 `AGENT_MODEL` 改为 `gpt-4o-mini`，并设置 `OPENAI_API_KEY`。模型名须存在于已安装 Pi 版本的模型目录中；`deepseek-flash` 来自 `1.5.2` 发布包的 DeepSeek 目录。模块使用 Pi 内置 provider 的官方服务地址，目前没有提供自定义 URL 配置入口。密钥仅由后端读取，`.env` 已被 Git 忽略；后续添加前端时，仍应通过后端调用 Agent，不应把密钥放入 `VITE_` 环境变量或发送给浏览器。
+然后运行：
 
-离线示例验证的是 Pi 工具调用流程，真实服务的认证及模型行为需要配置密钥后另行验证。当前 `get_battle_state` 返回模拟快照，项目尚未实现战斗规则或 AI GM 裁定逻辑。API 接入方式依据 [Agent Core 官方文档](https://github.com/earendil-works/pi/blob/main/packages/agent/README.md) 和 [Pi AI 官方文档](https://github.com/earendil-works/pi/blob/main/packages/ai/README.md)，并以已安装的 `1.5.2` 发布包为准。
+```sh
+npm run battle
+```
+
+脚本载入 `apps/server/.env`。真实战斗会请求模型服务；密钥由后端读取，`.env` 已被 Git 忽略。当前 Agent 工厂只使用 DeepSeek，不读取 `AGENT_PROVIDER`。`agent:demo` 是预览的别名，`agent:live` 是交互战斗的别名。
+
+## 营地高台：哥布林伏击
+
+这是采用 MP 的 DND 风格简化遭遇，具体规则以场景配置为准。
+
+| 角色 | 控制方 | 技能 |
+| --- | --- | --- |
+| 战士 | 玩家 | 长剑攻击、盾击并推开 |
+| 法师 | 玩家 | 火焰术并附加燃烧、减速术、法杖敲击 |
+| 哥布林打手 | Agent | 短刀攻击，优先接近法师 |
+| 哥布林弓手 | Agent | 短弓射击，贴身时尝试拉开距离 |
+
+固定顺序：战士 → 打手 → 法师 → 弓手。CLI 自动请求 Agent 处理回合开始、敌人行动、回合结束；玩家角色进入行动阶段时等待你的输入。
+
+```text
+移动到 (4,4)，然后用长剑攻击哥布林打手，结束回合。
+```
+
+也可以分多条输入移动和攻击，最后明确输入“结束回合”。无效指令由 Agent 解释，保留当前行动阶段。
+
+- `/state`：查看地图、HP、MP、剩余动作、移动和 Buff。
+- `/skills`：查看全体角色的完整技能描述。
+- `/rules`：查看场景规则。
+- `/help`：查看帮助。
+- `/continue`：自动阶段暂停后继续；玩家行动阶段仍需具体指令。
+- `/quit` 或 Ctrl+C：退出；当前原型不保存进度。
+
+地图为 10×8，仅有现成的 `Grid.height`；右上角四格高台为高度 1，其余为 0。没有添加墙体、障碍、掩体、遮挡或其他地形字段。普通相邻移动消耗 1 点移动，向更高格子移动额外消耗 1 点，位于高处的远程攻击获得 +1 命中；这些是场景交给 Agent 的规则，不是工具自动执行的地形逻辑。
+
+攻击、伤害和豁免使用 `roll_dice`，资源与伤害通过 `apply_changes` 写入，燃烧与减速通过 Buff 工具维护。倒下角色保留在行动顺序中并跳过行动，胜负由 Agent 判断后调用结束工具。
+
+## 代码入口
+
+- `apps/server/src/Battle/encounters/goblinAmbush.ts`：场景、四个角色、技能和自然语言规则。
+- `apps/server/src/cli/main.ts`：CLI 启动入口。
+- `apps/server/src/cli/battleCli.ts`：输入、地图和状态输出。
+- `apps/server/src/cli/BattleSession.ts`：外层阶段调度。
+- `apps/server/src/agent/createWorldAgent.ts`：Pi Agent 工厂，第二个可选参数用于补充场景规则。
+- `apps/server/src/agent/README.md`：工具参数及结算边界。
+
+Pi 提供模型与工具循环。CLI 每次只调度一个阶段或一条玩家指令，工具按顺序执行；阶段改变后，后续调用会被阻止。单次请求最多 40 次工具调用、超时 120 秒。失败时暂停并保留已写入状态，不自动重放；使用 `/state` 核对后，只继续未完成的操作。跨工具事务、自动回滚和持久化尚未实现，Agent 对规则的理解仍需真实对战验证。
+
+## 验证
+
+```sh
+npm run typecheck
+npm test
+```
+
+测试在本地构建后运行，不请求模型，覆盖数据工具、四人阶段轮转、玩家等待、阶段边界、超预算、中断与超时，以及无需密钥的 CLI 预览。这些测试不代表已经验证真实模型能正确完成整场战斗。

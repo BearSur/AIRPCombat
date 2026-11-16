@@ -16,7 +16,7 @@ import { createGetWorldStateToolExpanded } from './getWorldStateToolExpanded.js'
 import { battleAgentPrompt, createBattleTools } from './createBattleTools.js';
 
 // 与紧凑版接收相同的世界、创建相同配置的 Agent，但使用展开版工具工厂。
-export function createWorldAgentExpanded(world: World): Agent {
+export function createWorldAgentExpanded(world: World, additionalInstructions = ''): Agent {
     const apiKey = process.env.DEEPSEEK_API_KEY;
     // ! 是逻辑非；保持与紧凑版相同的密钥检查，不打印密钥内容。
     if (!apiKey) {
@@ -46,7 +46,7 @@ export function createWorldAgentExpanded(world: World): Agent {
     tools.push(tool);
     tools.push(...createBattleTools(world));
 
-    const systemPrompt: string = battleAgentPrompt;
+    const systemPrompt: string = [battleAgentPrompt, additionalInstructions].filter(Boolean).join('\n\n');
 
     // 先准备好每个值，再创建一层状态对象，避免在 new Agent 内多层嵌套。
     // Pi 把 systemPrompt 标为 readonly，因此创建时填写，不能创建后再给该成员赋值。

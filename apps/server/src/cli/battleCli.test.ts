@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import type { BeforeToolCallContext } from '@earendil-works/pi-agent-core';
+import { BattleFlow } from '../Battle/BattleFlow.js';
+import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
+import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
+import { createBattleTools } from '../agent/createBattleTools.js';
+import { BattleSession } from './BattleSession.js';
+import type { BattleAgent } from './BattleSession.js';
+
+// 离线脚本通过真实工具修改世界，并经过会话安装的执行前检查。
+function scriptedAgent(encounter: Encounter, script: (call: (name: string, params: unknown) => Promise<boolean>, input: string) => Promise<void>): BattleAgent {
+    const tools = createBattleTools(encounter.world);
+    const agent: BattleAgent = {
+        state: {}, toolExecution: 'parallel',
+        // 用预设决策代替模型；不验证模型能否理解规则。
+        async prompt(input) { await script(call, input); },
+        // 这些同步脚本不需要取消网络请求。
+        abort() {},
+    };
+    // 只伪造 Hook 上下文，参数和状态修改仍交给真实工具。
+    async function call(name: string, params: unknown): Promise<boolean> {
+        const tool = tools.find(candidate => candidate.name === name);
+        assert.ok(tool, name);
+        const context = { toolCall: { type: 'toolCall', id: 'offline', name, arguments: params }, args: params } as BeforeToolCallContext;
+        const decision = await agent.beforeToolCall?.(context);
+        if (decision?.block) return false;
+        await tool.execute('offline', params);
+        return true;
+    }
+    return agent;
+}
+
+test('四人场景具备双方控制权、独立技能和资源，格子只有 height', () => {
+    const first = createGoblinAmbush();
+    const second = createGoblinAmbush();
+    assert.equal(first.world.units.length, 4);
+    assert.equal(first.playerUnitIds.length, 2);
+    assert.equal(new Set(first.turnOrder).size, 4);
+    assert.equal(first.world.units.filter(unit => unit.teamId === 'goblins').length, 2);
+    const ids = first.world.units.flatMap(unit => [unit.id, ...unit.skills.map(skill => skill.id)]);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const row of first.world.battleMap.grids) for (const grid of row) assert.deepEqual(Object.keys(grid), ['height']);
+    assert.equal(first.world.battleMap.grids[2]![8]!.height, 1);
+    first.world.units[0]!.resources.HP!.current = 0;
+    assert.equal(second.world.units[0]!.resources.HP!.current, 28);
+});
+
+test('调度等待玩家指令，玩家可分条行动，四个角色完成后进入第二轮', async () => {
+    const encounter = createGoblinAmbush();
+    const world = encounter.world;
+    const flow = new BattleFlow(world);
+    const agent = scriptedAgent(encounter, async (call, input) => {
+        const phase = world.battleState.phase;
+        if (phase === 'preparing') { await call('start_battle', { turnOrder: encounter.turnOrder }); return; }
+        if (phase === 'acting' && input.includes('只攻击')) {
+            await call('apply_changes', { reason: '离线攻击', resourceChanges: [
+                { unitId: flow.currentUnitId, resource: 'ACTION', delta: -1 },
+                { unitId: 'unit_3', resource: 'HP', delta: -5 },
+            ] });
+            return;
+        }
+        if (phase === 'turn_start') {
+            const unit = world.units.find(candidate => candidate.id === flow.currentUnitId)!;
+            await call('apply_changes', { reason: '恢复行动资源', resourceChanges: [
+                { unitId: unit.id, resource: 'MOVE', delta: 4 - unit.resources.MOVE!.current },
+                { unitId: unit.id, resource: 'ACTION', delta: 1 - unit.resources.ACTION!.current },
+            ] });
+        }
+        await call('advance_phase', { expectedPhase: phase });
+    });
+    const session = new BattleSession(encounter, agent);
+    assert.equal(agent.toolExecution, 'sequential');
+    await session.step();
+    await session.step();
+    assert.equal(session.needsPlayerInput, true);
+    await assert.rejects(session.step(), /需要玩家输入/);
+    assert.equal(await session.step('只攻击，不结束回合'), false);
+    assert.equal(world.units[0]!.resources.ACTION!.current, 0);
+    assert.equal(world.units[2]!.resources.HP!.current, 15);
+    assert.equal(await session.step('结束回合'), true);
+    assert.equal(session.needsPlayerInput, false);
+    await assert.rejects(session.step('替敌人行动'), /不接受/);
+    const actingUnits = ['unit_1'];
+    while (world.battleState.round === 1) {
+        if (world.battleState.phase === 'acting') actingUnits.push(flow.currentUnitId!);
+        await session.step(session.needsPlayerInput ? '结束回合' : undefined);
+    }
+    assert.deepEqual(actingUnits, encounter.turnOrder);
+    assert.equal(world.battleState.round, 2);
+    assert.equal(flow.currentUnitId, 'unit_1');
+});
+
+test('一次模型请求推进阶段后，后续工具不能修改下一阶段或替其他角色行动', async () => {
+    const encounter = createGoblinAmbush();
+    let blocked = false;
+    const agent = scriptedAgent(encounter, async call => {
+        await call('start_battle', { turnOrder: encounter.turnOrder });
+        blocked = !(await call('apply_changes', { reason: '越界修改', resourceChanges: [{ unitId: 'unit_1', resource: 'HP', delta: -10 }] }));
+    });
+    await new BattleSession(encounter, agent).step();
+    assert.equal(blocked, true);
+    assert.equal(encounter.world.units[0]!.resources.HP!.current, 28);
+    assert.equal(encounter.world.battleState.phase, 'turn_start');
+    assert.equal(agent.beforeToolCall, undefined);
+});
+
+test('工具超预算时停止并还原 Hook，不重复调用模型', async () => {
+    const encounter = createGoblinAmbush();
+    let prompts = 0;
+    const agent = scriptedAgent(encounter, async call => {
+        prompts += 1;
+        for (let index = 0; index < 41; index += 1) await call('get_battle_state', {});
+    });
+    await assert.rejects(new BattleSession(encounter, agent).step(), /超过 40/);
+    assert.equal(prompts, 1);
+    assert.equal(agent.beforeToolCall, undefined);
+    assert.equal(encounter.world.battleState.phase, 'preparing');
+});
+
+test('请求中断保留已写入资源，不自动重放，倒下玩家角色不等待输入', async () => {
+    const encounter = createGoblinAmbush();
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('turn_start');
+    let prompts = 0;
+    const agent = scriptedAgent(encounter, async call => {
+        prompts += 1;
+        await call('apply_changes', { reason: '部分完成', resourceChanges: [{ unitId: 'unit_1', resource: 'HP', delta: -3 }] });
+        throw new Error('模拟连接中断');
+    });
+    const session = new BattleSession(encounter, agent);
+    await assert.rejects(session.step('执行行动'), /连接中断/);
+    assert.equal(prompts, 1);
+    assert.equal(encounter.world.units[0]!.resources.HP!.current, 25);
+    assert.equal(agent.beforeToolCall, undefined);
+    encounter.world.units[0]!.resources.HP!.current = 0;
+    assert.equal(session.needsPlayerInput, false);
+});
+
+test('请求超时会取消 Agent 并清理 Hook', async () => {
+    let release: (() => void) | undefined;
+    let aborted = false;
+    const agent: BattleAgent = {
+        state: {}, toolExecution: 'parallel',
+        // 等待 abort 释放，以模拟正在进行的模型请求。
+        async prompt() { await new Promise<void>(resolve => { release = resolve; }); },
+        // 模拟 Pi 响应取消信号后退出循环。
+        abort() { aborted = true; release?.(); },
+    };
+    await assert.rejects(new BattleSession(createGoblinAmbush(), agent, 5).step(), /超时/);
+    assert.equal(aborted, true);
+    assert.equal(agent.beforeToolCall, undefined);
+});
+
+test('Agent 可通过真实结算和结束工具完成战斗，结束后不再调度行动', async () => {
+    const encounter = createGoblinAmbush();
+    new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+    const agent = scriptedAgent(encounter, async call => {
+        await call('apply_changes', { reason: '离线结算最终伤害', resourceChanges: [
+            { unitId: 'unit_3', resource: 'HP', delta: -20 },
+            { unitId: 'unit_4', resource: 'HP', delta: -14 },
+        ] });
+        await call('finish_battle', { reason: '哥布林全部倒下，冒险者获胜' });
+    });
+    const session = new BattleSession(encounter, agent);
+    assert.equal(await session.step(), true);
+    assert.equal(encounter.world.battleState.phase, 'finished');
+    assert.equal(new BattleFlow(encounter.world).currentUnitId, null);
+    assert.equal(session.needsPlayerInput, false);
+    await assert.rejects(session.step(), /战斗已结束/);
+});
+
+test('Pi 返回服务错误时保留具体原因供 CLI 排查', async () => {
+    const agent: BattleAgent = {
+        state: { errorMessage: '模拟认证失败' }, toolExecution: 'parallel',
+        // 模拟 Pi 将服务错误记录在 state 中而不是抛出异常。
+        async prompt() {},
+        // 本例不涉及取消。
+        abort() {},
+    };
+    await assert.rejects(new BattleSession(createGoblinAmbush(), agent).step(), /模拟认证失败/);
+});
+
+test('离线预览和帮助无需密钥；真实入口缺少密钥时明确退出', () => {
+    const entry = fileURLToPath(new URL('./main.js', import.meta.url));
+    const env = { ...process.env, DEEPSEEK_API_KEY: '' };
+    const preview = spawnSync(process.execPath, [entry, '--preview'], { env, encoding: 'utf8' });
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.match(preview.stdout, /哥布林伏击/);
+    assert.match(preview.stdout, /高度/);
+    const help = spawnSync(process.execPath, [entry, '--help'], { env, encoding: 'utf8' });
+    assert.equal(help.status, 0, help.stderr);
+    const live = spawnSync(process.execPath, [entry], { env, encoding: 'utf8' });
+    assert.equal(live.status, 1);
+    assert.match(live.stderr, /DEEPSEEK_API_KEY/);
+});
