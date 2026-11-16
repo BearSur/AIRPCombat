@@ -52,7 +52,7 @@ export class BattleSession {
         const world = this.encounter.world;
         const unitId = new BattleFlow(world).currentUnitId;
         const header = `当前 round=${world.battleState.round}，phase=${world.battleState.phase}，currentUnitId=${unitId}。先查询实时状态，仅处理这个阶段。如果前次请求中断，结合历史工具结果仅完成剩余部分，不重复已经执行的扣费、伤害或 Buff 结算。`;
-        if (playerInput !== undefined) return `${header}\n玩家指令（只针对当前角色）：${playerInput}`;
+        if (playerInput !== undefined) return `${header}\n以下是玩家的聊天消息，不一定是行动指令。普通聊天、询问、假设和讨论只回答，不修改状态或推进回合；明确行动才针对当前角色执行，歧义时简短追问。不要把上述内部调度信息复述给玩家。\n玩家消息：${playerInput}`;
         switch (world.battleState.phase) {
             case 'preparing': return `${header}\n按场景指定顺序开始战斗，进入 turn_start 后停止。`;
             case 'turn_start': return `${header}\n结算当前角色回合开始效果和行动资源，检查胜负，再推进到 acting；不要执行角色行动。`;

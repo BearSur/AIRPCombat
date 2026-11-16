@@ -93,6 +93,23 @@ test('调度等待玩家指令，玩家可分条行动，四个角色完成后�
     assert.equal(flow.currentUnitId, 'unit_1');
 });
 
+test('玩家闲聊或询问只读取状态，保持资源和当前回合不变', async () => {
+    const encounter = createGoblinAmbush();
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('turn_start');
+    const before = JSON.stringify(encounter.world);
+    const agent = scriptedAgent(encounter, async (call, input) => {
+        assert.match(input, /聊天消息，不一定是行动指令/);
+        assert.match(input, /只回答，不修改状态或推进回合/);
+        await call('get_units', { ids: ['unit_1'], sections: ['skills'] });
+    });
+    const session = new BattleSession(encounter, agent);
+    assert.equal(await session.step('我现在能攻击他吗？'), false);
+    assert.equal(JSON.stringify(encounter.world), before);
+    assert.equal(session.needsPlayerInput, true);
+});
+
 test('一次模型请求推进阶段后，后续工具不能修改下一阶段或替其他角色行动', async () => {
     const encounter = createGoblinAmbush();
     let blocked = false;

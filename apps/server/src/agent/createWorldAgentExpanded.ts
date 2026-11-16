@@ -14,6 +14,7 @@ import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import type { World } from '../Battle/World/World.js';
 import { createGetWorldStateToolExpanded } from './getWorldStateToolExpanded.js';
 import { battleAgentPrompt, createBattleTools } from './createBattleTools.js';
+import { trackAgentMetrics } from './aiMetrics.js';
 
 // 与紧凑版接收相同的世界、创建相同配置的 Agent，但使用展开版工具工厂。
 export function createWorldAgentExpanded(world: World, additionalInstructions = ''): Agent {
@@ -80,5 +81,5 @@ export function createWorldAgentExpanded(world: World, additionalInstructions = 
 
     // 最后把准备好的配置交给构造函数。这时只创建 Agent，还没有调用 prompt。
     const agent = new Agent(options);
-    return agent;
+    return trackAgentMetrics(agent);
 }
