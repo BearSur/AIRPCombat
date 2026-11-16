@@ -1,5 +1,5 @@
 import type { Agent, StreamFn } from '@earendil-works/pi-agent-core';
-import type { AssistantMessage } from '@earendil-works/pi-ai';
+import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
 import type { AiCallLog, AiRequestInfo } from './aiCallLog.js';
 
 // 一次实际模型请求的结果，不包含工具执行或玩家输入等待。
@@ -62,12 +62,12 @@ export class AiMetrics {
     setLog(log: AiCallLog): void { this.log = log; }
 
     // 发起模型调用时开始计时，返回只会结算一次的完成回调。
-    beginCall(info?: AiRequestInfo): (message?: AssistantMessage) => void {
+    beginCall(info?: AiRequestInfo, messages?: readonly Message[]): (message?: AssistantMessage, error?: unknown) => void {
         const log = this.log;
-        const callId = log?.startCall(info);
+        const callId = log?.startCall(info, messages);
         const startedAt = this.now();
         let completed = false;
-        return message => {
+        return (message, error) => {
             if (completed) return;
             completed = true;
             const failed = !message || message.stopReason === 'error' || message.stopReason === 'aborted';
@@ -85,7 +85,7 @@ export class AiMetrics {
                 missingUsage: !usage || (failed && usage.totalTokens === 0),
             };
             this.records.push(record);
-            if (log && callId !== undefined) log.finishCall(callId, record, message);
+            if (log && callId !== undefined) log.finishCall(callId, record, message, error);
         };
     }
 
@@ -109,18 +109,19 @@ export class AiMetrics {
 // 包装实际请求入口；监听 result 不消费或替换模型事件流。
 export function measureModelCalls(streamFn: StreamFn, metrics: AiMetrics): StreamFn {
     return async (model, context, options) => {
-        // 只记录规模，不将上下文正文写入日志；序列化开销也不计入模型耗时。
+        // 请求正文按增量保存，日志序列化开销不计入模型耗时。
         const finish = metrics.beginCall({
             provider: model.provider, model: model.id,
             messageCount: context.messages.length,
             contextBytes: Buffer.byteLength(JSON.stringify(context.messages), 'utf8'),
-        });
+            thinkingLevel: options?.reasoning ?? 'off',
+        }, context.messages);
         try {
             const stream = await streamFn(model, context, options);
-            void stream.result().then(message => finish(message), () => finish());
+            void stream.result().then(message => finish(message), error => finish(undefined, error));
             return stream;
         } catch (error) {
-            finish();
+            finish(undefined, error);
             throw error;
         }
     };
@@ -128,6 +129,8 @@ export function measureModelCalls(streamFn: StreamFn, metrics: AiMetrics): Strea
 
 // 统计按 Agent 实例隔离，不改变其公开返回类型。
 const agentMetrics = new WeakMap<Agent, AiMetrics>();
+// 保存日志订阅清理函数，重复挂载时不会重复记录。
+const agentLogSubscriptions = new WeakMap<Agent, () => void>();
 
 // 为 Agent 的实际模型调用安装一次统计，不计入 prompt 外层工具循环耗时。
 export function trackAgentMetrics(agent: Agent): Agent {
@@ -147,8 +150,12 @@ export function getAgentStats(agent: Agent): AiStats {
 }
 
 // 给已经安装统计的 Agent 附加日志，不重复包装模型请求入口。
-export function setAgentLog(agent: Agent, log: AiCallLog): void {
+export function setAgentLog(agent: Agent, log: AiCallLog): () => void {
     const metrics = agentMetrics.get(agent);
     if (!metrics) throw new Error('此 Agent 未安装调用统计');
+    agentLogSubscriptions.get(agent)?.();
     metrics.setLog(log);
+    const unsubscribe = agent.subscribe(event => log.recordAgentEvent(event));
+    agentLogSubscriptions.set(agent, unsubscribe);
+    return unsubscribe;
 }

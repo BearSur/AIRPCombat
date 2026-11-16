@@ -62,7 +62,7 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
         phase: encounter.world.battleState.phase,
         currentUnitId: new BattleFlow(encounter.world).currentUnitId,
     }));
-    setAgentLog(agent, log);
+    const stopLogging = setAgentLog(agent, log);
     const session = new BattleSession(encounter, agent);
     const terminal = createInterface({ input: stdin, output: stdout, terminal: Boolean(stdin.isTTY) });
     const lines = terminal[Symbol.asyncIterator]();
@@ -108,6 +108,7 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
                 if (line.done || quitting) break;
                 input = line.value.trim();
                 if (!input) continue;
+                log.recordPlayerInput(input);
                 if (input === '/quit') break;
                 if (input === '/help') { console.log(help); continue; }
                 if (input === '/state') { console.log(renderEncounter(encounter)); continue; }
@@ -157,6 +158,7 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
             ? `\n战斗结束：${encounter.world.battleState.endReason}` : '\n已退出战斗，本次进度未保存。');
         console.log(formatAiStats(getAgentStats(agent)));
     } finally {
+        stopLogging();
         unsubscribe();
         process.off('SIGINT', stop);
         terminal.off('SIGINT', stop);

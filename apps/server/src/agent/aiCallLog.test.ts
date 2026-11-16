@@ -8,8 +8,10 @@ import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import { AiCallLog } from './aiCallLog.js';
 import { AiMetrics, measureModelCalls } from './aiMetrics.js';
+import { setAgentLog, trackAgentMetrics } from './aiMetrics.js';
+import { Agent } from '@earendil-works/pi-agent-core';
 
-// 生成本地工具请求响应，用于核对用量拆分和正文排除。
+// 生成本地工具请求响应，用于核对用量拆分和正文保存。
 function response(): AssistantMessage {
     return {
         role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'offline',
@@ -30,7 +32,12 @@ function entries(path: string): Record<string, any>[] {
     return readFileSync(path, 'utf8').trim().split('\n').map(line => JSON.parse(line));
 }
 
-test('逐次日志立即写入文件，关联模型请求、场景、用量、耗时和工具，不保存正文', async context => {
+// 保留 v1 的汇总事件，确保增加执行轨迹后原有统计仍兼容。
+function coreEntries(path: string): Record<string, any>[] {
+    return entries(path).filter(entry => ['session_start', 'model_call_start', 'model_call_end', 'session_end'].includes(entry.type));
+}
+
+test('逐次日志立即写入文件，保存正文并保留原有用量、耗时及工具汇总', async context => {
     const directory = mkdtempSync(join(tmpdir(), 'airp-ai-log-'));
     context.after(() => rmSync(directory, { recursive: true, force: true }));
     const log = new AiCallLog(directory, () => ({ round: 2, phase: 'acting', currentUnitId: 'unit_1' }));
@@ -44,7 +51,7 @@ test('逐次日志立即写入文件，关联模型请求、场景、用量、�
     const measured = measureModelCalls(() => stream, metrics);
     const request = normalizeContext({ messages: [{ role: 'user', content: 'private-request-body', timestamp: 0 }] });
     const received = await measured(models.getModel('deepseek', 'deepseek-flash')!, request);
-    const started = entries(log.path);
+    const started = coreEntries(log.path);
     assert.deepEqual(started.map(entry => entry.type), ['session_start', 'model_call_start']);
     assert.equal(started[1]!.provider, 'deepseek');
     assert.equal(started[1]!.messageCount, request.messages.length);
@@ -53,7 +60,7 @@ test('逐次日志立即写入文件，关联模型请求、场景、用量、�
     now = 2000;
     stream.push({ type: 'done', reason: 'toolUse', message: response() });
     await received.result();
-    const completed = entries(log.path);
+    const completed = coreEntries(log.path);
     assert.equal(completed.length, 3); // 退出前已能读取完整请求结果。
     const end = completed[2]!;
     assert.equal(end.callId, started[1]!.callId);
@@ -68,10 +75,12 @@ test('逐次日志立即写入文件，关联模型请求、场景、用量、�
     assert.equal(end.outputTokensPerSecond, 10);
     assert.deepEqual(end.toolNames, ['get_units']);
     const raw = readFileSync(log.path, 'utf8');
-    assert.doesNotMatch(raw, /private-request-body|private-response-body|private-tool-argument/);
+    assert.match(raw, /private-request-body/);
+    assert.match(raw, /private-response-body/);
+    assert.match(raw, /private-tool-argument/);
     log.close(metrics.snapshot());
     log.close(metrics.snapshot());
-    const closed = entries(log.path);
+    const closed = coreEntries(log.path);
     assert.equal(closed.length, 4);
     assert.equal(closed[3]!.type, 'session_end');
     assert.equal(closed[3]!.stats.totalTokens, 125);
@@ -97,15 +106,114 @@ test('失败和取消分别记录结束状态；未完成请求保留开始行�
     cancelled({ ...response(), stopReason: 'aborted' });
     cancelled();
     metrics.beginCall(); // 模拟请求开始后进程尚未收到模型结果。
-    const rows = entries(first.path);
+    const rows = coreEntries(first.path);
     assert.deepEqual(rows.map(entry => entry.type), ['session_start', 'model_call_start', 'model_call_end', 'model_call_start', 'model_call_end', 'model_call_start']);
     assert.equal(rows[2]!.failed, true);
     assert.equal(rows[2]!.missingUsage, true);
     assert.equal(rows[2]!.stopReason, 'exception');
     assert.equal(rows[4]!.stopReason, 'aborted');
     assert.equal(rows[5]!.callId, 3);
-    assert.doesNotMatch(readFileSync(first.path, 'utf8'), /private-provider-error/);
+    assert.match(readFileSync(first.path, 'utf8'), /private-provider-error/);
     assert.equal(entries(second.path).length, 1);
+});
+
+test('真实 Agent 离线循环记录提示词、思考、工具参数与结果，并区分拦截和执行失败', async context => {
+    const directory = mkdtempSync(join(tmpdir(), 'airp-transcript-'));
+    const secret = 'test-only-secret-credential';
+    const log = new AiCallLog(directory, () => ({ round: 1, phase: 'acting' }), [secret]);
+    const models = createModels();
+    models.setProvider(deepseekProvider());
+    const reply = response();
+    reply.content = [
+        { type: 'thinking', thinking: '这是接口返回的思考内容' },
+        { type: 'text', text: '先处理工具' },
+        ...['blocked', 'success', 'failure'].map(name => ({ type: 'toolCall' as const, id: 'call-' + name, name, arguments: { value: 7 } })),
+    ];
+    const replies = [reply, { ...response(), stopReason: 'stop' as const, content: [{ type: 'text' as const, text: '处理完毕。' }] }];
+    let invoked = 0;
+    const agent = trackAgentMetrics(new Agent({
+        initialState: {
+            model: models.getModel('deepseek', 'deepseek-flash')!, systemPrompt: '初始规则 ' + secret, thinkingLevel: 'high',
+            tools: ['blocked', 'success', 'failure'].map(name => ({
+                name, label: name, description: name,
+                parameters: { type: 'object', required: ['value'], properties: { value: { type: 'number' } } },
+                // 验证日志只观察工具执行，不改变成功、失败或拦截语义。
+                async execute(_id: string, params: unknown) {
+                    invoked += 1;
+                    if (name === 'failure') throw new Error('工具失败 ' + secret);
+                    return { content: [{ type: 'text' as const, text: '数值已写入' }], details: { params, apiKey: secret } };
+                },
+            })),
+        },
+        toolExecution: 'sequential',
+        // 使用本地预设流驱动真实 Pi 工具循环，无网络请求。
+        streamFn: () => {
+            const stream = createAssistantMessageEventStream();
+            const message = replies.shift();
+            assert.ok(message);
+            assert.ok(message.stopReason === 'stop' || message.stopReason === 'toolUse');
+            stream.push({ type: 'done', reason: message.stopReason, message });
+            return stream;
+        },
+        // 模拟阶段边界拦截，不执行 blocked 工具。
+        beforeToolCall: async ({ toolCall }) => toolCall.name === 'blocked' ? { block: true, reason: '阶段已结束' } : undefined,
+    }));
+    const detach = setAgentLog(agent, log);
+    context.after(() => { detach(); log.close(new AiMetrics().snapshot()); rmSync(directory, { recursive: true, force: true }); });
+    log.recordPlayerInput('砍打手');
+    await agent.prompt('当前阶段说明；玩家消息：砍打手');
+    log.recordPlayerInput('/state');
+    const rows = entries(log.path);
+    assert.equal(invoked, 2);
+    assert.deepEqual(rows.filter(row => row.type === 'player_input').map(row => row.text), ['砍打手', '/state']);
+    const tasks = rows.filter(row => row.type === 'task_start');
+    assert.equal(tasks.length, 1);
+    assert.equal(tasks[0]!.inputEventId, rows.find(row => row.type === 'player_input')!.eventId);
+    const calls = rows.filter(row => row.type === 'model_call_start');
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every(row => row.taskId === tasks[0]!.taskId && row.thinkingLevel === 'high'));
+    const messages = rows.filter(row => row.type === 'message').map(row => row.message);
+    assert.ok(messages.some(message => message.role === 'system'));
+    assert.ok(messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes('当前阶段说明')));
+    assert.ok(messages.some(message => message.role === 'assistant' && message.content.some((block: { type: string }) => block.type === 'thinking')));
+    const results = rows.filter(row => row.type === 'tool_result');
+    assert.equal(results.length, 3);
+    assert.deepEqual(results.map(row => [row.toolName, row.executed, row.isError]), [['blocked', false, true], ['success', true, false], ['failure', true, true]]);
+    assert.ok(rows.filter(row => row.type === 'tool_call').every(row => row.callId === 1 && row.args.value === 7));
+    assert.ok(results.every(row => row.callId === 1 && row.taskId === tasks[0]!.taskId));
+    assert.equal(rows.filter(row => row.type === 'model_response').length, 2);
+    assert.equal(rows.filter(row => row.type === 'message' && row.message.role === 'system').length, 1);
+    assert.deepEqual(rows.map(row => row.eventId), rows.map((_, index) => index + 1));
+    const raw = readFileSync(log.path, 'utf8');
+    assert.doesNotMatch(raw, new RegExp(secret));
+    assert.match(raw, /REDACTED/);
+    assert.match(raw, /工具失败/);
+});
+
+test('增量消息引用可重建每次实际输入，历史替换会记录截断；凭据不会泄漏到文件', context => {
+    const directory = mkdtempSync(join(tmpdir(), 'airp-transcript-delta-'));
+    const log = new AiCallLog(directory);
+    context.after(() => { log.close(new AiMetrics().snapshot()); rmSync(directory, { recursive: true, force: true }); });
+    const system = { role: 'system' as const, content: '固定规则', timestamp: 0 };
+    const first = { role: 'user' as const, content: '第一次行动', timestamp: 1 };
+    const second = { role: 'user' as const, content: '第二次行动', timestamp: 2 };
+    log.startCall(undefined, [system, first]);
+    log.startCall(undefined, [system, first, second]);
+    log.startCall(undefined, [system, second]);
+    const rows = entries(log.path);
+    assert.equal(rows.filter(row => row.type === 'message').length, 3);
+    assert.equal(rows.filter(row => row.type === 'transcript_truncate').length, 1);
+    const stored = new Map(rows.filter(row => row.type === 'message').map(row => [row.messageId, row.message]));
+    const transcript: number[] = [];
+    const requests: unknown[][] = [];
+    for (const row of rows) {
+        if (row.type === 'transcript_truncate') transcript.length = row.fromIndex;
+        if (row.type === 'transcript_append') transcript[row.index] = row.messageId;
+        if (row.type === 'model_call_start') requests.push(transcript.map(id => stored.get(id)));
+    }
+    assert.deepEqual(requests, [[system, first], [system, first, second], [system, second]]);
+    log.recordPlayerInput('Authorization: Bearer should-not-appear');
+    assert.doesNotMatch(readFileSync(log.path, 'utf8'), /should-not-appear/);
 });
 
 test('写入开始与结束日志的开销不计入 AI 耗时，日志目录无效时明确报错', context => {
