@@ -53,6 +53,8 @@ export function createWorldAgentExpanded(world: World, additionalInstructions = 
     // Pi 把 systemPrompt 标为 readonly，因此创建时填写，不能创建后再给该成员赋值。
     const initialState: AgentInitialState = {
         model: model,
+        // 与紧凑版一致，启用 high 级别思考模式。
+        thinkingLevel: 'high',
         systemPrompt: systemPrompt,
         tools: tools,
     };

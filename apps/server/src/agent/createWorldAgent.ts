@@ -42,6 +42,8 @@ export function createWorldAgent(world: World, additionalInstructions = ''): Age
         initialState: {
             // 左边 model 是配置成员名，右边 model 是上面找到的模型变量。
             model: model,
+            // 启用模型的 high 级别思考模式。
+            thinkingLevel: 'high',
             // 场景可补充角色控制权和规则，通用工具不绑定具体遭遇。
             systemPrompt: [battleAgentPrompt, additionalInstructions].filter(Boolean).join('\n\n'),
             // 注册完整查询与战斗工具；注册本身不会执行工具。
