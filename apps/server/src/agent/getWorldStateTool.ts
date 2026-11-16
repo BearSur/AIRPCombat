@@ -14,7 +14,7 @@ export function createGetWorldStateTool(world: World): AgentTool {
         // 这些成员名由 Pi 接口约定；字符串是我们给工具填写的数据。
         name: 'get_world_state',
         label: '读取世界状态',
-        description: '读取当前地图尺寸，以及所有单位的 ID、名称、属性和坐标。',
+        description: '读取当前地图尺寸，以及所有单位的 ID、名称、属性、坐标和技能（含效果与特殊规则）。',
 
         // parameters 的值也是对象。它按 JSON Schema 格式描述模型应传什么参数。
         // type 为 object，properties 为空且禁止额外字段，表示只接受空参数对象 {}。

@@ -8,7 +8,7 @@ const item = new Item(world.idGenerator.next('item'), '治疗药水', '恢复生
 // item.id === 'item_1'
 ```
 
-支持 `unit`、`skill`、`item`、`equipment`、`buff` 五种前缀，各自从 1 递增；实体构造函数的第一个参数均为 ID，`readonly` 在 TypeScript 中禁止创建后重新赋值。
+支持 `unit`、`skill`、`item`、`equipment`、`buff` 五种前缀，各自从 1 递增；`Unit` 和 `Skill` 通过配置对象的 `id` 字段传入 ID，其他实体通过构造函数的第一个参数传入。`readonly` 在 TypeScript 中禁止创建后重新赋值。
 
 修改属性、移动、转移物品或将已有 Buff 添加到单位时保留原 ID，只有创建新实体才申请新 ID；名称可以重复，工具通过 ID 引用实体，例如 `move_unit({ unitId: 'unit_1', x: 3, y: 4 })`。
 
@@ -46,3 +46,30 @@ resources: {
 构造函数要求 `current` 和 `max` 都是有限数值，且 `max >= 0`、`0 <= current <= max`；无效输入抛出包含资源键的错误，不自动修正。资源保留为普通对象，`JSON.stringify(world)` 和两版 `get_world_state` 工具会完整输出资源及其说明。
 
 当前资源可直接修改，调用方须在后续修改时继续遵守上述约束；暂未实现资源恢复、技能扣费、上限变化或通用规则系统，`description` 本身不会执行规则。
+
+# 技能
+
+`Skill` 接收 `SkillOptions` 配置对象，替代原来的位置参数；原有 ID、名称、类型、简介、代价和效果文字按原意填入对应字段，补充目标与距离。ID 仍由世界生成器分配，恢复已有技能时传入原 ID。
+
+```ts
+const skill = new Skill({
+  id: world.idGenerator.next('skill'),
+  name: '火焰术',
+  type: '法术',
+  description: '以火焰攻击并点燃目标。',
+  target: '一个敌方单位',
+  range: '18米',
+  cost: '消耗一个动作和10点MP',
+  effect: new Map([
+    ['伤害', '立即造成2d6点火焰伤害。'],
+    ['燃烧', '持续3轮，每轮开始受到1d6点火焰伤害。'],
+  ]),
+  specialRules: new Map([
+    ['豁免', '目标进行敏捷豁免，成功则直接伤害减半，且不附加燃烧。'],
+  ]),
+});
+```
+
+`type` 是自由字符串；`target` 描述可选择的目标，`range` 描述施放距离，`cost` 包含动作、附赠动作、反应及资源消耗，无消耗写“无”。`effect` 按类别描述结果，各项在自己的文字中说明持续时间；`specialRules` 记录触发条件、豁免、作用范围、专注、升环等额外规则，省略时每个技能初始化独立的空 Map。不设置独立的 `activation` 或 `duration` 字段，也不实现技能执行器或 D&D 规则引擎。
+
+运行时两个集合保持 `Map<string, string>`；`Skill.toJSON()` 通过 `Object.fromEntries` 转成普通对象，因此嵌套的 `JSON.stringify(world)` 和两版 `get_world_state` 工具也能完整输出效果与规则。JSON 解析后得到普通对象，恢复技能时需使用 `new Map(Object.entries(...))` 转回 Map。

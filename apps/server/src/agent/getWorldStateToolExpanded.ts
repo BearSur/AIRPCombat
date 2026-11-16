@@ -22,7 +22,7 @@ class WorldStateTool implements AgentTool {
         this.world = world;
         this.name = 'get_world_state';
         this.label = '读取世界状态';
-        this.description = '读取当前地图尺寸，以及所有单位的 ID、名称、属性和坐标。';
+        this.description = '读取当前地图尺寸，以及所有单位的 ID、名称、属性、坐标和技能（含效果与特殊规则）。';
 
         // {} 创建空对象；这是 JSON Schema 的“属性定义表”，当前没有任何参数属性。
         const parameterProperties: object = {};
