@@ -4,11 +4,15 @@
 
 ```ts
 const world = new World(new BattleMap(10, 8));
-const item = new Item(world.idGenerator.next('item'), '治疗药水', '恢复生命值');
+const item = new Item({
+  id: world.idGenerator.next('item'),
+  name: '治疗药水',
+  description: '恢复生命值',
+});
 // item.id === 'item_1'
 ```
 
-支持 `unit`、`skill`、`item`、`equipment`、`buff` 五种前缀，各自从 1 递增；`Unit` 和 `Skill` 通过配置对象的 `id` 字段传入 ID，其他实体通过构造函数的第一个参数传入。`readonly` 在 TypeScript 中禁止创建后重新赋值。
+支持 `unit`、`skill`、`item`、`equipment`、`buff` 五种前缀，各自从 1 递增；`Unit`、`Skill`、`Item` 和 `Equipment` 通过配置对象的 `id` 字段传入 ID，Buff 通过构造函数的第一个参数传入。`readonly` 在 TypeScript 中禁止创建后重新赋值。
 
 修改属性、移动、转移物品或将已有 Buff 添加到单位时保留原 ID，只有创建新实体才申请新 ID；名称可以重复，工具通过 ID 引用实体，例如 `move_unit({ unitId: 'unit_1', x: 3, y: 4 })`。
 
@@ -73,3 +77,48 @@ const skill = new Skill({
 `type` 是自由字符串；`target` 描述可选择的目标，`range` 描述施放距离，`cost` 包含动作、附赠动作、反应及资源消耗，无消耗写“无”。`effect` 按类别描述结果，各项在自己的文字中说明持续时间；`specialRules` 记录触发条件、豁免、作用范围、专注、升环等额外规则，省略时每个技能初始化独立的空 Map。不设置独立的 `activation` 或 `duration` 字段，也不实现技能执行器或 D&D 规则引擎。
 
 运行时两个集合保持 `Map<string, string>`；`Skill.toJSON()` 通过 `Object.fromEntries` 转成普通对象，因此嵌套的 `JSON.stringify(world)` 和两版 `get_world_state` 工具也能完整输出效果与规则。JSON 解析后得到普通对象，恢复技能时需使用 `new Map(Object.entries(...))` 转回 Map。
+
+
+# 普通物品与装备
+
+`Item` 和 `Equipment` 是独立的类，均使用配置对象构造。`UnitOptions.items` 与 `UnitOptions.equipments` 可以省略，省略时每个单位分别创建独立空数组。`items` 保存所有普通物品；`equipments` 保存所有拥有的装备，包括已穿戴和未穿戴的装备，装备不同时存入 `items`。穿戴和脱下仅修改 `isEquipped`，保留集合、对象和 ID，不额外维护穿戴列表。
+
+```ts
+const potion = new Item({
+  id: world.idGenerator.next('item'),
+  name: '治疗药水',
+  description: '饮用后恢复生命值。',
+  count: 2,
+  effect: new Map([
+    ['治疗', '恢复饮用者20点HP。'],
+  ]),
+  specialRules: new Map([
+    ['使用方式', '自己饮用或喂给相邻单位。'],
+    ['使用代价', '消耗一个动作。'],
+    ['物品消耗', '使用后数量减少1。'],
+  ]),
+});
+const sword = new Equipment({
+  id: world.idGenerator.next('equipment'),
+  name: '烈焰剑',
+  type: '剑',
+  slot: '主手',
+  description: '剑刃蕴含火焰力量。',
+  isEquipped: true,
+  effect: new Map([
+    ['火焰伤害', '穿戴时，使用此剑命中目标额外造成1d6点火焰伤害。'],
+  ]),
+  specialRules: new Map([
+    ['穿戴要求', '需要军用武器熟练。'],
+  ]),
+});
+// 创建 Unit 时分别传入 items: [potion] 和 equipments: [sword]。
+```
+
+`Item.count` 默认 1。`Equipment.isEquipped` 默认 false；每件装备单独创建并申请 ID，不包含 `count`。`slot` 替代原 `location`，只表示穿戴部位；迁移旧数据时将穿戴部位填入 `slot`，存放位置文字放入 `specialRules`，避免把“背包”误当成穿戴部位。原有名称、简介和效果文字保持原意。
+
+两类的 `effect` 都按类别记录具体效果，持续时间、持续效果、触发条件或主动使用方式写在对应效果文字中。`specialRules` 记录使用方式、目标、距离、动作和资源消耗、物品消耗或穿戴要求；不另设 `usage`、`target`、`range`、`cost`、`consumable` 或 `equippedEffect` 字段。两个 Map 均可省略，省略时分别创建独立空 Map。
+
+运行时保留 `Map<string, string>`；两类的 `toJSON()` 使用 `Object.fromEntries` 转成普通对象，因此 `JSON.stringify(world)` 和两版 `get_world_state` 工具能完整输出嵌套物品、装备、效果、特殊规则及穿戴状态。JSON 解析后若需重建实例，应将效果和规则用 `new Map(Object.entries(...))` 转回 Map，并传入原 ID。
+
+这里只描述数据结构，不执行物品使用、数量扣除、穿脱、槽位冲突检测或效果结算。

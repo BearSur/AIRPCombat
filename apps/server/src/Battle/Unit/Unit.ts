@@ -12,8 +12,10 @@ export interface UnitOptions {
   resources: Record<string, Resource>;
   gridPosition: GridPosition;
   skills?: Skill[];
+  // 所有普通物品，可省略；装备只保存在 equipments 中。
   items?: Item[];
   buffInstance?: BuffInstance[];
+  // 所有拥有的装备，包括已穿戴和未穿戴的装备，可省略。
   equipments?: Equipment[];
 }
 
@@ -31,11 +33,11 @@ export class Unit {
   //当前在哪一格
   gridPosition: GridPosition;
   skills:Skill[];
-  //物品，
+  // 所有普通物品，不存放装备。
   items: Item[];
   //角色身上的buff
   buffInstance: BuffInstance[];//具体的buff实例
-  //装备
+  // 所有拥有的装备；穿脱只改变 isEquipped，不转移集合或改变 ID。
   equipments: Equipment[];
 
   // 接收一个配置对象，按字段名取值。
