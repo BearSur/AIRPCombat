@@ -1,4 +1,5 @@
 import type { AgentToolResult } from '@earendil-works/pi-agent-core';
+import type { TextContent } from '@earendil-works/pi-ai';
 import type { Unit } from '../../Battle/Unit/Unit.js';
 import type { World } from '../../Battle/World/World.js';
 
@@ -8,7 +9,9 @@ export function readObject(value: unknown, allowedKeys: readonly string[]): Reco
         throw new Error('参数必须是对象');
     }
     for (const key of Object.keys(value)) {
-        if (!allowedKeys.includes(key)) throw new Error('不支持的字段：' + key);
+        if (!allowedKeys.includes(key)) {
+            throw new Error('不支持的字段：' + key);
+        }
     }
     return value as Record<string, unknown>;
 }
@@ -23,21 +26,40 @@ export function readString(value: unknown, label: string): string {
 
 // 读取非空字符串数组。
 export function readStrings(value: unknown, label: string): string[] {
-    if (!Array.isArray(value) || value.length === 0) throw new Error(label + ' 必须是非空数组');
-    return value.map(entry => readString(entry, label));
+    if (!Array.isArray(value) || value.length === 0) {
+        throw new Error(label + ' 必须是非空数组');
+    }
+    const strings: string[] = [];
+    for (const entry of value) {
+        const text = readString(entry, label);
+        strings.push(text);
+    }
+    return strings;
 }
 
 // 按稳定 ID 查找唯一单位，重名不影响查找。
 export function findUnit(world: World, id: string): Unit {
     const units = world.units.filter(unit => unit.id === id);
-    if (units.length !== 1) throw new Error('单位 ID 不存在或不唯一：' + id);
+    if (units.length !== 1) {
+        throw new Error('单位 ID 不存在或不唯一：' + id);
+    }
     return units[0]!;
 }
 
 // 返回独立的 JSON 快照，Map 由实体的 toJSON 转换，后续修改不会改变旧结果。
 export function jsonResult(value: unknown): AgentToolResult {
     const text = JSON.stringify(value);
-    return { content: [{ type: 'text', text }], details: JSON.parse(text) };
+    const textBlock: TextContent = {
+        type: 'text',
+        text: text,
+    };
+    const content: TextContent[] = [textBlock];
+    const details = JSON.parse(text);
+    const result: AgentToolResult = {
+        content: content,
+        details: details,
+    };
+    return result;
 }
 
 // 常用的非空字符串参数格式。
