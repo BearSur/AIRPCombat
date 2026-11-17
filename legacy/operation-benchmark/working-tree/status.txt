@@ -1,0 +1,12 @@
+ M AGENTS.md
+M  README.md
+AM Record.md
+M  apps/server/src/Agent/prompts/battleAgentPrompt.ts
+ M apps/server/src/Agent/tools/RollDiceTool.ts
+ M apps/server/src/Agent/tools/createBattleTools.ts
+ M apps/server/src/Battle/Unit/skill.ts
+AM "apps/server/src/Rule/\350\247\204\345\210\231.md"
+M  apps/server/src/cli/BattleSession.ts
+AM "apps/\346\265\213\350\257\225\347\233\256\346\240\207.md"
+AM "\347\226\221\351\227\256.md"
+?? "docs/benchmark/OperationBenchmark\345\256\236\351\252\214\346\212\245\345\221\212.md"

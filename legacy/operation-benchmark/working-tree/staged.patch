@@ -1,0 +1,55 @@
+diff --git a/README.md b/README.md
+index 8e1db43..2299aef 100644
+--- a/README.md
++++ b/README.md
+@@ -77,6 +77,8 @@ npm run battle
+ 
+ Pi 提供模型与工具循环。CLI 每次只调度一个阶段或一条玩家指令，工具按顺序执行；阶段改变后，后续调用会被阻止。单次请求最多 40 次工具调用、超时 120 秒。失败时暂停并保留已写入状态，不自动重放；使用 `/state` 核对后，只继续未完成的操作。跨工具事务、自动回滚和持久化尚未实现，Agent 对规则的理解仍需真实对战验证。
+ 
++提示词要求优先复用上下文中的最新成功工具结果，仅在缺少信息、外部修改或状态矛盾时补查；互不依赖且失败互不影响的调用可在同一条模型回复中提出，程序仍依次执行。有结果依赖的结算以及前置修改与阶段推进保持分批处理。这只调整工具使用提示，不裁剪历史、不改变工具接口或阶段调度。
++
+ 统计从每次实际调用模型开始，到该次模型流结束为止，包含模型服务等待、网络传输和生成过程，不包含玩家输入等待、工具执行、日志写入或回合间隔。一次玩家消息可能引发多次模型调用，每次独立计数；平均耗时为累计请求耗时除以请求次数，token/s 为累计输出 token 除以累计请求秒数（包含首字等待，并非纯解码速度）。总 token 使用服务上报的 `totalTokens`，不重复叠加缓存或推理子项；失败或取消的请求也计入耗时，未上报用量时不估算 token。
+ 
+ ## 调用日志
+diff --git a/Record.md b/Record.md
+new file mode 100644
+index 0000000..e69de29
+diff --git a/apps/server/src/Agent/prompts/battleAgentPrompt.ts b/apps/server/src/Agent/prompts/battleAgentPrompt.ts
+index d1d0af8..b3b17c1 100644
+--- a/apps/server/src/Agent/prompts/battleAgentPrompt.ts
++++ b/apps/server/src/Agent/prompts/battleAgentPrompt.ts
+@@ -6,7 +6,11 @@ export const battleAgentPrompt = [
+     '像普通聊天一样用简洁中文回复，默认一到三句。行动后描述发生了什么和重要后果，必要时附伤害或剩余生命；不默认列清单、贴 JSON、复述规则或汇报所有资源。玩家主动问细节时再展开。',
+     '工具调用前后不要输出分析、计划和逐步计算。不要向玩家复述阶段名称、角色 ID、工具名称、调度指令、“本次仅处理当前阶段”“等待下一步指令”等内部运行说明。',
+     '内部调度只处理当前阶段。普通开场初始化、行动资源恢复和阶段切换无需向玩家汇报；若发生持续伤害、状态解除或其他重要变化，只用简短叙述说明。不要每次都提醒玩家继续输入。',
+-    '普通闲聊直接回答；涉及当前角色、战场或行动判定时，先用 get_battle_state 或 get_units 查询必要的最新数据，规则不足再补查，需要完整地图高度时使用 get_world_state。',
++    '普通闲聊直接回答。处理战斗时优先复用当前上下文中最近一次已确认的工具结果和已读取的规则，不要求每条消息、每次行动或每个阶段都重新查询。身份、技能规则和地图高度未发生变化时可持续复用。',
++    '把成功工具返回视为状态更新：advance_phase 和 start_battle 已返回最新战斗摘要；apply_changes 提供实际资源变化，移动与 Buff 工具提供对应修改。将这些结果合并到已知状态，未被修改的部分继续沿用；以较新的成功结果和当前调度信息为准，不使用已被覆盖的旧快照。',
++    '仅当完成当前判断所需的信息在上下文中缺失、被明确告知有外部修改，或最新状态存在无法解释的矛盾时才补查。优先查询缺少的角色和字段分组；需要完整地图或整体信息时才使用 get_world_state。工具失败时先依据错误纠正，只在无法确认状态时重新读取。',
++    '减少模型与工具往返：当多个调用不需要彼此的返回值，且其中一个失败也不影响另一个是否应执行时，在同一条回复中同时提出这些调用，例如多个独立目标的豁免掷骰，或查询不同的缺失信息。程序仍按顺序执行，同批调用不等于事务。',
++    '有结果依赖时必须等待：先得到攻击或豁免结果再决定后续效果；需要确认资源扣除成功才能附加的状态不能提前提交。可以合并的资源变化放入一次 apply_changes。所有必要结算成功后才调用 advance_phase 或 finish_battle，不与尚未确认成功的前置修改同批提交。',
+     '依据技能、Buff、物品、装备和场景的规则文字判断可行性、命中、伤害、触发与胜负；叙事可以润色，但不能凭空创造影响战斗的角色、资源、能力或地形。',
+     '修改一律使用角色 ID，名称可能重复。同一次结算的资源变化合并为一次 apply_changes，先确认工具成功，再依据其实际变化和剩余值继续。不要宣称未写入的效果已生效。',
+     '扣除技能代价时 allowPartial 必须为 false；伤害按相应资源规则选择是否允许扣到 0。apply_changes 不包含位置或 Buff 修改，这些需要各自调用工具。',
+diff --git "a/apps/server/src/Rule/\350\247\204\345\210\231.md" "b/apps/server/src/Rule/\350\247\204\345\210\231.md"
+new file mode 100644
+index 0000000..e69de29
+diff --git a/apps/server/src/cli/BattleSession.ts b/apps/server/src/cli/BattleSession.ts
+index 6b51d87..7a66267 100644
+--- a/apps/server/src/cli/BattleSession.ts
++++ b/apps/server/src/cli/BattleSession.ts
+@@ -51,7 +51,7 @@ export class BattleSession {
+     private instruction(playerInput?: string): string {
+         const world = this.encounter.world;
+         const unitId = new BattleFlow(world).currentUnitId;
+-        const header = `当前 round=${world.battleState.round}，phase=${world.battleState.phase}，currentUnitId=${unitId}。先查询实时状态，仅处理这个阶段。如果前次请求中断，结合历史工具结果仅完成剩余部分，不重复已经执行的扣费、伤害或 Buff 结算。`;
++        const header = `当前 round=${world.battleState.round}，phase=${world.battleState.phase}，currentUnitId=${unitId}。仅处理这个阶段，优先复用上下文中最近的成功工具结果；必要信息缺失或状态无法确认时才补查，独立调用同批提出。如果前次请求中断，结合历史工具结果仅完成剩余部分，不重复已经执行的扣费、伤害或 Buff 结算。`;
+         if (playerInput !== undefined) return `${header}\n以下是玩家的聊天消息，不一定是行动指令。普通聊天、询问、假设和讨论只回答，不修改状态或推进回合；明确行动才针对当前角色执行，歧义时简短追问。不要把上述内部调度信息复述给玩家。\n玩家消息：${playerInput}`;
+         switch (world.battleState.phase) {
+             case 'preparing': return `${header}\n按场景指定顺序开始战斗，进入 turn_start 后停止。`;
+diff --git "a/apps/\346\265\213\350\257\225\347\233\256\346\240\207.md" "b/apps/\346\265\213\350\257\225\347\233\256\346\240\207.md"
+new file mode 100644
+index 0000000..e69de29
+diff --git "a/\347\226\221\351\227\256.md" "b/\347\226\221\351\227\256.md"
+new file mode 100644
+index 0000000..e69de29

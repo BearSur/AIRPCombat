@@ -1,0 +1,232 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 017d9a2..3765499 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -3,6 +3,25 @@
+ 
+ 与传统游戏相比，不需要写极其复杂的运行时，且战斗灵活性及高；与纯AI口胡相比，我们有更多底层依据，更有战术性，且速度一般会快一点。
+ 
++# 代码规范
++每个字段和函数都应该添加一行简短，表示其语义的注释;
++
++# AI回复规范
++默认应该以高效，一针见血的方式回复。
++
++# 遇到的问题
++目前来说，基本循环已经跑通，但：目前的AI每调用一次工具，都会进行一次模型往返，这样就会积累大量token消耗，提高成本。
++改进方法：
++1. 首先鼓励AI在没有玩家操作的部分时，在尽量少的往返内完成计算，一次输出多个工具；例如可以让ai先确定下次往返需要执行的操作，然后预估接下来需要多少个骰子，然后一次性骰完；接着在下一次往返中，根据骰子在脑内推演成果，并在这次往返的尾部按顺序输出工具调用。这样，就可以大幅降低token计费。
++2. 为了确保长输出相对稳定和可回滚，还可以引入类似数据库事务（不确定是不是这个）的机制，我这里叫操作，operation。 细粒度参考CRPG游戏，一次移动，技能释放，物品使用等都各会视为一次操作，至于从结束回合到下一个回合开始，是视为一次操作还是两次操作，我还不确定。 引入这个机制后，AI再想进行写入性的操作，就得放在operation里进行，类似：
++~~~
++<operation fireball>
++applychanges
++addbuff
++</operation>
++~~~
++需注意我并没有要求模型一次往返只输出一个operation，而是允许输出多个的；Agent执行工具调用的时机，是在往返结束后，如果中间一个operation出现了错误（这里只关注语法错误而不是AI是否准确运用了各种效果），则会回滚到这个operation之前.
++例如我有下面operation:o1,o2,o3,o4;o2出了问题，则后面o3,o4的影响也会被撤销，回滚到o1。
+ 
+ 
+ # 实现计划
+@@ -12,11 +31,13 @@
+ 接着测试发布。
+ 
+ 
+-技术架构
++# 技术架构
+ 前端： React、TypeScript、Vite、HTML/CSS/SVG
+ 界面与状态： Tailwind CSS、Zustand、shadcn/ui（按需）
+ 后端： Node.js、Fastify
+ Agent Core： Pi Agent Core + Pi AI
+ 数据协议与校验： TypeScript、Zod
+ 持久化： SQLite
+-平台集成： SillyTavern Extension
+\ No newline at end of file
++平台集成： SillyTavern Extension
++
++
+diff --git a/Record.md b/Record.md
+index e69de29..effdbe4 100644
+--- a/Record.md
++++ b/Record.md
+@@ -0,0 +1,63 @@
++当前基线： 最新 high 对局共 21 个角色回合、193 个 step，平均 9.19 step、11.93 秒 AI 时间/角色回合。能完成战斗，但调度比较碎。
++遇到的问题	改进方案	当前状态
++每个角色回合拆成开始、行动、结束三个 run	合并阶段；逐步尝试连续处理 NPC，停在需要玩家决策的位置，并限制单批范围	待实现，优先
++攻击骰、伤害骰分别等待模型决策	同批预投一次行动需要的骰子，未用到的丢弃	待实现，优先
++一次行动分散修改位置、资源、Buff	引入 operation，模型先推演，再提交整次操作；先校验后写入，失败停止后续依赖操作	待设计、实现
++工具成功后还要请求模型收尾	叙述随 operation 提交，成功后由程序展示；日志由程序直接写	待实现
++已提交后才发现需要更正	提供撤销工具；可先只允许撤销最近一次操作，保留原骰点和撤销日志，防止重复扣费	后续考虑
++历史消息与快照持续增长	候选方案：稳定提示词前缀＋当前状态快照＋本次行动过程；段内追加，段间更新	暂缓，缓存收益需实测
++玩家等待整段生成结束才看到动作	完整 operation 一输出就执行；失败立即中止生成	暂缓，思考耗时占主导时收益有限
++
++
++已经完成的改进：
++- 提示词鼓励复用最新工具结果、按需查询，以及同批提出独立调用。
++- 开启了 high 思考模式。
++- 日志保存玩家输入、提示词、模型回复与接口返回的思考、工具参数、结果、错误和拦截信息。
++- apply_changes 已支持多个角色、多个资源一起提交，无需再为此改工具。
++  几个保留的约定：
++- 同批提出工具调用，不等于真正并发，也不等于事务。
++- 纠错重试沿用原骰点；相同操作不能重复执行。
++- 算法与规则推演继续交给模型，不为此扩展复杂的程序规则引擎。
++- 随机数长表先不做，优先采用“单次行动预投骰子”。
++  近期目标先收敛为：把普通 NPC 完整角色回合压到约 2～3 step，再验证体验。 这是待验证目标，不要求把所有优化一次做完。
++
++  
++我建议按这个顺序，先做出一个能验证收益的小闭环。
++
++1. 做最小版 operation 提交工具
++
++先支持现有的位置、资源和 Buff 修改，不做通用事务框架。
++
++一次 operation：检查全部修改 → 一起提交 → 返回结果。带操作 ID 防止重复执行，并记录修改前后的数据。失败时不提交，后续依赖操作停止执行。
++
++先覆盖“移动”和“火焰术”即可，完整撤销工具可以稍后补。
++
++2. 合并单个 NPC 的完整回合
++
++让“回合开始 → 行动 → 回合结束”在同一次 run 内完成。
++
++先限定一个 NPC，结束后交回外层调度；暂时不连续跑多个 NPC。仍由模型判断规则，程序负责明确的执行边界。
++
++3. 调整模型的行动组织方式
++
++让模型先确定行动计划，同批预投攻击骰、伤害骰，收到结果后计算并连续提交操作。
++
++目标流程：
++Step 1：预投本次行动需要的骰子
++Step 2：提交回合开始、移动、攻击、回合结束操作
++遇到失败再增加修正 step。
++
++4. 去掉成功后的额外收尾请求
++
++叙述随 operation 提交，程序确认成功后直接展示；日志也直接写入。无需再请求模型说一次“执行成功”。
++
++这样前面的两步才有机会真正以 2～3 step 结束。
++
++5. 做一次完整验证，再决定下一批功能
++
++检查正常行动、未命中、资源不足、重复提交、执行失败是否符合预期，再实际游玩，比较每角色回合的 step、耗时和用量。
++
++这一轮先不做随机数长表、流式执行、历史压缩和连续多 NPC 调度。先验证“一个 NPC 完整回合能否稳定压到 2～3 step”，再继续扩展。
++
++
++0:02
+\ No newline at end of file
+diff --git a/apps/server/src/Agent/tools/RollDiceTool.ts b/apps/server/src/Agent/tools/RollDiceTool.ts
+index 7f7464c..ab6a8e4 100644
+--- a/apps/server/src/Agent/tools/RollDiceTool.ts
++++ b/apps/server/src/Agent/tools/RollDiceTool.ts
+@@ -1,4 +1,5 @@
+ import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
++import { readObject, jsonResult } from './toolHelpers.js';
+ 
+ // 留给你完成的独立工具；完成前不注册到 Agent。
+ export class RollDiceTool implements AgentTool {
+@@ -18,8 +19,34 @@ export class RollDiceTool implements AgentTool {
+         },
+     };
+ 
+-    // TODO：检查参数 → 生成各颗骰点 → 求总和 → 返回结果，具体约定见 README.md。
+     async execute(_toolCallId: string, _params: unknown): Promise<AgentToolResult> {
+-        throw new Error('roll_dice 留给你实现，完成后再注册');
++
++
++        const params = readObject(_params,['count', 'sides', 'modifier'] );
++        const modifier = params.modifier??0;
++        //防御性检测
++        if(!('count'in params)||typeof (params.count)!='number'||
++            !Number.isInteger(params.count)){
++            throw new Error('count必须是整数');
++        }
++        if(!('sides'in params)||typeof (params.sides)!='number'||
++            !Number.isInteger(params.sides)){
++            throw new Error('sides必须是整数');
++        }
++        if(typeof modifier !='number'||!Number.isInteger(modifier)){
++            throw new Error('Modifier必须是整数！');
++        }
++        //防御性检测结束
++
++
++        const rolls:number[]=[];
++        let total = modifier;
++        for(let i=0;i<params.count;i++){
++            const roll = Math.floor(Math.random()*(params.sides))+1;
++            rolls.push(roll);
++            total +=roll;
++        }
++        return jsonResult({rolls,modifier,total});
++
+     }
+ }
+diff --git a/apps/server/src/Agent/tools/createBattleTools.ts b/apps/server/src/Agent/tools/createBattleTools.ts
+index 47689fd..c099323 100644
+--- a/apps/server/src/Agent/tools/createBattleTools.ts
++++ b/apps/server/src/Agent/tools/createBattleTools.ts
+@@ -5,7 +5,7 @@ import { createBattleFlowTools } from './battleFlowTools.js';
+ import { createBuffTools } from './buffTools.js';
+ import { MoveUnitTool } from './MoveUnitTool.js';
+ import { createQueryTools } from './queryTools.js';
+-
++import {RollDiceTool} from "./RollDiceTool.js";
+ // 两种 Agent 写法共用相同的战斗工具，避免注册内容漂移。
+ export function createBattleTools(world: World): AgentTool[] {
+     return [
+@@ -14,6 +14,7 @@ export function createBattleTools(world: World): AgentTool[] {
+         new MoveUnitTool(world),
+         ...createBuffTools(world),
+         ...createBattleFlowTools(world),
++        new RollDiceTool(),
+         // 你的 roll_dice 完成后在这里注册，参见 README.md。
+     ];
+ }
+diff --git a/apps/server/src/Battle/Unit/skill.ts b/apps/server/src/Battle/Unit/skill.ts
+index 4aa8e2e..9842910 100644
+--- a/apps/server/src/Battle/Unit/skill.ts
++++ b/apps/server/src/Battle/Unit/skill.ts
+@@ -2,10 +2,14 @@
+ export interface SkillOptions {
+     id: string;
+     name: string;
++    //技能类型，是主动/被动
+     type: string;
+     description: string;
++    //适用的目标范围，如地面，敌人，队友
+     target: string;
++    //技能可施展范围
+     range: string;
++    //
+     cost: string;
+     effect: Map<string, string>;
+     specialRules?: Map<string, string>;
+diff --git "a/apps/server/src/Rule/\350\247\204\345\210\231.md" "b/apps/server/src/Rule/\350\247\204\345\210\231.md"
+index e69de29..0691e1e 100644
+--- "a/apps/server/src/Rule/\350\247\204\345\210\231.md"
++++ "b/apps/server/src/Rule/\350\247\204\345\210\231.md"
+@@ -0,0 +1 @@
++主要是给AI看的规则和约束
+\ No newline at end of file
+diff --git "a/apps/\346\265\213\350\257\225\347\233\256\346\240\207.md" "b/apps/\346\265\213\350\257\225\347\233\256\346\240\207.md"
+index e69de29..6cbef16 100644
+--- "a/apps/\346\265\213\350\257\225\347\233\256\346\240\207.md"
++++ "b/apps/\346\265\213\350\257\225\347\233\256\346\240\207.md"
+@@ -0,0 +1,7 @@
++测试：
++1.能在多高压的情况下保持准确性；
++2.模型在方法二和方法三中，哪个表现的更好一些。
++
++所以需要：方法二的三种方法多情景
++
++要素：方法*往返operation*场景*重复次数?不对，得把往返去掉，主要测试方法，就非玩家操作的时候一轮一次往返吧（即非玩家操作的地方都混合在一起），玩家操作的话则是一个操作一次往返
+\ No newline at end of file
+diff --git "a/\347\226\221\351\227\256.md" "b/\347\226\221\351\227\256.md"
+index e69de29..b795deb 100644
+--- "a/\347\226\221\351\227\256.md"
++++ "b/\347\226\221\351\227\256.md"
+@@ -0,0 +1,3 @@
++map和record的区别
++import 和import type的区别
++tool里传入的params的对象到底是什么？
+\ No newline at end of file
