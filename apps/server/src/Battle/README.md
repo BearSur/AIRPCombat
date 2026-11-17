@@ -1,5 +1,23 @@
 # 战斗实体 ID
 
+## 内存回滚快照
+
+`WorldSnapshot` 用于 operation 执行前捕获世界，执行失败时同步原地恢复：
+
+```ts
+import { WorldSnapshot } from './World/WorldSnapshot.js';
+
+const snapshot = new WorldSnapshot(world);
+// 执行本次操作中的修改；失败时调用：
+snapshot.restore();
+```
+
+覆盖单位属性、资源、位置、技能、物品、装备、Buff、地图、战斗流程和五类 ID 计数。恢复时保留快照时的原对象、数组和 Map 引用，撤销新增成员并找回已移除成员；已有工具和 `BattleFlow` 可继续使用。同一快照可重复恢复，多个快照相互独立。
+
+快照绑定创建时的世界，仅用于进程内回滚，不提供 JSON 存档、持久化或 Agent 对话历史恢复。当前尚未接入工具执行与自动回滚；扩展实体数据结构时，需要同步维护快照逻辑。
+
+## ID 分配
+
 每个 `World` 持有独立的 `idGenerator`，同场战斗内所有实体都通过它申请 ID：
 
 ```ts
