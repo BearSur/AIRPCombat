@@ -2,7 +2,7 @@
 // 这些 import type 都只给编译器检查使用；AgentToolResult 是工具返回结果的类型。
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import type { TextContent } from '@earendil-works/pi-ai';
-import type { World } from '../Battle/World/World.js';
+import type { World } from '../../Battle/World/World.js';
 
 // implements 表示编译器要检查本类是否符合 AgentTool 接口，不是继承一个父类。
 // 类没有 export，因此其他文件不能直接导入它；外部通过下面的工厂函数创建工具。

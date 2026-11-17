@@ -1,6 +1,6 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import type { Resource } from '../Battle/Unit/Resource.js';
-import type { World } from '../Battle/World/World.js';
+import type { Resource } from '../../Battle/Unit/Resource.js';
+import type { World } from '../../Battle/World/World.js';
 import { findUnit, jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
 
 // 已通过检查、尚未写入的单项资源修改。

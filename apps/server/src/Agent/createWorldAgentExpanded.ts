@@ -12,10 +12,11 @@ import type {
 } from '@earendil-works/pi-ai';
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import type { World } from '../Battle/World/World.js';
-import { createGetWorldStateToolExpanded } from './getWorldStateToolExpanded.js';
-import { battleAgentPrompt, createBattleTools } from './createBattleTools.js';
-import { trackAgentMetrics } from './aiMetrics.js';
-import { trackAgentWithRaindrop } from './raindrop.js';
+import { createGetWorldStateToolExpanded } from './tools/getWorldStateToolExpanded.js';
+import { createBattleTools } from './tools/createBattleTools.js';
+import { battleAgentPrompt } from './prompts/battleAgentPrompt.js';
+import { trackAgentMetrics } from './telemetry/aiMetrics.js';
+import { trackAgentWithRaindrop } from './telemetry/raindrop.js';
 
 // 与紧凑版接收相同的世界、创建相同配置的 Agent，但使用展开版工具工厂。
 export function createWorldAgentExpanded(world: World, additionalInstructions = ''): Agent {

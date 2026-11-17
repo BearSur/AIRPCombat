@@ -4,7 +4,7 @@ import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
 import { BuffInstance } from '../Battle/Unit/BuffInstance.js';
 import { finalReplyText, formatAiStats, narrativeState } from './chatPresentation.js';
-import { AiMetrics } from '../agent/aiMetrics.js';
+import { AiMetrics } from '../Agent/telemetry/aiMetrics.js';
 
 // 本地响应样本，区分工具调用中的计划与真正面向玩家的回复。
 function message(text: string, stopReason: AssistantMessage['stopReason']): AssistantMessage {

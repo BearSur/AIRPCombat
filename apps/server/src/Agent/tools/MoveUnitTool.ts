@@ -1,7 +1,7 @@
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import type { TextContent } from '@earendil-works/pi-ai';
-import type { World } from '../Battle/World/World.js';
-import type { Unit } from '../Battle/Unit/Unit.js';
+import type { World } from '../../Battle/World/World.js';
+import type { Unit } from '../../Battle/Unit/Unit.js';
 import { readObject } from './toolHelpers.js';
 
 // 移动工具：模型提供单位 ID 和目标坐标，工具修改创建时绑定的世界。

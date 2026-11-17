@@ -1,6 +1,6 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import { BattleFlow } from '../Battle/BattleFlow.js';
-import type { World } from '../Battle/World/World.js';
+import { BattleFlow } from '../../Battle/BattleFlow.js';
+import type { World } from '../../Battle/World/World.js';
 import { battleSummary } from './queryTools.js';
 import { jsonResult, readObject, readString, readStrings, stringParameter } from './toolHelpers.js';
 

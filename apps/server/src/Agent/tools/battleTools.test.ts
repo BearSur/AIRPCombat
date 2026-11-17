@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BattleMap } from '../Battle/World/BattleMap.js';
-import { GridPosition } from '../Battle/World/GridPosition.js';
-import { World } from '../Battle/World/World.js';
-import { Unit } from '../Battle/Unit/Unit.js';
-import { Skill } from '../Battle/Unit/skill.js';
+import { BattleMap } from '../../Battle/World/BattleMap.js';
+import { GridPosition } from '../../Battle/World/GridPosition.js';
+import { World } from '../../Battle/World/World.js';
+import { Unit } from '../../Battle/Unit/Unit.js';
+import { Skill } from '../../Battle/Unit/skill.js';
 import { createBattleTools } from './createBattleTools.js';
 
 // 创建不访问模型的双人战斗，故意重名以验证 ID 定位。

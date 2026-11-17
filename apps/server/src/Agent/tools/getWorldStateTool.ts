@@ -2,7 +2,7 @@
 // AgentTool 是 Pi 的工具接口，规定工具对象应有哪些成员，不是需要 new 的类。
 // 只要对象成员符合接口要求就能作为工具返回，不要求先声明工具类。
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import type { World } from '../Battle/World/World.js';
+import type { World } from '../../Battle/World/World.js';
 
 // 紧凑版；展开版见 getWorldStateToolExpanded.ts。
 // export 允许其他文件导入；world: World 标注参数类型，): AgentTool 标注返回类型。

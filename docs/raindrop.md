@@ -32,4 +32,4 @@ raindrop workshop
 
 CLI 在正常退出、请求异常后的退出和 Ctrl+C 清理时等待追踪发送，发送期限为五秒；若 SDK 报告仍有未送达数据，会打印提示。强制终止进程仍可能丢失尚未发送的数据。
 
-自行调用 `createWorldAgent` 或 `createWorldAgentExpanded` 时，在请求结束后的 `finally` 中 `await shutdownAgentRaindrop(agent)`（导出自 `apps/server/src/agent/raindrop.ts`），再结束进程。关闭后不要继续复用该 Agent；新会话创建新 Agent。
+自行调用 `createWorldAgent` 或 `createWorldAgentExpanded` 时，在请求结束后的 `finally` 中 `await shutdownAgentRaindrop(agent)`（导出自 `apps/server/src/Agent/telemetry/raindrop.ts`），再结束进程。关闭后不要继续复用该 Agent；新会话创建新 Agent。

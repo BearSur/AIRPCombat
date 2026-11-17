@@ -5,8 +5,8 @@ import { Unit } from './Unit.js';
 import { GridPosition } from '../World/GridPosition.js';
 import { BattleMap } from '../World/BattleMap.js';
 import { World } from '../World/World.js';
-import { createGetWorldStateTool } from '../../agent/getWorldStateTool.js';
-import { createGetWorldStateToolExpanded } from '../../agent/getWorldStateToolExpanded.js';
+import { createGetWorldStateTool } from '../../Agent/tools/getWorldStateTool.js';
+import { createGetWorldStateToolExpanded } from '../../Agent/tools/getWorldStateToolExpanded.js';
 
 test('省略的 Map 各自独立，0 和 null 原样序列化，旧字段不再输出', () => {
     const buffs = [0, null].map((remainingRounds, index) => new BuffInstance({

@@ -3,11 +3,11 @@ import { stdin, stdout } from 'node:process';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
 import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
-import { createWorldAgent } from '../agent/createWorldAgent.js';
+import { createWorldAgent } from '../Agent/createWorldAgent.js';
 import { BattleSession } from './BattleSession.js';
-import { getAgentStats, setAgentLog } from '../agent/aiMetrics.js';
-import { AiCallLog } from '../agent/aiCallLog.js';
-import { shutdownAgentRaindrop } from '../agent/raindrop.js';
+import { getAgentStats, setAgentLog } from '../Agent/telemetry/aiMetrics.js';
+import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
+import { shutdownAgentRaindrop } from '../Agent/telemetry/raindrop.js';
 import { finalReplyText, formatAiStats, narrativeState } from './chatPresentation.js';
 
 // 将高度与角色位置渲染为终端地图，不引入其他地形字段。

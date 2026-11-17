@@ -5,8 +5,8 @@ import type { Resource } from './Resource.js';
 import { GridPosition } from '../World/GridPosition.js';
 import { BattleMap } from '../World/BattleMap.js';
 import { World } from '../World/World.js';
-import { createGetWorldStateTool } from '../../agent/getWorldStateTool.js';
-import { createGetWorldStateToolExpanded } from '../../agent/getWorldStateToolExpanded.js';
+import { createGetWorldStateTool } from '../../Agent/tools/getWorldStateTool.js';
+import { createGetWorldStateToolExpanded } from '../../Agent/tools/getWorldStateToolExpanded.js';
 
 // 使用最小单位配置检查资源构造，不启动模型服务。
 function createUnit(resources: Record<string, Resource>): Unit {

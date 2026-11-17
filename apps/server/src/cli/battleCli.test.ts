@@ -6,7 +6,7 @@ import type { BeforeToolCallContext } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
 import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
-import { createBattleTools } from '../agent/createBattleTools.js';
+import { createBattleTools } from '../Agent/tools/createBattleTools.js';
 import { BattleSession } from './BattleSession.js';
 import type { BattleAgent } from './BattleSession.js';
 

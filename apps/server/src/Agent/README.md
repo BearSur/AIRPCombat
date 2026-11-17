@@ -1,5 +1,7 @@
 # 战斗工具
 
+目录职责：根目录保留 Agent 创建入口；`tools/` 存放工具实现与注册；`prompts/` 存放提示词；`telemetry/` 存放调用统计、日志和追踪。测试与对应模块放在一起。
+
 两版 `createWorldAgent` 都通过 `createBattleTools` 注册同一套工具，原有 `get_world_state` 保留用于完整世界和地图格子查询。不需要 API Key 就能创建和直接调用工具；只有实际向模型提问才需要 Key。
 
 | 工具 | 用途 |
@@ -17,7 +19,7 @@
 
 Agent 判断施放条件、射程、命中、抗性、伤害、Buff 触发和胜负；工具检查参数、实体存在和基础数据约束。工具不会执行规则文字，也不会自动在切换阶段时结算效果。每次修改后以工具实际返回值为准。
 
-从仓库根目录执行 `npm run build`，再运行 `node --test apps/server/dist/agent/battleTools.test.js` 可验证这套工具，不会请求模型。
+从仓库根目录执行 `npm run build`，再运行 `node --test apps/server/dist/Agent/tools/battleTools.test.js` 可验证这套工具，不会请求模型。
 
 ## 查询
 

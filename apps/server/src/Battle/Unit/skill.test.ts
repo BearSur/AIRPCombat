@@ -6,8 +6,8 @@ import { Unit } from './Unit.js';
 import { GridPosition } from '../World/GridPosition.js';
 import { BattleMap } from '../World/BattleMap.js';
 import { World } from '../World/World.js';
-import { createGetWorldStateTool } from '../../agent/getWorldStateTool.js';
-import { createGetWorldStateToolExpanded } from '../../agent/getWorldStateToolExpanded.js';
+import { createGetWorldStateTool } from '../../Agent/tools/getWorldStateTool.js';
+import { createGetWorldStateToolExpanded } from '../../Agent/tools/getWorldStateToolExpanded.js';
 
 // 提供多个效果和额外规则，不依赖模型服务。
 function createOptions(id: string): SkillOptions {

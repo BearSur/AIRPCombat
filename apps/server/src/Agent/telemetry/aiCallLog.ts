@@ -55,7 +55,7 @@ export class AiCallLog {
     private readonly secrets: string[];
 
     // 默认写入仓库根 logs；创建失败直接报错，避免在没有日志时开始付费调用。
-    constructor(directory = fileURLToPath(new URL('../../../../logs', import.meta.url)), context: () => AiLogContext = () => ({}), secrets: readonly string[] = []) {
+    constructor(directory = fileURLToPath(new URL('../../../../../logs', import.meta.url)), context: () => AiLogContext = () => ({}), secrets: readonly string[] = []) {
         this.context = context;
         this.secrets = [...new Set([...secrets, ...Object.entries(process.env)
             .filter(([key]) => /(?:API_?KEY|TOKEN|SECRET|PASSWORD)$/i.test(key))

@@ -2,8 +2,8 @@ import {BattleMap} from "./World/BattleMap.js";
 import {GridPosition} from "./World/GridPosition.js";
 import {Unit} from "./Unit/Unit.js";
 import {World} from "./World/World.js";
-import { createWorldAgent } from '../agent/createWorldAgent.js';
-import { shutdownAgentRaindrop } from '../agent/raindrop.js';
+import { createWorldAgent } from '../Agent/createWorldAgent.js';
+import { shutdownAgentRaindrop } from '../Agent/telemetry/raindrop.js';
 
 const battleMap = new BattleMap(10,8);
 const world = new World(battleMap);

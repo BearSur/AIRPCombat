@@ -1,6 +1,6 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import { BuffInstance } from '../Battle/Unit/BuffInstance.js';
-import type { World } from '../Battle/World/World.js';
+import { BuffInstance } from '../../Battle/Unit/BuffInstance.js';
+import type { World } from '../../Battle/World/World.js';
 import { findUnit, jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
 
 // 剩余轮数的参数格式；null 表示由特殊规则决定持续时间。

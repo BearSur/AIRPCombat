@@ -72,8 +72,8 @@ npm run battle
 - `apps/server/src/cli/main.ts`：CLI 启动入口。
 - `apps/server/src/cli/battleCli.ts`：输入、地图和状态输出。
 - `apps/server/src/cli/BattleSession.ts`：外层阶段调度。
-- `apps/server/src/agent/createWorldAgent.ts`：Pi Agent 工厂，第二个可选参数用于补充场景规则。
-- `apps/server/src/agent/README.md`：工具参数及结算边界。
+- `apps/server/src/Agent/createWorldAgent.ts`：Pi Agent 工厂，第二个可选参数用于补充场景规则。
+- `apps/server/src/Agent/README.md`：工具参数及结算边界。
 
 Pi 提供模型与工具循环。CLI 每次只调度一个阶段或一条玩家指令，工具按顺序执行；阶段改变后，后续调用会被阻止。单次请求最多 40 次工具调用、超时 120 秒。失败时暂停并保留已写入状态，不自动重放；使用 `/state` 核对后，只继续未完成的操作。跨工具事务、自动回滚和持久化尚未实现，Agent 对规则的理解仍需真实对战验证。
 

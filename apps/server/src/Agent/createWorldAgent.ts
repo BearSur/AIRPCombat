@@ -5,10 +5,11 @@ import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 
 // import type 只导入类型；下面的普通 import 导入可调用的工具工厂函数。
 import type { World } from '../Battle/World/World.js';
-import { createGetWorldStateTool } from './getWorldStateTool.js';
-import { battleAgentPrompt, createBattleTools } from './createBattleTools.js';
-import { trackAgentMetrics } from './aiMetrics.js';
-import { trackAgentWithRaindrop } from './raindrop.js';
+import { createGetWorldStateTool } from './tools/getWorldStateTool.js';
+import { createBattleTools } from './tools/createBattleTools.js';
+import { battleAgentPrompt } from './prompts/battleAgentPrompt.js';
+import { trackAgentMetrics } from './telemetry/aiMetrics.js';
+import { trackAgentWithRaindrop } from './telemetry/raindrop.js';
 
 // 紧凑版；展开版见 createWorldAgentExpanded.ts。
 // world: World 是参数类型，): Agent 是返回类型。此函数创建 Agent，尚未向模型提问。

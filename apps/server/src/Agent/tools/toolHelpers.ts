@@ -1,6 +1,6 @@
 import type { AgentToolResult } from '@earendil-works/pi-agent-core';
-import type { Unit } from '../Battle/Unit/Unit.js';
-import type { World } from '../Battle/World/World.js';
+import type { Unit } from '../../Battle/Unit/Unit.js';
+import type { World } from '../../Battle/World/World.js';
 
 // 检查对象和允许的字段，工具执行时不依赖模型遵守 JSON Schema。
 export function readObject(value: unknown, allowedKeys: readonly string[]): Record<string, unknown> {

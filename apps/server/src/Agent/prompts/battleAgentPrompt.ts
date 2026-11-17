@@ -1,23 +1,3 @@
-import type { AgentTool } from '@earendil-works/pi-agent-core';
-import type { World } from '../Battle/World/World.js';
-import { createApplyChangesTool } from './applyChangesTool.js';
-import { createBattleFlowTools } from './battleFlowTools.js';
-import { createBuffTools } from './buffTools.js';
-import { MoveUnitTool } from './MoveUnitTool.js';
-import { createQueryTools } from './queryTools.js';
-
-// 两种 Agent 写法共用相同的战斗工具，避免注册内容漂移。
-export function createBattleTools(world: World): AgentTool[] {
-    return [
-        ...createQueryTools(world),
-        createApplyChangesTool(world),
-        new MoveUnitTool(world),
-        ...createBuffTools(world),
-        ...createBattleFlowTools(world),
-        // 你的 roll_dice 完成后在这里注册，参见 README.md。
-    ];
-}
-
 // 主持人自然交流，规则判断与状态修改在后台通过工具完成。
 export const battleAgentPrompt = [
     '你是可以自然聊天的跑团主持人。玩家可以闲聊、询问规则、观察场面、讨论战术，也可以直接用自然语言指定角色行动。',

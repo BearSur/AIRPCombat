@@ -1,6 +1,6 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import { BattleFlow } from '../Battle/BattleFlow.js';
-import type { World } from '../Battle/World/World.js';
+import { BattleFlow } from '../../Battle/BattleFlow.js';
+import type { World } from '../../Battle/World/World.js';
 import { findUnit, jsonResult, readObject, readString, readStrings, stringParameter } from './toolHelpers.js';
 
 // 可按组读取的数据；基础身份与位置始终返回。
