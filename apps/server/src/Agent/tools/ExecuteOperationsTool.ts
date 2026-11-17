@@ -1,0 +1,133 @@
+import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
+import { validateToolArguments } from '@earendil-works/pi-ai';
+import type { ToolCall } from '@earendil-works/pi-ai';
+import type { World } from '../../Battle/World/World.js';
+import { WorldSnapshot } from '../../Battle/World/WorldSnapshot.js';
+import { createApplyChangesTool } from './applyChangesTool.js';
+import { createBattleFlowTools } from './battleFlowTools.js';
+import { createBuffTools } from './buffTools.js';
+import { MoveUnitTool } from './MoveUnitTool.js';
+import { jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
+
+// 已执行的内部调用；仅在整个 operation 提交后对外返回。
+interface CompletedCall {
+    // 从 1 开始的内部调用序号。
+    index: number;
+    // 实际执行的工具名称。
+    tool: string;
+    // 底层工具返回的完整结果。
+    result: AgentToolResult;
+}
+
+// 一次调用就是一个 operation，内部写入按顺序执行，失败时整组回滚。
+export class ExecuteOperationsTool implements AgentTool {
+    // 模型调用名称。
+    public name = 'execute_operations';
+    // 界面展示名称。
+    public label = '执行操作';
+    // 操作的提交、回滚和嵌套约定。
+    public description = '一次调用提交一个 operation。calls 中的写入工具按顺序执行，后项可读取前项修改；全部成功才提交，任意一项失败或请求取消则整组回滚并停止剩余项。禁止嵌套 execute_operations；查询和掷骰在操作外完成。name 仅说明操作含义，不用于去重。';
+    // 从内部工具原有定义组合出的 JSON Schema。
+    public parameters: object;
+    // 要求 Pi 将此工具与同批其他工具串行执行。
+    public executionMode: 'sequential' = 'sequential';
+    // 当前 operation 修改的世界。
+    private readonly world: World;
+    // 只收录可回滚的现有写入工具，不收录自身、查询或骰子。
+    private readonly tools: Map<string, AgentTool>;
+
+    // 复用底层工具实例和参数定义，不复制其业务逻辑。
+    constructor(world: World) {
+        this.world = world;
+        const tools = [
+            createApplyChangesTool(world),
+            new MoveUnitTool(world),
+            ...createBuffTools(world),
+            ...createBattleFlowTools(world),
+        ];
+        this.tools = new Map(tools.map(tool => [tool.name, tool]));
+        this.parameters = {
+            type: 'object',
+            additionalProperties: false,
+            required: ['name', 'calls'],
+            properties: {
+                name: { ...stringParameter, description: '操作名称，例如施放火球术' },
+                calls: {
+                    type: 'array',
+                    minItems: 1,
+                    items: {
+                        oneOf: tools.map(tool => ({
+                            type: 'object',
+                            description: tool.description,
+                            additionalProperties: false,
+                            required: ['tool', 'arguments'],
+                            properties: {
+                                tool: { const: tool.name, type: 'string' },
+                                arguments: tool.parameters,
+                            },
+                        })),
+                    },
+                },
+            },
+        };
+    }
+
+    // 捕获快照后依次校验和执行；中途结果不作为已提交状态对外发布。
+    public async execute(toolCallId: string, params: unknown, signal?: AbortSignal): Promise<AgentToolResult> {
+        const snapshot = new WorldSnapshot(this.world);
+        let name: string | null = null;
+        let callIndex: number | null = null;
+        let toolName: string | null = null;
+        try {
+            signal?.throwIfAborted();
+            const input = readObject(params, ['name', 'calls']);
+            name = readString(input.name, 'name');
+            if (!Array.isArray(input.calls) || input.calls.length === 0) {
+                throw new Error('calls 必须是非空数组');
+            }
+            const results: CompletedCall[] = [];
+            for (let index = 0; index < input.calls.length; index += 1) {
+                callIndex = index + 1;
+                toolName = null;
+                signal?.throwIfAborted();
+                const call = readObject(input.calls[index], ['tool', 'arguments']);
+                toolName = readString(call.tool, 'tool');
+                if (toolName === this.name) {
+                    throw new Error('禁止嵌套 execute_operations');
+                }
+                const tool = this.tools.get(toolName);
+                if (!tool) {
+                    throw new Error('operation 不支持工具：' + toolName);
+                }
+                if (typeof call.arguments !== 'object' || call.arguments === null || Array.isArray(call.arguments)) {
+                    throw new Error('arguments 必须是对象');
+                }
+                const nestedCall: ToolCall = {
+                    type: 'toolCall',
+                    id: `${toolCallId}/${callIndex}`,
+                    name: toolName,
+                    arguments: call.arguments as ToolCall['arguments'],
+                };
+                const args = validateToolArguments(tool, nestedCall);
+                const result = await tool.execute(nestedCall.id, args, signal);
+                signal?.throwIfAborted();
+                if (result.isError) {
+                    const message = result.content.filter(block => block.type === 'text').map(block => block.text).join('\n');
+                    throw new Error(message || '内部工具返回失败结果');
+                }
+                results.push({ index: callIndex, tool: toolName, result });
+            }
+            return jsonResult({ name, status: 'committed', results });
+        } catch (error) {
+            snapshot.restore();
+            const result = jsonResult({
+                name,
+                status: 'rolled_back',
+                failedCall: callIndex === null ? null : { index: callIndex, tool: toolName },
+                error: error instanceof Error ? error.message : String(error),
+            });
+            result.isError = true;
+            return result;
+        }
+    }
+}

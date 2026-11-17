@@ -8,7 +8,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc",
-    "test": "npm run build && node --test dist/Agent/tools/battleTools.test.js dist/Agent/telemetry/aiMetrics.test.js dist/Agent/telemetry/aiCallLog.test.js dist/Battle/Unit/*.test.js dist/Battle/World/*.test.js dist/cli/*.test.js",
+    "test": "npm run build && node --test dist/Agent/tools/battleTools.test.js dist/Agent/tools/ExecuteOperationsTool.test.js dist/Agent/telemetry/aiMetrics.test.js dist/Agent/telemetry/aiCallLog.test.js dist/Battle/Unit/*.test.js dist/Battle/World/*.test.js dist/cli/*.test.js",
     "battle": "npm run build && node --env-file-if-exists=.env dist/cli/main.js",
     "battle:preview": "npm run build && node dist/cli/main.js --preview",
     "agent:demo": "npm run battle:preview",
