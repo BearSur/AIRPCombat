@@ -7,6 +7,7 @@ import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
 import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
 import { createBattleTools } from '../Agent/tools/createBattleTools.js';
+import { ExecuteOperationsTool } from '../Agent/tools/ExecuteOperationsTool.js';
 import { BattleSession } from './BattleSession.js';
 import type { BattleAgent } from './BattleSession.js';
 
@@ -22,13 +23,22 @@ function scriptedAgent(encounter: Encounter, script: (call: (name: string, param
     };
     // 只伪造 Hook 上下文，参数和状态修改仍交给真实工具。
     async function call(name: string, params: unknown): Promise<boolean> {
-        const tool = tools.find(candidate => candidate.name === name);
+        const writing = !['get_battle_state', 'get_units', 'roll_dice'].includes(name);
+        const tool = tools.find(candidate => candidate.name === (writing ? 'execute_operations' : name));
         assert.ok(tool, name);
-        const context = { toolCall: { type: 'toolCall', id: 'offline', name, arguments: params }, args: params } as BeforeToolCallContext;
+        const input = writing ? { name: '离线操作', calls: [{ tool: name, arguments: params }] } : params;
+        const context = { toolCall: { type: 'toolCall', id: 'offline', name: tool.name, arguments: input }, args: input } as BeforeToolCallContext;
         const decision = await agent.beforeToolCall?.(context);
         if (decision?.block) return false;
-        await tool.execute('offline', params);
-        return true;
+        if (tool instanceof ExecuteOperationsTool) {
+            tool.beforeCall = async (toolCall, args, signal) => {
+                const nestedContext = { ...context, toolCall, args, operationCallId: context.toolCall.id };
+                const nested = await agent.beforeToolCall?.(nestedContext, signal);
+                if (nested?.block) throw new Error(nested.reason);
+            };
+        }
+        const result = await tool.execute('offline', input);
+        return result.isError !== true;
     }
     return agent;
 }
@@ -39,6 +49,7 @@ test('四人场景具备双方控制权、独立技能和资源，格子只有 h
     assert.equal(first.world.units.length, 4);
     assert.equal(first.playerUnitIds.length, 2);
     assert.equal(new Set(first.turnOrder).size, 4);
+    assert.deepEqual(first.turnOrder, ['unit_1', 'unit_2', 'unit_3', 'unit_4']);
     assert.equal(first.world.units.filter(unit => unit.teamId === 'goblins').length, 2);
     const ids = first.world.units.flatMap(unit => [unit.id, ...unit.skills.map(skill => skill.id)]);
     assert.equal(new Set(ids).size, ids.length);
@@ -110,17 +121,18 @@ test('玩家闲聊或询问只读取状态，保持资源和当前回合不变',
     assert.equal(session.needsPlayerInput, true);
 });
 
-test('一次模型请求推进阶段后，后续工具不能修改下一阶段或替其他角色行动', async () => {
+test('到达玩家输入点后，后续工具不能替该玩家行动', async () => {
     const encounter = createGoblinAmbush();
     let blocked = false;
     const agent = scriptedAgent(encounter, async call => {
         await call('start_battle', { turnOrder: encounter.turnOrder });
+        await call('advance_phase', { expectedPhase: 'turn_start' });
         blocked = !(await call('apply_changes', { reason: '越界修改', resourceChanges: [{ unitId: 'unit_1', resource: 'HP', delta: -10 }] }));
     });
     await new BattleSession(encounter, agent).step();
     assert.equal(blocked, true);
     assert.equal(encounter.world.units[0]!.resources.HP!.current, 28);
-    assert.equal(encounter.world.battleState.phase, 'turn_start');
+    assert.equal(encounter.world.battleState.phase, 'acting');
     assert.equal(agent.beforeToolCall, undefined);
 });
 

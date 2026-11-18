@@ -6,6 +6,12 @@ import { World } from '../../Battle/World/World.js';
 import { Unit } from '../../Battle/Unit/Unit.js';
 import { Skill } from '../../Battle/Unit/skill.js';
 import { createBattleTools } from './createBattleTools.js';
+import { createApplyChangesTool } from './applyChangesTool.js';
+import { createBuffTools } from './buffTools.js';
+import { createBattleFlowTools } from './battleFlowTools.js';
+import { MoveUnitTool } from './MoveUnitTool.js';
+import { createQueryTools } from './queryTools.js';
+import { RollDiceTool } from './RollDiceTool.js';
 
 // 创建不访问模型的双人战斗，故意重名以验证 ID 定位。
 function fixture() {
@@ -22,7 +28,8 @@ function fixture() {
             })],
         }));
     }
-    const tools = createBattleTools(world);
+    const tools = [...createQueryTools(world), createApplyChangesTool(world), new MoveUnitTool(world),
+        ...createBuffTools(world), ...createBattleFlowTools(world), new RollDiceTool()];
     // 直接执行真实工具并读取 JSON，验证不依赖模型服从协议。
     async function call(name: string, params: unknown) {
         const tool = tools.find(candidate => candidate.name === name);
@@ -157,6 +164,8 @@ test('流程工具拒绝过期阶段，逐阶段轮转并保留最终结束原�
 test('工具列表唯一且包含已完成的掷骰工具，移动保留基础边界检查', async () => {
     const { world, tools, call } = fixture();
     assert.equal(new Set(tools.map(tool => tool.name)).size, 11);
+    assert.deepEqual(createBattleTools(world).map(tool => tool.name).sort(),
+        ['execute_operations', 'get_battle_state', 'get_units', 'roll_dice']);
     assert.equal(tools.some(tool => tool.name === 'roll_dice'), true);
     const move = tools.find(tool => tool.name === 'move_unit')!;
     await assert.rejects(move.execute('test', { unitId: 'unit_1', x: 5, y: 1 }));

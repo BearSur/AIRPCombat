@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createBattleTools } from '../../Agent/tools/createBattleTools.js';
+import { createApplyChangesTool } from '../../Agent/tools/applyChangesTool.js';
+import { createBuffTools } from '../../Agent/tools/buffTools.js';
+import { createBattleFlowTools } from '../../Agent/tools/battleFlowTools.js';
+import { MoveUnitTool } from '../../Agent/tools/MoveUnitTool.js';
 import { BattleFlow } from '../BattleFlow.js';
 import { IdGenerator } from '../IdGenerator.js';
 import { createGoblinAmbush } from '../encounters/goblinAmbush.js';
@@ -33,7 +36,8 @@ function fixture() {
 test('真实工具的资源、移动、Buff 和阶段修改均可回滚，已有工具与流程可继续使用', async () => {
     const { world, unit, buff } = fixture();
     const flow = new BattleFlow(world);
-    const tools = createBattleTools(world);
+    const tools = [createApplyChangesTool(world), new MoveUnitTool(world),
+        ...createBuffTools(world), ...createBattleFlowTools(world)];
     // 执行已绑定原世界的工具，用于验证恢复后的引用仍有效。
     async function call(name: string, params: unknown) {
         const tool = tools.find(candidate => candidate.name === name);

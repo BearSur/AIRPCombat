@@ -1,0 +1,315 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Agent } from '@earendil-works/pi-agent-core';
+import type { AgentEvent } from '@earendil-works/pi-agent-core';
+import { createAssistantMessageEventStream, createModels } from '@earendil-works/pi-ai';
+import type { AssistantMessage, ToolCall } from '@earendil-works/pi-ai';
+import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
+import { attachOperationScheduling } from '../Agent/attachOperationScheduling.js';
+import { createBattleTools } from '../Agent/tools/createBattleTools.js';
+import { createGetWorldStateTool } from '../Agent/tools/getWorldStateTool.js';
+import { battleAgentPrompt } from '../Agent/prompts/battleAgentPrompt.js';
+import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
+import { AiMetrics } from '../Agent/telemetry/aiMetrics.js';
+import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
+import { BattleSession } from './BattleSession.js';
+import { BattleFlow } from '../Battle/BattleFlow.js';
+
+// 构造项目内部写入步骤，沿用真实工具参数。
+function change(resource: string, delta: number) {
+    return { tool: 'apply_changes', arguments: { reason: '离线验证', resourceChanges: [{ unitId: 'unit_1', resource, delta }] } };
+}
+
+// 为每个 operation 使用明确的顶层调用 ID，方便核对跳过与回滚记录。
+function operation(id: string, calls: { tool: string; arguments: object }[]): ToolCall {
+    return { type: 'toolCall', id, name: 'execute_operations', arguments: { name: id, calls } as ToolCall['arguments'] };
+}
+
+// 使用预设响应驱动真实 Pi 循环及生产调度，不请求外部模型。
+function fixture(batches: ToolCall[][]) {
+    const encounter = createGoblinAmbush();
+    const models = createModels();
+    models.setProvider(deepseekProvider());
+    const queue = [...batches, []];
+    let requests = 0;
+    const agent = attachOperationScheduling(new Agent({
+        initialState: {
+            model: models.getModel('deepseek', 'deepseek-flash')!, systemPrompt: battleAgentPrompt,
+            tools: [createGetWorldStateTool(encounter.world), ...createBattleTools(encounter.world)],
+        },
+        // 每组代表一次完整模型回复，工具必须在该回复结束后才执行。
+        streamFn: () => {
+            requests += 1;
+            const calls = queue.shift();
+            assert.ok(calls, '不应额外请求模型');
+            const message: AssistantMessage = {
+                role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'offline', timestamp: 0,
+                stopReason: calls.length ? 'toolUse' : 'stop',
+                content: calls.length ? calls : [{ type: 'text', text: '处理完毕。' }],
+                usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+                    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+            };
+            const stream = createAssistantMessageEventStream();
+            stream.push({ type: 'done', reason: calls.length ? 'toolUse' : 'stop', message });
+            return stream;
+        },
+    }));
+    const events: AgentEvent[] = [];
+    agent.subscribe(event => { events.push(event); });
+    return { encounter, agent, events, requests: () => requests };
+}
+
+test('真实 Agent 同批多操作保留成功前缀、回滚失败项并跳过余项，下一回复可修正且日志保留边界', async context => {
+    const directory = mkdtempSync(join(tmpdir(), 'airp-operation-'));
+    const { encounter, agent, events } = fixture([
+        [operation('o1', [change('HP', -1)]), operation('o2', [change('MOVE', 1),
+            { tool: 'add_buff', arguments: { unitId: 'unit_1', name: '燃烧', description: '测试', remainingRounds: 3 } },
+            { tool: 'move_unit', arguments: { unitId: 'unit_1', x: 999, y: 0 } }]),
+        operation('o3', [change('HP', -10)])],
+        [operation('repair', [change('HP', -2)])],
+    ]);
+    const log = new AiCallLog(directory);
+    const detach = agent.subscribe(event => log.recordAgentEvent(event));
+    context.after(() => { detach(); log.close(new AiMetrics().snapshot()); rmSync(directory, { recursive: true, force: true }); });
+    const originalMove = encounter.world.units[0]!.resources.MOVE!.current;
+    await agent.prompt('验证同批失败');
+    assert.equal(encounter.world.units[0]!.resources.HP!.current, 25);
+    assert.equal(encounter.world.units[0]!.resources.MOVE!.current, originalMove);
+    assert.equal(encounter.world.units[0]!.buffInstance.length, 0);
+    assert.equal(encounter.world.idGenerator.toJSON().buff, 0);
+    const ends = events.filter(event => event.type === 'tool_execution_end');
+    assert.deepEqual(ends.map(event => event.toolCallId), ['o1', 'o2', 'o3', 'repair']);
+    assert.equal(ends[0]!.result.details.status, 'committed');
+    assert.equal(ends[1]!.result.details.status, 'rolled_back');
+    assert.equal(ends[2]!.durationMs, undefined);
+    assert.match(JSON.stringify(ends[2]!.result), /已跳过/);
+    assert.equal(ends[3]!.result.details.status, 'committed');
+    const rows = readFileSync(log.path, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.ok(rows.some(row => row.type === 'tool_progress' && row.partialResult.details.operationEvent === 'call_end'
+        && row.partialResult.details.pending === true));
+    assert.ok(rows.some(row => row.type === 'tool_result' && row.result.details.status === 'rolled_back'));
+    assert.ok(rows.some(row => row.type === 'tool_result' && row.toolCallId === 'o3' && row.executed === false));
+});
+
+test('外层 Schema 错误或 JSON 解析错误同样截断后续操作', async () => {
+    for (const invalid of [
+        { type: 'toolCall', id: 'invalid', name: 'execute_operations', arguments: { name: '缺少 calls' } } as ToolCall,
+        { ...operation('invalid', [change('HP', -10)]), argumentsError: 'JSON 未闭合' },
+    ]) {
+        const { encounter, agent, events } = fixture([
+            [operation('prefix', [change('HP', -1)]), invalid, operation('skip', [change('HP', -10)])],
+        ]);
+        await agent.prompt('验证参数错误');
+        assert.equal(encounter.world.units[0]!.resources.HP!.current, 27);
+        const ends = events.filter(event => event.type === 'tool_execution_end');
+        assert.equal(ends[1]!.durationMs, undefined, '参数错误不应进入 execute');
+        assert.equal(ends[1]!.isError, true);
+        assert.equal(ends[2]!.durationMs, undefined);
+        assert.match(JSON.stringify(ends[2]!.result), /已跳过/);
+    }
+});
+
+test('模型不能直接调用写入工具，公开列表只包含查询、骰子和 operation', async () => {
+    const direct: ToolCall = { type: 'toolCall', id: 'direct', name: 'apply_changes', arguments: change('HP', -10).arguments };
+    const { encounter, agent } = fixture([[direct, operation('skip', [change('HP', -10)])]]);
+    assert.deepEqual(agent.state.tools.map(tool => tool.name).sort(),
+        ['execute_operations', 'get_battle_state', 'get_units', 'get_world_state', 'roll_dice']);
+    await agent.prompt('验证写入入口');
+    assert.equal(encounter.world.units[0]!.resources.HP!.current, 28);
+});
+
+test('operation 内跨阶段写入整组回滚，跨 operation 可连续推进并停在玩家输入点', async () => {
+    const { encounter, agent, events } = fixture([
+        [operation('bad-stage', [
+            { tool: 'start_battle', arguments: { turnOrder: ['unit_1'] } }, change('HP', -10),
+        ])],
+        [operation('start', [{ tool: 'start_battle', arguments: { turnOrder: ['unit_1'] } }]),
+        operation('player-start', [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_start' } }]),
+        operation('next-stage', [change('HP', -10)])],
+    ]);
+    const originalHook = agent.beforeToolCall;
+    assert.equal(await new BattleSession(encounter, agent).step(), true);
+    assert.equal(encounter.world.battleState.phase, 'acting');
+    assert.equal(encounter.world.units[0]!.resources.HP!.current, 28);
+    assert.equal(agent.beforeToolCall, originalHook);
+    const ends = events.filter(event => event.type === 'tool_execution_end');
+    assert.equal(ends[0]!.result.details.status, 'rolled_back');
+    assert.equal(ends[0]!.result.details.failedCall.index, 2);
+    assert.equal(ends[1]!.result.details.status, 'committed');
+    assert.equal(ends[2]!.result.details.status, 'committed');
+    assert.equal(ends[3]!.durationMs, undefined);
+});
+
+test('40 次预算覆盖 operation 内部调用，超限回滚当前操作并保留此前提交', async () => {
+    const { encounter, agent, events } = fixture([[
+        operation('prefix', [change('HP', -1)]),
+        operation('too-many', Array.from({ length: 40 }, () => change('HP', -0.1))),
+        operation('skip', [change('HP', -10)]),
+    ]]);
+    const originalHook = agent.beforeToolCall;
+    await assert.rejects(new BattleSession(encounter, agent).step(), /超过 40/);
+    assert.equal(encounter.world.units[0]!.resources.HP!.current, 27);
+    assert.equal(agent.beforeToolCall, originalHook);
+    const ends = events.filter(event => event.type === 'tool_execution_end');
+    assert.equal(ends[1]!.result.details.status, 'rolled_back');
+    assert.equal(ends[1]!.result.details.failedCall.index, 40);
+    assert.equal(ends[2]!.durationMs, undefined);
+});
+
+test('一次模型回复连续完成两个 NPC 的完整回合，到下一玩家前停下且不请求收尾', async () => {
+    const advance = (id: string, expectedPhase: string) => operation(id, [
+        { tool: 'advance_phase', arguments: { expectedPhase } },
+    ]);
+    const attack = operation('goblin-attack', [change('HP', -2)]);
+    attack.arguments.narration = '哥布林击中了战士，造成 2 点伤害。';
+    const { encounter, agent, events, requests } = fixture([[
+        advance('mage-end', 'turn_end'),
+        advance('bruiser-start', 'turn_start'),
+        attack,
+        advance('bruiser-acting-end', 'acting'),
+        advance('bruiser-end', 'turn_end'),
+        advance('archer-start', 'turn_start'),
+        advance('archer-acting-end', 'acting'),
+        advance('archer-end', 'turn_end'),
+        advance('warrior-start', 'turn_start'),
+        operation('forbidden-player-action', [change('HP', -10)]),
+    ]]);
+    const world = encounter.world;
+    new BattleFlow(world).startBattle(encounter.turnOrder);
+    world.battleState.turnIndex = 1;
+    world.battleState.phase = 'turn_end';
+    const previousFinish = agent.finishTurn;
+    const session = new BattleSession(encounter, agent);
+    assert.equal(await session.step(), true);
+    assert.equal(requests(), 1, '不应为逐阶段调度或最终收尾增加模型请求');
+    assert.equal(events.filter(event => event.type === 'agent_start').length, 1);
+    assert.equal(world.battleState.round, 2);
+    assert.equal(world.battleState.phase, 'acting');
+    assert.equal(new BattleFlow(world).currentUnitId, 'unit_1');
+    assert.equal(session.needsPlayerInput, true);
+    assert.equal(world.units[0]!.resources.HP!.current, 26);
+    assert.equal(agent.finishTurn, previousFinish);
+    const ends = events.filter(event => event.type === 'tool_execution_end');
+    assert.ok(ends.slice(0, -1).every(event => event.result.details.status === 'committed'));
+    assert.equal(ends[2]!.result.details.narration, attack.arguments.narration);
+    assert.equal(ends.at(-1)!.durationMs, undefined);
+});
+
+test('自动段跳过倒下玩家，战斗结束后也不继续执行或请求收尾', async () => {
+    const { encounter, agent, events, requests } = fixture([[
+        operation('downed-player-skip', [{ tool: 'advance_phase', arguments: { expectedPhase: 'acting' } }]),
+        operation('next-unit', [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_end' } }]),
+        operation('finish', [{ tool: 'finish_battle', arguments: { reason: '离线验证结束' } }]),
+        operation('after-finish', [change('HP', 5)]),
+    ]]);
+    new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+    encounter.world.battleState.phase = 'acting';
+    encounter.world.units[0]!.resources.HP!.current = 0;
+    const session = new BattleSession(encounter, agent);
+    assert.equal(session.needsPlayerInput, false);
+    await session.step();
+    assert.equal(encounter.world.battleState.phase, 'finished');
+    assert.equal(encounter.world.units[0]!.resources.HP!.current, 0);
+    assert.equal(requests(), 1);
+    const ends = events.filter(event => event.type === 'tool_execution_end');
+    assert.equal(ends[0]!.result.details.status, 'committed');
+    assert.equal(ends.at(-1)!.durationMs, undefined);
+});
+
+test('玩家一条消息授权战士和法师，声明与全部连续操作同回复完成，在下一轮玩家前停下', async () => {
+    const playerInput = '战士结束回合，法师用火焰术攻击打手，然后结束回合';
+    // 每次阶段推进单独形成 operation，避免将不同阶段写入合在同一事务。
+    const advance = (id: string, expectedPhase: string) => operation(id, [
+        { tool: 'advance_phase', arguments: { expectedPhase } },
+    ]);
+    const declaration: ToolCall = { type: 'toolCall', id: 'plan', name: 'declare_player_actions', arguments: {
+        actions: [
+            { unitId: 'unit_1', instruction: '战士结束回合' },
+            { unitId: 'unit_2', instruction: '法师用火焰术攻击打手，然后结束回合' },
+        ],
+    } };
+    const { encounter, agent, events, requests } = fixture([[
+        declaration,
+        advance('warrior-end', 'acting'), advance('next-mage', 'turn_end'),
+        operation('mage-start', [
+            { tool: 'apply_changes', arguments: { reason: '恢复动作', resourceChanges: [{ unitId: 'unit_2', resource: 'ACTION', delta: 1 }] } },
+            { tool: 'advance_phase', arguments: { expectedPhase: 'turn_start' } },
+        ]),
+        operation('mage-fire', [{ tool: 'apply_changes', arguments: { reason: '已确定的火焰伤害', resourceChanges: [
+            { unitId: 'unit_2', resource: 'ACTION', delta: -1, allowPartial: false },
+            { unitId: 'unit_2', resource: 'MP', delta: -3, allowPartial: false },
+            { unitId: 'unit_3', resource: 'HP', delta: -6 },
+        ] } }]),
+        advance('mage-end', 'acting'), advance('next-bruiser', 'turn_end'),
+        advance('bruiser-start', 'turn_start'), advance('bruiser-end', 'acting'), advance('next-archer', 'turn_end'),
+        advance('archer-start', 'turn_start'), advance('archer-end', 'acting'), advance('next-warrior', 'turn_end'),
+        advance('warrior-start', 'turn_start'), operation('unrequested-next-round', [change('HP', -10)]),
+    ]]);
+    new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+    encounter.world.battleState.phase = 'acting';
+    const originalTools = agent.state.tools.map(tool => tool.name);
+    const session = new BattleSession(encounter, agent);
+    await session.step(playerInput);
+    assert.equal(requests(), 1, '声明不应要求额外模型往返');
+    assert.equal(encounter.world.units[1]!.resources.MP!.current, 7);
+    assert.equal(encounter.world.units[2]!.resources.HP!.current, 14);
+    assert.equal(encounter.world.units[0]!.resources.HP!.current, 28);
+    assert.equal(encounter.world.battleState.round, 2);
+    assert.equal(new BattleFlow(encounter.world).currentUnitId, 'unit_1');
+    assert.equal(session.needsPlayerInput, true);
+    assert.deepEqual(agent.state.tools.map(tool => tool.name), originalTools, '临时声明工具不应泄漏到下一条输入');
+    const ends = events.filter(event => event.type === 'tool_execution_end');
+    assert.ok(ends.slice(0, -1).every(event => !event.isError));
+    assert.equal(ends.at(-1)!.durationMs, undefined);
+});
+
+test('只结束当前角色时仍停在法师输入点，不默认授权后续玩家', async () => {
+    const { encounter, agent, requests } = fixture([[
+        operation('end-warrior', [{ tool: 'advance_phase', arguments: { expectedPhase: 'acting' } }]),
+        operation('next-mage', [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_end' } }]),
+        operation('mage-start', [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_start' } }]),
+        operation('unrequested-attack', [change('HP', -10)]),
+    ]]);
+    new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+    encounter.world.battleState.phase = 'acting';
+    const session = new BattleSession(encounter, agent);
+    await session.step('结束回合');
+    assert.equal(new BattleFlow(encounter.world).currentUnitId, 'unit_2');
+    assert.equal(session.needsPlayerInput, true);
+    assert.equal(encounter.world.units[0]!.resources.HP!.current, 28);
+    assert.equal(requests(), 1);
+});
+
+test('操作失败后修正时保留本条消息的玩家计划，不必重新声明，也不泄漏临时工具', async () => {
+    const input = '战士结束回合，法师用火焰术攻击打手';
+    const declaration: ToolCall = { type: 'toolCall', id: 'plan', name: 'declare_player_actions', arguments: {
+        actions: [{ unitId: 'unit_2', instruction: '法师用火焰术攻击打手' }],
+    } };
+    const { encounter, agent, events } = fixture([
+        [declaration, operation('bad-boundary', [
+            { tool: 'advance_phase', arguments: { expectedPhase: 'acting' } },
+            { tool: 'advance_phase', arguments: { expectedPhase: 'turn_end' } },
+        ])],
+        [operation('warrior-end', [{ tool: 'advance_phase', arguments: { expectedPhase: 'acting' } }]),
+        operation('next-mage', [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_end' } }]),
+        operation('mage-start', [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_start' } }]),
+        operation('mage-action', [{ tool: 'apply_changes', arguments: {
+            reason: '验证后续玩家写入已放行', resourceChanges: [{ unitId: 'unit_2', resource: 'MP', delta: -3 }],
+        } }])],
+    ]);
+    new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+    encounter.world.battleState.phase = 'acting';
+    const session = new BattleSession(encounter, agent);
+    await session.step(input);
+    assert.equal(encounter.world.units[1]!.resources.MP!.current, 7);
+    assert.equal(new BattleFlow(encounter.world).currentUnitId, 'unit_2');
+    assert.equal(session.needsPlayerInput, true, '没有结束法师回合，仍等待其后续消息');
+    assert.equal(agent.state.tools.some(tool => tool.name === 'declare_player_actions'), false);
+    const ends = events.filter(event => event.type === 'tool_execution_end');
+    assert.equal(ends.filter(event => event.toolName === 'declare_player_actions').length, 1);
+    assert.equal(ends.find(event => event.toolCallId === 'bad-boundary')!.result.details.status, 'rolled_back');
+    assert.equal(ends.find(event => event.toolCallId === 'mage-action')!.result.details.status, 'committed');
+});

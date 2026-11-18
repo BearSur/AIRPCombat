@@ -71,6 +71,8 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
     let paused = false;
     let debug = args.includes('--debug');
     let reply: string | undefined;
+    // 仅收集已提交操作的叙述，避免为了收尾再调用模型或展示已回滚内容。
+    let committedNarrations: string[] = [];
     let announcedTurn = '';
     // 中断同时取消模型请求和终端输入。
     const stop = () => {
@@ -84,6 +86,10 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
     const unsubscribe = agent.subscribe(event => {
         if (debug && event.type === 'tool_execution_start') console.log(`  → ${event.toolName}`);
         if (debug && event.type === 'tool_execution_end' && event.isError) console.log(`  ! ${event.toolName} 未执行成功`);
+        if (event.type === 'tool_execution_end' && event.toolName === 'execute_operations' && !event.isError
+            && event.result.details?.status === 'committed' && typeof event.result.details.narration === 'string') {
+            committedNarrations.push(event.result.details.narration);
+        }
         const finalText = finalReplyText(event);
         if (finalText) reply = finalText;
         if (debug && !finalText && event.type === 'message_end' && event.message.role === 'assistant') {
@@ -139,9 +145,11 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
                 const before = narrativeState(encounter);
                 const acting = encounter.world.battleState.phase === 'acting';
                 reply = undefined;
+                committedNarrations = [];
                 const progressed = await session.step(input);
                 if (!quitting) {
-                    if (reply && (input !== undefined || acting || before !== narrativeState(encounter))) console.log('\n' + reply);
+                    if (committedNarrations.length) console.log('\n' + committedNarrations.join('\n'));
+                    else if (reply && (input !== undefined || acting || before !== narrativeState(encounter))) console.log('\n' + reply);
                     if (debug) console.log('\n' + renderEncounter(encounter));
                 }
                 if (!progressed && !session.needsPlayerInput) {
@@ -151,8 +159,9 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
             } catch (error) {
                 if (quitting) break;
                 paused = true;
+                if (committedNarrations.length) console.log('\n' + committedNarrations.join('\n'));
                 console.error(error instanceof Error ? error.message : '本次请求失败');
-                console.log('已执行的修改保留，请用 /state 核对；继续时只处理尚未完成的部分。');
+                console.log('此前已提交的操作保留，失败操作已回滚；请用 /state 核对，继续时只处理尚未完成的部分。');
             }
         }
         console.log(encounter.world.battleState.phase === 'finished'

@@ -40,7 +40,7 @@ function addBuff() {
 
 test('内部调用顺序执行并共享修改，成功返回整组已提交结果', async () => {
     const { world, unit, tool } = fixture();
-    const result = await tool.execute('op-1', { name: '准备并施法', calls: [
+    const result = await tool.execute('op-1', { name: '准备并施法', narration: '法师完成了施法。', calls: [
         call('start_battle', { turnOrder: [unit.id] }),
         call('advance_phase', { expectedPhase: 'turn_start' }),
         change('MP', -2),
@@ -51,6 +51,7 @@ test('内部调用顺序执行并共享修改，成功返回整组已提交结�
     assert.notEqual(result.isError, true);
     assert.equal(result.details.status, 'committed');
     assert.equal(result.details.name, '准备并施法');
+    assert.equal(result.details.narration, '法师完成了施法。');
     assert.deepEqual(result.details.results.map((entry: { index: number }) => entry.index), [1, 2, 3, 4, 5, 6]);
     assert.equal(world.battleState.phase, 'acting');
     assert.equal(unit.resources.MP!.current, 3);
@@ -69,7 +70,7 @@ test('中途失败回滚资源、位置、Buff 与 ID，停止剩余调用并保
     assert.equal(committed.details.status, 'committed');
     const before = JSON.stringify(world);
     const hp = unit.resources.HP;
-    const result = await tool.execute('op-2', { name: '失败的施法', calls: [
+    const result = await tool.execute('op-2', { name: '失败的施法', narration: '这段失败叙述不应展示。', calls: [
         change('MP', -1), addBuff(),
         call('move_unit', { unitId: unit.id, x: 1, y: 1 }),
         change('MP', -99),
@@ -80,6 +81,7 @@ test('中途失败回滚资源、位置、Buff 与 ID，停止剩余调用并保
     assert.deepEqual(result.details.failedCall, { index: 4, tool: 'apply_changes' });
     assert.match(result.details.error, /资源不足/);
     assert.equal('results' in result.details, false, '不应把已回滚步骤作为成功结果返回');
+    assert.equal('narration' in result.details, false, '回滚时不应返回成功叙述');
     assert.equal(spy.mock.callCount(), 1, '失败后的移动不应执行');
     assert.equal(JSON.stringify(world), before);
     assert.equal(unit.resources.HP, hp);

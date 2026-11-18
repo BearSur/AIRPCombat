@@ -10,6 +10,7 @@ import { createBattleTools } from './tools/createBattleTools.js';
 import { battleAgentPrompt } from './prompts/battleAgentPrompt.js';
 import { trackAgentMetrics } from './telemetry/aiMetrics.js';
 import { trackAgentWithRaindrop } from './telemetry/raindrop.js';
+import { attachOperationScheduling } from './attachOperationScheduling.js';
 
 // 紧凑版；展开版见 createWorldAgentExpanded.ts。
 // world: World 是参数类型，): Agent 是返回类型。此函数创建 Agent，尚未向模型提问。
@@ -61,5 +62,5 @@ export function createWorldAgent(world: World, additionalInstructions = ''): Age
         },
     });
 
-    return trackAgentWithRaindrop(trackAgentMetrics(agent));
+    return trackAgentWithRaindrop(trackAgentMetrics(attachOperationScheduling(agent)));
 }

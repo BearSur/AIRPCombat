@@ -1,4 +1,5 @@
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
+import { readObject, jsonResult } from './toolHelpers.js';
 
 // 留给你完成的独立工具；完成前不注册到 Agent。
 export class RollDiceTool implements AgentTool {
@@ -18,8 +19,34 @@ export class RollDiceTool implements AgentTool {
         },
     };
 
-    // TODO：检查参数 → 生成各颗骰点 → 求总和 → 返回结果，具体约定见 README.md。
     async execute(_toolCallId: string, _params: unknown): Promise<AgentToolResult> {
-        throw new Error('roll_dice 留给你实现，完成后再注册');
+
+
+        const params = readObject(_params,['count', 'sides', 'modifier'] );
+        const modifier = params.modifier??0;
+        //防御性检测
+        if(!('count'in params)||typeof (params.count)!='number'||
+            !Number.isInteger(params.count)){
+            throw new Error('count必须是整数');
+        }
+        if(!('sides'in params)||typeof (params.sides)!='number'||
+            !Number.isInteger(params.sides)){
+            throw new Error('sides必须是整数');
+        }
+        if(typeof modifier !='number'||!Number.isInteger(modifier)){
+            throw new Error('Modifier必须是整数！');
+        }
+        //防御性检测结束
+
+
+        const rolls:number[]=[];
+        let total = modifier;
+        for(let i=0;i<params.count;i++){
+            const roll = Math.floor(Math.random()*(params.sides))+1;
+            rolls.push(roll);
+            total +=roll;
+        }
+        return jsonResult({rolls,modifier,total});
+
     }
 }
