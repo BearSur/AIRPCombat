@@ -1,9 +1,9 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
-import { COST_LABEL, label, type Unit } from '../data'
+import { COST_LABEL, label, spendText, type Skill, type Spend, type Unit } from '../data'
 import { Icon, type IconName } from '../icons'
 import { useActor, useBattle, usePicked, type Tab } from '../store'
-import { HpBar } from './HpBar'
 import { Escutcheon } from './Medallion'
+import { Vitals } from './Vitals'
 import { GearPanel, ItemsPanel, SkillsPanel, StatusPanel, type Detail } from './Panels'
 
 const TABS: { id: Tab; name: string; icon: IconName }[] = [
@@ -20,6 +20,8 @@ export function CommandDeck() {
   const endTurn = useBattle((s) => s.endTurn)
   const open = useBattle((s) => s.deckOpen)
   const toggle = useBattle((s) => s.toggleDeck)
+  const pick = useBattle((s) => s.pick)
+  const picked = usePicked()
   const [detail, setDetail] = useState<Detail | null>(null)
   const deckRef = useRef<HTMLElement>(null)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -72,7 +74,7 @@ export function CommandDeck() {
       </div>
 
       <div className="deck-body plate">
-        <ActorPlate actor={actor} />
+        <ActorPlate actor={actor} pending={detail?.spend ?? (pick?.kind === 'skill' ? (picked as Skill | null) : null)} />
         <div className="deck-content" id="deck-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
           {enemyTurn && <div className="enemy-veil">敌方回合，{label(actor)}正在行动</div>}
           {tab === 'skills' && <SkillsPanel actor={actor} onPreview={setDetail} />}
@@ -97,7 +99,7 @@ export function CommandDeck() {
   )
 }
 
-function ActorPlate({ actor }: { actor: Unit }) {
+function ActorPlate({ actor, pending }: { actor: Unit; pending: Spend | null }) {
   const move = actor.speed - actor.moved
   const eco: { k: keyof Unit['economy']; name: string }[] = [
     { k: 'action', name: '动作' },
@@ -116,7 +118,7 @@ function ActorPlate({ actor }: { actor: Unit }) {
           <small>{actor.side === 'ally' ? actor.epithet : actor.title}</small>
         </h2>
         <p className="actor-title">{actor.side === 'ally' ? actor.title : `${actor.level} 级敌人`}</p>
-        <HpBar unit={actor} tall />
+        <Vitals unit={actor} pending={pending} />
         <div className="actor-row">
           <span className="stat" title="护甲等级">
             <Icon name="shield" size={14} />
@@ -157,7 +159,10 @@ function TargetHint() {
       <span>
         正在施放<b>{picked.name}</b>
       </span>
-      <span className="target-sub">{COST_LABEL[picked.cost]}，右键或 Esc 取消</span>
+      <span className="target-sub">
+        {COST_LABEL[picked.cost]}
+        {'mp' in picked || 'sp' in picked ? `，${spendText(picked as Skill)}` : ''}，右键或 Esc 取消
+      </span>
       <button type="button" className="icon-btn" onClick={() => setPick(null)} aria-label="取消选择">
         <Icon name="close" size={14} />
       </button>

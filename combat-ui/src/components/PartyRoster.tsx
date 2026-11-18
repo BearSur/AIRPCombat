@@ -1,8 +1,8 @@
 import { label } from '../data'
 import { Icon } from '../icons'
 import { useBattle } from '../store'
-import { HpBar } from './HpBar'
 import { Medallion } from './Medallion'
+import { Vitals } from './Vitals'
 
 export function PartyRoster() {
   const units = useBattle((s) => s.units)
@@ -35,7 +35,7 @@ export function PartyRoster() {
                     focusUnit(u.id)
                     if (!active) inspect(u.id === inspectId ? null : u.id)
                   }}
-                  aria-label={`${label(u)}，生命 ${u.hp}/${u.maxHp}${active ? '，正在行动' : ''}`}
+                  aria-label={`${label(u)}，生命 ${u.hp}/${u.maxHp}，魔力 ${u.mp}/${u.maxMp}，精力 ${u.sp}/${u.maxSp}${active ? '，正在行动' : ''}`}
                 >
                   <Medallion unit={u} size={44} />
                   <span className="member-body">
@@ -46,7 +46,7 @@ export function PartyRoster() {
                         {u.ac}
                       </span>
                     </span>
-                    <HpBar unit={u} />
+                    <Vitals unit={u} compact />
                     <span className="member-conds">
                       {u.conditions.map((c) => (
                         <span key={c.id} className={`cond-pip is-${c.kind}`} title={c.name}>

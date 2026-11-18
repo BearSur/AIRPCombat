@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
-import { label, MAP, type Unit } from '../data'
+import { label, MAP, type Skill, type Unit } from '../data'
 import { center, dist, hitChance, inMap, key, outline, reachable, type Cell } from '../geometry'
 import { clampZoom, useActor, useBattle, usePicked, type Camera } from '../store'
 import { Medallion } from './Medallion'
@@ -36,6 +36,7 @@ export function BattleMap() {
   const setHover = useBattle((s) => s.setHoverCell)
   const pick = useBattle((s) => s.pick)
   const setPick = useBattle((s) => s.setPick)
+  const spend = useBattle((s) => s.spend)
   const actor = useActor()
   const picked = usePicked()
   const [dragging, setDragging] = useState(false)
@@ -107,6 +108,7 @@ export function BattleMap() {
     if (picked) {
       if (dist(actor.pos, c) <= Math.max(picked.range ?? 0, 1)) {
         setPulse({ cell: c, n: Date.now() })
+        if (pick?.kind === 'skill') spend(actor.id, picked as Skill)
         setPick(null)
       }
       return

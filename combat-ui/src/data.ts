@@ -48,7 +48,10 @@ export interface Skill {
   /** 施放距离，单位为格（5 尺）；0 表示自身。 */
   range: number
   area?: { shape: 'circle' | 'self'; radius: number }
-  slot?: number
+  /** 魔力消耗。 */
+  mp?: number
+  /** 精力消耗。 */
+  sp?: number
   dice?: string
   save?: string
   damage?: string
@@ -90,6 +93,13 @@ export interface Unit {
   hp: number
   maxHp: number
   tempHp: number
+  /** maxMp 为 0 表示该单位没有魔力；精力同理。 */
+  mp: number
+  maxMp: number
+  sp: number
+  maxSp: number
+  /** 每轮开始时的自然回复量。 */
+  regen: { mp: number; sp: number }
   ac: number
   speed: number
   moved: number
@@ -98,7 +108,6 @@ export interface Unit {
   abilities: [number, number, number, number, number, number]
   proficiency: number
   spellDc?: number
-  slots?: { level: number; used: number; total: number }[]
   economy: { action: boolean; bonus: boolean; reaction: boolean }
   conditions: Condition[]
   resist?: string[]
@@ -132,6 +141,11 @@ export const UNITS: Unit[] = [
     hp: 22,
     maxHp: 32,
     tempHp: 5,
+    mp: 21,
+    maxMp: 36,
+    sp: 6,
+    maxSp: 18,
+    regen: { mp: 4, sp: 2 },
     ac: 13,
     speed: 30,
     moved: 0,
@@ -140,11 +154,6 @@ export const UNITS: Unit[] = [
     abilities: [8, 14, 14, 10, 12, 18],
     proficiency: 3,
     spellDc: 15,
-    slots: [
-      { level: 1, used: 2, total: 4 },
-      { level: 2, used: 1, total: 3 },
-      { level: 3, used: 0, total: 2 },
-    ],
     economy: { action: true, bonus: true, reaction: true },
     conditions: [
       bless,
@@ -153,7 +162,7 @@ export const UNITS: Unit[] = [
         name: '法师护甲',
         icon: 'shield',
         kind: 'buff',
-        source: '自身法术',
+        source: '自身技能',
         text: '未着甲时护甲等级为 13 + 敏捷调整值，持续 8 小时。',
       },
       {
@@ -161,7 +170,7 @@ export const UNITS: Unit[] = [
         name: '虚假生命',
         icon: 'heart',
         kind: 'buff',
-        source: '自身法术',
+        source: '自身技能',
         text: '获得 5 点临时生命值，持续 1 小时。',
       },
       {
@@ -176,21 +185,22 @@ export const UNITS: Unit[] = [
     ],
     resist: ['火焰'],
     skills: [
-      { id: 'firebolt', name: '火焰箭', icon: 'flame', group: '戏法', cost: 'action', range: 24, dice: '+7 命中', damage: '2d10 火焰', text: '向一个生物投出火焰微粒。若目标为易燃物且未被穿戴或携带，则会被点燃。' },
-      { id: 'prestidigitation', name: '魔法伎俩', icon: 'feather', group: '戏法', cost: 'action', range: 2, text: '一个无伤大雅的小把戏：点燃蜡烛、清洁衣物，或在掌心燃起一簇温暖的火光。' },
-      { id: 'magic-missile', name: '魔法飞弹', icon: 'darts', group: '一环', cost: 'action', range: 24, slot: 1, damage: '3 × (1d4+1) 力场', text: '三支闪光飞镖自动命中你能看见的目标，可以分给同一或不同的生物。' },
-      { id: 'shield', name: '护盾术', icon: 'shield', group: '一环', cost: 'reaction', range: 0, slot: 1, text: '被攻击命中时施放。直到你下回合开始，护甲等级 +5，且免疫魔法飞弹。' },
-      { id: 'misty-step', name: '迷踪步', icon: 'mist', group: '二环', cost: 'bonus', range: 6, slot: 2, text: '被银色薄雾包裹，传送至 30 尺内一个你能看见的未占据位置。' },
-      { id: 'scorching-ray', name: '灼热射线', icon: 'bolt', group: '二环', cost: 'action', range: 24, slot: 2, dice: '+7 命中', damage: '3 × 2d6 火焰', text: '射出三道火焰射线，每道分别进行远程法术攻击。' },
-      { id: 'fireball', name: '火球术', icon: 'burst', group: '三环', cost: 'action', range: 30, area: { shape: 'circle', radius: 4 }, slot: 3, save: '敏捷 DC 15', damage: '8d6 火焰', text: '一点明亮的光芒射向指定位置，随即爆裂成一团咆哮的火焰。豁免成功伤害减半。' },
-      { id: 'quicken', name: '瞬发法术', icon: 'hourglass', group: '超魔', cost: 'free', range: 0, text: '消耗 2 点术法点，将一个施法时间为一个动作的法术改为附赠动作施放。', cooldown: 0 },
+      { id: 'firebolt', name: '火焰箭', icon: 'flame', group: '攻势', cost: 'action', range: 24, mp: 2, dice: '+7 命中', damage: '2d10 火焰', text: '向一个生物投出火焰微粒。若目标为易燃物且未被穿戴或携带，则会被点燃。' },
+      { id: 'magic-missile', name: '魔法飞弹', icon: 'darts', group: '攻势', cost: 'action', range: 24, mp: 5, damage: '3 × (1d4+1) 力场', text: '三支闪光飞镖自动命中你能看见的目标，可以分给同一或不同的生物。' },
+      { id: 'scorching-ray', name: '灼热射线', icon: 'bolt', group: '攻势', cost: 'action', range: 24, mp: 8, dice: '+7 命中', damage: '3 × 2d6 火焰', text: '射出三道火焰射线，每道分别进行远程法术攻击。' },
+      { id: 'fireball', name: '火球术', icon: 'burst', group: '攻势', cost: 'action', range: 30, area: { shape: 'circle', radius: 4 }, mp: 14, save: '敏捷 DC 15', damage: '8d6 火焰', text: '一点明亮的光芒射向指定位置，随即爆裂成一团咆哮的火焰。豁免成功伤害减半。' },
+      { id: 'shield', name: '护盾术', icon: 'shield', group: '护身', cost: 'reaction', range: 0, mp: 4, text: '被攻击命中时施放。直到你下回合开始，护甲等级 +5，且免疫魔法飞弹。' },
+      { id: 'misty-step', name: '迷踪步', icon: 'mist', group: '护身', cost: 'bonus', range: 6, mp: 3, sp: 3, text: '被银色薄雾包裹，传送至 30 尺内一个你能看见的未占据位置。' },
+      { id: 'prestidigitation', name: '魔法伎俩', icon: 'feather', group: '奇术', cost: 'action', range: 2, text: '一个无伤大雅的小把戏：点燃蜡烛、清洁衣物，或在掌心燃起一簇温暖的火光。' },
+      { id: 'quicken', name: '瞬发咏唱', icon: 'hourglass', group: '奇术', cost: 'free', range: 0, sp: 8, text: '强行压缩咒文，本回合下一个需要动作的技能改为附赠动作施放。' },
     ],
     items: [
       { id: 'potion', name: '治疗药水', icon: 'potion', count: 3, cost: 'bonus', rarity: 'common', text: '恢复 2d4 + 2 点生命值。' },
-      { id: 'potion-greater', name: '高等治疗药水', icon: 'potion', count: 1, cost: 'bonus', rarity: 'uncommon', text: '恢复 4d4 + 4 点生命值。' },
+      { id: 'potion-mana', name: '青金药剂', icon: 'drop', count: 2, cost: 'bonus', rarity: 'uncommon', text: '恢复 12 点魔力。入口微凉，带着矿石的苦味。' },
+      { id: 'potion-stamina', name: '石绿酊', icon: 'leaf', count: 1, cost: 'bonus', rarity: 'common', text: '恢复 8 点精力，本轮内移动距离 +10 尺。' },
       { id: 'alch-fire', name: '炼金之火', icon: 'flask', count: 2, cost: 'action', rarity: 'common', range: 4, text: '投掷后碎裂，目标每回合开始时受到 1d4 火焰伤害，直到被扑灭。' },
       { id: 'smoke', name: '烟幕弹', icon: 'smoke', count: 1, cost: 'action', rarity: 'uncommon', range: 6, area: { shape: 'circle', radius: 2 }, text: '在落点产生 10 尺半径的浓烟，区域内严重遮蔽，持续 1 分钟。' },
-      { id: 'scroll-counter', name: '卷轴：反制法术', icon: 'scroll', count: 1, cost: 'reaction', rarity: 'rare', text: '打断一个正在施放的法术。三环或更低的法术自动失败。' },
+      { id: 'scroll-counter', name: '卷轴：反制法术', icon: 'scroll', count: 1, cost: 'reaction', rarity: 'rare', text: '打断一个正在施放的技能。消耗 10 点魔力或更少的技能自动失败。' },
       { id: 'holy-water', name: '圣水', icon: 'drop', count: 2, cost: 'action', rarity: 'common', range: 4, text: '对邪魔或亡灵造成 2d6 光耀伤害。' },
       { id: 'caltrops', name: '铁蒺藜', icon: 'star', count: 1, cost: 'action', rarity: 'common', range: 1, text: '覆盖 5 尺见方区域，进入者需进行敏捷豁免。' },
       { id: 'rations', name: '旅行口粮', icon: 'leaf', count: 4, cost: 'free', rarity: 'common', text: '一日份干粮。战斗中无用，但总比没有好。' },
@@ -218,6 +228,11 @@ export const UNITS: Unit[] = [
     hp: 44,
     maxHp: 52,
     tempHp: 0,
+    mp: 9,
+    maxMp: 16,
+    sp: 17,
+    maxSp: 24,
+    regen: { mp: 2, sp: 3 },
     ac: 18,
     speed: 30,
     moved: 0,
@@ -226,17 +241,14 @@ export const UNITS: Unit[] = [
     abilities: [17, 10, 15, 8, 12, 16],
     proficiency: 3,
     spellDc: 14,
-    slots: [
-      { level: 1, used: 1, total: 4 },
-      { level: 2, used: 0, total: 2 },
-    ],
     economy: { action: true, bonus: true, reaction: true },
     conditions: [bless, { id: 'aura', name: '守护灵光', icon: 'sun', kind: 'buff', source: '自身特性', text: '10 尺内友方的豁免检定 +3。' }],
     skills: [
-      { id: 'longsword', name: '长剑', icon: 'sword', group: '武器', cost: 'action', range: 1, dice: '+6 命中', damage: '1d8+3 挥砍', text: '两次攻击。' },
-      { id: 'smite', name: '神圣斩击', icon: 'sun', group: '一环', cost: 'free', range: 1, slot: 1, damage: '+2d8 光耀', text: '近战命中后消耗法术位，造成额外光耀伤害。' },
-      { id: 'lay-hands', name: '圣疗', icon: 'hand', group: '职业特性', cost: 'action', range: 1, text: '从 25 点治疗池中恢复生命值。' },
-      { id: 'shield-faith', name: '虔诚护盾', icon: 'shield', group: '一环', cost: 'bonus', range: 12, slot: 1, text: '护甲等级 +2，需要专注。' },
+      { id: 'longsword', name: '长剑', icon: 'sword', group: '武技', cost: 'action', range: 1, dice: '+6 命中', damage: '1d8+3 挥砍', text: '两次攻击。' },
+      { id: 'shield-bash', name: '盾击', icon: 'shield', group: '武技', cost: 'bonus', range: 1, sp: 5, save: '力量 DC 14', text: '用盾牌猛撞目标，失败则倒地。' },
+      { id: 'smite', name: '神圣斩击', icon: 'sun', group: '圣言', cost: 'free', range: 1, mp: 4, sp: 2, damage: '+2d8 光耀', text: '近战命中后宣告，造成额外光耀伤害。' },
+      { id: 'lay-hands', name: '圣疗', icon: 'hand', group: '圣言', cost: 'action', range: 1, mp: 6, text: '以掌触碰一名生物，恢复 2d8 + 3 点生命值。' },
+      { id: 'shield-faith', name: '虔诚护盾', icon: 'shield', group: '圣言', cost: 'bonus', range: 12, mp: 5, text: '护甲等级 +2，需要专注。' },
     ],
     items: [{ id: 'potion', name: '治疗药水', icon: 'potion', count: 2, cost: 'bonus', rarity: 'common', text: '恢复 2d4 + 2 点生命值。' }],
     gear: [
@@ -257,6 +269,11 @@ export const UNITS: Unit[] = [
     hp: 31,
     maxHp: 41,
     tempHp: 0,
+    mp: 6,
+    maxMp: 12,
+    sp: 22,
+    maxSp: 28,
+    regen: { mp: 1, sp: 4 },
     ac: 15,
     speed: 35,
     moved: 0,
@@ -265,12 +282,12 @@ export const UNITS: Unit[] = [
     abilities: [12, 18, 14, 10, 15, 9],
     proficiency: 3,
     spellDc: 13,
-    slots: [{ level: 1, used: 2, total: 4 }, { level: 2, used: 0, total: 2 }],
     economy: { action: true, bonus: true, reaction: true },
-    conditions: [bless, { id: 'mark', name: '猎人印记', icon: 'eye', kind: 'buff', rounds: 58, source: '自身法术', text: '对标记目标的武器伤害 +1d6。', concentration: true }],
+    conditions: [bless, { id: 'mark', name: '猎人印记', icon: 'eye', kind: 'buff', rounds: 58, source: '自身技能', text: '对标记目标的武器伤害 +1d6。', concentration: true }],
     skills: [
-      { id: 'longbow', name: '长弓', icon: 'bow', group: '武器', cost: 'action', range: 30, dice: '+9 命中', damage: '1d8+4 穿刺', text: '两次攻击。' },
-      { id: 'hunters-mark', name: '猎人印记', icon: 'eye', group: '一环', cost: 'bonus', range: 18, slot: 1, text: '标记一个目标。' },
+      { id: 'longbow', name: '长弓', icon: 'bow', group: '武技', cost: 'action', range: 30, dice: '+9 命中', damage: '1d8+4 穿刺', text: '两次攻击。' },
+      { id: 'volley', name: '连珠箭', icon: 'darts', group: '武技', cost: 'action', range: 30, area: { shape: 'circle', radius: 2 }, sp: 7, save: '敏捷 DC 13', damage: '1d8+4 穿刺', text: '向一片区域倾泻箭雨，区域内每个生物分别豁免。' },
+      { id: 'hunters-mark', name: '猎人印记', icon: 'eye', group: '林地秘术', cost: 'bonus', range: 18, mp: 3, text: '标记一个目标。' },
     ],
     items: [],
     gear: [{ slot: '主手', name: '紫杉长弓', icon: 'bow', rarity: 'common', stats: '—', text: '' }],
@@ -287,6 +304,11 @@ export const UNITS: Unit[] = [
     hp: 9,
     maxHp: 43,
     tempHp: 0,
+    mp: 4,
+    maxMp: 26,
+    sp: 11,
+    maxSp: 20,
+    regen: { mp: 3, sp: 0 },
     ac: 18,
     speed: 25,
     moved: 0,
@@ -295,15 +317,15 @@ export const UNITS: Unit[] = [
     abilities: [14, 8, 16, 10, 17, 11],
     proficiency: 3,
     spellDc: 14,
-    slots: [{ level: 1, used: 3, total: 4 }, { level: 2, used: 1, total: 3 }, { level: 3, used: 1, total: 2 }],
     economy: { action: true, bonus: true, reaction: true },
     conditions: [
-      { id: 'bless-conc', name: '专注：祝福术', icon: 'star', kind: 'buff', rounds: 7, source: '自身法术', text: '正在维持祝福术。受到伤害时需进行体质豁免。', concentration: true },
-      { id: 'poison', name: '中毒', icon: 'drop', kind: 'debuff', rounds: 2, source: '座狼撕咬', text: '攻击检定和属性检定具有劣势。' },
+      { id: 'bless-conc', name: '专注：祝福术', icon: 'star', kind: 'buff', rounds: 7, source: '自身技能', text: '正在维持祝福术。受到伤害时需进行体质豁免。', concentration: true },
+      { id: 'poison', name: '中毒', icon: 'drop', kind: 'debuff', rounds: 2, source: '座狼撕咬', text: '攻击检定和属性检定具有劣势，精力不会自然回复。' },
     ],
     skills: [
-      { id: 'warhammer', name: '战锤', icon: 'hammer', group: '武器', cost: 'action', range: 1, dice: '+5 命中', damage: '1d8+2 钝击', text: '' },
-      { id: 'healing-word', name: '治愈真言', icon: 'heart', group: '一环', cost: 'bonus', range: 12, slot: 1, text: '恢复 1d4 + 3 生命值。' },
+      { id: 'warhammer', name: '战锤', icon: 'hammer', group: '武技', cost: 'action', range: 1, dice: '+5 命中', damage: '1d8+2 钝击', text: '' },
+      { id: 'healing-word', name: '治愈真言', icon: 'heart', group: '祷言', cost: 'bonus', range: 12, mp: 4, text: '恢复 1d4 + 3 生命值。' },
+      { id: 'mass-cure', name: '群体治疗', icon: 'sun', group: '祷言', cost: 'action', range: 12, area: { shape: 'circle', radius: 3 }, mp: 12, text: '范围内每名友方恢复 3d8 + 3 生命值。' },
     ],
     items: [],
     gear: [{ slot: '主手', name: '符文战锤', icon: 'hammer', rarity: 'uncommon', stats: '+1', text: '' }],
@@ -320,6 +342,11 @@ export const UNITS: Unit[] = [
     hp: 21,
     maxHp: 36,
     tempHp: 0,
+    mp: 6,
+    maxMp: 10,
+    sp: 9,
+    maxSp: 14,
+    regen: { mp: 1, sp: 2 },
     ac: 17,
     speed: 30,
     moved: 0,
@@ -345,6 +372,11 @@ export const UNITS: Unit[] = [
     hp: 7,
     maxHp: 7,
     tempHp: 0,
+    mp: 0,
+    maxMp: 0,
+    sp: 4,
+    maxSp: 6,
+    regen: { mp: 0, sp: 1 },
     ac: 13,
     speed: 30,
     moved: 0,
@@ -370,6 +402,11 @@ export const UNITS: Unit[] = [
     hp: 26,
     maxHp: 26,
     tempHp: 0,
+    mp: 0,
+    maxMp: 0,
+    sp: 12,
+    maxSp: 12,
+    regen: { mp: 0, sp: 3 },
     ac: 13,
     speed: 50,
     moved: 0,
@@ -395,6 +432,11 @@ export const UNITS: Unit[] = [
     hp: 27,
     maxHp: 27,
     tempHp: 0,
+    mp: 0,
+    maxMp: 0,
+    sp: 8,
+    maxSp: 10,
+    regen: { mp: 0, sp: 2 },
     ac: 16,
     speed: 30,
     moved: 0,
@@ -420,6 +462,11 @@ export const UNITS: Unit[] = [
     hp: 3,
     maxHp: 7,
     tempHp: 0,
+    mp: 0,
+    maxMp: 0,
+    sp: 1,
+    maxSp: 6,
+    regen: { mp: 0, sp: 1 },
     ac: 13,
     speed: 30,
     moved: 0,
@@ -439,6 +486,27 @@ export const ROUND_START = 3
 
 /** 同名敌人用甲乙区分。 */
 export const label = (u: Unit) => (u.side === 'enemy' && u.epithet.length === 1 ? `${u.name}${u.epithet}` : u.name)
+
+export type Pool = 'mp' | 'sp'
+
+export const POOL_LABEL: Record<Pool, string> = { mp: '魔力', sp: '精力' }
+
+export interface Spend {
+  mp?: number
+  sp?: number
+}
+
+/** 返回资源不足的那一项；都够则返回 null。 */
+export function shortfall(u: Unit, s: Spend): Pool | null {
+  if ((s.mp ?? 0) > u.mp) return 'mp'
+  if ((s.sp ?? 0) > u.sp) return 'sp'
+  return null
+}
+
+export function spendText(s: Spend) {
+  const parts = (['mp', 'sp'] as const).filter((k) => s[k]).map((k) => `${s[k]} 点${POOL_LABEL[k]}`)
+  return parts.length ? parts.join('，') : '无'
+}
 
 export function mod(score: number) {
   const m = Math.floor((score - 10) / 2)

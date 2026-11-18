@@ -1,8 +1,8 @@
 import { ABILITY_NAMES, label, mod } from '../data'
 import { Icon } from '../icons'
 import { useBattle, useInspected } from '../store'
-import { HpBar } from './HpBar'
 import { Medallion } from './Medallion'
+import { Vitals } from './Vitals'
 
 /** 点击地图或先攻条上的其他单位时出现的检视卡。 */
 export function InspectCard() {
@@ -27,7 +27,7 @@ export function InspectCard() {
             <Icon name="close" size={16} />
           </button>
         </header>
-        <HpBar unit={unit} />
+        <Vitals unit={unit} compact />
         <dl className="inspect-stats">
           <div>
             <dt>护甲</dt>

@@ -1,5 +1,20 @@
 import type { FocusEvent, MouseEvent } from 'react'
-import { ABILITY_NAMES, COST_LABEL, mod, RARITY_LABEL, type Cost, type Item, type Rarity, type Skill, type Unit } from '../data'
+import {
+  ABILITY_NAMES,
+  COST_LABEL,
+  mod,
+  POOL_LABEL,
+  RARITY_LABEL,
+  shortfall,
+  spendText,
+  type Cost,
+  type Item,
+  type Rarity,
+  type Skill,
+  type Pool,
+  type Spend,
+  type Unit,
+} from '../data'
 import { Icon, type IconName } from '../icons'
 import { useBattle } from '../store'
 
@@ -12,6 +27,8 @@ export interface Detail {
   text: string
   note?: string
   anchor: number
+  /** 悬停时在资源条上预演的消耗。 */
+  spend?: Spend
 }
 
 type Preview = (d: Detail | null) => void
@@ -25,21 +42,22 @@ function CostMark({ cost }: { cost: Cost }) {
   return <span className={`cost-mark cost-${cost}`} aria-label={COST_LABEL[cost]} />
 }
 
-const LEVEL_NAME: Record<number, string> = { 1: '一环', 2: '二环', 3: '三环' }
-
 function skillDetail(s: Skill, anchor: number): Detail {
-  const facts: [string, string][] = [['消耗', COST_LABEL[s.cost] + (s.slot ? `，${LEVEL_NAME[s.slot]}法术位` : '')]]
+  const facts: [string, string][] = [
+    ['时机', COST_LABEL[s.cost]],
+    ['代价', spendText(s)],
+  ]
   facts.push(['距离', s.range === 0 ? '自身' : s.range === 1 ? '近战' : `${s.range * 5} 尺`])
   if (s.area) facts.push(['范围', `半径 ${s.area.radius * 5} 尺`])
   if (s.dice) facts.push(['检定', s.dice])
   if (s.save) facts.push(['豁免', s.save])
   if (s.damage) facts.push(['效果', s.damage])
-  return { title: s.name, icon: s.icon, subtitle: s.group, facts, text: s.text, anchor }
+  return { title: s.name, icon: s.icon, subtitle: s.group, facts, text: s.text, anchor, spend: s }
 }
 
 function itemDetail(i: Item, anchor: number): Detail {
   const facts: [string, string][] = [
-    ['消耗', COST_LABEL[i.cost]],
+    ['时机', COST_LABEL[i.cost]],
     ['数量', `${i.count}`],
   ]
   if (i.range) facts.push(['投掷', `${i.range * 5} 尺`])
@@ -55,27 +73,19 @@ export function SkillsPanel({ actor, onPreview }: { actor: Unit; onPreview: Prev
     <div className="skill-groups">
       {groups.map((g) => {
         const skills = actor.skills.filter((s) => s.group === g)
-        const lvl = skills[0].slot
-        const slot = lvl ? actor.slots?.find((x) => x.level === lvl) : undefined
         return (
           <section key={g} className="skill-group" aria-label={g}>
             <header>
               <h4>{g}</h4>
-              {slot && (
-                <span className="slot-pips" aria-label={`法术位剩余 ${slot.total - slot.used}/${slot.total}`}>
-                  {Array.from({ length: slot.total }, (_, i) => (
-                    <i key={i} className={i < slot.total - slot.used ? 'is-full' : ''} />
-                  ))}
-                </span>
-              )}
             </header>
             <div className="tiles">
               {skills.map((s) => {
                 hotkey += 1
-                const spent = slot ? slot.used >= slot.total : false
+                const short = shortfall(actor, s)
                 const blocked = (s.cost === 'action' && !actor.economy.action) || (s.cost === 'bonus' && !actor.economy.bonus)
-                const disabled = spent || blocked || actor.side === 'enemy'
+                const disabled = !!short || blocked || actor.side === 'enemy'
                 const on = pick?.kind === 'skill' && pick.id === s.id
+                const note = short ? `${POOL_LABEL[short]}不足，还差 ${(s[short] ?? 0) - actor[short]} 点` : undefined
                 return (
                   <Tile
                     key={s.id}
@@ -83,10 +93,12 @@ export function SkillsPanel({ actor, onPreview }: { actor: Unit; onPreview: Prev
                     name={s.name}
                     cost={s.cost}
                     hotkey={hotkey}
+                    price={s}
+                    short={short}
                     active={on}
                     disabled={disabled}
                     onClick={() => setPick(on ? null : { kind: 'skill', id: s.id })}
-                    onPreview={(a) => onPreview(a === null ? null : { ...skillDetail(s, a), note: spent ? '法术位已耗尽' : undefined })}
+                    onPreview={(a) => onPreview(a === null ? null : { ...skillDetail(s, a), note })}
                   />
                 )
               })}
@@ -180,6 +192,18 @@ export function GearPanel({ actor, onPreview }: { actor: Unit; onPreview: Previe
               <dd>{actor.spellDc}</dd>
             </div>
           )}
+          {actor.maxMp > 0 && (
+            <div className="derived-mp">
+              <dt>魔力回复</dt>
+              <dd>+{actor.regen.mp}/轮</dd>
+            </div>
+          )}
+          {actor.maxSp > 0 && (
+            <div className="derived-sp">
+              <dt>精力回复</dt>
+              <dd>+{actor.regen.sp}/轮</dd>
+            </div>
+          )}
           <div>
             <dt>被动察觉</dt>
             <dd>{10 + Math.floor((actor.abilities[4] - 10) / 2) + actor.proficiency}</dd>
@@ -237,16 +261,19 @@ function Tile(props: {
   hotkey: number
   count?: number
   rarity?: Rarity
+  price?: Spend
+  short?: Pool | null
   active: boolean
   disabled: boolean
   onClick: () => void
   onPreview: (anchor: number | null) => void
 }) {
-  const { icon, name, cost, hotkey, count, rarity, active, disabled, onClick, onPreview } = props
+  const { icon, name, cost, hotkey, count, rarity, price, short, active, disabled, onClick, onPreview } = props
+  const pools = price ? (['mp', 'sp'] as const).filter((k) => price[k]) : []
   return (
     <button
       type="button"
-      className={`tile ${active ? 'is-active' : ''} ${rarity ? `rarity-${rarity}` : ''}`}
+      className={`tile ${active ? 'is-active' : ''} ${rarity ? `rarity-${rarity}` : ''} ${pools.length ? 'has-price' : ''}`}
       disabled={disabled}
       aria-pressed={active}
       data-hotkey={hotkey <= 9 ? hotkey : undefined}
@@ -264,6 +291,15 @@ function Tile(props: {
       <span className="tile-icon">
         <Icon name={icon} size={26} />
       </span>
+      {pools.length > 0 && (
+        <span className="tile-price" aria-label={spendText(price!)}>
+          {pools.map((k) => (
+            <span key={k} className={`price price-${k} ${short === k ? 'is-short' : ''}`}>
+              {price![k]}
+            </span>
+          ))}
+        </span>
+      )}
       <span className="tile-name">{name}</span>
       {count !== undefined && <span className="tile-count">{count}</span>}
     </button>

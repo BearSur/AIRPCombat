@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>羊皮卷与黑铁 · 战斗界面外观壳</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English+SC&family=IM+Fell+English:ital@0;1&family=Noto+Serif+SC:wght@400;600;900&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --vellum: #e8d9b5;     /* 羊皮纸 */
+    --vellum-edge: #c9b285;
+    --ink: #2b1d14;        /* 深墨褐 */
+    --ink-soft: #6a5440;
+    --cinnabar: #9b2a1e;   /* 朱砂 */
+    --umber-gold: #a07a2c; /* 暗金 */
+    --iron: #2c2a28;       /* 黑铁 */
+    --iron-hi: #55504a;
+    --hp: #8e2219;
+    --mp: #2a4f8f;
+    --sp: #3f7a3a;
+
+    --f-display: "IM Fell English SC", "Noto Serif SC", serif;
+    --f-italic: "IM Fell English", "Noto Serif SC", serif;
+    --f-body: "Noto Serif SC", "Songti SC", serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: #1b130d;
+    color: var(--ink);
+    font-family: var(--f-body);
+    font-size: 14px;
+    line-height: 1.5;
+    overflow: hidden;
+  }
+
+  /* ---------- 战场 ---------- */
+  .battlefield {
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(ellipse at center, transparent 50%, rgba(27,19,13,.8) 100%),
+      url("../map.png") center / cover no-repeat,
+      #1b130d;
+  }
+
+  /* ---------- 羊皮纸 ---------- */
+  .vellum {
+    position: relative;
+    color: var(--ink);
+    background:
+      radial-gradient(ellipse at 30% 20%, rgba(255,250,230,.55), transparent 60%),
+      radial-gradient(ellipse at 80% 90%, rgba(120,80,30,.18), transparent 55%),
+      radial-gradient(ellipse at center, var(--vellum) 55%, var(--vellum-edge) 100%);
+    box-shadow:
+      inset 0 0 22px rgba(110,70,25,.35),
+      0 10px 26px rgba(0,0,0,.55);
+  }
+  .vellum::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    opacity: .22; mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/><feColorMatrix values='0 0 0 0 .45 0 0 0 0 .32 0 0 0 0 .18 0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  }
+
+  /* 黑铁护角 */
+  .iron { border: 2px solid var(--iron); }
+  .corner {
+    position: absolute; width: 18px; height: 18px; pointer-events: none;
+    border: 4px solid var(--iron);
+    filter: drop-shadow(0 1px 0 var(--iron-hi));
+  }
+  .corner::after {
+    content: ""; position: absolute; width: 5px; height: 5px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #8c857c, #1d1b19);
+  }
+  .corner.tl { top: -5px; left: -5px; border-right: 0; border-bottom: 0; }
+  .corner.tr { top: -5px; right: -5px; border-left: 0; border-bottom: 0; }
+  .corner.bl { bottom: -5px; left: -5px; border-right: 0; border-top: 0; }
+  .corner.br { bottom: -5px; right: -5px; border-left: 0; border-top: 0; }
+  .corner.tl::after { top: 1px; left: 1px; }
+  .corner.tr::after { top: 1px; right: 1px; }
+  .corner.bl::after { bottom: 1px; left: 1px; }
+  .corner.br::after { bottom: 1px; right: 1px; }
+
+  /* ---------- 顶部：行动顺序卷轴 ---------- */
+  .scroll {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: stretch;
+  }
+  .scroll .rod {
+    width: 16px; border-radius: 8px;
+    background: linear-gradient(90deg, #3b2617, #7a5634 45%, #2a1a0f);
+    box-shadow: 0 6px 14px rgba(0,0,0,.6);
+    margin: -6px 0;
+  }
+  .scroll .sheet {
+    display: flex; align-items: center; gap: 6px;
+    padding: 8px 18px;
+  }
+  .scroll .round {
+    font-family: var(--f-italic); font-style: italic;
+    color: var(--ink-soft); font-size: 13px;
+    padding-right: 12px; margin-right: 6px;
+    border-right: 1px dashed var(--ink-soft);
+    text-align: center; line-height: 1.1;
+  }
+  .scroll .round b { display: block; font-family: var(--f-display); font-style: normal; font-size: 24px; color: var(--cinnabar); }
+  .token {
+    width: 42px; height: 42px; border-radius: 50%;
+    display: grid; place-items: center;
+    font-weight: 900; font-size: 16px;
+    border: 2px solid var(--ink);
+    background: rgba(255,248,225,.5);
+  }
+  .token.foe { color: var(--cinnabar); border-color: var(--cinnabar); border-style: double; border-width: 3px; }
+  .token.active {
+    width: 52px; height: 52px; font-size: 20px;
+    background: var(--ink); color: var(--vellum);
+    box-shadow: 0 0 0 3px var(--vellum), 0 0 0 4px var(--umber-gold);
+  }
+  .arrow { color: var(--ink-soft); font-size: 11px; }
+
+  /* ---------- 左侧：队伍卡片 ---------- */
+  .party {
+    position: fixed; top: 100px; left: 18px;
+    display: flex; flex-direction: column; gap: 14px;
+    width: 220px;
+  }
+  .card { padding: 10px 12px 10px; display: flex; gap: 10px; }
+  .card:nth-child(odd)  { transform: rotate(-.6deg); }
+  .card:nth-child(even) { transform: rotate(.5deg); }
+  .card .seal {
+    flex: none; width: 38px; height: 38px; border-radius: 50%;
+    display: grid; place-items: center;
+    font-weight: 900; color: var(--vellum);
+    background: radial-gradient(circle at 35% 30%, #b8432f, var(--cinnabar) 55%, #5e140c);
+    box-shadow: 0 1px 2px rgba(0,0,0,.4), inset 0 -2px 3px rgba(0,0,0,.3);
+  }
+  .card:not(.current) .seal { background: radial-gradient(circle at 35% 30%, #6f5a46, #3c2c1f 60%, #21170f); }
+  .card .info { flex: 1; min-width: 0; }
+  .card .name { font-weight: 600; font-size: 14px; line-height: 1.3; }
+  .card .name i { font-family: var(--f-italic); color: var(--ink-soft); font-size: 12px; margin-left: 4px; font-weight: 400; }
+  .card.current { outline: 2px solid var(--cinnabar); outline-offset: 3px; }
+
+  /* ---------- 墨水资源条 ---------- */
+  .ink-bar {
+    position: relative; height: 6px; margin-top: 4px;
+    border: 1px solid var(--ink);
+    border-radius: 2px 5px 3px 4px / 4px 2px 5px 3px;
+    background: rgba(255,248,225,.35);
+    overflow: hidden;
+  }
+  .ink-bar i {
+    position: absolute; inset: 0 auto 0 0; display: block;
+    border-radius: 0 6px 4px 0;
+    filter: blur(.3px);
+  }
+  .ink-bar.hp i { background: linear-gradient(180deg, #a83a2c, var(--hp)); }
+  .ink-bar.mp i { background: linear-gradient(180deg, #3d6aad, var(--mp)); }
+  .ink-bar.sp i { background: linear-gradient(180deg, #5a9650, var(--sp)); }
+
+  /* ---------- 底部：角色手稿 ---------- */
+  .ledger {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    width: min(1080px, calc(100vw - 36px));
+    display: grid; grid-template-columns: 260px 1fr 128px;
+    min-height: 170px;
+  }
+
+  .hero { padding: 14px 18px; border-right: 1px solid rgba(43,29,20,.35); display: flex; flex-direction: column; gap: 6px; }
+  .hero-name {
+    font-family: var(--f-display); font-size: 22px; line-height: 1.1;
+  }
+  .hero-name .cap {
+    float: left; font-size: 46px; line-height: .9; margin: 2px 6px 0 0;
+    color: var(--cinnabar); font-weight: 900;
+    font-family: var(--f-body);
+  }
+  .hero-sub { font-family: var(--f-italic); font-style: italic; color: var(--ink-soft); font-size: 13px; }
+  .hero-head { overflow: hidden; margin-bottom: 4px; }
+  .stat { display: grid; grid-template-columns: 26px 1fr 60px; align-items: center; gap: 8px; font-size: 12px; }
+  .stat .k { font-family: var(--f-display); font-size: 13px; }
+  .stat .k.hp { color: var(--hp); } .stat .k.mp { color: var(--mp); } .stat .k.sp { color: var(--sp); }
+  .stat .v { text-align: right; font-variant-numeric: tabular-nums; }
+  .stat .ink-bar { height: 9px; margin: 0; }
+
+  .tome { position: relative; padding: 14px 16px 12px; }
+  .bookmarks {
+    position: absolute; top: -30px; left: 14px; display: flex; gap: 6px;
+  }
+  .bookmark {
+    padding: 4px 16px 10px;
+    font-size: 13px; font-weight: 600; color: var(--vellum);
+    background: #5a4231;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
+    height: 40px;
+  }
+  .bookmark.on { background: var(--cinnabar); height: 46px; margin-top: -6px; padding-top: 10px; }
+  .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px 14px; }
+  .skill { padding: 4px 2px 5px; border-bottom: 1px solid rgba(43,29,20,.3); }
+  .skill .n { font-weight: 600; font-size: 14px; }
+  .skill .c { font-family: var(--f-italic); font-size: 12px; display: flex; gap: 10px; }
+  .skill .c .mp { color: var(--mp); } .skill .c .sp { color: var(--sp); }
+  .skill.sel { border-bottom: 2px solid var(--cinnabar); }
+  .skill.sel .n::before { content: "❧ "; color: var(--cinnabar); }
+
+  .endturn { display: grid; place-items: center; border-left: 1px solid rgba(43,29,20,.35); }
+  .endturn button {
+    width: 92px; height: 92px; border-radius: 50%;
+    font-family: var(--f-body); font-weight: 900; font-size: 14px; color: #f3e3c0;
+    background: radial-gradient(circle at 38% 32%, #c4503a, var(--cinnabar) 50%, #5a120a);
+    border: 0;
+    box-shadow:
+      0 0 0 4px rgba(155,42,30,.35),
+      inset 0 -4px 6px rgba(0,0,0,.35),
+      inset 0 3px 4px rgba(255,200,170,.25),
+      0 4px 8px rgba(0,0,0,.4);
+    cursor: pointer;
+  }
+  .endturn button:focus-visible { outline: 2px dashed var(--ink); outline-offset: 6px; }
+</style>
+</head>
+<body>
+  <main class="battlefield" aria-label="战场"></main>
+
+  <nav class="scroll" aria-label="行动顺序">
+    <div class="rod"></div>
+    <div class="sheet vellum">
+      <div class="round">Round<b>III</b></div>
+      <div class="token active" title="艾德琳">艾</div><span class="arrow">❯</span>
+      <div class="token foe" title="骨裔斥候">骨</div><span class="arrow">❯</span>
+      <div class="token" title="索伦">索</div><span class="arrow">❯</span>
+      <div class="token foe" title="腐沼巫婆">巫</div><span class="arrow">❯</span>
+      <div class="token" title="米拉">米</div><span class="arrow">❯</span>
+      <div class="token foe" title="骨裔斥候">骨</div><span class="arrow">❯</span>
+      <div class="token" title="加雷斯">加</div>
+    </div>
+    <div class="rod"></div>
+  </nav>
+
+  <aside class="party" aria-label="队伍状态">
+    <div class="card vellum current">
+      <div class="seal">艾</div>
+      <div class="info">
+        <div class="name">艾德琳<i>Paladin</i></div>
+        <div class="ink-bar hp"><i style="width:72%"></i></div>
+        <div class="ink-bar mp"><i style="width:55%"></i></div>
+        <div class="ink-bar sp"><i style="width:80%"></i></div>
+      </div>
+    </div>
+    <div class="card vellum">
+      <div class="seal">索</div>
+      <div class="info">
+        <div class="name">索伦<i>Wizard</i></div>
+        <div class="ink-bar hp"><i style="width:40%"></i></div>
+        <div class="ink-bar mp"><i style="width:88%"></i></div>
+        <div class="ink-bar sp"><i style="width:35%"></i></div>
+      </div>
+    </div>
+    <div class="card vellum">
+      <div class="seal">米</div>
+      <div class="info">
+        <div class="name">米拉<i>Ranger</i></div>
+        <div class="ink-bar hp"><i style="width:91%"></i></div>
+        <div class="ink-bar mp"><i style="width:30%"></i></div>
+        <div class="ink-bar sp"><i style="width:64%"></i></div>
+      </div>
+    </div>
+    <div class="card vellum">
+      <div class="seal">加</div>
+      <div class="info">
+        <div class="name">加雷斯<i>Fighter</i></div>
+        <div class="ink-bar hp"><i style="width:58%"></i></div>
+        <div class="ink-bar mp"><i style="width:12%"></i></div>
+        <div class="ink-bar sp"><i style="width:47%"></i></div>
+      </div>
+    </div>
+  </aside>
+
+  <section class="ledger vellum iron" aria-label="当前角色">
+    <span class="corner tl"></span><span class="corner tr"></span>
+    <span class="corner bl"></span><span class="corner br"></span>
+
+    <div class="hero">
+      <div class="hero-head">
+        <div class="hero-name"><span class="cap">艾</span>德琳</div>
+        <div class="hero-sub">人类圣武士，第五级</div>
+      </div>
+      <div class="stat"><span class="k hp">HP</span><div class="ink-bar hp"><i style="width:72%"></i></div><span class="v">36 / 50</span></div>
+      <div class="stat"><span class="k mp">MP</span><div class="ink-bar mp"><i style="width:55%"></i></div><span class="v">22 / 40</span></div>
+      <div class="stat"><span class="k sp">SP</span><div class="ink-bar sp"><i style="width:80%"></i></div><span class="v">24 / 30</span></div>
+    </div>
+
+    <div class="tome">
+      <div class="bookmarks" role="tablist">
+        <div class="bookmark on" role="tab" aria-selected="true">技能</div>
+        <div class="bookmark" role="tab">物品</div>
+        <div class="bookmark" role="tab">装备</div>
+        <div class="bookmark" role="tab">状态</div>
+      </div>
+      <div class="slots">
+        <div class="skill sel"><div class="n">圣光斩</div><div class="c"><span class="mp">MP 6</span><span class="sp">SP 4</span></div></div>
+        <div class="skill"><div class="n">盾击</div><div class="c"><span class="sp">SP 5</span></div></div>
+        <div class="skill"><div class="n">守护誓言</div><div class="c"><span class="mp">MP 8</span></div></div>
+        <div class="skill"><div class="n">冲锋</div><div class="c"><span class="sp">SP 6</span></div></div>
+        <div class="skill"><div class="n">治愈之触</div><div class="c"><span class="mp">MP 10</span></div></div>
+        <div class="skill"><div class="n">挑衅</div><div class="c"><span class="sp">SP 3</span></div></div>
+        <div class="skill"><div class="n">驱邪光环</div><div class="c"><span class="mp">MP 12</span><span class="sp">SP 2</span></div></div>
+        <div class="skill"><div class="n">招架</div><div class="c"><span class="sp">SP 2</span></div></div>
+      </div>
+    </div>
+
+    <div class="endturn"><button type="button">结束回合</button></div>
+  </section>
+</body>
+</html>

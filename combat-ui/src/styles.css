@@ -16,6 +16,11 @@
   --cinnabar-hi: #e0735c;
   --garnet: #8e2a20;
   --amethyst: #9c8ac0;
+  /* 魔力：青金石；精力：孔雀石。石绿偏黄，与偏蓝的铜绿分开。 */
+  --lapis: #3f6db5;
+  --lapis-hi: #93b6ec;
+  --malachite: #5e8f36;
+  --malachite-hi: #b0d474;
 
   --rarity-uncommon: #6fa597;
   --rarity-rare: #7d9fd0;
@@ -706,71 +711,134 @@ ol {
   padding: 6px;
 }
 
-/* HP bar */
+/* Vitals：生命、魔力、精力三条同构 */
 
-.hpbar {
+.vitals {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
-  gap: 8px;
+  column-gap: 8px;
+  row-gap: 3px;
 }
 
-.hpbar-track {
+.vitals.is-compact {
+  grid-template-columns: 1fr auto;
+  row-gap: 3px;
+}
+
+.vital {
+  --hi: #e0735c;
+  --fill: linear-gradient(#d4664c, #9a3225 55%, #6a1d14);
+  display: contents;
+}
+
+.vital-mp {
+  --hi: var(--lapis-hi);
+  --fill: linear-gradient(#7ea6e6, #3a64ad 55%, #1f3b70);
+}
+
+.vital-sp {
+  --hi: var(--malachite-hi);
+  --fill: linear-gradient(#b4d877, #5f8f30 55%, #34541a);
+}
+
+.vital-hp.is-low {
+  --fill: linear-gradient(#ff8a6a, #c8402c 55%, #8e2a20);
+}
+
+.vital-name {
+  font-size: 11px;
+  line-height: 1;
+  color: var(--hi);
+}
+
+.vital-track {
   display: block;
   position: relative;
-  height: 7px;
-  background: #120b07;
+  height: 8px;
+  background: #0d0a08;
   box-shadow: var(--well);
   outline: 1px solid rgba(162, 123, 67, 0.4);
   overflow: hidden;
 }
 
-.hpbar.is-tall .hpbar-track {
-  height: 12px;
+.vitals.is-compact .vital-track {
+  height: 5px;
 }
 
-.hpbar-fill {
+.vital-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  background: linear-gradient(#d4664c, #9a3225 55%, #6a1d14);
+  background: var(--fill);
+  transition: width 260ms ease-out;
 }
 
-.hpbar.is-low .hpbar-fill {
-  background: linear-gradient(#ff8a6a, #c8402c 55%, #8e2a20);
-}
-
-.hpbar-temp {
+.vital-temp {
   position: absolute;
   top: 0;
   bottom: 0;
   background: repeating-linear-gradient(135deg, #d9cda8 0 3px, #a89a74 3px 6px);
 }
 
-.hpbar-text {
-  font-size: 13px;
-  color: var(--vellum-dim);
-  white-space: nowrap;
-  min-width: 46px;
-  text-align: right;
+.vital-cost {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--hi);
+  animation: drain 0.9s ease-in-out infinite alternate;
 }
 
-.hpbar-text b {
+@keyframes drain {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 0.85;
+  }
+}
+
+.vital-num {
+  min-width: 52px;
+  font-size: 12px;
+  line-height: 1.1;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--vellum-faint);
+}
+
+.vitals.is-compact .vital-num {
+  min-width: 44px;
+  font-size: 11px;
+}
+
+.vital-num b {
   font-weight: 400;
-  font-size: 15px;
+  font-size: 14px;
   color: var(--vellum);
 }
 
-.hpbar.is-low .hpbar-text b {
+.vitals.is-compact .vital-num b {
+  font-size: 13px;
+}
+
+.vital-hp.is-low .vital-num b,
+.vital.is-short .vital-num b,
+.vital.is-short .vital-cost-num {
   color: var(--cinnabar-hi);
 }
 
-.hpbar-plus {
-  margin-left: 3px;
-  color: #d9cda8;
+.vital.is-short .vital-track {
+  outline-color: var(--cinnabar-hi);
 }
 
-.hpbar.is-tall .hpbar-text b {
-  font-size: 18px;
+.vital-cost-num {
+  margin-right: 4px;
+  color: var(--hi);
+}
+
+.vital-plus {
+  margin-left: 3px;
+  color: #d9cda8;
 }
 
 /* Inspect */
@@ -1254,23 +1322,6 @@ ol {
   white-space: nowrap;
 }
 
-.slot-pips {
-  display: flex;
-  gap: 3px;
-}
-
-.slot-pips i {
-  width: 8px;
-  height: 8px;
-  transform: rotate(45deg);
-  border: 1px solid var(--bronze);
-}
-
-.slot-pips i.is-full {
-  background: var(--bronze-hi);
-  border-color: var(--bronze-hi);
-}
-
 .tiles {
   display: flex;
   gap: 8px;
@@ -1336,6 +1387,47 @@ ol {
 
 .tile.is-active .tile-name {
   color: var(--verdigris-hi);
+}
+
+.tile.has-price .tile-icon {
+  padding-bottom: 12px;
+}
+
+.tile-price {
+  position: absolute;
+  top: 41px;
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  transform: translateX(-50%);
+}
+
+.price {
+  --hi: var(--lapis-hi);
+  min-width: 18px;
+  padding: 0 4px;
+  font-size: 13px;
+  line-height: 14px;
+  text-align: center;
+  color: var(--hi);
+  background: #13203a;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--hi) 55%, transparent);
+  clip-path: polygon(3px 0, calc(100% - 3px) 0, 100% 3px, 100% 100%, 0 100%, 0 3px);
+}
+
+.price-sp {
+  --hi: var(--malachite-hi);
+  background: #1b2a10;
+}
+
+.price.is-short {
+  --hi: var(--cinnabar-hi);
+  background: #3a130d;
+}
+
+.tile:disabled .tile-price {
+  opacity: 0.8;
 }
 
 .tile-key {
@@ -1556,6 +1648,14 @@ ol {
 
 .derived dd {
   font-size: 15px;
+}
+
+.derived-mp dd {
+  color: var(--lapis-hi);
+}
+
+.derived-sp dd {
+  color: var(--malachite-hi);
 }
 
 /* Status */

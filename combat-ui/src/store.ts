@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { MAP, ROUND_START, UNITS, type Unit } from './data'
+import { MAP, ROUND_START, UNITS, type Spend, type Unit } from './data'
 
 export type Tab = 'skills' | 'items' | 'gear' | 'status'
 
@@ -30,6 +30,7 @@ interface BattleState {
   deckOpen: boolean
 
   endTurn: () => void
+  spend: (id: string, cost: Spend) => void
   inspect: (id: string | null) => void
   setTab: (tab: Tab) => void
   setPick: (pick: Pick | null) => void
@@ -73,11 +74,17 @@ export const useBattle = create<BattleState>((set, get) => ({
   deckOpen: true,
 
   endTurn: () => {
-    const { turn, order, round } = get()
+    const { turn, order, round, units } = get()
     const next = (turn + 1) % order.length
-    set({ turn: next, round: next === 0 ? round + 1 : round, pick: null, inspectId: null })
+    const regen = (u: Unit): Unit =>
+      u.id === order[next] ? { ...u, mp: Math.min(u.maxMp, u.mp + u.regen.mp), sp: Math.min(u.maxSp, u.sp + u.regen.sp) } : u
+    set({ turn: next, round: next === 0 ? round + 1 : round, pick: null, inspectId: null, units: units.map(regen) })
     get().focusUnit(order[next])
   },
+  spend: (id, cost) =>
+    set((s) => ({
+      units: s.units.map((u) => (u.id === id ? { ...u, mp: u.mp - (cost.mp ?? 0), sp: u.sp - (cost.sp ?? 0) } : u)),
+    })),
   inspect: (id) => set({ inspectId: id }),
   setTab: (tab) => set({ tab, pick: null }),
   setPick: (pick) => set({ pick }),
