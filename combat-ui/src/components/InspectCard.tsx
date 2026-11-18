@@ -11,7 +11,7 @@ export function InspectCard() {
   if (!unit) return null
   return (
     <section className="inspect" aria-label={`检视：${label(unit)}`}>
-      <div className={`plate side-${unit.side}`}>
+      <div className={`frame frame-light side-${unit.side}`}>
         <header className="inspect-head">
           <Medallion unit={unit} size={52} />
           <div>

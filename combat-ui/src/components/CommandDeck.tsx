@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent } from 'react'
 import { COST_LABEL, label, spendText, type Skill, type Spend, type Unit } from '../data'
 import { Icon, type IconName } from '../icons'
 import { useActor, useBattle, usePicked, type Tab } from '../store'
+import { FrameCorners } from './Frame'
 import { Escutcheon } from './Medallion'
 import { Vitals } from './Vitals'
 import { GearPanel, ItemsPanel, SkillsPanel, StatusPanel, type Detail } from './Panels'
@@ -73,7 +74,8 @@ export function CommandDeck() {
         </button>
       </div>
 
-      <div className="deck-body plate">
+      <div className="deck-body frame frame-heavy">
+        <FrameCorners />
         <ActorPlate actor={actor} pending={detail?.spend ?? (pick?.kind === 'skill' ? (picked as Skill | null) : null)} />
         <div className="deck-content" id="deck-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
           {enemyTurn && <div className="enemy-veil">敌方回合，{label(actor)}正在行动</div>}
@@ -153,7 +155,7 @@ function ActorPlate({ actor, pending }: { actor: Unit; pending: Spend | null }) 
 function TargetHint() {
   const picked = usePicked()
   const setPick = useBattle((s) => s.setPick)
-  if (!picked) return <p className="target-hint is-idle">选择一个技能或物品，然后在地图上指定目标。</p>
+  if (!picked) return null
   return (
     <p className="target-hint">
       <span>
@@ -173,6 +175,7 @@ function TargetHint() {
 function Folio({ detail, left }: { detail: Detail; left: number }) {
   return (
     <div className="folio" style={{ left }} role="tooltip">
+      <FrameCorners />
       <header>
         <span className={`folio-icon ${detail.rarity ? `rarity-${detail.rarity}` : ''}`}>
           <Icon name={detail.icon} size={22} />

@@ -16,7 +16,7 @@ export function PartyRoster() {
 
   return (
     <aside className={`roster ${open ? '' : 'is-folded'}`} aria-label="队伍">
-      <div className="plate">
+      <div className="frame frame-light">
         <header className="roster-head">
           <h2>队伍</h2>
           <button type="button" className="icon-btn" onClick={toggle} aria-expanded={open} aria-label={open ? '收起队伍栏' : '展开队伍栏'}>

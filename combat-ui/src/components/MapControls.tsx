@@ -37,7 +37,7 @@ export function MapControls() {
 
   return (
     <div className="map-controls">
-      <div className="zoom plate" role="group" aria-label="缩放">
+      <div className="zoom frame frame-light" role="group" aria-label="缩放">
         <button type="button" className="icon-btn" onClick={() => zoom(1.25)} aria-label="放大">
           <Icon name="plus" size={16} />
         </button>
@@ -45,7 +45,7 @@ export function MapControls() {
         <button type="button" className="icon-btn" onClick={() => zoom(0.8)} aria-label="缩小">
           <Icon name="minus" size={16} />
         </button>
-        <span className="zoom-rule" />
+        <span className="zoom-groove" />
         <button type="button" className="icon-btn" onClick={fit} aria-label="显示整张地图" title="显示整张地图">
           <Icon name="fit" size={16} />
         </button>
@@ -53,7 +53,7 @@ export function MapControls() {
           <Icon name="target" size={16} />
         </button>
       </div>
-      <div className="minimap plate">
+      <div className="minimap frame frame-light">
         <svg
           width={MW}
           height={MH}

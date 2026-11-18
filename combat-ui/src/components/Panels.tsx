@@ -135,7 +135,7 @@ export function ItemsPanel({ actor, onPreview }: { actor: Unit; onPreview: Previ
         )
       })}
       {Array.from({ length: empty }, (_, i) => (
-        <span key={i} className="tile is-empty" aria-hidden="true" />
+        <span key={i} className="tile is-empty recess" aria-hidden="true" />
       ))}
     </div>
   )
@@ -157,7 +157,7 @@ export function GearPanel({ actor, onPreview }: { actor: Unit; onPreview: Previe
                 onMouseLeave={() => onPreview(null)}
                 onBlur={() => onPreview(null)}
               >
-                <span className="gear-icon">
+                <span className="gear-icon recess">
                   <Icon name={g.icon} size={22} />
                 </span>
                 <span className="gear-text">
@@ -219,7 +219,7 @@ export function StatusPanel({ actor }: { actor: Unit }) {
     <div className="status">
       <ul className="conditions">
         {actor.conditions.map((c) => (
-          <li key={c.id} className={`condition is-${c.kind}`}>
+          <li key={c.id} className={`condition recess is-${c.kind}`}>
             <span className="condition-icon">
               <Icon name={c.icon} size={20} />
             </span>
@@ -288,7 +288,7 @@ function Tile(props: {
     >
       {hotkey <= 9 && <span className="tile-key">{hotkey}</span>}
       <CostMark cost={cost} />
-      <span className="tile-icon">
+      <span className="tile-icon recess">
         <Icon name={icon} size={26} />
       </span>
       {pools.length > 0 && (

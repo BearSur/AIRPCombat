@@ -29,3 +29,16 @@
 地形：移动范围只排除了被单位占据的格子，没有地形或障碍数据，所以岩石区也被算作可以走。
 分辨率：我只在 1920×1080 和 1366×768 下检查过布局。更窄的屏幕写了降级样式（队伍栏只显示纹章、隐藏小地图），但没有逐一验证。
 代码位置：Mock 数据在 src/data.ts，样式和设计变量都在 src/styles.css，按区域划分的组件在 src/components/。
+
+材质与素材替换
+
+所有边框、表面纹理和装饰件集中在 src/materials.css，组件只使用类名，不直接写材质：
+- frame-heavy：行动栏。双层青铜棱、皮革底，四角配角片（组件 FrameCorners）。
+- frame-light：队伍栏、检视卡、地图控件。单层窄棱、平涂深色底。
+- frame-tag：名字签和悬停提示。
+- recess：技能格、装备格、状态卡这类嵌在面板里的凹槽。
+- 纹理变量 --tex-leather、--tex-plain、--tex-recess、--tex-parchment；装饰件变量 --ornament-corner（左上角片，其余三角镜像）、--ornament-finial（横杆两端杆头）。
+
+接入真实美术时：纹理和装饰件直接把变量换成 url(...)；边框把对应类的 border 与 box-shadow 换成 border-image 九宫格。每类已预留 --frame-slice 和 --frame-width 两个变量。组件代码不用改。
+
+视觉规则：字号只用 12/14/17/22 四级；数字使用 EB Garamond 等高等宽数字，IM Fell 只用于轮数、等级这类装饰性单个数字；选中状态用凹陷和边沿换色表示，不用外发光；分隔优先用间距，必须画线时用刻槽（暗线紧贴亮线）。
