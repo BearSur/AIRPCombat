@@ -1,10 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import type { CSSProperties, MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { actors, board, cellKey, findReachable, maxMovement, obstacles, player, tileSize } from "./battle";
 import type { Actor, Cell } from "./battle";
 import { BattleHud, Portrait, TurnOrder } from "./BattleHud";
-import type { Panel } from "./BattleHud";
+import type { Panel } from "./hudEntries";
 import { cellCenter, useBoardCamera } from "./useBoardCamera";
 import mapArt from "./assets/autumn-trail.png";
 import "./styles.css";
@@ -33,6 +33,8 @@ function App() {
   const [showRange, setShowRange] = useState(false);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>("物品");
+  // 角色面板当前显示的页码。
+  const [page, setPage] = useState(0);
   const [selectedEntry, setSelectedEntry] = useState<string | null>(null);
   const [message, setMessage] = useState(initialMessage);
 
@@ -58,6 +60,7 @@ function App() {
       return;
     }
     setPanel("状态");
+    setPage(0);
     setSelectedEntry(null);
     setMessage(`正在查看${actor.name}`);
   }
@@ -95,9 +98,25 @@ function App() {
   function focusActor(actor: Actor) {
     inspect(actor);
     setPanel("状态");
+    setPage(0);
     setSelectedEntry(null);
     camera.focus(actorPosition(actor));
   }
+
+  // 将画像下的 Q 也用作键盘定位入口。
+  const focusPlayer = useEffectEvent(() => focusActor(player));
+
+  useEffect(() => {
+    // 只处理单独的 Q 键，避免拦截浏览器快捷键。
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key.toLowerCase() === "q" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        focusPlayer();
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   // 通过按钮触发地图操作时，只接受键盘或辅助技术生成的点击。
   function keyboardActivate(event: MouseEvent<HTMLButtonElement>, cell: Cell) {
@@ -108,6 +127,14 @@ function App() {
   function selectPanel(nextPanel: Panel) {
     if (nextPanel === panel) return;
     setPanel(nextPanel);
+    setPage(0);
+    setSelectedEntry(null);
+  }
+
+  // 翻页时清除上一页的选中条目。
+  function selectPage(nextPage: number) {
+    if (nextPage === page) return;
+    setPage(nextPage);
     setSelectedEntry(null);
   }
 
@@ -134,6 +161,7 @@ function App() {
     setShowRange(false);
     setHoveredKey(null);
     setPanel("物品");
+    setPage(0);
     setSelectedEntry(null);
     setMessage(initialMessage);
     camera.focus(player.start, true);
@@ -217,21 +245,13 @@ function App() {
       </div>
 
       <header className="battle-header">
-        <div className="scene-name">
-          <h1>秋林伏击</h1>
-          <span>26 × 39</span>
-        </div>
+        <h1 className="sr-only">秋林伏击</h1>
         <TurnOrder inspected={inspected} onInspect={focusActor} />
-        <button type="button" className="reset" onClick={reset}>重置演示</button>
       </header>
 
-      <div className="map-tools" role="group" aria-label="缩放地图">
-        <button type="button" aria-label="缩小地图" onClick={() => camera.zoomBy(0.8)}>−</button>
-        <button type="button" aria-label="放大地图" onClick={() => camera.zoomBy(1.25)}>+</button>
-      </div>
-
-      <BattleHud actor={inspected} panel={panel} selectedEntry={selectedEntry} remaining={remaining}
-        message={message} onPanel={selectPanel} onEntry={selectEntry} onEndTurn={endTurn} />
+      <BattleHud actor={inspected} panel={panel} page={page} selectedEntry={selectedEntry} remaining={remaining}
+        message={message} onPanel={selectPanel} onPage={selectPage} onEntry={selectEntry} onEndTurn={endTurn}
+        onFocusPlayer={() => focusActor(player)} onReset={reset} onZoom={camera.zoomBy} />
     </main>
   );
 }

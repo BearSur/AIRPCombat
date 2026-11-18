@@ -23,8 +23,10 @@ export type Actor = {
   name: string;
   // 用于描边和标注的阵营。
   side: "player" | "enemy";
-  // 在二乘二头像图中的位置编号。
+  // 在参考图行动条中的头像顺序。
   portrait: number;
+  // 状态栏展示的生命、法力与耐力上限。
+  resources: readonly [number, number, number];
   // 重置时的格子。
   start: Cell;
 };
@@ -35,15 +37,20 @@ export const player: Actor = {
   name: "巡林客",
   side: "player",
   portrait: 0,
+  resources: [328, 120, 100],
   start: { x: 12, y: 21 },
 };
 
 // 演示场景中的出场顺序，首位是当前行动角色。
 export const actors: Actor[] = [
   player,
-  { id: "guardian", name: "持盾卫士", side: "player", portrait: 1, start: { x: 11, y: 23 } },
-  { id: "skirmisher", name: "哥布林斥候", side: "enemy", portrait: 2, start: { x: 14, y: 16 } },
-  { id: "raider", name: "哥布林袭击者", side: "enemy", portrait: 3, start: { x: 16, y: 18 } },
+  { id: "guardian", name: "持盾卫士", side: "player", portrait: 1, resources: [360, 40, 110], start: { x: 11, y: 23 } },
+  { id: "duelist", name: "银发剑士", side: "player", portrait: 2, resources: [290, 60, 120], start: { x: 9, y: 23 } },
+  { id: "mage", name: "林地术士", side: "player", portrait: 3, resources: [220, 180, 80], start: { x: 13, y: 24 } },
+  { id: "skirmisher", name: "哥布林斥候", side: "enemy", portrait: 4, resources: [120, 30, 60], start: { x: 14, y: 16 } },
+  { id: "raider", name: "哥布林袭击者", side: "enemy", portrait: 5, resources: [160, 20, 90], start: { x: 16, y: 18 } },
+  { id: "sentry", name: "哥布林哨兵", side: "enemy", portrait: 6, resources: [140, 40, 80], start: { x: 11, y: 16 } },
+  { id: "wolf", name: "灰狼", side: "enemy", portrait: 7, resources: [110, 0, 100], start: { x: 18, y: 18 } },
 ];
 
 // 道路上的固定障碍，包含起点右侧供绕行演示的格子。
