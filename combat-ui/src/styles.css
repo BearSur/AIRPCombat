@@ -18,9 +18,9 @@
   --amethyst: #9c8ac0;
   /* 魔力：青金石；精力：孔雀石。石绿偏黄，与偏蓝的铜绿分开。 */
   --lapis: #3f6db5;
-  --lapis-hi: #93b6ec;
+  --lapis-hi: #9fb5d8;
   --malachite: #5e8f36;
-  --malachite-hi: #b0d474;
+  --malachite-hi: #b3c97e;
 
   --rarity-uncommon: #6fa597;
   --rarity-rare: #7d9fd0;
@@ -317,7 +317,7 @@ ol {
 .hud > * {
   position: absolute;
   pointer-events: auto;
-  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55));
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55)) var(--grade);
 }
 
 /* Scene */
@@ -355,7 +355,7 @@ ol {
   align-items: flex-start;
   gap: 6px;
   padding: 0 22px;
-  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.6));
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.6)) var(--grade);
 }
 
 .procession::before {
@@ -488,11 +488,11 @@ ol {
 .bead-hp i {
   display: block;
   height: 100%;
-  background: #b0402c;
+  background: var(--tex-pigment) 0 0 / 90px, #9a3a2c;
 }
 
 .bead-hp i.is-low {
-  background: #d8553a;
+  background: var(--tex-pigment) -30px 0 / 90px, #bd4a31;
 }
 
 .bead-name {
@@ -576,7 +576,7 @@ ol {
 }
 
 .roster .frame {
-  padding: 4px 4px 6px;
+  padding: 6px 9px 10px;
 }
 
 .roster-head {
@@ -605,11 +605,11 @@ ol {
 }
 
 .member:hover {
-  background: #2a1f17;
+  background: rgba(255, 220, 170, 0.04);
 }
 
 .member.is-active {
-  background: #2c2219;
+  background: rgba(255, 220, 170, 0.06);
 }
 
 .member.is-active::before {
@@ -623,7 +623,7 @@ ol {
 }
 
 .member.is-inspected {
-  background: #31251b;
+  background: rgba(255, 220, 170, 0.09);
 }
 
 .member-body {
@@ -670,13 +670,13 @@ ol {
 .cond-pip.is-buff {
   color: var(--verdigris-hi);
   border-color: #4f7d71;
-  background: #1f2a22;
+  background: var(--tex-pigment) 0 0 / 70px, #1f2a22;
 }
 
 .cond-pip.is-debuff {
   color: var(--cinnabar-hi);
   border-color: #8a3427;
-  background: #2e1610;
+  background: var(--tex-pigment) -20px 0 / 70px, #2e1610;
 }
 
 .roster.is-folded {
@@ -709,26 +709,29 @@ ol {
 
 .vital {
   --hi: #e0735c;
-  --base: #a3372a;
-  --lip: #d9664c;
+  --base: #983a2c;
+  --lip: #c8674c;
+  --grain-at: 0 0;
   display: contents;
 }
 
 .vital-mp {
   --hi: var(--lapis-hi);
-  --base: #345c9c;
-  --lip: #7ea6e6;
+  --base: #3c5888;
+  --lip: #7f9cc6;
+  --grain-at: -50px -30px;
 }
 
 .vital-sp {
   --hi: var(--malachite-hi);
-  --base: #57862c;
-  --lip: #a9cf6e;
+  --base: #5d7c32;
+  --lip: #a6bd6c;
+  --grain-at: -90px -60px;
 }
 
 .vital-hp.is-low {
-  --base: #c23e2a;
-  --lip: #ff8a6a;
+  --base: #b43f2b;
+  --lip: #e88466;
 }
 
 .vital-name {
@@ -755,7 +758,10 @@ ol {
 .vital-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  background: linear-gradient(var(--lip) 0 1px, var(--base) 1px);
+  background:
+    var(--tex-pigment) var(--grain-at) / 120px,
+    linear-gradient(var(--lip) 0 1px, var(--base) 1px);
+  box-shadow: inset 0 -1px 1px rgba(0, 0, 0, 0.4), inset -1px 0 1px rgba(0, 0, 0, 0.3);
   transition: width 260ms ease-out;
 }
 
@@ -1376,7 +1382,7 @@ ol {
 
 /* 珐琅小牌：平涂釉色，外包一圈细金属框，顶部一条光泽线。 */
 .price {
-  --enamel: #2c4f8f;
+  --enamel: #34507e;
   min-width: 18px;
   padding: 0 4px;
   font-size: var(--fs-1);
@@ -1384,19 +1390,20 @@ ol {
   text-align: center;
   color: #e7eefb;
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
-  background: var(--enamel);
+  background: var(--tex-pigment) var(--grain-at, 0 0) / 80px, var(--enamel);
   border: 1px solid;
   border-color: var(--bronze-5) var(--bronze-3) var(--bronze-2);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 1px var(--bronze-0);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.2), inset 0 0 3px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--bronze-0);
 }
 
 .price-sp {
-  --enamel: #4b7426;
+  --enamel: #4f6a2b;
+  --grain-at: -40px -20px;
   color: #eef6dd;
 }
 
 .price.is-short {
-  --enamel: #8e2a20;
+  --enamel: #85301f;
   color: #ffe1d6;
 }
 
@@ -1656,13 +1663,13 @@ ol {
 .condition.is-buff .condition-icon {
   color: var(--verdigris-hi);
   border-color: #4f7d71;
-  background: #1f2a22;
+  background: var(--tex-pigment) 0 0 / 90px, #1f2a22;
 }
 
 .condition.is-debuff .condition-icon {
   color: var(--cinnabar-hi);
   border-color: #8a3427;
-  background: #2e1610;
+  background: var(--tex-pigment) -30px 0 / 90px, #2e1610;
 }
 
 .condition h5 {

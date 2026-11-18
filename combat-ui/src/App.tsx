@@ -75,7 +75,7 @@ export function App() {
       <BattleMap />
       <div className="hud">
         <header className="scene">
-          <div className="frame frame-light">
+          <div className="frame frame-light frame-stitched">
             <h1>{MAP.name}</h1>
             <p>击败断牙酋长格里克，或坚持到第 6 轮援军抵达。</p>
           </div>

@@ -74,7 +74,7 @@ export function CommandDeck() {
         </button>
       </div>
 
-      <div className="deck-body frame frame-heavy">
+      <div className="deck-body frame frame-heavy frame-stitched">
         <FrameCorners />
         <ActorPlate actor={actor} pending={detail?.spend ?? (pick?.kind === 'skill' ? (picked as Skill | null) : null)} />
         <div className="deck-content" id="deck-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>

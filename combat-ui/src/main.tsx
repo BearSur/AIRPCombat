@@ -8,5 +8,8 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import './materials.css'
 import './styles.css'
+import { PIGMENT_URL } from './textures'
+
+document.documentElement.style.setProperty('--tex-pigment', `url("${PIGMENT_URL}")`)
 
 createRoot(document.getElementById('root')!).render(<App />)

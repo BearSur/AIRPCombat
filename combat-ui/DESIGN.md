@@ -37,7 +37,10 @@
 - frame-light：队伍栏、检视卡、地图控件。单层窄棱、平涂深色底。
 - frame-tag：名字签和悬停提示。
 - recess：技能格、装备格、状态卡这类嵌在面板里的凹槽。
-- 纹理变量 --tex-leather、--tex-plain、--tex-recess、--tex-parchment；装饰件变量 --ornament-corner（左上角片，其余三角镜像）、--ornament-finial（横杆两端杆头）。
+- frame-stitched：沿边框内侧的一圈缝线，只用于场景卡、队伍栏、检视卡和行动栏这几块大面板。
+- 纹理变量 --tex-leather-grain（过渡版的程序生成皮革：浓淡斑、褶皱、毛孔）、--tex-leather、--tex-plain、--tex-recess、--tex-parchment；装饰件变量 --ornament-corner（左上角片，其余三角镜像）、--ornament-finial（横杆两端杆头）。
+
+彩色色块（资源条、珐琅牌、纹章底色、状态图标）叠一层颜料纹理，来源是 src/textures.ts 的 PIGMENT_URL：SVG 纹章直接引用，HTML 色块通过 CSS 变量 --tex-pigment 使用。整体调色由 --grade 控制，作用在所有界面浮层上，设成 none 即关闭。
 
 接入真实美术时：纹理和装饰件直接把变量换成 url(...)；边框把对应类的 border 与 box-shadow 换成 border-image 九宫格。每类已预留 --frame-slice 和 --frame-width 两个变量。组件代码不用改。
 
