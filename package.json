@@ -3,12 +3,14 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "apps/server"
+    "apps/server",
+    "apps/web"
   ],
   "engines": {
     "node": ">=22.19.0"
   },
   "scripts": {
+    "web": "npm run dev --workspace @airpcombat/web --",
     "typecheck": "npm run typecheck --workspaces",
     "build": "npm run build --workspaces",
     "test": "npm run test --workspaces",
