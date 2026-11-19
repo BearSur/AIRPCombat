@@ -1,6 +1,7 @@
 'use strict';
 
 const CELL = 60, COLS = 18, ROWS = 27, MPC = 1.5;
+const PAGE = 18;   // 每页 9×2 槽位
 const MAP_W = COLS * CELL, MAP_H = ROWS * CELL;
 
 const $ = s => document.querySelector(s);
@@ -41,7 +42,7 @@ const units = UNITS.map(u => ({
 const U = id => units.find(u => u.id === id);
 const S = {
   order: [...INITIATIVE], turn: 0, round: 2,
-  tab: 'skills', pending: null, slotHover: null, hover: null,
+  tab: 'skills', page: {}, pages: 1, visible: [], pending: null, slotHover: null, hover: null,
   busy: false, over: false, log: [],
   cam: { x: 0, y: 0, s: 1 },
 };
@@ -54,11 +55,17 @@ const isPlayerTurn = () => !S.busy && !S.over && cur().side === 'ally';
 
 /* ============ 镜头 ============ */
 const view = $('#view'), world = $('#world');
-function minScale() { return Math.max(innerWidth / MAP_W, innerHeight / MAP_H); }
+/* 默认铺满屏幕；可缩小到整张地图完整可见并留出边距，四周由模糊底图填充 */
+function coverScale() { return Math.max(innerWidth / MAP_W, innerHeight / MAP_H); }
+function minScale() { return Math.min(innerWidth / MAP_W, innerHeight / MAP_H) * .88; }
+function maxScale() { return coverScale() * 2.2; }
+function clampAxis(v, viewLen, mapLen) {
+  return mapLen <= viewLen ? (viewLen - mapLen) / 2 : clamp(v, viewLen - mapLen, 0);
+}
 function applyCam() {
   const c = S.cam, s = c.s;
-  c.x = clamp(c.x, innerWidth - MAP_W * s, 0);
-  c.y = clamp(c.y, innerHeight - MAP_H * s, 0);
+  c.x = clampAxis(c.x, innerWidth, MAP_W * s);
+  c.y = clampAxis(c.y, innerHeight, MAP_H * s);
   world.style.transform = `translate(${c.x}px, ${c.y}px) scale(${s})`;
 }
 function lookAt(cx, cy, glide = true) {
@@ -100,14 +107,14 @@ addEventListener('mouseup', e => {
 });
 view.addEventListener('wheel', e => {
   e.preventDefault();
-  const c = S.cam, min = minScale();
-  const ns = clamp(c.s * Math.exp(-e.deltaY * .0015), min, min * 2.2);
+  const c = S.cam;
+  const ns = clamp(c.s * Math.exp(-e.deltaY * .0015), minScale(), maxScale());
   const wx = (e.clientX - c.x) / c.s, wy = (e.clientY - c.y) / c.s;
   c.s = ns; c.x = e.clientX - wx * ns; c.y = e.clientY - wy * ns;
   applyCam();
 }, { passive: false });
 view.addEventListener('contextmenu', e => { e.preventDefault(); cancelPending(); });
-addEventListener('resize', () => { S.cam.s = Math.max(S.cam.s, minScale()); applyCam(); });
+addEventListener('resize', () => { S.cam.s = clamp(S.cam.s, minScale(), maxScale()); applyCam(); });
 
 /* ============ 规则 ============ */
 function reachable(u) {
@@ -179,7 +186,7 @@ function slotDefs(u) {
   if (S.tab === 'skills') {
     const row = ids => ids.map(id => ({ def: { ...SK[id], id }, kind: 'skill' }));
     const own = row(u.skills);
-    while (own.length < 9) own.push(null);   // 第一行职业技能，第二行通用动作
+    if (own.length < 9) while (own.length < 9) own.push(null);   // 职业技能不足一行时，通用动作另起一行
     return [...own, ...row(GENERAL)];
   }
   if (S.tab === 'items') return u.items.map(it => ({ def: { ...IT[it.id], id: it.id }, item: it, kind: 'item' }));
@@ -383,7 +390,8 @@ async function foeTurn(u) {
   renderAll();
   await wait(650);
   const allies = units.filter(t => t.side === 'ally' && alive(t));
-  let target = allies.sort((a, b) => cheb(u, a) - cheb(u, b) || a.hp - b.hp)[0];
+  const taunter = has(u, 'taunted') && allies.find(a => a.skills.includes('taunt'));
+  let target = taunter || allies.sort((a, b) => cheb(u, a) - cheb(u, b) || a.hp - b.hp)[0];
   if (cheb(u, target) > 1 && !has(u, 'rooted')) {
     let best = null, bestScore = Infinity;
     reachable(u).forEach(k => {
@@ -480,10 +488,17 @@ function renderTokens() {
     el.style.left = `${(u.x + .5) * CELL}px`;
     el.style.top = `${(u.y + .5) * CELL}px`;
     el.querySelector('.hpb i').style.setProperty('--v', u.hp / u.hpMax);
-    el.querySelector('.sts').innerHTML = u.status.map(s => ic(ST[s.id].ic, ST[s.id].good ? '' : 'bad')).join('');
+    el.querySelector('.sts').innerHTML = stIcons(u, 4);
   });
 }
 
+/* 减益优先显示，超出部分折叠为 +N */
+function stIcons(u, max) {
+  const list = [...u.status].sort((a, b) => ST[a.id].good - ST[b.id].good);
+  const more = list.length - max;
+  return list.slice(0, more > 0 ? max - 1 : max).map(s => ic(ST[s.id].ic, ST[s.id].good ? '' : 'bad')).join('') +
+    (more > 0 ? `<span class="more">+${more + 1}</span>` : '');
+}
 function regionPath(set) {
   let fill = '', edge = '';
   set.forEach(k => {
@@ -578,7 +593,7 @@ function renderParty() {
           <div class="bar mp"><i style="--v:${u.mp / u.mpMax}"></i></div>
           <div class="bar sp"><i style="--v:${u.sp / u.spMax}"></i></div>
         </div>
-        <div class="sts">${u.status.map(s => ic(ST[s.id].ic, ST[s.id].good ? '' : 'bad')).join('')}${eco}</div>
+        <div class="sts">${stIcons(u, 7)}${eco}</div>
       </div></div>`;
   }).join('');
   el.querySelectorAll('.pm').forEach(p => {
@@ -604,7 +619,9 @@ function renderInspector() {
   } else if (u.side === 'foe' && me.side === 'ally') {
     roll = `<div class="ins-roll"><span>距离<b>${m(cheb(me, u))}</b></span><span>近战命中<b>${hitChance(me, u, {})}%</b></span></div>`;
   }
-  const sts = u.status.map(s => `<span class="${ST[s.id].good ? 'good' : 'bad'}">${ic(ST[s.id].ic)} ${ST[s.id].n} ${s.t}</span>`).join('');
+  const sorted = [...u.status].sort((a, b) => ST[a.id].good - ST[b.id].good);
+  const sts = sorted.slice(0, 5).map(s => `<span class="${ST[s.id].good ? 'good' : 'bad'}">${ic(ST[s.id].ic)} ${ST[s.id].n} ${s.t}</span>`).join('') +
+    (sorted.length > 5 ? `<span>等 ${sorted.length} 项</span>` : '');
   el.innerHTML = `<div class="ins-h ${u.side}"><div class="por" style="${por(u.p)}"></div>
       <div><div class="nm">${u.name}</div><div class="sub">${u.cls} · ${u.lvl} 级</div></div></div>
     <div class="ins-hp"><div class="bar"><i style="--v:${u.hp / u.hpMax}"></i></div><span><b>${u.hp}</b>/${u.hpMax}</span></div>
@@ -663,10 +680,18 @@ function renderDock() {
 
   const end = `<div class="endwrap"><div class="endbtn${foeTurn || S.busy ? ' wait' : ''}${!foeTurn && !u.act.action && !u.act.bonus ? ' ready' : ''}">${ic('hourglass')}<span>结束回合</span><kbd>SPACE</kbd></div></div>`;
 
+  const page = renderPage(u);
   $('#dock').innerHTML = `<div class="capsule glass${foeTurn ? ' foe-turn' : ''}">${medal}${info}<div class="sep"></div>
-    <div class="deck"><div class="tabs">${tabs}<div class="hint">${hint}</div></div>${renderPage(u)}</div>${end}</div>`;
+    <div class="deck"><div class="tabs">${tabs}<div class="hint">${hint}</div>${pagerHTML()}</div>${page}</div>${end}</div>`;
 
   const dock = $('#dock');
+  dock.querySelectorAll('.pg-btn').forEach(b => b.onclick = () => flipPage(+b.dataset.d));
+  dock.querySelectorAll('.pg-dots i').forEach(d => d.onclick = () => flipPage(+d.dataset.pg - S.page[S.tab]));
+  dock.querySelector('.grid').addEventListener('wheel', e => {
+    if (S.pages <= 1) return;
+    e.preventDefault();
+    if (Math.abs(e.deltaY) > 4) flipPage(Math.sign(e.deltaY));
+  }, { passive: false });
   dock.querySelectorAll('.tab').forEach(t => t.onclick = () => { S.tab = t.dataset.tab; S.pending = null; renderAll(); });
   dock.querySelector('.endbtn').onclick = endTurn;
   dock.querySelectorAll('.slot').forEach(s => bindSlot(s, u));
@@ -691,10 +716,16 @@ function renderPage(u) {
     cells.push(`<div class="slot stat key-stat"><small>护甲</small><b>${u.ac + (has(u, 'guard') ? 2 : 0)}</b></div>`);
     cells.push(`<div class="slot stat key-stat"><small>命中</small><b>+${u.hit}</b></div>`);
     cells.push(`<div class="slot stat key-stat"><small>速度</small><b>${u.speed * MPC}</b><em>米</em></div>`);
-    u.status.forEach(s => cells.push(`<div class="slot st${ST[s.id].good ? '' : ' bad'}" data-st="${s.id}">${ic(ST[s.id].ic)}<span class="cnt">${s.t}</span></div>`));
-    if (!u.status.length) cells.push(`<div class="slot empty none">无</div>`);
-    while (cells.length < 18) cells.push(`<div class="slot empty"></div>`);
-    return `<div class="grid">${cells.join('')}</div>`;
+    // 属性行固定，状态行按每页 9 个翻页
+    const sts = u.status.map(s => `<div class="slot st${ST[s.id].good ? '' : ' bad'}" data-st="${s.id}">${ic(ST[s.id].ic)}<span class="cnt">${s.t}</span></div>`);
+    if (!sts.length) sts.push(`<div class="slot empty none">无</div>`);
+    const pages = Math.ceil(sts.length / 9);
+    const p = S.page.status = clamp(S.page.status || 0, 0, pages - 1);
+    const row = sts.slice(p * 9, p * 9 + 9);
+    while (row.length < 9) row.push(`<div class="slot empty"></div>`);
+    S.pages = pages;
+    S.visible = [];
+    return `<div class="grid">${cells.join('')}${row.join('')}</div>`;
   }
   if (S.tab === 'equip') {
     SLOTS.forEach(([k, n, icon]) => {
@@ -714,15 +745,36 @@ function renderPage(u) {
       const sel = S.pending && S.pending.def.id === def.id;
       const cost = [def.mp ? `<span class="m">${def.mp}</span>` : '', def.sp ? `<span class="s">${def.sp}</span>` : ''].join('');
       const idx = SLOT_ENTRIES.length - 1;
-      cells.push(`<div class="slot${passive ? ' passive' + (u.act.reaction ? '' : ' used') : ''}${why && !passive ? ' off' : ''}${sel ? ' sel' : ''}${def.tint ? ' tint-' + def.tint : ''}${def.q ? ' q-' + def.q : ''}" data-i="${idx}">
-        ${def.a ? `<span class="at">${sh(def.a, '')}</span>` : ''}${ic(def.ic)}
-        ${idx < 9 ? `<span class="key">${idx + 1}</span>` : ''}
+      cells.push(`<div class="slot${passive ? ' passive' + (u.act.reaction ? '' : ' used') : ''}${why && !passive && def.kind !== 'none' ? ' off' : ''}${sel ? ' sel' : ''}${def.tint ? ' tint-' + def.tint : ''}${def.q ? ' q-' + def.q : ''}" data-i="${idx}">
+        ${def.a ? `<span class="at">${sh(def.a, '')}</span>` : ''}${ic(def.ic)}{{KEY}}
         ${item ? `<span class="cnt">${item.n}</span>` : cost ? `<span class="cost">${cost}</span>` : ''}
         ${u.cd[def.id] > 0 ? `<span class="cd">${u.cd[def.id]}</span>` : ''}</div>`);
     });
   }
-  while (cells.length < 18) cells.push(`<div class="slot empty"></div>`);
-  return `<div class="grid">${cells.join('')}</div>`;
+
+  const pages = Math.max(1, Math.ceil(cells.length / PAGE));
+  const p = S.page[S.tab] = clamp(S.page[S.tab] || 0, 0, pages - 1);
+  const vis = cells.slice(p * PAGE, (p + 1) * PAGE);
+  while (vis.length < PAGE) vis.push(`<div class="slot empty"></div>`);
+  S.pages = pages;
+  S.visible = vis.map(h => { const r = /data-i="(\d+)"/.exec(h); return r ? SLOT_ENTRIES[+r[1]] : null; });
+  return `<div class="grid">${vis.map((h, k) => h.replace('{{KEY}}', k < 9 ? `<span class="key">${k + 1}</span>` : '')).join('')}</div>`;
+}
+function flipPage(d) {
+  if (S.pages <= 1) return;
+  const p = clamp((S.page[S.tab] || 0) + d, 0, S.pages - 1);
+  if (p === S.page[S.tab]) return;
+  S.page[S.tab] = p;
+  hideTip();
+  S.slotHover = null;
+  renderDock();
+  renderOverlay();
+}
+function pagerHTML() {
+  if (S.pages <= 1) return '';
+  const p = S.page[S.tab];
+  const dots = Array.from({ length: S.pages }, (_, i) => `<i class="${i === p ? 'on' : ''}" data-pg="${i}"></i>`).join('');
+  return `<div class="pager"><span class="pg-btn${p === 0 ? ' dis' : ''}" data-d="-1">${ic('chevL')}</span><span class="pg-dots">${dots}</span><span class="pg-btn${p === S.pages - 1 ? ' dis' : ''}" data-d="1">${ic('chevR')}</span></div>`;
 }
 
 /* ============ 槽位交互与提示 ============ */
@@ -813,15 +865,16 @@ addEventListener('keydown', e => {
     S.tab = tabs[(tabs.indexOf(S.tab) + (e.shiftKey ? 3 : 1)) % 4];
     S.pending = null; renderAll(); return;
   }
+  if (e.key === '[' || e.key === ']') { flipPage(e.key === ']' ? 1 : -1); return; }
   const n = +e.key;
   if (n >= 1 && n <= 9 && (S.tab === 'skills' || S.tab === 'items')) {
-    const entry = SLOT_ENTRIES[n - 1];
+    const entry = S.visible[n - 1];
     if (entry && !entry.eq) trigger(entry);
   }
 });
 
 /* ============ 启动 ============ */
-S.cam.s = minScale();
+S.cam.s = coverScale();
 lookAt(7.5, 13.2, false);
 log('<span class="rd">— 第 2 轮 —</span>');
 log('<b>格罗什</b> 受到燃烧伤害 <span class="d">3</span>');
