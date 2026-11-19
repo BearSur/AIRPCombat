@@ -12,8 +12,8 @@
   --cinnabar-hi: #e0735c;
   --amethyst: #9c8ac0;
   /* 魔力：青金石；精力：孔雀石。石绿偏黄，与偏蓝的铜绿分开。 */
-  --lapis-hi: #9fb5d8;
-  --malachite-hi: #b3c97e;
+  --lapis-hi: #2d4767;
+  --malachite-hi: #37451f;
 
   --rarity-uncommon: #6fa597;
   --rarity-rare: #7d9fd0;
@@ -101,7 +101,11 @@ svg {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: var(--tex-grain), radial-gradient(90% 90% at 50% 45%, #2a1d14 0%, #150e09 100%);
+  background:
+    radial-gradient(ellipse at 50% 48%, transparent 25%, #140b05a8 100%),
+    linear-gradient(#554032, #422c1e),
+    var(--paper-texture) center / 720px #4c3121;
+  background-blend-mode: normal, multiply, normal;
 }
 
 .map-world {
@@ -207,14 +211,18 @@ svg {
 
 /* Scene */
 
+.scene,
+.roster {
+  left: 16px;
+  width: 260px;
+}
+
 .scene {
   top: 14px;
-  left: 16px;
-  width: 244px;
 }
 
 .scene .frame {
-  padding: 9px 14px 10px;
+  padding: 9px 20px 10px;
 }
 
 .scene h1 {
@@ -227,7 +235,7 @@ svg {
   margin-top: 3px;
   font-size: var(--fs-1);
   line-height: 1.55;
-  color: var(--vellum-dim);
+  color: var(--paper-muted);
 }
 
 /* Procession */
@@ -374,51 +382,55 @@ svg {
 
 .roster {
   top: 104px;
-  left: 16px;
-  width: 244px;
 }
 
 .roster .frame {
-  padding: 6px 9px 10px;
+  padding: 10px 16px 14px;
 }
 
 .roster-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 2px 2px 8px;
+  padding: 2px 4px;
 }
 
 .roster-head h2 {
-  font-size: var(--fs-2);
-  font-weight: 600;
-  color: var(--bronze-5);
+  font-size: var(--fs-3);
+  font-weight: 700;
+}
+
+.roster-head .icon-btn {
+  width: 18px;
+  color: var(--paper-muted);
 }
 
 .member {
   display: grid;
-  grid-template-columns: 44px 1fr;
-  gap: 10px;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 8px;
   align-items: center;
-  width: 100%;
-  margin-top: 2px;
-  padding: 6px 8px;
+  padding: 6px 4px;
   text-align: left;
-  position: relative;
+  border-top: 1px solid var(--paper-seam);
 }
 
 .member.is-active {
-  background: rgba(255, 220, 170, 0.06);
+  background: #f7d8a637;
 }
 
-.member.is-active::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 3px;
-  background: var(--verdigris-hi);
+.portrait {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #533729;
+  border: 2px solid #734c2d;
+  border-color: #9b744a #51301e #51301e #916942;
+  box-shadow: 0 0 0 1px #402616, 0 1px 2px #40261673;
+}
+
+.member-portrait {
+  aspect-ratio: 5 / 6;
 }
 
 .member-body {
@@ -444,7 +456,7 @@ svg {
   align-items: center;
   gap: 3px;
   font-size: var(--fs-2);
-  color: var(--vellum-dim);
+  color: var(--paper-muted);
 }
 
 .member-conds {
@@ -489,7 +501,7 @@ svg {
 }
 
 .vital {
-  --hi: #e0735c;
+  --hi: #882f21;
   --base: #983a2c;
   --lip: #c8674c;
   --grain-at: 0 0;
@@ -558,7 +570,7 @@ svg {
   line-height: 1.1;
   text-align: right;
   white-space: nowrap;
-  color: var(--vellum-faint);
+  color: var(--paper-muted);
 }
 
 .vitals.is-compact .vital-num {
@@ -568,16 +580,16 @@ svg {
 .vital-num b {
   font-weight: 400;
   font-size: var(--fs-2);
-  color: var(--vellum);
+  color: var(--paper-ink);
 }
 
 .vital-hp.is-low .vital-num b {
-  color: var(--cinnabar-hi);
+  color: #882f21;
 }
 
 .vital-plus {
   margin-left: 3px;
-  color: #d9cda8;
+  color: var(--paper-muted);
 }
 
 /* Map controls */
@@ -670,8 +682,8 @@ svg {
   margin-bottom: 3px;
   padding: 0 14px 0 12px;
   font-size: var(--fs-2);
-  color: var(--vellum-faint);
-  background: #1a120c;
+  color: var(--vellum);
+  background: linear-gradient(#432b1c, #221309);
   border: 1px solid;
   border-color: var(--bronze-3) var(--bronze-2) transparent;
   border-bottom: 0;
@@ -682,11 +694,12 @@ svg {
 .bookmark.is-selected {
   height: 31px;
   margin-bottom: 0;
-  color: var(--vellum);
-  background: #2f2219;
+  color: var(--paper-ink);
+  text-shadow: 0 1px 0 #fff0ce50;
+  background: var(--paper-surface);
   border-width: 2px 2px 0;
-  border-color: var(--bronze-5) var(--bronze-4) transparent;
-  box-shadow: inset 0 1px 0 #5a4129;
+  border-color: #9b744a #734c2d transparent;
+  box-shadow: inset 0 1px 0 #ffe2ae;
 }
 
 .bookmark-count {
@@ -705,6 +718,7 @@ svg {
 }
 
 .deck-body {
+  --paper-edge: 3px;
   display: grid;
   grid-template-columns: 300px 1fr 210px;
   height: var(--deck-h);
@@ -714,33 +728,25 @@ svg {
 
 .actor {
   display: grid;
-  grid-template-columns: 82px 1fr;
-  gap: 12px;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 10px;
   align-items: center;
-  padding: 12px 14px 12px 16px;
-  border-right: 1px solid var(--groove-dark);
-  box-shadow: 1px 0 0 var(--groove-light);
+  padding: 12px 14px 12px 13px;
+  border-right: 1px solid var(--paper-seam);
 }
 
-.actor-crest {
+.actor-portrait {
   position: relative;
-  justify-self: center;
-}
-
-.actor-crest svg {
-  display: block;
-  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.6));
 }
 
 .actor-level {
   position: absolute;
-  left: 50%;
-  bottom: -6px;
-  transform: translateX(-50%);
+  right: -4px;
+  bottom: -4px;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   font-family: var(--font-numeral);
   font-size: var(--fs-2);
@@ -769,19 +775,19 @@ svg {
 .actor-name small {
   font-size: var(--fs-1);
   font-weight: 400;
-  color: var(--bronze-5);
+  color: var(--paper-muted);
 }
 
 .actor-title {
   font-size: var(--fs-1);
-  color: var(--vellum-dim);
+  color: var(--paper-muted);
   margin-top: -3px;
 }
 
 .actor-row {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   margin-top: 2px;
 }
 
@@ -789,13 +795,13 @@ svg {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--vellum-dim);
+  color: var(--paper-muted);
 }
 
 .stat b {
   font-weight: 400;
   font-size: var(--fs-3);
-  color: var(--vellum);
+  color: var(--paper-ink);
 }
 
 .stat small {
@@ -807,7 +813,7 @@ svg {
   gap: 12px;
   font-size: var(--fs-1);
   white-space: nowrap;
-  color: var(--vellum-faint);
+  color: var(--paper-muted);
 }
 
 .eco {
@@ -838,22 +844,22 @@ svg {
 }
 
 .eco.is-ready {
-  color: var(--vellum);
+  color: var(--paper-ink);
 }
 
 .eco-action.is-ready i {
   background: var(--verdigris-hi);
-  border-color: var(--verdigris-hi);
+  border-color: #467168;
 }
 
 .eco-bonus.is-ready i {
-  background: var(--bronze-5);
+  background: var(--bronze-3);
   opacity: 1;
 }
 
 .eco-reaction.is-ready i {
   background: var(--amethyst);
-  border-color: var(--amethyst);
+  border-color: #64517d;
 }
 
 /* Content */
@@ -881,6 +887,8 @@ svg {
   position: relative;
   display: grid;
   min-width: 0;
+  color: var(--vellum);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
 }
 
 .tile-icon {
@@ -968,8 +976,7 @@ svg {
   justify-content: center;
   gap: 12px;
   padding: 14px 16px;
-  border-left: 1px solid var(--groove-dark);
-  box-shadow: inset 1px 0 0 var(--groove-light);
+  border-left: 1px solid var(--paper-seam);
 }
 
 .end-turn {
@@ -984,13 +991,14 @@ svg {
   color: #f6ead0;
   white-space: nowrap;
   text-align: left;
-  background: linear-gradient(#4a3420, #33241a);
+  text-shadow: 0 1px 0 #240a04;
+  background: linear-gradient(135deg, #743923, #3b190e 70%, #5d2c1b);
   border: 2px solid;
   border-color: var(--bronze-5) var(--bronze-4) var(--bronze-2);
   box-shadow:
     0 0 0 1px var(--bronze-0),
     inset 0 0 0 1px var(--bronze-0),
-    inset 0 2px 0 1px #6a4e30,
+    inset 0 2px 0 1px #8c5233,
     0 3px 0 var(--bronze-0);
 }
 
@@ -1019,12 +1027,7 @@ svg {
   }
 
   .actor {
-    grid-template-columns: 66px 1fr;
-  }
-
-  .actor-crest svg {
-    width: 62px;
-    height: 72px;
+    grid-template-columns: 73px minmax(0, 1fr);
   }
 
   .end-turn {
@@ -1036,7 +1039,7 @@ svg {
 
 @media (min-width: 961px) and (max-height: 820px) {
   .roster {
-    transform: scale(.8);
+    transform: scale(.74);
     transform-origin: top left;
   }
 }
@@ -1050,6 +1053,22 @@ svg {
 @media (max-width: 1100px) {
   .scene, .roster {
     width: 192px;
+  }
+
+  .scene .frame {
+    padding-inline: 16px;
+  }
+
+  .roster {
+    top: 122px;
+  }
+
+  .roster .frame {
+    padding-inline: 12px;
+  }
+
+  .roster .member {
+    grid-template-columns: 46px minmax(0, 1fr);
   }
 
   .map-controls {
@@ -1080,6 +1099,10 @@ svg {
     display: none;
   }
 
+  .roster .frame {
+    padding: 9px 10px;
+  }
+
   .roster .member {
     grid-template-columns: 44px;
     padding: 4px;
@@ -1100,16 +1123,10 @@ svg {
 
   .actor {
     grid-column: 1 / -1;
-    grid-template-columns: 50px 1fr;
+    grid-template-columns: 44px minmax(0, 1fr);
     border-right: 0;
-    box-shadow: none;
-    border-bottom: 1px solid var(--groove-dark);
+    border-bottom: 1px solid var(--paper-seam);
     padding-block: 6px;
-  }
-
-  .actor-crest svg {
-    width: 44px;
-    height: 50px;
   }
 
   .actor-info {
@@ -1171,7 +1188,6 @@ svg {
     align-items: center;
     padding: 0 8px 10px;
     border: 0;
-    box-shadow: none;
   }
 
   .end-turn {
