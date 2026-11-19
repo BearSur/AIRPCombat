@@ -25,8 +25,8 @@
   /* 面板中央略亮、四周压暗，做出一点体积。 */
   --tex-volume: radial-gradient(120% 90% at 50% 45%, rgba(255, 214, 160, 0.05), transparent 65%);
 
-  /* 表面。重面板用皮革，轻面板用更深的皮革，凹槽更深。 */
-  --tex-leather: var(--tex-leather-grain) 0 0 / 480px, var(--tex-volume), linear-gradient(#32251b, #271c14 45%, #20160f);
+  /* 主面板使用旧皮革素材，地图控件沿用深色皮革。 */
+  --tex-leather: url("assets/weathered-leather.png") center / cover no-repeat #2c1b10;
   --tex-plain: var(--tex-leather-grain) -160px -90px / 480px, var(--tex-volume), linear-gradient(#271c14, #1e150f);
 
   /* 缝线颜色。 */
@@ -72,6 +72,11 @@
   border-color: var(--bronze-4) var(--bronze-3) var(--bronze-2);
   box-shadow: 0 0 0 1px var(--bronze-0), inset 0 0 0 1px var(--bronze-0), inset 0 0 26px rgba(0, 0, 0, 0.5);
   --stitch-inset: 4px;
+}
+
+.scene .frame-light,
+.roster .frame-light {
+  background: var(--tex-leather);
 }
 
 /* 沿边框内侧的一圈缝线。只给大面板用，小控件不加。 */
