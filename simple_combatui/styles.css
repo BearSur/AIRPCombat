@@ -3,7 +3,6 @@
   --ink: #1a120d;
   --vellum: #e6d7b5;
   --vellum-dim: #b3a17e;
-  --vellum-faint: #8a7a5c;
   --bronze: var(--bronze-4);
   --bronze-hi: var(--bronze-5);
   --verdigris: #6fa597;
@@ -15,8 +14,8 @@
   --lapis-hi: #2d4767;
   --malachite-hi: #37451f;
 
-  --rarity-uncommon: #6fa597;
-  --rarity-rare: #7d9fd0;
+  --rarity-uncommon: #829987;
+  --rarity-rare: #8b9eb7;
 
   --font-body: 'EB Garamond', 'Noto Serif SC', 'Songti SC', serif;
   --font-numeral: 'IM Fell English', 'Noto Serif SC', serif;
@@ -907,7 +906,7 @@ svg {
   line-height: 1.3;
   text-align: center;
   white-space: nowrap;
-  color: var(--vellum-dim);
+  color: #ead1a9;
 }
 
 .tile-key {
@@ -916,7 +915,7 @@ svg {
   left: 4px;
   font-size: var(--fs-1);
   line-height: 1;
-  color: var(--vellum-faint);
+  color: #ceb389;
 }
 
 .cost-mark {
@@ -962,10 +961,6 @@ svg {
 
 .tile.rarity-rare {
   border-bottom: 2px solid var(--rarity-rare);
-}
-
-.tile.is-empty {
-  opacity: 0.65;
 }
 
 /* End turn */

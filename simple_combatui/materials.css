@@ -80,10 +80,18 @@
   box-shadow: 0 0 0 1px var(--bronze-0);
 }
 
-/* 凹槽：物品格。上沿暗、下沿亮，读作凹进去。 */
+/* 实格使用暖棕皮面，空槽透出底层纸纹。 */
 .recess {
-  background: var(--tex-recess);
+  background:
+    var(--tex-pigment) center / 150px,
+    linear-gradient(145deg, #64442e, #4b3121 65%, #422a1c);
   border: 1px solid;
-  border-color: var(--bronze-0) var(--bronze-1) var(--bronze-3);
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.75);
+  border-color: #6c482c #8b603b #987048;
+  box-shadow: inset 0 1px 3px #2b180f70, inset 0 -1px 0 #efc59425;
+}
+
+.recess.is-empty {
+  background: #74482429;
+  border-color: #8a5a3566 #8a5a354a #ffedcb8c;
+  box-shadow: inset 0 1px 3px #67402430;
 }
