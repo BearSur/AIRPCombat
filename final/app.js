@@ -461,9 +461,18 @@ function bump(u) {
   if (!el) return;
   el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit');
 }
+/* 条目类型与行动者从文本标记推断：<b>名字</b> 为行动者，class="d/h/r/rd" 决定类型 */
+let logSeq = 0;
 function log(html) {
-  S.log.push(html);
-  if (S.log.length > 30) S.log.shift();
+  const name = (/<b>(.+?)<\/b>/.exec(html) || [])[1];
+  const type = html.includes('class="rd"') ? 'round'
+    : html.includes('class="r"') ? 'react'
+    : html.includes('倒下') ? 'death'
+    : html.includes('class="d"') ? 'dmg'
+    : html.includes('class="h"') ? 'heal'
+    : /未命中|未能|站稳/.test(html) ? 'miss' : 'info';
+  S.log.push({ id: ++logSeq, html, type, round: S.round, u: name && units.find(x => x.name === name) });
+  if (S.log.length > 120) S.log.shift();
   renderLog();
 }
 
@@ -706,6 +715,7 @@ function lastAlly() {
 }
 
 let SLOT_ENTRIES = [];
+const lbl = n => `<span class="nm">${n}</span>`;
 function renderPage(u) {
   SLOT_ENTRIES = [];
   const cells = [];
@@ -717,7 +727,7 @@ function renderPage(u) {
     cells.push(`<div class="slot stat key-stat"><small>命中</small><b>+${u.hit}</b></div>`);
     cells.push(`<div class="slot stat key-stat"><small>速度</small><b>${u.speed * MPC}</b><em>米</em></div>`);
     // 属性行固定，状态行按每页 9 个翻页
-    const sts = u.status.map(s => `<div class="slot st${ST[s.id].good ? '' : ' bad'}" data-st="${s.id}">${ic(ST[s.id].ic)}<span class="cnt">${s.t}</span></div>`);
+    const sts = u.status.map(s => `<div class="slot st${ST[s.id].good ? '' : ' bad'}" data-st="${s.id}">${ic(ST[s.id].ic)}${lbl(ST[s.id].n)}<span class="cnt">${s.t}</span></div>`);
     if (!sts.length) sts.push(`<div class="slot empty none">无</div>`);
     const pages = Math.ceil(sts.length / 9);
     const p = S.page.status = clamp(S.page.status || 0, 0, pages - 1);
@@ -730,10 +740,10 @@ function renderPage(u) {
   if (S.tab === 'equip') {
     SLOTS.forEach(([k, n, icon]) => {
       const e = EQ[u.equip[k]];
-      if (e) { SLOT_ENTRIES.push({ eq: e, slot: n }); cells.push(`<div class="slot${e.q ? ' q-' + e.q : ''}" data-i="${SLOT_ENTRIES.length - 1}">${ic(e.ic)}</div>`); }
-      else cells.push(`<div class="slot empty eq">${ic(icon)}<span class="lbl">${n}</span></div>`);
+      if (e) { SLOT_ENTRIES.push({ eq: e, slot: n }); cells.push(`<div class="slot${e.q ? ' q-' + e.q : ''}" data-i="${SLOT_ENTRIES.length - 1}">${ic(e.ic)}${lbl(e.sn || e.n)}</div>`); }
+      else cells.push(`<div class="slot empty eq">${ic(icon)}${lbl(n)}</div>`);
     });
-    (u.pack || []).forEach(id => { const e = EQ[id]; SLOT_ENTRIES.push({ eq: e, slot: '背包' }); cells.push(`<div class="slot pack${e.q ? ' q-' + e.q : ''}" data-i="${SLOT_ENTRIES.length - 1}">${ic(e.ic)}</div>`); });
+    (u.pack || []).forEach(id => { const e = EQ[id]; SLOT_ENTRIES.push({ eq: e, slot: '背包' }); cells.push(`<div class="slot pack${e.q ? ' q-' + e.q : ''}" data-i="${SLOT_ENTRIES.length - 1}">${ic(e.ic)}${lbl(e.sn || e.n)}</div>`); });
   } else {
     slotDefs(u).forEach(entry => {
       if (!entry) { SLOT_ENTRIES.push(null); cells.push(`<div class="slot empty"></div>`); return; }
@@ -746,7 +756,7 @@ function renderPage(u) {
       const cost = [def.mp ? `<span class="m">${def.mp}</span>` : '', def.sp ? `<span class="s">${def.sp}</span>` : ''].join('');
       const idx = SLOT_ENTRIES.length - 1;
       cells.push(`<div class="slot${passive ? ' passive' + (u.act.reaction ? '' : ' used') : ''}${why && !passive && def.kind !== 'none' ? ' off' : ''}${sel ? ' sel' : ''}${def.tint ? ' tint-' + def.tint : ''}${def.q ? ' q-' + def.q : ''}" data-i="${idx}">
-        ${def.a ? `<span class="at">${sh(def.a, '')}</span>` : ''}${ic(def.ic)}{{KEY}}
+        ${def.a ? `<span class="at">${sh(def.a, '')}</span>` : ''}${ic(def.ic)}${lbl(def.sn || def.n)}
         ${item ? `<span class="cnt">${item.n}</span>` : cost ? `<span class="cost">${cost}</span>` : ''}
         ${u.cd[def.id] > 0 ? `<span class="cd">${u.cd[def.id]}</span>` : ''}</div>`);
     });
@@ -758,7 +768,7 @@ function renderPage(u) {
   while (vis.length < PAGE) vis.push(`<div class="slot empty"></div>`);
   S.pages = pages;
   S.visible = vis.map(h => { const r = /data-i="(\d+)"/.exec(h); return r ? SLOT_ENTRIES[+r[1]] : null; });
-  return `<div class="grid">${vis.map((h, k) => h.replace('{{KEY}}', k < 9 ? `<span class="key">${k + 1}</span>` : '')).join('')}</div>`;
+  return `<div class="grid">${vis.join('')}</div>`;
 }
 function flipPage(d) {
   if (S.pages <= 1) return;
@@ -842,9 +852,24 @@ function statusTip(id, u) {
 }
 
 /* ============ 渲染：日志 ============ */
+const LOG_MARK = { dmg: 'sword', heal: 'heal', react: 'parry', death: 'skull', miss: 'back', info: 'spark' };
+let logSeen = 0;
 function renderLog() {
-  const list = S.log.slice(-6);
-  $('#log').innerHTML = list.map((h, i) => `<div style="opacity:${.35 + .65 * (i + 1) / list.length}">${h}</div>`).join('');
+  const el = $('#log');
+  const list = S.open ? S.log.slice(-60) : S.log.slice(-5);
+  const rows = list.map(e => {
+    if (e.type === 'round') return `<div class="le round"><span>第 ${e.round} 轮</span></div>`;
+    const who = e.u
+      ? `<i class="who por ${e.u.side}" style="${por(e.u.p, CROP.face)}"></i>`
+      : `<i class="who mark">${ic(LOG_MARK[e.type])}</i>`;
+    return `<div class="le t-${e.type}${e.id > logSeen ? ' fresh' : ''}">${who}<span class="tx">${e.html}</span></div>`;
+  }).join('');
+  logSeen = logSeq;
+  el.className = `glass${S.open ? ' open' : ''}`;
+  el.innerHTML = `<div class="log-h"><span class="ttl">${ic('scroll')}战斗记录</span><small>第 ${S.round} 轮 · ${S.log.filter(e => e.type !== 'round').length} 条</small>${ic('chevR', 'tg')}</div><div class="log-b">${rows}</div>`;
+  const body = el.querySelector('.log-b');
+  body.scrollTop = body.scrollHeight;
+  el.querySelector('.log-h').onclick = () => { S.open = !S.open; renderLog(); };
 }
 
 function renderAll() {

@@ -164,7 +164,7 @@ const GENERAL = ['dash', 'disengage', 'shove', 'hide'];
 /* ---------- 物品 ---------- */
 const IT = {
   potion:   { n: '治疗药水',     ic: 'potion', tint: 'hp', a: 'bonus', kind: 'self', hp: [10, 16], d: '饮用后恢复生命值。' },
-  potion2:  { n: '高等治疗药水', ic: 'potion', tint: 'hp', a: 'bonus', kind: 'self', hp: [22, 30], q: 'rare', d: '饮用后恢复大量生命值。' },
+  potion2:  { n: '高等治疗药水', sn: '高等治疗', ic: 'potion', tint: 'hp', a: 'bonus', kind: 'self', hp: [22, 30], q: 'rare', d: '饮用后恢复大量生命值。' },
   mana:     { n: '法力药剂',     ic: 'potion', tint: 'mp', a: 'bonus', kind: 'self', mp: [10, 10], d: '恢复 10 点魔力值。' },
   stamina:  { n: '精力合剂',     ic: 'potion', tint: 'sp', a: 'bonus', kind: 'self', sp: [15, 15], d: '恢复 15 点精力值。' },
   firebomb: { n: '火焰瓶',       ic: 'bomb',   a: 'action', kind: 'aoe', range: 6, radius: 1, dmg: [6, 10], el: '火焰', status: 'burning', st: 2, d: '投掷后爆燃，伤害并点燃 1 格半径内的敌人。' },
@@ -208,7 +208,7 @@ const EQ = {
   longbow:   { n: '银叶长弓',   ic: 'bow',    q: 'rare', d: '穿刺 1d8+5，射程 18 米' },
   shortsword:{ n: '精灵短剑',   ic: 'dagger', d: '穿刺 1d6+3' },
   leather:   { n: '镶钉皮甲',   ic: 'armor',  d: '护甲 12 + 敏捷' },
-  hood:      { n: '林行者兜帽', ic: 'helm',   d: '察觉 +2' },
+  hood:      { n: '林行者兜帽', sn: '兜帽', ic: 'helm',   d: '察觉 +2' },
   elfboots:  { n: '精灵之靴',   ic: 'boots',  q: 'epic', d: '移动无声，速度 +1.5 米' },
   leafamu:   { n: '叶脉护符',   ic: 'amulet', q: 'rare', d: '首次命中 +1d4' },
 
