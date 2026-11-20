@@ -3,7 +3,7 @@
 独立的 React、TypeScript、Vite、Tailwind CSS 和 Zustand 前端。页面用本地演示数据展示先攻条、队伍资源与战斗面板。
 
 ```sh
-cd ui-prototype
+cd legacy/ui-prototype
 npm ci
 npm run dev
 ```

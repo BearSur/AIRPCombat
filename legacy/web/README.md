@@ -1,6 +1,6 @@
 # 秋林伏击 · 前端战斗原型
 
-从仓库根目录运行 `npm ci`，再运行 `npm run web`，打开终端显示的本地地址。运行 `npm run build -w @airpcombat/web` 可在 `apps/web/dist` 生成静态页面。演示数据、移动规则与回合状态均在浏览器内。
+从仓库根目录运行 `npm ci`，再运行 `npm run web`，打开终端显示的本地地址。运行 `npm run build -w @airpcombat/web` 可在 `legacy/web/dist` 生成静态页面。演示数据、移动规则与回合状态均在浏览器内。
 
 ## 交互验收
 

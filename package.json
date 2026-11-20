@@ -4,7 +4,7 @@
   "type": "module",
   "workspaces": [
     "apps/server",
-    "apps/web"
+    "legacy/web"
   ],
   "engines": {
     "node": ">=22.19.0"

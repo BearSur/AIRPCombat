@@ -1,8 +1,10 @@
 # AIRPCombat
 
-使用 Agent 作为战斗运行时的 CRPG 原型。程序保存世界、推进阶段并提供数据工具；Agent 阅读规则，判断技能、伤害、Buff 和胜负。当前提供四人战斗 CLI，尚无前端。
+使用 Agent 作为战斗运行时的 CRPG 原型。程序保存世界、推进阶段并提供数据工具；Agent 阅读规则，判断技能、伤害、Buff 和胜负。当前提供四人战斗 CLI 和独立的战斗界面演示。
 
 ## 运行
+
+在浏览器打开 [final/index.html](final/index.html) 即可体验静态战斗界面。旧前端的启动方式见 [legacy/README.md](legacy/README.md)。
 
 需要 Node.js 22.19.0 或更新版本，在仓库根目录执行：
 

@@ -23,7 +23,7 @@ ol, ul { padding: 0; list-style: none; }
 .terrain {
   position: absolute;
   inset: 0;
-  background: linear-gradient(135deg, #10282635, #1b1d1926), url("../map.png") 50% 51% / cover;
+  background: linear-gradient(135deg, #10282635, #1b1d1926), url("../simple_combatui/assets/map.png") 50% 51% / cover;
 }
 .terrain::before {
   content: ""; position: absolute; inset: 0; pointer-events: none;
@@ -114,7 +114,7 @@ footer {
   .roster h2 { margin-bottom:3px; font-size:12px; }
   .member { width:25%; gap:4px; } .member .face { width:24px; height:27px; flex:none; }
   .member > span:last-child { width:100%; } .member strong { font-size:11px; }
-  .terrain { top:115px; } .field { background:linear-gradient(#171c1ae8,#222823aa),url("../map.png") center 37% / cover; }
+  .terrain { top:115px; } .field { background:linear-gradient(#171c1ae8,#222823aa),url("../simple_combatui/assets/map.png") center 37% / cover; }
   .unit { width:31px; } .nameplate { font-size:11px; bottom:-20px; }
   footer { flex-direction:column; align-items:stretch; padding:10px 14px 14px; gap:10px; }
   .character { gap:12px; } .character > .face { width:38px; }

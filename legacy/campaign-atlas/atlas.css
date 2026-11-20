@@ -48,7 +48,7 @@ ol, ul { list-style: none; }
 }
 .engraving, .fold { position:absolute; inset:0; pointer-events:none; }
 .engraving {
-  background:url("../map.png") 50% 51%/cover; filter:url(#etch); mix-blend-mode:multiply;
+  background:url("../simple_combatui/assets/map.png") 50% 51%/cover; filter:url(#etch); mix-blend-mode:multiply;
   mask-image:linear-gradient(135deg,#0008 0%,#000 38%,#000 85%,#000a);
 }
 .fold {
