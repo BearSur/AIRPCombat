@@ -55,7 +55,9 @@ test('内部调用顺序执行并共享修改，成功返回整组已提交结�
     assert.equal(unit.buffInstance[0]!.remainingRounds, null);
     assert.equal(world.idGenerator.toJSON().buff, 1);
     unit.buffInstance[0]!.remainingRounds = 99;
-    assert.equal(result.details.results[5].result.details.buff.remainingRounds, null);
+    const buffResult = result.details.results[5].result;
+    assert.deepEqual(Object.keys(buffResult), ['content']);
+    assert.equal(JSON.parse(buffResult.content[0].text).buff.remainingRounds, null);
 });
 
 test('中途失败回滚资源、位置、Buff 与 ID，停止剩余调用并保留此前 operation', async context => {

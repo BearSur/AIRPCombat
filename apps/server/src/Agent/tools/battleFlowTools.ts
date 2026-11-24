@@ -82,10 +82,18 @@ class AdvancePhaseTool implements AgentTool {
         if (phase !== 'turn_start' && phase !== 'acting' && phase !== 'turn_end') {
             throw new Error('expectedPhase 必须是可推进的阶段');
         }
+        const previousRound = this.world.battleState.round;
         this.flow.advancePhase(phase);
-        const summary = battleSummary(this.world);
-        const result = jsonResult(summary);
-        return result;
+        if(previousRound<this.world.battleState.round){
+            return jsonResult(battleSummary(this.world));
+        }
+        const state = this.world.battleState;
+        return jsonResult({
+            phase:state.phase,
+            round:state.round,
+            turnIndex:state.turnIndex,
+            currentUnitId: this.flow.currentUnitId,
+        });
     }
 }
 

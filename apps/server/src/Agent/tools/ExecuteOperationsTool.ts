@@ -13,7 +13,7 @@ interface CompletedCall {
     // 从 1 开始的内部调用序号。
     index: number;
     tool: string;
-    result: AgentToolResult;
+    result: Pick<AgentToolResult,'content'>;
 }
 
 // 一次调用就是一个 operation，内部写入按顺序执行，失败时整组回滚。
@@ -107,13 +107,14 @@ export class ExecuteOperationsTool implements AgentTool {
                 await this.beforeCall?.(nestedCall, args, signal);
                 signal?.throwIfAborted();
                 const result = await tool.execute(nestedCall.id, args, signal);
+
                 onUpdate?.(jsonResult({ operationEvent: 'call_end', name, index: callIndex, tool: toolName, pending: true, result }));
                 signal?.throwIfAborted();
                 if (result.isError) {
                     const message = result.content.filter(block => block.type === 'text').map(block => block.text).join('\n');
                     throw new Error(message || '内部工具返回失败结果');
                 }
-                results.push({ index: callIndex, tool: toolName, result });
+                results.push({ index: callIndex, tool: toolName, result:{content:result.content}, });
             }
             return jsonResult({ name, narration, status: 'committed', results });
         } catch (error) {
