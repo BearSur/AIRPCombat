@@ -62,9 +62,10 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
 }
 
 type CliAction =
-    | { kind: 'handled' }
+    | { kind: 'emptyInput' }
+    | { kind: 'localCommandHandled' }
     | { kind: 'quit' }
-    | { kind: 'resume' }
+    | { kind: 'continueCommand' }
     | { kind: 'playerInput'; text: string };
 
 async function runInteractiveBattle(encounter: Encounter, startInDebugMode: boolean): Promise<void> {
@@ -104,11 +105,11 @@ async function runInteractiveBattle(encounter: Encounter, startInDebugMode: bool
                 continue;
             }
 
-            const action = await readCliAction();
-            if (action.kind === 'quit') break;
-            if (action.kind === 'handled') continue;
+            const inputAction = await readCliAction();
+            if (inputAction.kind === 'quit') break;
+            if (inputAction.kind === 'emptyInput' || inputAction.kind === 'localCommandHandled') continue;
 
-            if (action.kind === 'resume') {
+            if (inputAction.kind === 'continueCommand') {
                 paused = false;
                 if (session.needsPlayerInput) {
                     console.log('当前角色由你指挥，请输入接下来的具体行动。');
@@ -123,7 +124,7 @@ async function runInteractiveBattle(encounter: Encounter, startInDebugMode: bool
                 continue;
             }
             paused = false;
-            await runStep(action.text);
+            await runStep(inputAction.text);
         }
         console.log(encounter.world.battleState.phase === 'finished'
             ? `\n战斗结束：${encounter.world.battleState.endReason}` : '\n已退出战斗，本次进度未保存。');
@@ -153,13 +154,13 @@ async function runInteractiveBattle(encounter: Encounter, startInDebugMode: bool
         if (line.done || quitting) return { kind: 'quit' };
 
         const playerInput = line.value.trim();
-        if (!playerInput) return { kind: 'handled' };
+        if (!playerInput) return { kind: 'emptyInput' };
         log.recordPlayerInput(playerInput);
         switch (playerInput) {
             case '/quit':
                 return { kind: 'quit' };
             case '/continue':
-                return { kind: 'resume' };
+                return { kind: 'continueCommand' };
             case '/help':
                 console.log(help);
                 break;
@@ -190,7 +191,7 @@ async function runInteractiveBattle(encounter: Encounter, startInDebugMode: bool
                 if (!playerInput.startsWith('/')) return { kind: 'playerInput', text: playerInput };
                 console.log('未知指令，输入 /help 查看帮助。');
         }
-        return { kind: 'handled' };
+        return { kind: 'localCommandHandled' };
     }
 
     async function runStep(playerInput?: string): Promise<void> {
