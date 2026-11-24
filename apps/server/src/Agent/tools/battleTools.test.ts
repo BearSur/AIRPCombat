@@ -13,7 +13,6 @@ import { MoveUnitTool } from './MoveUnitTool.js';
 import { createQueryTools } from './queryTools.js';
 import { RollDiceTool } from './RollDiceTool.js';
 
-// 创建不访问模型的双人战斗，故意重名以验证 ID 定位。
 function fixture() {
     const world = new World(new BattleMap(5, 5));
     for (let index = 0; index < 2; index += 1) {
@@ -30,7 +29,6 @@ function fixture() {
     }
     const tools = [...createQueryTools(world), createApplyChangesTool(world), new MoveUnitTool(world),
         ...createBuffTools(world), ...createBattleFlowTools(world), new RollDiceTool()];
-    // 直接执行真实工具并读取 JSON，验证不依赖模型服从协议。
     async function call(name: string, params: unknown) {
         const tool = tools.find(candidate => candidate.name === name);
         assert.ok(tool, '工具应注册：' + name);

@@ -3,42 +3,27 @@ import type { Resource } from '../../Battle/Unit/Resource.js';
 import type { World } from '../../Battle/World/World.js';
 import { findUnit, jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
 
-// 已通过检查、尚未写入的单项资源修改。
 interface PendingChange {
-    // 修改的资源对象。
     target: Resource;
-    // 资源所属角色 ID。
     unitId: string;
-    // 资源的稳定键。
     resource: string;
-    // 请求增减量。
     requestedDelta: number;
-    // 修改前数值。
     before: number;
-    // 截断后的最终数值。
     after: number;
 }
 
-// 批量资源结算工具；只落实 Agent 已判定的结果，不解释技能规则。
 class ApplyChangesTool implements AgentTool {
-    // 模型调用名称。
     public name: string;
-    // 界面展示名称。
     public label: string;
-    // 工具用途与调用边界。
     public description: string;
-    // 调用参数的 JSON Schema。
     public parameters: object;
-    // 此工具绑定的战斗世界。
     private world: World;
 
-    // 保存世界引用，并定义工具元数据与参数格式。
     constructor(world: World) {
         this.world = world;
         this.name = 'apply_changes';
         this.label = '提交资源结算';
         this.description = '一次提交技能或效果引起的资源增减，全部检查通过才写入。资源键可自定义。正向恢复最多到 max；HP 扣减最低到 0，其余资源不足默认拒绝整批；可用 allowPartial 显式覆盖不足策略。同角色同资源一批只能出现一次，请先合并。返回实际变化与剩余值。reason 仅用于解释，不执行规则。';
-        // 模型可传入的参数及其格式。
         const parameterProperties = {
             reason: {
                 ...stringParameter,
@@ -81,7 +66,6 @@ class ApplyChangesTool implements AgentTool {
         };
     }
 
-    // 先构建整批修改计划，禁止在验证循环中修改世界。
     public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
         const input = readObject(params, ['reason', 'resourceChanges']);
         const reason = readString(input.reason, 'reason');
@@ -133,7 +117,6 @@ class ApplyChangesTool implements AgentTool {
             };
             pendingChanges.push(pendingChange);
         }
-        // 同步写入，无 await；不会在检查和提交之间穿插其他工具操作。
         for (const change of pendingChanges) {
             change.target.current = change.after;
         }
@@ -155,7 +138,6 @@ class ApplyChangesTool implements AgentTool {
     }
 }
 
-// 保留统一的创建入口，由工具实例保存世界引用。
 export function createApplyChangesTool(world: World): AgentTool {
     const tool = new ApplyChangesTool(world);
     return tool;

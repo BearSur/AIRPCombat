@@ -2,14 +2,11 @@
 export interface SkillOptions {
     id: string;
     name: string;
-    //技能类型，是主动/被动
     type: string;
     description: string;
     //适用的目标范围，如地面，敌人，队友
     target: string;
-    //技能可施展范围
     range: string;
-    //
     cost: string;
     effect: Map<string, string>;
     specialRules?: Map<string, string>;
@@ -35,7 +32,6 @@ export class Skill {
         this.range = options.range;
         this.cost = options.cost;
         this.effect = options.effect;
-        // 省略额外规则时，每个技能拥有独立的空 Map。
         this.specialRules = options.specialRules ?? new Map();
     }
 

@@ -11,7 +11,6 @@ import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
 import { shutdownAgentRaindrop } from '../Agent/telemetry/raindrop.js';
 import { finalReplyText, formatAiStats, narrativeState } from './chatPresentation.js';
 
-// 将高度与角色位置渲染为终端地图，不引入其他地形字段。
 export function renderEncounter(encounter: Encounter): string {
     const world = encounter.world;
     const symbols = ['W', 'M', 'G', 'A'];
@@ -35,7 +34,6 @@ export function renderEncounter(encounter: Encounter): string {
     return lines.join('\n');
 }
 
-// 显示交互指令；战斗行动直接用自然语言描述。
 const help = [
     '直接聊天、询问或描述行动，例如：“现在谁最危险？”“靠近打手，砍他一剑。”“结束回合。”',
     '聊天和询问不消耗动作，也不会推进回合；你指挥战士和法师。',
@@ -83,10 +81,8 @@ async function runInteractiveBattle(encounter: Encounter, startInDebugMode: bool
     let paused = false;
     let debug = startInDebugMode;
     let finalReply: string | undefined;
-    // 仅收集已提交操作的叙述，避免为了收尾再调用模型或展示已回滚内容。
     let committedNarrations: string[] = [];
     let announcedTurnKey = '';
-    // 中断同时取消模型请求和终端输入。
     const stop = () => {
         quitting = true;
         agent.abort();

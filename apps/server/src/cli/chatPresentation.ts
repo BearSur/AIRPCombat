@@ -24,7 +24,6 @@ export function narrativeState(encounter: Encounter): string {
     });
 }
 
-// 紧凑显示会话累计数据；速率使用输出 token 和实际模型请求耗时。
 export function formatAiStats(stats: AiStats): string {
     const summary = `AI 调用 ${stats.calls} 次 | 总 token ${stats.totalTokens}（输出 ${stats.outputTokens}） | 输出 ${stats.outputTokensPerSecond.toFixed(1)} token/s | AI 累计 ${(stats.totalDurationMs / 1000).toFixed(2)}s | 平均 ${(stats.averageDurationMs / 1000).toFixed(2)}s/次`;
     return summary + (stats.missingUsageCalls ? `\n其中 ${stats.missingUsageCalls} 次未上报用量，token 未估算。` : '')

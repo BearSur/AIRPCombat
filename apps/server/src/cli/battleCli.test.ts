@@ -11,17 +11,13 @@ import { ExecuteOperationsTool } from '../Agent/tools/ExecuteOperationsTool.js';
 import { BattleSession } from './BattleSession.js';
 import type { BattleAgent } from './BattleSession.js';
 
-// 离线脚本通过真实工具修改世界，并经过会话安装的执行前检查。
 function scriptedAgent(encounter: Encounter, script: (call: (name: string, params: unknown) => Promise<boolean>, input: string) => Promise<void>): BattleAgent {
     const tools = createBattleTools(encounter.world);
     const agent: BattleAgent = {
         state: {}, toolExecution: 'parallel',
-        // 用预设决策代替模型；不验证模型能否理解规则。
         async prompt(input) { await script(call, input); },
-        // 这些同步脚本不需要取消网络请求。
         abort() {},
     };
-    // 只伪造 Hook 上下文，参数和状态修改仍交给真实工具。
     async function call(name: string, params: unknown): Promise<boolean> {
         const isWriteTool = !['get_battle_state', 'get_units', 'roll_dice'].includes(name);
         const tool = tools.find(candidate => candidate.name === (isWriteTool ? 'execute_operations' : name));
@@ -174,9 +170,7 @@ test('请求超时会取消 Agent 并清理 Hook', async () => {
     let aborted = false;
     const agent: BattleAgent = {
         state: {}, toolExecution: 'parallel',
-        // 等待 abort 释放，以模拟正在进行的模型请求。
         async prompt() { await new Promise<void>(resolve => { release = resolve; }); },
-        // 模拟 Pi 响应取消信号后退出循环。
         abort() { aborted = true; release?.(); },
     };
     await assert.rejects(new BattleSession(createGoblinAmbush(), agent, 5).step(), /超时/);
@@ -207,7 +201,6 @@ test('Pi 返回服务错误时保留具体原因供 CLI 排查', async () => {
         state: { errorMessage: '模拟认证失败' }, toolExecution: 'parallel',
         // 模拟 Pi 将服务错误记录在 state 中而不是抛出异常。
         async prompt() {},
-        // 本例不涉及取消。
         abort() {},
     };
     await assert.rejects(new BattleSession(createGoblinAmbush(), agent).step(), /模拟认证失败/);

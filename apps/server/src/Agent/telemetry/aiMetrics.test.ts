@@ -5,7 +5,6 @@ import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import { AiMetrics, measureModelCalls } from './aiMetrics.js';
 
-// 构造服务已上报用量的本地响应，不调用任何模型。
 function reply(totalTokens: number, output: number): AssistantMessage {
     return {
         role: 'assistant', content: [{ type: 'text', text: '你好。' }],
@@ -25,7 +24,7 @@ test('仅累加实际请求耗时，排除输入和工具等待，缓存与推�
     firstResponse.usage.reasoning = 5;
     finishFirstCall(firstResponse);
     finishFirstCall(firstResponse);
-    nowMs = 92_000; // 模拟玩家思考、工具执行及其他非模型等待。
+    nowMs = 92_000;
     const finishSecondCall = metrics.beginCall();
     nowMs = 93_000;
     finishSecondCall(reply(75, 10));
@@ -52,7 +51,7 @@ test('测量不消费原始流，提前收到结果时也只记录一次', async
     const events = [];
     for await (const event of measuredStream) events.push(event.type);
     assert.deepEqual(events, ['done']);
-    nowMs = 100_000; // 原流完成后，外层等待不应继续增加 AI 耗时。
+    nowMs = 100_000;
     assert.equal(metrics.snapshot().totalDurationMs, 500);
     assert.equal(metrics.snapshot().calls, 1);
 });

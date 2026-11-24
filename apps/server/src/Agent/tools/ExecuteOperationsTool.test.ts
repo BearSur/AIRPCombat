@@ -11,7 +11,6 @@ import { ExecuteOperationsTool } from './ExecuteOperationsTool.js';
 import { MoveUnitTool } from './MoveUnitTool.js';
 import { jsonResult } from './toolHelpers.js';
 
-// 创建最小战斗并直接调用 operation，不依赖模型或 Agent 调度。
 function fixture() {
     const world = new World(new BattleMap(5, 5));
     const unit = new Unit({
@@ -23,17 +22,14 @@ function fixture() {
     return { world, unit, tool };
 }
 
-// 构造一次内部调用，参数仍由真实工具负责验证。
 function call(tool: string, args: object) {
     return { tool, arguments: args };
 }
 
-// 构造常用的单角色资源结算。
 function change(resource: string, delta: number) {
     return call('apply_changes', { reason: '测试结算', resourceChanges: [{ unitId: 'unit_1', resource, delta }] });
 }
 
-// 构造会申请 Buff ID 的真实写入。
 function addBuff() {
     return call('add_buff', { unitId: 'unit_1', name: '燃烧', description: '持续伤害', remainingRounds: 3 });
 }
@@ -58,7 +54,6 @@ test('内部调用顺序执行并共享修改，成功返回整组已提交结�
     assert.deepEqual(unit.gridPosition, new GridPosition(2, 3));
     assert.equal(unit.buffInstance[0]!.remainingRounds, null);
     assert.equal(world.idGenerator.toJSON().buff, 1);
-    // 成功结果也必须与实时状态隔离，后续修改不应改写历史结果。
     unit.buffInstance[0]!.remainingRounds = 99;
     assert.equal(result.details.results[5].result.details.buff.remainingRounds, null);
 });
@@ -182,7 +177,6 @@ test('请求提前取消或在最后一项执行中取消，均不提交 operati
 
 test('生成的 Schema 接受现有写入参数，拒绝嵌套、缺失参数和不匹配的工具参数', () => {
     const { tool } = fixture();
-    // 使用与 Pi 顶层调用相同的校验入口，确认组合后的 Schema 可直接使用。
     function validate(calls: unknown[]) {
         const toolCall: ToolCall = {
             type: 'toolCall', id: 'schema', name: tool.name,

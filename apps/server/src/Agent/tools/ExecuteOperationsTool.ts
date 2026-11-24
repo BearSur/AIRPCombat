@@ -9,36 +9,26 @@ import { createBuffTools } from './buffTools.js';
 import { MoveUnitTool } from './MoveUnitTool.js';
 import { jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
 
-// 已执行的内部调用；仅在整个 operation 提交后对外返回。
 interface CompletedCall {
     // 从 1 开始的内部调用序号。
     index: number;
-    // 实际执行的工具名称。
     tool: string;
-    // 底层工具返回的完整结果。
     result: AgentToolResult;
 }
 
 // 一次调用就是一个 operation，内部写入按顺序执行，失败时整组回滚。
 export class ExecuteOperationsTool implements AgentTool {
-    // 模型调用名称。
     public name = 'execute_operations';
-    // 界面展示名称。
     public label = '执行操作';
-    // 操作的提交、回滚和嵌套约定。
     public description = '一次调用提交一个 operation。calls 中的写入工具按顺序执行，后项可读取前项修改；全部成功才提交，任意一项失败或请求取消则整组回滚并停止剩余项。禁止嵌套 execute_operations；查询和掷骰在操作外完成。name 仅说明操作含义，不用于去重。';
-    // 从内部工具原有定义组合出的 JSON Schema。
     public parameters: object;
     // 要求 Pi 将此工具与同批其他工具串行执行。
     public executionMode: 'sequential' = 'sequential';
     // Agent 接入后在每项写入前检查阶段边界与预算；直接使用工具时可省略。
     public beforeCall?: (call: ToolCall, args: unknown, signal?: AbortSignal) => Promise<void>;
-    // 当前 operation 修改的世界。
     private readonly world: World;
-    // 只收录可回滚的现有写入工具，不收录自身、查询或骰子。
     private readonly tools: Map<string, AgentTool>;
 
-    // 复用底层工具实例和参数定义，不复制其业务逻辑。
     constructor(world: World) {
         this.world = world;
         const writeTools = [
@@ -117,7 +107,6 @@ export class ExecuteOperationsTool implements AgentTool {
                 await this.beforeCall?.(nestedCall, args, signal);
                 signal?.throwIfAborted();
                 const result = await tool.execute(nestedCall.id, args, signal);
-                // 内部步骤尚未提交；日志需结合最终 committed 或 rolled_back 判断是否生效。
                 onUpdate?.(jsonResult({ operationEvent: 'call_end', name, index: callIndex, tool: toolName, pending: true, result }));
                 signal?.throwIfAborted();
                 if (result.isError) {

@@ -9,7 +9,6 @@ import { World } from '../World/World.js';
 import { createGetWorldStateTool } from '../../Agent/tools/getWorldStateTool.js';
 import { createGetWorldStateToolExpanded } from '../../Agent/tools/getWorldStateToolExpanded.js';
 
-// 创建省略物品和装备集合的最小单位，不连接模型。
 function createUnit(id: string): Unit {
     return new Unit({ id, name: '测试单位', resources: {}, gridPosition: new GridPosition(0, 0) });
 }

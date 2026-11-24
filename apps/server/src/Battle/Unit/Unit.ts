@@ -5,7 +5,6 @@ import {GridPosition} from "../World/GridPosition.js";
 import {BuffInstance} from "./BuffInstance.js"
 import type {Resource} from "./Resource.js";
 
-// 创建单位时的配置；带 ? 的集合可以省略。
 export interface UnitOptions {
   id: string;
   name: string;
@@ -19,10 +18,7 @@ export interface UnitOptions {
   equipments?: Equipment[];
 }
 
-// 战斗单位，保存名称、资源和地图上的格子坐标。
 export class Unit {
-  //基本属性
-  //用string，让id本身具有一定语义，例如unit_1,unit_2之类，方便AI识别;id创建后不再更改
   readonly id: string;
   teamId:string='';
   name: string;
@@ -30,17 +26,13 @@ export class Unit {
   resources: Record<string, Resource>;
 
 
-  //当前在哪一格
   gridPosition: GridPosition;
   skills:Skill[];
-  // 所有普通物品，不存放装备。
   items: Item[];
-  //角色身上的buff
-  buffInstance: BuffInstance[];//具体的buff实例
+  buffInstance: BuffInstance[];
   // 所有拥有的装备；穿脱只改变 isEquipped，不转移集合或改变 ID。
   equipments: Equipment[];
 
-  // 接收一个配置对象，按字段名取值。
   constructor(options: UnitOptions) {
     for (const [resourceKey, resource] of Object.entries(options.resources)) {
       if (!Number.isFinite(resource.current) || !Number.isFinite(resource.max)) {
@@ -55,7 +47,6 @@ export class Unit {
     this.name = options.name;
     this.resources = options.resources;
     this.gridPosition = options.gridPosition;
-    // 未提供集合时，为当前单位创建独立的空数组。
     this.skills = options.skills ?? [];
     this.items = options.items ?? [];
     this.buffInstance = options.buffInstance ?? [];

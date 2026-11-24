@@ -15,7 +15,6 @@ import { GridPosition } from './GridPosition.js';
 import { World } from './World.js';
 import { WorldSnapshot } from './WorldSnapshot.js';
 
-// 创建包含所有实体类型的世界，不访问模型。
 function fixture() {
     const { world } = createGoblinAmbush();
     const unit = world.units[0]!;
@@ -38,7 +37,6 @@ test('真实工具的资源、移动、Buff 和阶段修改均可回滚，已有
     const flow = new BattleFlow(world);
     const tools = [createApplyChangesTool(world), new MoveUnitTool(world),
         ...createBuffTools(world), ...createBattleFlowTools(world)];
-    // 执行已绑定原世界的工具，用于验证恢复后的引用仍有效。
     async function call(name: string, params: unknown) {
         const tool = tools.find(candidate => candidate.name === name);
         assert.ok(tool);

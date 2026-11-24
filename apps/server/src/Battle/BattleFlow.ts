@@ -3,10 +3,8 @@ import type { World } from './World/World.js';
 
 // 推进固定顺序的回合流程；技能判定、效果结算和胜负判断由 Agent 负责。
 export class BattleFlow {
-    // 流程所操作的战斗世界。
     private readonly world: World;
 
-    // 绑定世界，不自动开始战斗。
     constructor(world: World) {
         this.world = world;
     }

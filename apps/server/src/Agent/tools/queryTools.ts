@@ -7,7 +7,6 @@ import { findUnit, jsonResult, readObject, readString, readStrings, stringParame
 // 可按组读取的数据；基础身份与位置始终返回。
 const sections = ['resources', 'skills', 'buffInstance', 'items', 'equipments'] as const;
 
-// 组织回合进度和单位摘要，由工具返回前统一转换为 JSON 快照。
 export function battleSummary(world: World) {
     const flow = new BattleFlow(world);
     const mapDimensions = {
@@ -44,26 +43,18 @@ export function battleSummary(world: World) {
     return summary;
 }
 
-// 战斗摘要查询工具，执行时读取构造时绑定的世界。
 class BattleStateTool implements AgentTool {
-    // 模型调用名称。
     public name: string;
-    // 界面展示名称。
     public label: string;
-    // 工具用途与调用边界。
     public description: string;
-    // 调用参数的 JSON Schema。
     public parameters: object;
-    // 此工具绑定的战斗世界。
     private world: World;
 
-    // 保存世界引用，并定义工具元数据与参数格式。
     constructor(world: World) {
         this.world = world;
         this.name = 'get_battle_state';
         this.label = '读取战斗摘要';
         this.description = '读取当前阶段、轮数、行动顺序、行动单位、地图尺寸及全体单位的身份、资源、位置和 Buff 摘要；详细规则通过 get_units 查询。';
-        // 模型可传入的参数及其格式。
         const parameterProperties = {};
 
         this.parameters = {
@@ -73,7 +64,6 @@ class BattleStateTool implements AgentTool {
         };
     }
 
-    // 摘要只提供当前快照，不推进回合。
     public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
         readObject(params, []);
         const summary = battleSummary(this.world);
@@ -82,26 +72,18 @@ class BattleStateTool implements AgentTool {
     }
 }
 
-// 角色详情查询工具，执行时读取构造时绑定的世界。
 class UnitsTool implements AgentTool {
-    // 模型调用名称。
     public name: string;
-    // 界面展示名称。
     public label: string;
-    // 工具用途与调用边界。
     public description: string;
-    // 调用参数的 JSON Schema。
     public parameters: object;
-    // 此工具绑定的战斗世界。
     private world: World;
 
-    // 保存世界引用，并定义工具元数据与参数格式。
     constructor(world: World) {
         this.world = world;
         this.name = 'get_units';
         this.label = '查询角色';
         this.description = '按 ids 或精确名称 name 查询角色，二者同时提供时取交集；不提供则查询全部。重名返回全部匹配，修改时使用 ID。sections 省略时返回全部详情，可按固定分组缩减；地图格子详情用 get_world_state。';
-        // 模型可传入的参数及其格式。
         const parameterProperties = {
             ids: {
                 type: 'array',
@@ -132,7 +114,6 @@ class UnitsTool implements AgentTool {
         };
     }
 
-    // 检查筛选参数，按白名单返回角色数据。
     public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
         const input = readObject(params, ['ids', 'name', 'sections']);
         let unitIds: string[] | undefined;
@@ -171,7 +152,6 @@ class UnitsTool implements AgentTool {
         return result;
     }
 
-    // 先填写身份与位置，再追加调用方选择的详情分组。
     private unitDetails(unit: Unit, selectedSections: readonly (typeof sections)[number][]): Record<string, unknown> {
         const details: Record<string, unknown> = {
             id: unit.id,
@@ -186,7 +166,6 @@ class UnitsTool implements AgentTool {
     }
 }
 
-// 创建摘要与角色详情查询工具，不为每个字段单独创建工具。
 export function createQueryTools(world: World): AgentTool[] {
     const tools: AgentTool[] = [
         new BattleStateTool(world),

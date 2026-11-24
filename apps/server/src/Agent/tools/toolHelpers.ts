@@ -3,7 +3,6 @@ import type { TextContent } from '@earendil-works/pi-ai';
 import type { Unit } from '../../Battle/Unit/Unit.js';
 import type { World } from '../../Battle/World/World.js';
 
-// 检查对象和允许的字段，工具执行时不依赖模型遵守 JSON Schema。
 export function readObject(value: unknown, allowedKeys: readonly string[]): Record<string, unknown> {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
         throw new Error('参数必须是对象');
@@ -24,7 +23,6 @@ export function readString(value: unknown, label: string): string {
     return value;
 }
 
-// 读取非空字符串数组。
 export function readStrings(value: unknown, label: string): string[] {
     if (!Array.isArray(value) || value.length === 0) {
         throw new Error(label + ' 必须是非空数组');
@@ -37,7 +35,6 @@ export function readStrings(value: unknown, label: string): string[] {
     return strings;
 }
 
-// 按稳定 ID 查找唯一单位，重名不影响查找。
 export function findUnit(world: World, id: string): Unit {
     const matchingUnits = world.units.filter(unit => unit.id === id);
     if (matchingUnits.length !== 1) {
@@ -62,5 +59,4 @@ export function jsonResult(value: unknown): AgentToolResult {
     return result;
 }
 
-// 常用的非空字符串参数格式。
 export const stringParameter = { type: 'string', minLength: 1 };

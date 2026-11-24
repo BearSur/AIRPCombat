@@ -4,7 +4,6 @@ import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { PlayerActionPlan } from './PlayerActionPlan.js';
 
-// 当前战士回合，玩家本条消息同时安排战士和法师。
 function fixture() {
     const encounter = createGoblinAmbush();
     new BattleFlow(encounter.world).startBattle(encounter.turnOrder);

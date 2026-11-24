@@ -33,7 +33,6 @@ world.units.push(goblin);
 
 const agent = createWorldAgent(world);
 
-// 监听 Agent 的运行过程。
 agent.subscribe((event) => {
     if (event.type === 'tool_execution_start') {
         console.log('正在调用工具：', event.toolName);
@@ -56,7 +55,6 @@ agent.subscribe((event) => {
     }
 });
 
-// 真正开始请求模型，并等待整个调用过程结束。
 try {
     await agent.prompt('把勇者（ID：' + hero.id + '）移动到 (3, 4)，然后读取世界状态确认位置。');
     if (agent.state.errorMessage) {

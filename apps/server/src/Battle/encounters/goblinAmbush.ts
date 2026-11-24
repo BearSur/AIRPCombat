@@ -7,27 +7,20 @@ import type { SkillOptions } from '../Unit/skill.js';
 
 // 遭遇战数据与说明；控制权属于场景配置，不添加到通用角色模型。
 export interface Encounter {
-    // 场景名称。
     title: string;
-    // 包含四名角色与高度地图的世界。
     world: World;
-    // 由玩家下指令的角色 ID。
     playerUnitIds: string[];
-    // 本场固定行动顺序。
     turnOrder: string[];
     // Agent 需要解释和执行的场景规则。
     rules: string;
 }
 
-// 创建本场技能，ID 使用同一个世界生成器分配。
 function skill(world: World, options: Omit<SkillOptions, 'id'>): Skill {
     return new Skill({ id: world.idGenerator.next('skill'), ...options });
 }
 
-// 创建双人冒险队对战双哥布林的 DND 风格简化遭遇，不实现程序规则引擎。
 export function createGoblinAmbush(): Encounter {
     const world = new World(new BattleMap(10, 8));
-    // 地形仅使用已有的 height：右上角四格为高度 1 的高台，其余高度为 0。
     for (const y of [2, 3]) for (const x of [7, 8]) world.battleMap.grids[y]![x]!.height = 1;
 
     const warrior = new Unit({

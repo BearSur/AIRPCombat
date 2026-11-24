@@ -18,17 +18,14 @@ import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
 import { BattleSession } from './BattleSession.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 
-// 构造项目内部写入步骤，沿用真实工具参数。
 function change(resource: string, delta: number) {
     return { tool: 'apply_changes', arguments: { reason: '离线验证', resourceChanges: [{ unitId: 'unit_1', resource, delta }] } };
 }
 
-// 为每个 operation 使用明确的顶层调用 ID，方便核对跳过与回滚记录。
 function operation(operationId: string, calls: { tool: string; arguments: object }[]): ToolCall {
     return { type: 'toolCall', id: operationId, name: 'execute_operations', arguments: { name: operationId, calls } as ToolCall['arguments'] };
 }
 
-// 使用预设响应驱动真实 Pi 循环及生产调度，不请求外部模型。
 function fixture(assistantToolCallBatches: ToolCall[][]) {
     const encounter = createGoblinAmbush();
     const models = createModels();
@@ -221,7 +218,6 @@ test('自动段跳过倒下玩家，战斗结束后也不继续执行或请求�
 
 test('玩家一条消息授权战士和法师，声明与全部连续操作同回复完成，在下一轮玩家前停下', async () => {
     const playerInput = '战士结束回合，法师用火焰术攻击打手，然后结束回合';
-    // 每次阶段推进单独形成 operation，避免将不同阶段写入合在同一事务。
     const advance = (id: string, expectedPhase: string) => operation(id, [
         { tool: 'advance_phase', arguments: { expectedPhase } },
     ]);

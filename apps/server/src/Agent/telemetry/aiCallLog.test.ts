@@ -11,7 +11,6 @@ import { AiMetrics, measureModelCalls } from './aiMetrics.js';
 import { setAgentLog, trackAgentMetrics } from './aiMetrics.js';
 import { Agent } from '@earendil-works/pi-agent-core';
 
-// 生成本地工具请求响应，用于核对用量拆分和正文保存。
 function response(): AssistantMessage {
     return {
         role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'offline',
@@ -27,12 +26,10 @@ function response(): AssistantMessage {
     };
 }
 
-// 读取完整 JSONL 文件，每一行都必须是独立 JSON。
 function entries(path: string): Record<string, any>[] {
     return readFileSync(path, 'utf8').trim().split('\n').map(line => JSON.parse(line));
 }
 
-// 保留 v1 的汇总事件，确保增加执行轨迹后原有统计仍兼容。
 function coreEntries(path: string): Record<string, any>[] {
     return entries(path).filter(entry => ['session_start', 'model_call_start', 'model_call_end', 'session_end'].includes(entry.type));
 }
@@ -61,7 +58,7 @@ test('逐次日志立即写入文件，保存正文并保留原有用量、耗�
     stream.push({ type: 'done', reason: 'toolUse', message: response() });
     await measuredStream.result();
     const completed = coreEntries(log.path);
-    assert.equal(completed.length, 3); // 退出前已能读取完整请求结果。
+    assert.equal(completed.length, 3);
     const callEnd = completed[2]!;
     assert.equal(callEnd.callId, started[1]!.callId);
     assert.equal(callEnd.durationMs, 2000);
@@ -105,7 +102,7 @@ test('失败和取消分别记录结束状态；未完成请求保留开始行�
     nowMs = 200;
     finishCancelledCall({ ...response(), stopReason: 'aborted' });
     finishCancelledCall();
-    metrics.beginCall(); // 模拟请求开始后进程尚未收到模型结果。
+    metrics.beginCall();
     const rows = coreEntries(first.path);
     assert.deepEqual(rows.map(entry => entry.type), ['session_start', 'model_call_start', 'model_call_end', 'model_call_start', 'model_call_end', 'model_call_start']);
     assert.equal(rows[2]!.failed, true);
@@ -137,7 +134,6 @@ test('真实 Agent 离线循环记录提示词、思考、工具参数与结果�
             tools: ['blocked', 'success', 'failure'].map(name => ({
                 name, label: name, description: name,
                 parameters: { type: 'object', required: ['value'], properties: { value: { type: 'number' } } },
-                // 验证日志只观察工具执行，不改变成功、失败或拦截语义。
                 async execute(_id: string, params: unknown) {
                     executedToolCount += 1;
                     if (name === 'failure') throw new Error('工具失败 ' + secret);
@@ -146,7 +142,6 @@ test('真实 Agent 离线循环记录提示词、思考、工具参数与结果�
             })),
         },
         toolExecution: 'sequential',
-        // 使用本地预设流驱动真实 Pi 工具循环，无网络请求。
         streamFn: () => {
             const stream = createAssistantMessageEventStream();
             const message = replies.shift();
@@ -155,7 +150,6 @@ test('真实 Agent 离线循环记录提示词、思考、工具参数与结果�
             stream.push({ type: 'done', reason: message.stopReason, message });
             return stream;
         },
-        // 模拟阶段边界拦截，不执行 blocked 工具。
         beforeToolCall: async ({ toolCall }) => toolCall.name === 'blocked' ? { block: true, reason: '阶段已结束' } : undefined,
     }));
     const detach = setAgentLog(agent, log);
@@ -223,7 +217,7 @@ test('写入开始与结束日志的开销不计入 AI 耗时，日志目录无�
     const log = new AiCallLog(directory, () => { nowMs += 5000; return {}; });
     const metrics = new AiMetrics(() => nowMs);
     metrics.setLog(log);
-    const finishCall = metrics.beginCall(); // context 写入模拟额外花费 5 秒。
+    const finishCall = metrics.beginCall();
     nowMs += 100;
     finishCall(response());
     assert.equal(metrics.snapshot().totalDurationMs, 100);

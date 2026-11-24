@@ -6,52 +6,32 @@ import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import type { AiCallRecord, AiStats } from './aiMetrics.js';
 
-// 请求规模与模型身份，正文单独按增量消息记录。
 export interface AiRequestInfo {
-    // 模型提供商标识。
     provider: string;
-    // 请求的模型标识。
     model: string;
-    // 请求携带的历史消息数量。
     messageCount: number;
     // 历史消息 JSON 的 UTF-8 字节数，不是 token 估算。
     contextBytes: number;
-    // 此次请求的思考级别。
     thinkingLevel?: string;
 }
 
-// 场景信息只允许简单数值或标识，便于定位调用所在阶段。
 export type AiLogContext = Record<string, string | number | boolean | null>;
 
 // 每场会话独立写入 JSONL，逐条落盘，不依赖正常退出才保存。
 export class AiCallLog {
-    // 本场日志的绝对路径。
     readonly path: string;
-    // 本场唯一标识。
     readonly sessionId = randomUUID();
-    // 保持打开的追加文件描述符。
     private readonly fd: number;
-    // 提供当前回合与阶段等元信息。
     private readonly context: () => AiLogContext;
-    // 本场模型调用序号。
     private sequence = 0;
-    // 关闭后不再写入。
     private closed = false;
-    // 首次写入失败后停止追加并只警告一次。
     private writeFailed = false;
-    // 所有事件共享的顺序号。
     private eventSequence = 0;
-    // 每次 prompt 对应的任务序号。
     private taskSequence = 0;
-    // 当前实际模型请求序号。
     private currentCallId?: number;
-    // 下一任务对应的玩家输入事件。
     private pendingInputId?: number;
-    // 消息内容哈希与已保存消息 ID 的映射。
     private readonly messages = new Map<string, number>();
-    // 上次请求的消息哈希列表，用于只记录新增或替换部分。
     private transcript: string[] = [];
-    // 需要从正文和错误中移除的配置密钥。
     private readonly secrets: string[];
 
     // 默认写入仓库根 logs；创建失败直接报错，避免在没有日志时开始付费调用。
@@ -95,7 +75,6 @@ export class AiCallLog {
         });
     }
 
-    // 一份相同消息正文只保存一次，其他事件通过消息 ID 引用。
     private saveMessage(message: Message): { hash: string; messageId: number } {
         const messageJson = this.serialize(message);
         const hash = createHash('sha256').update(messageJson).digest('hex');
@@ -148,7 +127,6 @@ export class AiCallLog {
         }
     }
 
-    // 在请求开始前写下序号和请求规模，异常退出时也能看到未完成的调用。
     startCall(info?: AiRequestInfo, messages?: readonly Message[]): number {
         const callId = ++this.sequence;
         this.currentCallId = callId;
@@ -157,7 +135,6 @@ export class AiCallLog {
         return callId;
     }
 
-    // 保存完整模型回复（含接口返回的思考和工具参数），并关联请求与用量。
     finishCall(callId: number, record: AiCallRecord, message?: AssistantMessage, error?: unknown): void {
         if (message) this.write('model_response', { taskId: this.taskSequence, callId, messageId: this.saveMessage(message).messageId });
         this.write('model_call_end', {

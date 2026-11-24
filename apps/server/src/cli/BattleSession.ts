@@ -3,43 +3,28 @@ import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { PlayerActionPlan } from './PlayerActionPlan.js';
 
-// 调度依赖的最小 Agent 接口，方便离线验证而不调用模型。
 export interface BattleAgent {
-    // Pi 提供的错误状态。
     state: {
-        // Pi 提供的服务错误。
         readonly errorMessage?: string;
-        // 真实 Agent 的工具列表，用于本条消息临时声明连续玩家指令。
         tools?: AgentTool[];
     };
-    // 工具必须按顺序执行，使阶段边界检查先于后续修改。
     toolExecution: Agent['toolExecution'];
-    // 工具执行前的阶段边界与预算检查。
     beforeToolCall?: Agent['beforeToolCall'];
-    // 到达玩家输入点后直接结束任务，避免为了收尾再请求一次模型。
     finishTurn?: Agent['finishTurn'];
-    // 完成一次模型与工具循环。
     prompt(input: string): Promise<void>;
-    // 超时或 Ctrl+C 时中止请求。
     abort(): void;
 }
 
-// 根据回合、阶段和行动下标识别一次调度的边界。
 function turnPhaseKey(encounter: Encounter): string {
     const battleState = encounter.world.battleState;
     return `${battleState.round}/${battleState.turnIndex}/${battleState.phase}`;
 }
 
-// CLI 的外层调度，只决定何时请求 Agent，不执行技能、Buff 或胜负规则。
 export class BattleSession {
-    // 场景数据及控制权配置。
     readonly encounter: Encounter;
-    // 此会话使用的 Pi Agent。
     private readonly agent: BattleAgent;
-    // 单次自动段请求超时，防止 CLI 无限等待。
     private readonly timeoutMs: number;
 
-    // 绑定世界与 Agent，不自动发起模型请求。
     constructor(encounter: Encounter, agent: BattleAgent, timeoutMs = 120_000) {
         this.encounter = encounter;
         this.agent = agent;
@@ -55,7 +40,6 @@ export class BattleSession {
             && this.encounter.playerUnitIds.includes(currentUnitId) && (currentUnit?.resources.HP?.current ?? 0) > 0;
     }
 
-    // 为连续自动段或玩家消息生成任务，玩家行动以传入的自然语言为准。
     private instruction(playerInput?: string): string {
         const world = this.encounter.world;
         const currentUnitId = new BattleFlow(world).currentUnitId;
@@ -93,7 +77,6 @@ export class BattleSession {
         let toolCallsUsed = 0;
         let stoppedReason: string | undefined;
         let timer: ReturnType<typeof setTimeout> | undefined;
-        // 只放行本条消息已经安排的玩家回合，进入其下一轮也会重新等待输入。
         const reachedInputBoundary = () => this.encounter.world.battleState.phase === 'finished'
             || (this.needsPlayerInput && !playerPlan?.allowsCurrentTurn());
 
