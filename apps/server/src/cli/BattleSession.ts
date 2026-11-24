@@ -72,62 +72,71 @@ export class BattleSession {
 
     // 执行一条玩家指令及后续自动段，或直接执行自动段；失败时保留已提交操作。
     async step(playerInput?: string): Promise<boolean> {
-        if (this.needsPlayerInput && playerInput === undefined) throw new Error('当前角色需要玩家输入');
-        if (!this.needsPlayerInput && playerInput !== undefined) throw new Error('当前阶段不接受玩家角色指令');
+        const needsPlayerInput = this.needsPlayerInput;
+        if (needsPlayerInput && playerInput === undefined) throw new Error('当前角色需要玩家输入');
+        if (!needsPlayerInput && playerInput !== undefined) throw new Error('当前阶段不接受玩家角色指令');
         const prompt = this.instruction(playerInput);
         const stepStartPhaseKey = turnPhaseKey(this.encounter);
-        const previousBeforeToolCall = this.agent.beforeToolCall;
-        const previousFinishTurn = this.agent.finishTurn;
-        const previousTools = this.agent.state.tools;
+        await this.runAgentRequest(prompt, playerInput);
+        return turnPhaseKey(this.encounter) !== stepStartPhaseKey;
+    }
+
+    private async runAgentRequest(prompt: string, playerInput?: string): Promise<void> {
+        const agent = this.agent;
+        const previousBeforeToolCall = agent.beforeToolCall;
+        const previousFinishTurn = agent.finishTurn;
+        const previousTools = agent.state.tools;
         const playerPlan = playerInput === undefined ? undefined
             : new PlayerActionPlan(this.encounter.world, this.encounter.playerUnitIds, playerInput);
-        if (playerPlan && previousTools) this.agent.state.tools = [...previousTools, playerPlan];
-        let operationStartPhaseKey = stepStartPhaseKey;
+        const requestTools = playerPlan && previousTools ? [...previousTools, playerPlan] : undefined;
+        let operationStartPhaseKey = turnPhaseKey(this.encounter);
         let toolCallsUsed = 0;
         let stoppedReason: string | undefined;
+        let timer: ReturnType<typeof setTimeout> | undefined;
         // 只放行本条消息已经安排的玩家回合，进入其下一轮也会重新等待输入。
         const reachedInputBoundary = () => this.encounter.world.battleState.phase === 'finished'
             || (this.needsPlayerInput && !playerPlan?.allowsCurrentTurn());
-        // 允许跨 operation 连续推进阶段，但不允许单个 operation 跨阶段继续写入。
-        this.agent.beforeToolCall = async (context, signal) => {
-            if (stoppedReason) {
-                return { block: true, terminate: true, reason: stoppedReason };
-            }
-            if ('operationCallId' in context && turnPhaseKey(this.encounter) !== operationStartPhaseKey) {
-                return { block: true, reason: '阶段切换必须是 operation 的最后一项，请将下一阶段放入新的 operation' };
-            }
-            if (reachedInputBoundary()) {
-                return { block: true, terminate: true, reason: '已到玩家输入点或战斗结束，请停止并等待玩家' };
-            }
-            if (context.toolCall.name === 'execute_operations') operationStartPhaseKey = turnPhaseKey(this.encounter);
-            // operation 外壳不计数，内部每项写入与查询、掷骰各计一次。
-            if (context.toolCall.name !== 'execute_operations') toolCallsUsed += 1;
-            if (toolCallsUsed > 40) {
-                stoppedReason = '本次请求超过 40 次工具调用，已暂停；请查看状态，不要直接重放已执行的操作';
-                return { block: true, terminate: true, reason: stoppedReason };
-            }
-            return previousBeforeToolCall?.(context, signal);
-        };
-        // 工具结果已保留在历史中；到达边界后不再额外请求模型生成收尾文本。
-        this.agent.finishTurn = async (turn, signal) => {
-            if (stoppedReason || reachedInputBoundary()) return { action: 'end' };
-            const decision = await previousFinishTurn?.(turn, signal);
-            return decision || undefined;
-        };
-        const timer = setTimeout(() => {
-            stoppedReason = '模型请求超时，已中止；已提交操作保留，请先查看状态再继续未完成操作';
-            this.agent.abort();
-        }, this.timeoutMs);
+
         try {
-            await this.agent.prompt(prompt);
+            if (requestTools) agent.state.tools = requestTools;
+            agent.beforeToolCall = async (context, signal) => {
+                if (stoppedReason) return { block: true, terminate: true, reason: stoppedReason };
+                if ('operationCallId' in context && turnPhaseKey(this.encounter) !== operationStartPhaseKey) {
+                    return { block: true, reason: '阶段切换必须是 operation 的最后一项，请将下一阶段放入新的 operation' };
+                }
+                if (reachedInputBoundary()) {
+                    return { block: true, terminate: true, reason: '已到玩家输入点或战斗结束，请停止并等待玩家' };
+                }
+                if (context.toolCall.name === 'execute_operations') {
+                    operationStartPhaseKey = turnPhaseKey(this.encounter);
+                } else {
+                    toolCallsUsed += 1;
+                }
+                if (toolCallsUsed > 40) {
+                    stoppedReason = '本次请求超过 40 次工具调用，已暂停；请查看状态，不要直接重放已执行的操作';
+                    return { block: true, terminate: true, reason: stoppedReason };
+                }
+                return previousBeforeToolCall?.(context, signal);
+            };
+            // 工具结果已保留在历史中；到达边界后不再额外请求模型生成收尾文本。
+            agent.finishTurn = async (turn, signal) => {
+                if (stoppedReason || reachedInputBoundary()) return { action: 'end' };
+                const decision = await previousFinishTurn?.(turn, signal);
+                return decision || undefined;
+            };
+            timer = setTimeout(() => {
+                stoppedReason = '模型请求超时，已中止；已提交操作保留，请先查看状态再继续未完成操作';
+                agent.abort();
+            }, this.timeoutMs);
+
+            await agent.prompt(prompt);
             if (stoppedReason) throw new Error(stoppedReason);
-            if (this.agent.state.errorMessage) throw new Error('Agent 运行中断：' + this.agent.state.errorMessage);
-            return turnPhaseKey(this.encounter) !== stepStartPhaseKey;
+            if (agent.state.errorMessage) throw new Error('Agent 运行中断：' + agent.state.errorMessage);
         } finally {
             clearTimeout(timer);
-            this.agent.beforeToolCall = previousBeforeToolCall;
-            this.agent.finishTurn = previousFinishTurn;
-            if (playerPlan && previousTools) this.agent.state.tools = previousTools;
+            agent.beforeToolCall = previousBeforeToolCall;
+            agent.finishTurn = previousFinishTurn;
+            if (requestTools) agent.state.tools = previousTools;
         }
     }
 }
