@@ -71,11 +71,11 @@ export class PlayerActionPlan implements AgentTool {
     // 全部校验通过后才扩展允许回合，拒绝重复角色和声明后的再次扩权。
     async execute(_id: string, params: unknown): Promise<AgentToolResult> {
         if (this.actions !== null) throw new Error('本条消息已登记玩家指令，请沿用现有计划');
-        const input = readObject(params, ['actions']);
-        if (!Array.isArray(input.actions) || input.actions.length === 0) throw new Error('actions 必须是非空数组');
+        const declarationArgs = readObject(params, ['actions']);
+        if (!Array.isArray(declarationArgs.actions) || declarationArgs.actions.length === 0) throw new Error('actions 必须是非空数组');
         const actions: PlannedAction[] = [];
-        const seen = new Set<string>();
-        for (const value of input.actions) {
+        const declaredUnitIds = new Set<string>();
+        for (const value of declarationArgs.actions) {
             const action = readObject(value, ['unitId', 'instruction']);
             const unitId = readString(action.unitId, 'unitId');
             const instruction = readString(action.instruction, 'instruction');
@@ -83,8 +83,8 @@ export class PlayerActionPlan implements AgentTool {
                 throw new Error('角色不属于本场玩家行动顺序：' + unitId);
             }
             if (!this.input.includes(instruction)) throw new Error('instruction 必须逐字摘录本条玩家消息');
-            if (seen.has(unitId)) throw new Error('同一角色只能登记接下来一次回合：' + unitId);
-            seen.add(unitId);
+            if (declaredUnitIds.has(unitId)) throw new Error('同一角色只能登记接下来一次回合：' + unitId);
+            declaredUnitIds.add(unitId);
             const round = this.initialRound + (this.turnOrder.indexOf(unitId) < this.initialIndex ? 1 : 0);
             actions.push({ unitId, instruction, round });
         }

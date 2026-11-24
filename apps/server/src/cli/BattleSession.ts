@@ -25,7 +25,7 @@ export interface BattleAgent {
 }
 
 // 根据回合、阶段和行动下标识别一次调度的边界。
-function stageKey(encounter: Encounter): string {
+function turnPhaseKey(encounter: Encounter): string {
     const state = encounter.world.battleState;
     return `${state.round}/${state.turnIndex}/${state.phase}`;
 }
@@ -49,10 +49,10 @@ export class BattleSession {
 
     // 当前 acting 角色是否需要玩家输入；倒下角色交给 Agent 跳过。
     get needsPlayerInput(): boolean {
-        const id = new BattleFlow(this.encounter.world).currentUnitId;
-        const unit = this.encounter.world.units.find(candidate => candidate.id === id);
-        return this.encounter.world.battleState.phase === 'acting' && id !== null
-            && this.encounter.playerUnitIds.includes(id) && (unit?.resources.HP?.current ?? 0) > 0;
+        const currentUnitId = new BattleFlow(this.encounter.world).currentUnitId;
+        const currentUnit = this.encounter.world.units.find(candidate => candidate.id === currentUnitId);
+        return this.encounter.world.battleState.phase === 'acting' && currentUnitId !== null
+            && this.encounter.playerUnitIds.includes(currentUnitId) && (currentUnit?.resources.HP?.current ?? 0) > 0;
     }
 
     // 为连续自动段或玩家消息生成任务，玩家行动以传入的自然语言为准。
@@ -75,15 +75,15 @@ export class BattleSession {
         if (this.needsPlayerInput && playerInput === undefined) throw new Error('当前角色需要玩家输入');
         if (!this.needsPlayerInput && playerInput !== undefined) throw new Error('当前阶段不接受玩家角色指令');
         const prompt = this.instruction(playerInput);
-        const initialStage = stageKey(this.encounter);
+        const stepStartPhaseKey = turnPhaseKey(this.encounter);
         const previousHook = this.agent.beforeToolCall;
         const previousFinishTurn = this.agent.finishTurn;
         const previousTools = this.agent.state.tools;
         const playerPlan = playerInput === undefined ? undefined
             : new PlayerActionPlan(this.encounter.world, this.encounter.playerUnitIds, playerInput);
         if (playerPlan && previousTools) this.agent.state.tools = [...previousTools, playerPlan];
-        let operationStage = initialStage;
-        let calls = 0;
+        let operationStartPhaseKey = stepStartPhaseKey;
+        let toolCallsUsed = 0;
         let stoppedReason: string | undefined;
         // 只放行本条消息已经安排的玩家回合，进入其下一轮也会重新等待输入。
         const reachedInputBoundary = () => this.encounter.world.battleState.phase === 'finished'
@@ -93,16 +93,16 @@ export class BattleSession {
             if (stoppedReason) {
                 return { block: true, terminate: true, reason: stoppedReason };
             }
-            if ('operationCallId' in context && stageKey(this.encounter) !== operationStage) {
+            if ('operationCallId' in context && turnPhaseKey(this.encounter) !== operationStartPhaseKey) {
                 return { block: true, reason: '阶段切换必须是 operation 的最后一项，请将下一阶段放入新的 operation' };
             }
             if (reachedInputBoundary()) {
                 return { block: true, terminate: true, reason: '已到玩家输入点或战斗结束，请停止并等待玩家' };
             }
-            if (context.toolCall.name === 'execute_operations') operationStage = stageKey(this.encounter);
+            if (context.toolCall.name === 'execute_operations') operationStartPhaseKey = turnPhaseKey(this.encounter);
             // operation 外壳不计数，内部每项写入与查询、掷骰各计一次。
-            if (context.toolCall.name !== 'execute_operations') calls += 1;
-            if (calls > 40) {
+            if (context.toolCall.name !== 'execute_operations') toolCallsUsed += 1;
+            if (toolCallsUsed > 40) {
                 stoppedReason = '本次请求超过 40 次工具调用，已暂停；请查看状态，不要直接重放已执行的操作';
                 return { block: true, terminate: true, reason: stoppedReason };
             }
@@ -122,7 +122,7 @@ export class BattleSession {
             await this.agent.prompt(prompt);
             if (stoppedReason) throw new Error(stoppedReason);
             if (this.agent.state.errorMessage) throw new Error('Agent 运行中断：' + this.agent.state.errorMessage);
-            return stageKey(this.encounter) !== initialStage;
+            return turnPhaseKey(this.encounter) !== stepStartPhaseKey;
         } finally {
             clearTimeout(timer);
             this.agent.beforeToolCall = previousHook;
