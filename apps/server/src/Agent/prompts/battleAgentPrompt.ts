@@ -128,7 +128,7 @@ const battleAgentPromptGroups: PromptGroup[] = [
                 id: 'turn',
                 name: '阶段推进',
                 enabled: true,
-                content: '通过 start_battle 设置回合顺序。每个阶段先完成规则结算，再调用 advance_phase。start_battle、advance_phase、finish_battle 必须位于所属 operation 末尾，每个 operation 最多包含一次阶段推进。'
+                content: '通过 start_battle 设置回合顺序，采用场景指定的顺序。每个阶段先完成规则结算，再调用 advance_phase。NPC 完成行动后进入 turn_end。胜负条件满足时调用 finish_battle。start_battle、advance_phase、finish_battle 必须位于所属 operation 末尾，每个 operation 最多包含一次阶段推进。'
             }
         ]
     }

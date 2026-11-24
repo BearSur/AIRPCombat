@@ -213,6 +213,11 @@ test('离线预览和帮助无需密钥；真实入口缺少密钥时明确退�
     assert.equal(preview.status, 0, preview.stderr);
     assert.match(preview.stdout, /哥布林伏击/);
     assert.match(preview.stdout, /高度/);
+    assert.match(preview.stdout, /简化 DND 战斗规则/);
+    assert.match(preview.stdout, /攻击总值达到目标 AC 时命中/);
+    assert.match(preview.stdout, /固定行动顺序：unit_1 → unit_2 → unit_3 → unit_4/);
+    assert.match(preview.stdout, /法师 \[unit_2\].*由玩家控制，AC 12/);
+    assert.doesNotMatch(preview.stdout, /execute_operations|优先射击法师|<combat_rules>/);
     const help = spawnSync(process.execPath, [entry, '--help'], { env, encoding: 'utf8' });
     assert.equal(help.status, 0, help.stderr);
     const live = spawnSync(process.execPath, [entry], { env, encoding: 'utf8' });

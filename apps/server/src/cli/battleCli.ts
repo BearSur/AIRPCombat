@@ -5,6 +5,9 @@ import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
 import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
 import { createWorldAgent } from '../Agent/createWorldAgent.js';
+import { buildAgentPrompt } from '../Agent/prompts/prompt.js';
+import { buildEncounterContext, goblinAmbushTactics } from '../Agent/prompts/goblinAmbushPrompt.js';
+import { simplifiedDndRules } from '../Agent/prompts/simplifiedDndRulesPrompt.js';
 import { BattleSession } from './BattleSession.js';
 import { getAgentStats, setAgentLog } from '../Agent/telemetry/aiMetrics.js';
 import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
@@ -34,6 +37,10 @@ export function renderEncounter(encounter: Encounter): string {
     return lines.join('\n');
 }
 
+function renderEncounterRules(encounter: Encounter): string {
+    return buildAgentPrompt([simplifiedDndRules, buildEncounterContext(encounter)], 'text');
+}
+
 const help = [
     '直接聊天、询问或描述行动，例如：“现在谁最危险？”“靠近打手，砍他一剑。”“结束回合。”',
     '聊天和询问不消耗动作，也不会推进回合；你指挥战士和法师。',
@@ -52,7 +59,7 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
     const encounter = createGoblinAmbush();
     if (args.includes('--preview')) {
         console.log(`\n${encounter.title}\n${renderEncounter(encounter)}\n`);
-        console.log(encounter.rules);
+        console.log(renderEncounterRules(encounter));
         for (const unit of encounter.world.units) console.log(`${unit.name}技能：${unit.skills.map(skill => skill.name).join('、')}`);
         return;
     }
@@ -67,7 +74,12 @@ type CliAction =
     | { kind: 'playerInput'; text: string };
 
 async function runInteractiveBattle(encounter: Encounter, startInDebugMode: boolean): Promise<void> {
-    const agent = createWorldAgent(encounter.world, encounter.rules);
+    const battleInstructions = buildAgentPrompt([
+        simplifiedDndRules,
+        buildEncounterContext(encounter),
+        goblinAmbushTactics,
+    ]);
+    const agent = createWorldAgent(encounter.world, battleInstructions);
     const log = new AiCallLog(undefined, () => ({
         round: encounter.world.battleState.round,
         phase: encounter.world.battleState.phase,
@@ -91,7 +103,7 @@ async function runInteractiveBattle(encounter: Encounter, startInDebugMode: bool
     terminal.on('SIGINT', stop);
     process.on('SIGINT', stop);
     const unsubscribe = agent.subscribe(handleAgentEvent);
-    console.log(`\n${encounter.title}\n你们刚走近营地，哥布林打手迎了上来，弓手在高台上举起短弓。`);
+    console.log(`\n${encounter.title}\n${encounter.openingNarration}`);
     console.log('你指挥战士和法师，可以直接聊天或描述行动。输入 /help 查看命令。');
     console.log(`日志：${log.path}`);
     try {
@@ -171,7 +183,7 @@ async function runInteractiveBattle(encounter: Encounter, startInDebugMode: bool
                 console.log(debug ? '详细日志已开启。' : '详细日志已关闭。');
                 break;
             case '/rules':
-                console.log(encounter.rules);
+                console.log(renderEncounterRules(encounter));
                 break;
             case '/skills':
                 for (const unit of encounter.world.units) {
