@@ -38,7 +38,7 @@ export function renderEncounter(encounter: Encounter): string {
 }
 
 function renderEncounterRules(encounter: Encounter): string {
-    return buildAgentPrompt([simplifiedDndRules, buildEncounterContext(encounter)], 'text');
+    return buildAgentPrompt([simplifiedDndRules, buildEncounterContext(encounter)]);
 }
 
 const help = [

@@ -12,7 +12,7 @@ export interface PromptGroup{
 }
 
 
-export function buildAgentPrompt(promptGroups: PromptGroup[], format: 'tagged' | 'text' = 'tagged'): string {
+export function buildAgentPrompt(promptGroups: PromptGroup[]): string {
     const groups: string[] = [];
 
     for (const group of promptGroups) {
@@ -25,7 +25,7 @@ export function buildAgentPrompt(promptGroups: PromptGroup[], format: 'tagged' |
 
         if (!content) continue;
 
-        groups.push(format === 'text' ? `${group.name}\n${content}` : `<${group.id}>\n${content}\n</${group.id}>`);
+        groups.push(`<${group.id}>\n${content}\n</${group.id}>`);
     }
 
     return groups.join('\n\n');
