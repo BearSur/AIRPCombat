@@ -5,13 +5,12 @@ import { Unit } from '../Unit/Unit.js';
 import { Skill } from '../Unit/skill.js';
 import type { SkillOptions } from '../Unit/skill.js';
 
+// 控制权属于场景配置，不添加到通用角色模型。
 export interface Encounter {
     title: string;
-    openingNarration: string;
     world: World;
     playerUnitIds: string[];
     turnOrder: string[];
-    armorClassByUnitId: Readonly<Record<string, number | undefined>>;
 }
 
 function skill(world: World, options: Omit<SkillOptions, 'id'>): Skill {
@@ -97,11 +96,6 @@ export function createGoblinAmbush(): Encounter {
     world.units.push(warrior, mage, bruiser, archer);
     const turnOrder = [warrior.id, mage.id, bruiser.id, archer.id];
     return {
-        title: '营地高台：哥布林伏击',
-        openingNarration: '你们刚走近营地，哥布林打手迎了上来，弓手在高台上举起短弓。',
-        world,
-        playerUnitIds: [warrior.id, mage.id],
-        turnOrder,
-        armorClassByUnitId: { [warrior.id]: 16, [mage.id]: 12, [bruiser.id]: 13, [archer.id]: 13 },
+        title: '营地高台：哥布林伏击', world, playerUnitIds: [warrior.id, mage.id], turnOrder,
     };
 }
