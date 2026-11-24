@@ -12,6 +12,7 @@ function createUnit(resources: Record<string, Resource>): Unit {
   return new Unit({
     id: 'unit_1',
     name: '测试单位',
+    stats: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 },
     resources,
     gridPosition: new GridPosition(0, 0),
   });

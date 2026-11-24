@@ -52,6 +52,7 @@ test('世界 JSON 和两版工具完整输出 Buff 规则，保留所属集合�
     });
     const unit = new Unit({
         id: world.idGenerator.next('unit'), name: '测试单位', resources: {},
+        stats: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 },
         gridPosition: new GridPosition(0, 0), buffInstance: [buff, expired, special],
     });
     world.units.push(unit);

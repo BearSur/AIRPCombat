@@ -10,6 +10,7 @@ const world = new World(battleMap);
 const hero = new Unit({
     id: world.idGenerator.next('unit'),
     name: '勇者',
+    stats: { strength: 14, dexterity: 12, constitution: 14, intelligence: 10, wisdom: 10, charisma: 10, armorClass: 14, speedCells: 4 },
     resources: {
         HP: { name: '生命值', current: 100, max: 100 },
         MP: { name: '魔力', current: 100, max: 100 },
@@ -20,6 +21,7 @@ const hero = new Unit({
 const goblin = new Unit({
     id: world.idGenerator.next('unit'),
     name: '哥布林',
+    stats: { strength: 8, dexterity: 14, constitution: 10, intelligence: 8, wisdom: 10, charisma: 8, armorClass: 12, speedCells: 4 },
     resources: {
         HP: { name: '生命值', current: 50, max: 50 },
         MP: { name: '魔力', current: 50, max: 50 },

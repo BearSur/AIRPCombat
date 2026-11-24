@@ -51,7 +51,7 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
     }
     if (args.some(arg => arg !== '--preview' && arg !== '--debug')) throw new Error('不支持的启动参数，使用 --help 查看帮助');
     const encounter = createGoblinAmbush();
-    const rulesPrompt = buildGoblinAmbushRulesPrompt(encounter.turnOrder);
+    const rulesPrompt = buildGoblinAmbushRulesPrompt(encounter);
     if (args.includes('--preview')) {
         console.log(`\n${encounter.title}\n${renderEncounter(encounter)}\n`);
         console.log(rulesPrompt);

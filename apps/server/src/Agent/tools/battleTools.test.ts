@@ -18,6 +18,7 @@ function fixture() {
     for (let index = 0; index < 2; index += 1) {
         world.units.push(new Unit({
             id: world.idGenerator.next('unit'), name: '哥布林',
+            stats: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 },
             resources: { HP: { name: '生命', current: 10, max: 20 }, MP: { name: '魔力', current: 5, max: 10 } },
             gridPosition: new GridPosition(index, 0),
             skills: [new Skill({
@@ -45,11 +46,17 @@ test('查询保留重名角色和完整规则，支持分组及 ID 交集，不�
     const { world, call } = fixture();
     const all = await call('get_units', { name: '哥布林' });
     assert.equal(all.units.length, 2);
+    assert.deepEqual(all.units[0].stats, world.units[0]!.stats);
+    const statsOnly = await call('get_units', { ids: ['unit_1'], sections: ['stats'] });
+    assert.deepEqual(statsOnly.units[0], {
+        id: 'unit_1', name: '哥布林', teamId: '', gridPosition: { x: 0, y: 0 }, stats: world.units[0]!.stats,
+    });
     assert.deepEqual(all.units[0].skills[0].effect, { 伤害: '12 火焰伤害' });
     assert.deepEqual(all.units[0].skills[0].specialRules, { 抗性: '火焰抗性减半' });
     const summary = await call('get_units', { ids: ['unit_2'], name: '哥布林', sections: [] });
     assert.deepEqual(summary.units.map((unit: { id: string }) => unit.id), ['unit_2']);
     assert.equal('resources' in summary.units[0], false);
+    assert.equal('stats' in summary.units[0], false);
     assert.equal((await call('get_units', { name: '不存在' })).units.length, 0);
     await assert.rejects(call('get_units', { ids: ['missing'] }));
     await assert.rejects(call('get_units', { sections: ['arbitrary.path'] }));

@@ -1,6 +1,10 @@
+import type { Encounter } from '../../Battle/encounters/goblinAmbush.js';
 import { buildAgentPrompt } from './prompt.js';
 
-export function buildGoblinAmbushRulesPrompt(turnOrder: readonly string[]): string {
+export function buildGoblinAmbushRulesPrompt(encounter: Encounter): string {
+    const { world, turnOrder } = encounter;
+    const armorClasses = world.units.map(unit => `${unit.name}=${unit.stats.armorClass}`).join('，');
+    const baseSpeeds = world.units.map(unit => `${unit.name}=${unit.stats.speedCells}`).join('，');
     return buildAgentPrompt([{
         id: 'combat_rules',
         name: '哥布林伏击规则',
@@ -13,7 +17,8 @@ export function buildGoblinAmbushRulesPrompt(turnOrder: readonly string[]): stri
                 content: [
                     '这是 DND 风格简化遭遇，采用以下自定义规则，不补充官方 DND 的其他规则。两位冒险者发现营地旁高台上的哥布林弓手，打手从前方迎上。',
                     `固定行动顺序：${turnOrder.join(' → ')}。用 start_battle 开始。adventurers 阵营由玩家指挥，goblins 阵营由你自主行动。`,
-                    '角色基础 AC：战士=16，法师=12，哥布林打手=13，哥布林弓手=13。双方均知道地图、阵营和角色位置。',
+                    `角色基础 AC：${armorClasses}。双方均知道地图、阵营和角色位置。`,
+                    `角色基础移动速度（格）：${baseSpeeds}。`,
                 ].join('\n'),
             },
             {
@@ -21,7 +26,7 @@ export function buildGoblinAmbushRulesPrompt(turnOrder: readonly string[]): stri
                 name: '结算规则',
                 enabled: true,
                 content: [
-                    '每个 turn_start：先处理当前角色 Buff 的开始效果；若 HP>0，将 ACTION 恢复到 1，MOVE 恢复到 4（存在有效减速则为 2）；再推进到 acting。恢复时使用目标值减当前值作为 delta，不是直接加上目标值。',
+                    '每个 turn_start：先处理当前角色 Buff 的开始效果；若 HP>0，将 ACTION 恢复到 1，MOVE 恢复到当前角色的基础移动速度（存在有效减速则为 2）；再推进到 acting。恢复时使用目标值减当前值作为 delta，不是直接加上目标值。',
                     'HP=0 表示本场倒下，不可行动；保留在原行动顺序中，轮到时跳过 acting 并进入 turn_end，不再受到燃烧伤害或恢复资源。本场不使用死亡豁免、复活或尸体阻挡。',
                     '每回合最多 1 个动作和相应 MOVE，可分多次移动，也可移动后攻击或攻击后移动。合法攻击即使命中失败也消耗代价。优先沿用已有技能规则，未知部分自行假设，不调用查询工具等待补充。',
                     '坐标从 0 开始，横向 x、纵向 y；只允许上下左右移动，不走斜线。距离为 |dx|+|dy|。地图只有 height，没有墙体、障碍、掩体或其他地形属性。',

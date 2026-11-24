@@ -1,7 +1,7 @@
 import { BattleMap } from '../World/BattleMap.js';
 import { GridPosition } from '../World/GridPosition.js';
 import { World } from '../World/World.js';
-import { Unit } from '../Unit/Unit.js';
+import { Unit, type Stats } from '../Unit/Unit.js';
 import { Skill } from '../Unit/skill.js';
 import type { SkillOptions } from '../Unit/skill.js';
 
@@ -21,11 +21,17 @@ export function createGoblinAmbush(): Encounter {
     const world = new World(new BattleMap(10, 8));
     for (const y of [2, 3]) for (const x of [7, 8]) world.battleMap.grids[y]![x]!.height = 1;
 
+    const baseSpeedCells = 4;
+    const warriorStats: Stats = {
+        strength: 15, dexterity: 12, constitution: 14, intelligence: 10, wisdom: 11, charisma: 10,
+        armorClass: 16, speedCells: baseSpeedCells,
+    };
     const warrior = new Unit({
         id: world.idGenerator.next('unit'), name: '战士', gridPosition: new GridPosition(3, 4),
+        stats: warriorStats,
         resources: {
             HP: { name: '生命', current: 28, max: 28 },
-            MOVE: { name: '本回合剩余移动', current: 0, max: 4 },
+            MOVE: { name: '本回合剩余移动', current: 0, max: warriorStats.speedCells },
             ACTION: { name: '本回合剩余动作', current: 0, max: 1 },
         },
         skills: [
@@ -42,11 +48,16 @@ export function createGoblinAmbush(): Encounter {
             }),
         ],
     });
+    const mageStats: Stats = {
+        strength: 8, dexterity: 14, constitution: 12, intelligence: 15, wisdom: 12, charisma: 10,
+        armorClass: 12, speedCells: baseSpeedCells,
+    };
     const mage = new Unit({
         id: world.idGenerator.next('unit'), name: '法师', gridPosition: new GridPosition(2, 5),
+        stats: mageStats,
         resources: {
             HP: { name: '生命', current: 18, max: 18 }, MP: { name: '魔力', current: 10, max: 10 },
-            MOVE: { name: '本回合剩余移动', current: 0, max: 4 }, ACTION: { name: '本回合剩余动作', current: 0, max: 1 },
+            MOVE: { name: '本回合剩余移动', current: 0, max: mageStats.speedCells }, ACTION: { name: '本回合剩余动作', current: 0, max: 1 },
         },
         skills: [
             skill(world, {
@@ -69,10 +80,15 @@ export function createGoblinAmbush(): Encounter {
             }),
         ],
     });
+    const bruiserStats: Stats = {
+        strength: 12, dexterity: 14, constitution: 13, intelligence: 8, wisdom: 10, charisma: 8,
+        armorClass: 13, speedCells: baseSpeedCells,
+    };
     const bruiser = new Unit({
         id: world.idGenerator.next('unit'), name: '哥布林打手', gridPosition: new GridPosition(5, 4),
+        stats: bruiserStats,
         resources: {
-            HP: { name: '生命', current: 20, max: 20 }, MOVE: { name: '本回合剩余移动', current: 0, max: 4 },
+            HP: { name: '生命', current: 20, max: 20 }, MOVE: { name: '本回合剩余移动', current: 0, max: bruiserStats.speedCells },
             ACTION: { name: '本回合剩余动作', current: 0, max: 1 },
         },
         skills: [skill(world, {
@@ -80,10 +96,15 @@ export function createGoblinAmbush(): Encounter {
             cost: '1 ACTION', effect: new Map([['攻击', '掷 1d20+3 对目标 AC，命中后掷 1d6+1 点物理伤害。']]),
         })],
     });
+    const archerStats: Stats = {
+        strength: 8, dexterity: 13, constitution: 11, intelligence: 8, wisdom: 12, charisma: 8,
+        armorClass: 13, speedCells: baseSpeedCells,
+    };
     const archer = new Unit({
         id: world.idGenerator.next('unit'), name: '哥布林弓手', gridPosition: new GridPosition(8, 2),
+        stats: archerStats,
         resources: {
-            HP: { name: '生命', current: 14, max: 14 }, MOVE: { name: '本回合剩余移动', current: 0, max: 4 },
+            HP: { name: '生命', current: 14, max: 14 }, MOVE: { name: '本回合剩余移动', current: 0, max: archerStats.speedCells },
             ACTION: { name: '本回合剩余动作', current: 0, max: 1 },
         },
         skills: [skill(world, {

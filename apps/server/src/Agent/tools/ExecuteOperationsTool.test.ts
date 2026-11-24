@@ -15,6 +15,7 @@ function fixture() {
     const world = new World(new BattleMap(5, 5));
     const unit = new Unit({
         id: world.idGenerator.next('unit'), name: '法师', gridPosition: new GridPosition(),
+        stats: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 },
         resources: { HP: { name: '生命', current: 10, max: 10 }, MP: { name: '魔力', current: 5, max: 5 } },
     });
     world.units.push(unit);

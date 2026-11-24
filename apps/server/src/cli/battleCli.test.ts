@@ -6,6 +6,7 @@ import type { BeforeToolCallContext } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
 import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
+import { buildGoblinAmbushRulesPrompt } from '../Agent/prompts/goblinAmbushRulesPrompt.js';
 import { createBattleTools } from '../Agent/tools/createBattleTools.js';
 import { ExecuteOperationsTool } from '../Agent/tools/ExecuteOperationsTool.js';
 import { BattleSession } from './BattleSession.js';
@@ -43,6 +44,14 @@ test('四人场景具备双方控制权、独立技能和资源，格子只有 h
     const first = createGoblinAmbush();
     const second = createGoblinAmbush();
     assert.equal(first.world.units.length, 4);
+    assert.deepEqual(first.world.units.map(unit => unit.stats.armorClass), [16, 12, 13, 13]);
+    const rulesPrompt = buildGoblinAmbushRulesPrompt(first);
+    for (const unit of first.world.units) {
+        assert.equal(unit.stats.speedCells, 4);
+        assert.equal(unit.resources.MOVE?.max, unit.stats.speedCells);
+        assert.ok(rulesPrompt.includes(`${unit.name}=${unit.stats.armorClass}`));
+        assert.ok(rulesPrompt.includes(`${unit.name}=${unit.stats.speedCells}`));
+    }
     assert.equal(first.playerUnitIds.length, 2);
     assert.equal(new Set(first.turnOrder).size, 4);
     assert.deepEqual(first.turnOrder, ['unit_1', 'unit_2', 'unit_3', 'unit_4']);

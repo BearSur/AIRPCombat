@@ -54,6 +54,7 @@ test('世界 JSON 和两版工具完整保留技能字段、多个效果与特�
   world.units.push(new Unit({
     id: world.idGenerator.next('unit'),
     name: '测试单位',
+    stats: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 },
     resources: {},
     gridPosition: new GridPosition(0, 0),
     skills: [skill],

@@ -5,7 +5,7 @@ import type { World } from '../../Battle/World/World.js';
 import { findUnit, jsonResult, readObject, readString, readStrings, stringParameter } from './toolHelpers.js';
 
 // 可按组读取的数据；基础身份与位置始终返回。
-const sections = ['resources', 'skills', 'buffInstance', 'items', 'equipments'] as const;
+const sections = ['stats', 'resources', 'skills', 'buffInstance', 'items', 'equipments'] as const;
 
 export function battleSummary(world: World) {
     const flow = new BattleFlow(world);

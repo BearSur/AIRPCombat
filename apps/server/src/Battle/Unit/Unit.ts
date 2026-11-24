@@ -5,9 +5,21 @@ import {GridPosition} from "../World/GridPosition.js";
 import {BuffInstance} from "./BuffInstance.js"
 import type {Resource} from "./Resource.js";
 
+export interface Stats {
+  readonly strength: number;
+  readonly dexterity: number;
+  readonly constitution: number;
+  readonly intelligence: number;
+  readonly wisdom: number;
+  readonly charisma: number;
+  readonly armorClass: number;
+  readonly speedCells: number;
+}
+
 export interface UnitOptions {
   id: string;
   name: string;
+  stats: Stats;
   resources: Record<string, Resource>;
   gridPosition: GridPosition;
   skills?: Skill[];
@@ -22,6 +34,7 @@ export class Unit {
   readonly id: string;
   teamId:string='';
   name: string;
+  readonly stats: Stats;
   // 缺少键表示没有这种资源；后续修改也须保持 0 <= current <= max，且数值有限。
   resources: Record<string, Resource>;
 
@@ -45,6 +58,7 @@ export class Unit {
 
     this.id = options.id;
     this.name = options.name;
+    this.stats = Object.freeze({ ...options.stats });
     this.resources = options.resources;
     this.gridPosition = options.gridPosition;
     this.skills = options.skills ?? [];
