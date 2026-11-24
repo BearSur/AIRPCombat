@@ -63,9 +63,9 @@ export class AiMetrics {
 
     // 发起模型调用时开始计时，返回只会结算一次的完成回调。
     beginCall(info?: AiRequestInfo, messages?: readonly Message[]): (message?: AssistantMessage, error?: unknown) => void {
-        const log = this.log;
-        const callId = log?.startCall(info, messages);
-        const startedAt = this.now();
+        const callLog = this.log;
+        const callId = callLog?.startCall(info, messages);
+        const startedAtMs = this.now();
         let completed = false;
         return (message, error) => {
             if (completed) return;
@@ -73,7 +73,7 @@ export class AiMetrics {
             const failed = !message || message.stopReason === 'error' || message.stopReason === 'aborted';
             const usage = message?.usage;
             const record: AiCallRecord = {
-                durationMs: Math.max(0, this.now() - startedAt),
+                durationMs: Math.max(0, this.now() - startedAtMs),
                 uncachedInputTokens: usage?.input ?? 0,
                 cacheReadTokens: usage?.cacheRead ?? 0,
                 cacheWriteTokens: usage?.cacheWrite ?? 0,
@@ -85,7 +85,7 @@ export class AiMetrics {
                 missingUsage: !usage || (failed && usage.totalTokens === 0),
             };
             this.records.push(record);
-            if (log && callId !== undefined) log.finishCall(callId, record, message, error);
+            if (callLog && callId !== undefined) callLog.finishCall(callId, record, message, error);
         };
     }
 
@@ -110,7 +110,7 @@ export class AiMetrics {
 export function measureModelCalls(streamFn: StreamFn, metrics: AiMetrics): StreamFn {
     return async (model, context, options) => {
         // 请求正文按增量保存，日志序列化开销不计入模型耗时。
-        const finish = metrics.beginCall({
+        const finishCall = metrics.beginCall({
             provider: model.provider, model: model.id,
             messageCount: context.messages.length,
             contextBytes: Buffer.byteLength(JSON.stringify(context.messages), 'utf8'),
@@ -118,10 +118,10 @@ export function measureModelCalls(streamFn: StreamFn, metrics: AiMetrics): Strea
         }, context.messages);
         try {
             const stream = await streamFn(model, context, options);
-            void stream.result().then(message => finish(message), error => finish(undefined, error));
+            void stream.result().then(message => finishCall(message), error => finishCall(undefined, error));
             return stream;
         } catch (error) {
-            finish(undefined, error);
+            finishCall(undefined, error);
             throw error;
         }
     };

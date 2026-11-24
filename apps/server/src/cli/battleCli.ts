@@ -18,8 +18,8 @@ export function renderEncounter(encounter: Encounter): string {
     for (let y = 0; y < world.battleMap.height; y += 1) {
         const row: string[] = [];
         for (let x = 0; x < world.battleMap.width; x += 1) {
-            const index = world.units.findIndex(unit => unit.gridPosition.x === x && unit.gridPosition.y === y && unit.resources.HP!.current > 0);
-            row.push(index >= 0 ? symbols[index]! : String(world.battleMap.grids[y]![x]!.height));
+            const occupyingUnitIndex = world.units.findIndex(unit => unit.gridPosition.x === x && unit.gridPosition.y === y && unit.resources.HP!.current > 0);
+            row.push(occupyingUnitIndex >= 0 ? symbols[occupyingUnitIndex]! : String(world.battleMap.grids[y]![x]!.height));
         }
         lines.push(`${y} | ${row.join(' ')}`);
     }
@@ -70,10 +70,10 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
     let quitting = false;
     let paused = false;
     let debug = args.includes('--debug');
-    let reply: string | undefined;
+    let finalReply: string | undefined;
     // 仅收集已提交操作的叙述，避免为了收尾再调用模型或展示已回滚内容。
     let committedNarrations: string[] = [];
-    let announcedTurn = '';
+    let announcedTurnKey = '';
     // 中断同时取消模型请求和终端输入。
     const stop = () => {
         quitting = true;
@@ -91,7 +91,7 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
             committedNarrations.push(event.result.details.narration);
         }
         const finalText = finalReplyText(event);
-        if (finalText) reply = finalText;
+        if (finalText) finalReply = finalText;
         if (debug && !finalText && event.type === 'message_end' && event.message.role === 'assistant') {
             for (const block of event.message.content) if (block.type === 'text' && block.text.trim()) console.log(block.text);
         }
@@ -101,28 +101,28 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
     console.log(`日志：${log.path}`);
     try {
         while (!quitting && encounter.world.battleState.phase !== 'finished') {
-            let input: string | undefined;
+            let playerInput: string | undefined;
             if (session.needsPlayerInput || paused) {
-                const unitId = new BattleFlow(encounter.world).currentUnitId;
-                const unit = encounter.world.units.find(candidate => candidate.id === unitId);
-                const turn = `${encounter.world.battleState.round}/${unitId}`;
-                if (!paused && announcedTurn !== turn) {
-                    console.log(`\n轮到${unit?.name}，你想怎么做？`);
-                    announcedTurn = turn;
+                const currentUnitId = new BattleFlow(encounter.world).currentUnitId;
+                const currentUnit = encounter.world.units.find(candidate => candidate.id === currentUnitId);
+                const currentTurnKey = `${encounter.world.battleState.round}/${currentUnitId}`;
+                if (!paused && announcedTurnKey !== currentTurnKey) {
+                    console.log(`\n轮到${currentUnit?.name}，你想怎么做？`);
+                    announcedTurnKey = currentTurnKey;
                 }
                 stdout.write(paused ? '\n已暂停 > ' : '\n你 > ');
                 const line = await lines.next();
                 if (line.done || quitting) break;
-                input = line.value.trim();
-                if (!input) continue;
-                log.recordPlayerInput(input);
-                if (input === '/quit') break;
-                if (input === '/help') { console.log(help); continue; }
-                if (input === '/state') { console.log(renderEncounter(encounter)); continue; }
-                if (input === '/stats') { console.log(formatAiStats(getAgentStats(agent))); continue; }
-                if (input === '/debug') { debug = !debug; console.log(debug ? '详细日志已开启。' : '详细日志已关闭。'); continue; }
-                if (input === '/rules') { console.log(encounter.rules); continue; }
-                if (input === '/skills') {
+                playerInput = line.value.trim();
+                if (!playerInput) continue;
+                log.recordPlayerInput(playerInput);
+                if (playerInput === '/quit') break;
+                if (playerInput === '/help') { console.log(help); continue; }
+                if (playerInput === '/state') { console.log(renderEncounter(encounter)); continue; }
+                if (playerInput === '/stats') { console.log(formatAiStats(getAgentStats(agent))); continue; }
+                if (playerInput === '/debug') { debug = !debug; console.log(debug ? '详细日志已开启。' : '详细日志已关闭。'); continue; }
+                if (playerInput === '/rules') { console.log(encounter.rules); continue; }
+                if (playerInput === '/skills') {
                     for (const candidate of encounter.world.units) {
                         console.log(`\n${candidate.name}：`);
                         for (const skill of candidate.skills) {
@@ -133,26 +133,26 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
                     }
                     continue;
                 }
-                if (input === '/continue') {
+                if (playerInput === '/continue') {
                     paused = false;
                     if (session.needsPlayerInput) { console.log('当前角色由你指挥，请输入接下来的具体行动。'); continue; }
-                    input = undefined;
-                } else if (input.startsWith('/')) { console.log('未知指令，输入 /help 查看帮助。'); continue; }
+                    playerInput = undefined;
+                } else if (playerInput.startsWith('/')) { console.log('未知指令，输入 /help 查看帮助。'); continue; }
                 else if (paused && !session.needsPlayerInput) { console.log('当前是自动阶段，请用 /continue 继续。'); continue; }
                 paused = false;
             }
             try {
-                const before = narrativeState(encounter);
-                const acting = encounter.world.battleState.phase === 'acting';
-                reply = undefined;
+                const narrativeStateBeforeStep = narrativeState(encounter);
+                const wasActing = encounter.world.battleState.phase === 'acting';
+                finalReply = undefined;
                 committedNarrations = [];
-                const progressed = await session.step(input);
+                const turnPhaseChanged = await session.step(playerInput);
                 if (!quitting) {
                     if (committedNarrations.length) console.log('\n' + committedNarrations.join('\n'));
-                    else if (reply && (input !== undefined || acting || before !== narrativeState(encounter))) console.log('\n' + reply);
+                    else if (finalReply && (playerInput !== undefined || wasActing || narrativeStateBeforeStep !== narrativeState(encounter))) console.log('\n' + finalReply);
                     if (debug) console.log('\n' + renderEncounter(encounter));
                 }
-                if (!progressed && !session.needsPlayerInput) {
+                if (!turnPhaseChanged && !session.needsPlayerInput) {
                     paused = true;
                     console.log('Agent 尚未推进当前阶段，已暂停；可检查状态后继续。');
                 }

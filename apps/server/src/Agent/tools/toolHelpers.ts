@@ -39,11 +39,11 @@ export function readStrings(value: unknown, label: string): string[] {
 
 // 按稳定 ID 查找唯一单位，重名不影响查找。
 export function findUnit(world: World, id: string): Unit {
-    const units = world.units.filter(unit => unit.id === id);
-    if (units.length !== 1) {
+    const matchingUnits = world.units.filter(unit => unit.id === id);
+    if (matchingUnits.length !== 1) {
         throw new Error('单位 ID 不存在或不唯一：' + id);
     }
-    return units[0]!;
+    return matchingUnits[0]!;
 }
 
 // 返回独立的 JSON 快照，Map 由实体的 toJSON 转换，后续修改不会改变旧结果。

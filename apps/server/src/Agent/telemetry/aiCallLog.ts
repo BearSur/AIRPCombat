@@ -72,11 +72,11 @@ export class AiCallLog {
     }
 
     // 同步追加一整行，写入时间不计入模型调用耗时；磁盘错误不改变游戏状态。
-    private write(type: string, fields: Record<string, unknown>): number | undefined {
+    private write(eventType: string, fields: Record<string, unknown>): number | undefined {
         if (this.closed || this.writeFailed) return;
         try {
             const eventId = ++this.eventSequence;
-            appendFileSync(this.fd, this.serialize({ ...fields, type, eventId, sessionId: this.sessionId, timestamp: new Date().toISOString() }) + '\n', 'utf8');
+            appendFileSync(this.fd, this.serialize({ ...fields, type: eventType, eventId, sessionId: this.sessionId, timestamp: new Date().toISOString() }) + '\n', 'utf8');
             return eventId;
         } catch {
             this.writeFailed = true;
@@ -97,33 +97,33 @@ export class AiCallLog {
 
     // 一份相同消息正文只保存一次，其他事件通过消息 ID 引用。
     private saveMessage(message: Message): { hash: string; messageId: number } {
-        const json = this.serialize(message);
-        const hash = createHash('sha256').update(json).digest('hex');
+        const messageJson = this.serialize(message);
+        const hash = createHash('sha256').update(messageJson).digest('hex');
         let messageId = this.messages.get(hash);
         if (messageId === undefined) {
             messageId = this.messages.size + 1;
             this.messages.set(hash, messageId);
-            this.write('message', { messageId, message: JSON.parse(json) });
+            this.write('message', { messageId, message: JSON.parse(messageJson) });
         }
         return { hash, messageId };
     }
 
     // 保存实际模型输入的增量；历史被替换时显式记录截断位置以便重建。
     private syncTranscript(messages: readonly Message[]): void {
-        const saved = messages.map(message => this.saveMessage(message));
-        let common = 0;
-        while (common < this.transcript.length && common < saved.length && this.transcript[common] === saved[common]!.hash) common += 1;
-        if (common < this.transcript.length) this.write('transcript_truncate', { callId: this.currentCallId, fromIndex: common });
-        for (let index = common; index < saved.length; index += 1) {
-            this.write('transcript_append', { callId: this.currentCallId, index, messageId: saved[index]!.messageId });
+        const savedMessageRefs = messages.map(message => this.saveMessage(message));
+        let commonPrefixLength = 0;
+        while (commonPrefixLength < this.transcript.length && commonPrefixLength < savedMessageRefs.length && this.transcript[commonPrefixLength] === savedMessageRefs[commonPrefixLength]!.hash) commonPrefixLength += 1;
+        if (commonPrefixLength < this.transcript.length) this.write('transcript_truncate', { callId: this.currentCallId, fromIndex: commonPrefixLength });
+        for (let index = commonPrefixLength; index < savedMessageRefs.length; index += 1) {
+            this.write('transcript_append', { callId: this.currentCallId, index, messageId: savedMessageRefs[index]!.messageId });
         }
-        this.transcript = saved.map(item => item.hash);
+        this.transcript = savedMessageRefs.map(messageRef => messageRef.hash);
     }
 
     // 保存玩家原始输入，包括不会调用模型的本地命令。
     recordPlayerInput(text: string): void {
-        const eventId = this.write('player_input', { text, battle: this.context() });
-        if (!text.startsWith('/') || text === '/continue') this.pendingInputId = eventId;
+        const inputEventId = this.write('player_input', { text, battle: this.context() });
+        if (!text.startsWith('/') || text === '/continue') this.pendingInputId = inputEventId;
     }
 
     // 订阅真实执行事件，区分实际运行与校验失败或被前置检查拦截的工具。

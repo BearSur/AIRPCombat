@@ -17,15 +17,15 @@ type RestoreAction = () => void;
 type RuleEntity = Skill | Item | Equipment | BuffInstance;
 
 // 保存数组成员及其状态，恢复时保留原数组和被移除成员的引用。
-function captureArray<T>(array: T[], captureItem: (item: T) => RestoreAction): RestoreAction {
-    const members = array.slice();
-    const restoreItems = members.map(captureItem);
+function captureArray<T>(array: T[], captureMember: (member: T) => RestoreAction): RestoreAction {
+    const originalMembers = array.slice();
+    const restoreMembers = originalMembers.map(captureMember);
     return () => {
-        for (const restore of restoreItems) {
-            restore();
+        for (const restoreMember of restoreMembers) {
+            restoreMember();
         }
         array.length = 0;
-        for (const member of members) {
+        for (const member of originalMembers) {
             array.push(member);
         }
     };
@@ -33,10 +33,10 @@ function captureArray<T>(array: T[], captureItem: (item: T) => RestoreAction): R
 
 // 保存规则条目，恢复时保留 Map 实例及条目顺序。
 function captureRules(rules: Map<string, string>): RestoreAction {
-    const entries = Array.from(rules.entries());
+    const savedEntries = Array.from(rules.entries());
     return () => {
         rules.clear();
-        for (const [key, value] of entries) {
+        for (const [key, value] of savedEntries) {
             rules.set(key, value);
         }
     };
@@ -44,11 +44,11 @@ function captureRules(rules: Map<string, string>): RestoreAction {
 
 // 实体的其余字段均为标量；两个 Map 单独保存，避免浅拷贝共享可变数据。
 function captureRuleEntity(entity: RuleEntity): RestoreAction {
-    const data = { ...entity };
+    const savedFields = { ...entity };
     const restoreEffect = captureRules(entity.effect);
     const restoreSpecialRules = captureRules(entity.specialRules);
     return () => {
-        Object.assign(entity, data);
+        Object.assign(entity, savedFields);
         restoreEffect();
         restoreSpecialRules();
     };
@@ -56,34 +56,34 @@ function captureRuleEntity(entity: RuleEntity): RestoreAction {
 
 // 保存资源字典和每项资源，恢复新增、删除、替换及数值修改。
 function captureResources(resources: Record<string, Resource>): RestoreAction {
-    const entries = Object.entries(resources);
-    const values = entries.map(([, resource]) => ({ ...resource }));
+    const originalResourceEntries = Object.entries(resources);
+    const savedResourceValues = originalResourceEntries.map(([, resource]) => ({ ...resource }));
     return () => {
-        for (const key of Object.keys(resources)) {
-            delete resources[key];
+        for (const resourceKey of Object.keys(resources)) {
+            delete resources[resourceKey];
         }
-        for (let index = 0; index < entries.length; index += 1) {
-            const [key, resource] = entries[index]!;
+        for (let index = 0; index < originalResourceEntries.length; index += 1) {
+            const [resourceKey, resource] = originalResourceEntries[index]!;
             // description 是可选字段，不能让快照后新增的描述残留。
             delete resource.description;
-            Object.assign(resource, values[index]);
-            resources[key] = resource;
+            Object.assign(resource, savedResourceValues[index]);
+            resources[resourceKey] = resource;
         }
     };
 }
 
 // 保存单位的标量和各可变集合，恢复时重新连接快照时的原对象。
 function captureUnit(unit: Unit): RestoreAction {
-    const data = { ...unit };
-    const position = { ...unit.gridPosition };
+    const savedFields = { ...unit };
+    const savedGridPosition = { ...unit.gridPosition };
     const restoreResources = captureResources(unit.resources);
     const restoreSkills = captureArray(unit.skills, captureRuleEntity);
     const restoreItems = captureArray(unit.items, captureRuleEntity);
     const restoreEquipments = captureArray(unit.equipments, captureRuleEntity);
     const restoreBuffs = captureArray(unit.buffInstance, captureRuleEntity);
     return () => {
-        Object.assign(unit, data);
-        Object.assign(unit.gridPosition, position);
+        Object.assign(unit, savedFields);
+        Object.assign(unit.gridPosition, savedGridPosition);
         restoreResources();
         restoreSkills();
         restoreItems();
@@ -94,30 +94,30 @@ function captureUnit(unit: Unit): RestoreAction {
 
 // 保存格子高度，恢复时保留 Grid 实例。
 function captureGrid(grid: Grid): RestoreAction {
-    const height = grid.height;
+    const savedHeight = grid.height;
     return () => {
-        grid.height = height;
+        grid.height = savedHeight;
     };
 }
 
 // 保存地图尺寸、行、格子及其高度。
 function captureMap(map: BattleMap): RestoreAction {
-    const data = { ...map };
+    const savedFields = { ...map };
     const restoreGrids = captureArray(map.grids, row => captureArray(row, captureGrid));
     return () => {
-        Object.assign(map, data);
+        Object.assign(map, savedFields);
         restoreGrids();
     };
 }
 
 // 保存流程字段和行动顺序，恢复时保留 BattleState 与原顺序数组。
 function captureBattleState(state: BattleState): RestoreAction {
-    const data = { ...state };
-    const turnOrder = state.turnOrder.slice();
+    const savedFields = { ...state };
+    const savedTurnOrder = state.turnOrder.slice();
     return () => {
-        Object.assign(state, data);
+        Object.assign(state, savedFields);
         state.turnOrder.length = 0;
-        state.turnOrder.push(...turnOrder);
+        state.turnOrder.push(...savedTurnOrder);
     };
 }
 
@@ -134,19 +134,19 @@ export class WorldSnapshot {
     constructor(world: World) {
         this.#world = world;
         this.#idCounters = world.idGenerator.toJSON();
-        const units = world.units;
-        const map = world.battleMap;
-        const state = world.battleState;
-        const restoreUnits = captureArray(units, captureUnit);
-        const restoreMap = captureMap(map);
-        const restoreState = captureBattleState(state);
+        const originalUnits = world.units;
+        const originalBattleMap = world.battleMap;
+        const originalBattleState = world.battleState;
+        const restoreUnits = captureArray(originalUnits, captureUnit);
+        const restoreBattleMap = captureMap(originalBattleMap);
+        const restoreBattleState = captureBattleState(originalBattleState);
         this.#restoreData = () => {
-            world.units = units;
-            world.battleMap = map;
-            world.battleState = state;
+            world.units = originalUnits;
+            world.battleMap = originalBattleMap;
+            world.battleState = originalBattleState;
             restoreUnits();
-            restoreMap();
-            restoreState();
+            restoreBattleMap();
+            restoreBattleState();
         };
     }
 

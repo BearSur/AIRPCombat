@@ -88,12 +88,12 @@ class ApplyChangesTool implements AgentTool {
         if (!Array.isArray(input.resourceChanges) || input.resourceChanges.length === 0) {
             throw new Error('resourceChanges 必须是非空数组');
         }
-        const pending: PendingChange[] = [];
-        const seen = new Set<Resource>();
-        for (const raw of input.resourceChanges) {
-            const change = readObject(raw, ['unitId', 'resource', 'delta', 'allowPartial']);
+        const pendingChanges: PendingChange[] = [];
+        const seenResources = new Set<Resource>();
+        for (const rawChange of input.resourceChanges) {
+            const change = readObject(rawChange, ['unitId', 'resource', 'delta', 'allowPartial']);
             const unitId = readString(change.unitId, 'unitId');
-            const key = readString(change.resource, 'resource');
+            const resourceKey = readString(change.resource, 'resource');
             if (typeof change.delta !== 'number' || !Number.isFinite(change.delta)) {
                 throw new Error('delta 必须是有限数值');
             }
@@ -101,44 +101,44 @@ class ApplyChangesTool implements AgentTool {
                 throw new Error('allowPartial 必须是布尔值');
             }
             const unit = findUnit(this.world, unitId);
-            if (!Object.hasOwn(unit.resources, key)) {
-                throw new Error('角色没有资源：' + unitId + '/' + key);
+            if (!Object.hasOwn(unit.resources, resourceKey)) {
+                throw new Error('角色没有资源：' + unitId + '/' + resourceKey);
             }
-            const target = unit.resources[key]!;
-            const hasFiniteValues = Number.isFinite(target.current) && Number.isFinite(target.max);
-            const isWithinBounds = target.max >= 0 && target.current >= 0 && target.current <= target.max;
+            const targetResource = unit.resources[resourceKey]!;
+            const hasFiniteValues = Number.isFinite(targetResource.current) && Number.isFinite(targetResource.max);
+            const isWithinBounds = targetResource.max >= 0 && targetResource.current >= 0 && targetResource.current <= targetResource.max;
             if (!hasFiniteValues || !isWithinBounds) {
-                throw new Error('资源当前状态无效：' + unitId + '/' + key);
+                throw new Error('资源当前状态无效：' + unitId + '/' + resourceKey);
             }
-            if (seen.has(target)) {
-                throw new Error('一批中不能重复修改同一资源，请先合并：' + unitId + '/' + key);
+            if (seenResources.has(targetResource)) {
+                throw new Error('一批中不能重复修改同一资源，请先合并：' + unitId + '/' + resourceKey);
             }
-            seen.add(target);
-            const next = target.current + change.delta;
-            if (!Number.isFinite(next)) {
-                throw new Error('资源计算结果溢出：' + unitId + '/' + key);
+            seenResources.add(targetResource);
+            const unclampedValue = targetResource.current + change.delta;
+            if (!Number.isFinite(unclampedValue)) {
+                throw new Error('资源计算结果溢出：' + unitId + '/' + resourceKey);
             }
-            const allowPartial = change.allowPartial ?? (key === 'HP');
-            if (next < 0 && !allowPartial) {
-                throw new Error('资源不足：' + unitId + '/' + key);
+            const allowPartial = change.allowPartial ?? (resourceKey === 'HP');
+            if (unclampedValue < 0 && !allowPartial) {
+                throw new Error('资源不足：' + unitId + '/' + resourceKey);
             }
-            const after = Math.min(target.max, Math.max(0, next));
+            const clampedValue = Math.min(targetResource.max, Math.max(0, unclampedValue));
             const pendingChange: PendingChange = {
-                target: target,
+                target: targetResource,
                 unitId: unitId,
-                resource: key,
+                resource: resourceKey,
                 requestedDelta: change.delta,
-                before: target.current,
-                after: after,
+                before: targetResource.current,
+                after: clampedValue,
             };
-            pending.push(pendingChange);
+            pendingChanges.push(pendingChange);
         }
         // 同步写入，无 await；不会在检查和提交之间穿插其他工具操作。
-        for (const change of pending) {
+        for (const change of pendingChanges) {
             change.target.current = change.after;
         }
-        const resourceChanges = [];
-        for (const change of pending) {
+        const resourceChangeResults = [];
+        for (const change of pendingChanges) {
             const changeResult = {
                 unitId: change.unitId,
                 resource: change.resource,
@@ -148,9 +148,9 @@ class ApplyChangesTool implements AgentTool {
                 current: change.after,
                 max: change.target.max,
             };
-            resourceChanges.push(changeResult);
+            resourceChangeResults.push(changeResult);
         }
-        const result = jsonResult({ reason: reason, resourceChanges: resourceChanges });
+        const result = jsonResult({ reason: reason, resourceChanges: resourceChangeResults });
         return result;
     }
 }

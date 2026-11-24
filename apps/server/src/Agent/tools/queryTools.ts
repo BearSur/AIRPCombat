@@ -10,20 +10,20 @@ const sections = ['resources', 'skills', 'buffInstance', 'items', 'equipments'] 
 // 组织回合进度和单位摘要，由工具返回前统一转换为 JSON 快照。
 export function battleSummary(world: World) {
     const flow = new BattleFlow(world);
-    const map = {
+    const mapDimensions = {
         width: world.battleMap.width,
         height: world.battleMap.height,
     };
-    const units = [];
+    const unitSummaries = [];
     for (const unit of world.units) {
-        const buffs = [];
+        const buffSummaries = [];
         for (const buff of unit.buffInstance) {
             const buffSummary = {
                 id: buff.id,
                 name: buff.name,
                 remainingRounds: buff.remainingRounds,
             };
-            buffs.push(buffSummary);
+            buffSummaries.push(buffSummary);
         }
         const unitSummary = {
             id: unit.id,
@@ -31,15 +31,15 @@ export function battleSummary(world: World) {
             teamId: unit.teamId,
             gridPosition: unit.gridPosition,
             resources: unit.resources,
-            buffs: buffs,
+            buffs: buffSummaries,
         };
-        units.push(unitSummary);
+        unitSummaries.push(unitSummary);
     }
     const summary = {
         ...world.battleState,
         currentUnitId: flow.currentUnitId,
-        map: map,
-        units: units,
+        map: mapDimensions,
+        units: unitSummaries,
     };
     return summary;
 }
@@ -135,51 +135,51 @@ class UnitsTool implements AgentTool {
     // 检查筛选参数，按白名单返回角色数据。
     public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
         const input = readObject(params, ['ids', 'name', 'sections']);
-        let ids: string[] | undefined;
+        let unitIds: string[] | undefined;
         if (input.ids !== undefined) {
-            ids = readStrings(input.ids, 'ids');
+            unitIds = readStrings(input.ids, 'ids');
         }
         let name: string | undefined;
         if (input.name !== undefined) {
             name = readString(input.name, 'name');
         }
-        let selected: readonly (typeof sections)[number][] = sections;
+        let selectedSections: readonly (typeof sections)[number][] = sections;
         if (input.sections !== undefined) {
             if (!Array.isArray(input.sections) || input.sections.some(section => !sections.includes(section))) {
                 throw new Error('sections 包含不支持的分组');
             }
-            selected = input.sections;
+            selectedSections = input.sections;
         }
         // 指定 ID 拼错时明确报错；名称无匹配则返回空列表。
-        if (ids !== undefined) {
-            for (const id of ids) {
+        if (unitIds !== undefined) {
+            for (const id of unitIds) {
                 findUnit(this.world, id);
             }
         }
-        const units: Record<string, unknown>[] = [];
+        const matchingUnitDetails: Record<string, unknown>[] = [];
         for (const unit of this.world.units) {
-            if (ids !== undefined && !ids.includes(unit.id)) {
+            if (unitIds !== undefined && !unitIds.includes(unit.id)) {
                 continue;
             }
             if (name !== undefined && unit.name !== name) {
                 continue;
             }
-            const details = this.unitDetails(unit, selected);
-            units.push(details);
+            const details = this.unitDetails(unit, selectedSections);
+            matchingUnitDetails.push(details);
         }
-        const result = jsonResult({ units: units });
+        const result = jsonResult({ units: matchingUnitDetails });
         return result;
     }
 
     // 先填写身份与位置，再追加调用方选择的详情分组。
-    private unitDetails(unit: Unit, selected: readonly (typeof sections)[number][]): Record<string, unknown> {
+    private unitDetails(unit: Unit, selectedSections: readonly (typeof sections)[number][]): Record<string, unknown> {
         const details: Record<string, unknown> = {
             id: unit.id,
             name: unit.name,
             teamId: unit.teamId,
             gridPosition: unit.gridPosition,
         };
-        for (const section of selected) {
+        for (const section of selectedSections) {
             details[section] = unit[section];
         }
         return details;

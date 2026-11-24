@@ -36,7 +36,7 @@ export function createWorldAgent(world: World, additionalInstructions = ''): Age
         throw new Error(`找不到 DeepSeek 模型：${modelName}`);
     }
 
-    const tool = createGetWorldStateTool(world);
+    const worldStateTool = createGetWorldStateTool(world);
     const battleTools = createBattleTools(world);
 
     // new 调用构造函数；圆括号里只有一个参数，即 { ... } 创建的配置对象。
@@ -50,7 +50,7 @@ export function createWorldAgent(world: World, additionalInstructions = ''): Age
             // 场景可补充角色控制权和规则，通用工具不绑定具体遭遇。
             systemPrompt: [battleAgentPrompt, additionalInstructions].filter(Boolean).join('\n\n'),
             // 注册完整查询与战斗工具；注册本身不会执行工具。
-            tools: [tool, ...battleTools],
+            tools: [worldStateTool, ...battleTools],
         },
 
         // => 定义箭头函数（类似 lambda）；这里把函数交给 Agent 保存，没有调用它。

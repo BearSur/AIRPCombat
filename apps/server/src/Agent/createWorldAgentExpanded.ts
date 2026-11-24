@@ -44,10 +44,10 @@ export function createWorldAgentExpanded(world: World, additionalInstructions = 
         throw new Error('找不到 DeepSeek 模型：' + modelName);
     }
 
-    const tool = createGetWorldStateToolExpanded(world);
+    const worldStateTool = createGetWorldStateToolExpanded(world);
     // AgentTool[] 是工具对象数组；push 放入工具，不执行工具。
     const tools: AgentTool[] = [];
-    tools.push(tool);
+    tools.push(worldStateTool);
     tools.push(...createBattleTools(world));
 
     const systemPrompt: string = [battleAgentPrompt, additionalInstructions].filter(Boolean).join('\n\n');

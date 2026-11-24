@@ -48,8 +48,8 @@ class StartBattleTool implements AgentTool {
     // 复用流程层的顺序和阶段检查。
     public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
         const input = readObject(params, ['turnOrder']);
-        const turnOrder = readStrings(input.turnOrder, 'turnOrder');
-        this.flow.startBattle(turnOrder);
+        const orderedUnitIds = readStrings(input.turnOrder, 'turnOrder');
+        this.flow.startBattle(orderedUnitIds);
         const summary = battleSummary(this.world);
         const result = jsonResult(summary);
         return result;

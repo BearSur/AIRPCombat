@@ -24,16 +24,16 @@ function change(resource: string, delta: number) {
 }
 
 // 为每个 operation 使用明确的顶层调用 ID，方便核对跳过与回滚记录。
-function operation(id: string, calls: { tool: string; arguments: object }[]): ToolCall {
-    return { type: 'toolCall', id, name: 'execute_operations', arguments: { name: id, calls } as ToolCall['arguments'] };
+function operation(operationId: string, calls: { tool: string; arguments: object }[]): ToolCall {
+    return { type: 'toolCall', id: operationId, name: 'execute_operations', arguments: { name: operationId, calls } as ToolCall['arguments'] };
 }
 
 // 使用预设响应驱动真实 Pi 循环及生产调度，不请求外部模型。
-function fixture(batches: ToolCall[][]) {
+function fixture(assistantToolCallBatches: ToolCall[][]) {
     const encounter = createGoblinAmbush();
     const models = createModels();
     models.setProvider(deepseekProvider());
-    const queue = [...batches, []];
+    const pendingToolCallBatches = [...assistantToolCallBatches, []];
     let requests = 0;
     const agent = attachOperationScheduling(new Agent({
         initialState: {
@@ -43,17 +43,17 @@ function fixture(batches: ToolCall[][]) {
         // 每组代表一次完整模型回复，工具必须在该回复结束后才执行。
         streamFn: () => {
             requests += 1;
-            const calls = queue.shift();
-            assert.ok(calls, '不应额外请求模型');
+            const assistantToolCalls = pendingToolCallBatches.shift();
+            assert.ok(assistantToolCalls, '不应额外请求模型');
             const message: AssistantMessage = {
                 role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'offline', timestamp: 0,
-                stopReason: calls.length ? 'toolUse' : 'stop',
-                content: calls.length ? calls : [{ type: 'text', text: '处理完毕。' }],
+                stopReason: assistantToolCalls.length ? 'toolUse' : 'stop',
+                content: assistantToolCalls.length ? assistantToolCalls : [{ type: 'text', text: '处理完毕。' }],
                 usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
                     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
             };
             const stream = createAssistantMessageEventStream();
-            stream.push({ type: 'done', reason: calls.length ? 'toolUse' : 'stop', message });
+            stream.push({ type: 'done', reason: assistantToolCalls.length ? 'toolUse' : 'stop', message });
             return stream;
         },
     }));
@@ -74,10 +74,10 @@ test('真实 Agent 同批多操作保留成功前缀、回滚失败项并跳过�
     const log = new AiCallLog(directory);
     const detach = agent.subscribe(event => log.recordAgentEvent(event));
     context.after(() => { detach(); log.close(new AiMetrics().snapshot()); rmSync(directory, { recursive: true, force: true }); });
-    const originalMove = encounter.world.units[0]!.resources.MOVE!.current;
+    const originalMovePoints = encounter.world.units[0]!.resources.MOVE!.current;
     await agent.prompt('验证同批失败');
     assert.equal(encounter.world.units[0]!.resources.HP!.current, 25);
-    assert.equal(encounter.world.units[0]!.resources.MOVE!.current, originalMove);
+    assert.equal(encounter.world.units[0]!.resources.MOVE!.current, originalMovePoints);
     assert.equal(encounter.world.units[0]!.buffInstance.length, 0);
     assert.equal(encounter.world.idGenerator.toJSON().buff, 0);
     const ends = events.filter(event => event.type === 'tool_execution_end');
@@ -284,7 +284,7 @@ test('只结束当前角色时仍停在法师输入点，不默认授权后续�
 });
 
 test('操作失败后修正时保留本条消息的玩家计划，不必重新声明，也不泄漏临时工具', async () => {
-    const input = '战士结束回合，法师用火焰术攻击打手';
+    const playerInput = '战士结束回合，法师用火焰术攻击打手';
     const declaration: ToolCall = { type: 'toolCall', id: 'plan', name: 'declare_player_actions', arguments: {
         actions: [{ unitId: 'unit_2', instruction: '法师用火焰术攻击打手' }],
     } };
@@ -303,7 +303,7 @@ test('操作失败后修正时保留本条消息的玩家计划，不必重新�
     new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
     encounter.world.battleState.phase = 'acting';
     const session = new BattleSession(encounter, agent);
-    await session.step(input);
+    await session.step(playerInput);
     assert.equal(encounter.world.units[1]!.resources.MP!.current, 7);
     assert.equal(new BattleFlow(encounter.world).currentUnitId, 'unit_2');
     assert.equal(session.needsPlayerInput, true, '没有结束法师回合，仍等待其后续消息');

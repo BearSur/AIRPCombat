@@ -41,8 +41,8 @@ test('逐次日志立即写入文件，保存正文并保留原有用量、耗�
     const directory = mkdtempSync(join(tmpdir(), 'airp-ai-log-'));
     context.after(() => rmSync(directory, { recursive: true, force: true }));
     const log = new AiCallLog(directory, () => ({ round: 2, phase: 'acting', currentUnitId: 'unit_1' }));
-    const metrics = new AiMetrics(() => now);
-    let now = 0;
+    const metrics = new AiMetrics(() => nowMs);
+    let nowMs = 0;
     metrics.setLog(log);
     context.after(() => log.close(metrics.snapshot()));
     const models = createModels();
@@ -50,30 +50,30 @@ test('逐次日志立即写入文件，保存正文并保留原有用量、耗�
     const stream = createAssistantMessageEventStream();
     const measured = measureModelCalls(() => stream, metrics);
     const request = normalizeContext({ messages: [{ role: 'user', content: 'private-request-body', timestamp: 0 }] });
-    const received = await measured(models.getModel('deepseek', 'deepseek-flash')!, request);
+    const measuredStream = await measured(models.getModel('deepseek', 'deepseek-flash')!, request);
     const started = coreEntries(log.path);
     assert.deepEqual(started.map(entry => entry.type), ['session_start', 'model_call_start']);
     assert.equal(started[1]!.provider, 'deepseek');
     assert.equal(started[1]!.messageCount, request.messages.length);
     assert.equal(started[1]!.contextBytes, Buffer.byteLength(JSON.stringify(request.messages), 'utf8'));
     assert.deepEqual(started[1]!.battle, { round: 2, phase: 'acting', currentUnitId: 'unit_1' });
-    now = 2000;
+    nowMs = 2000;
     stream.push({ type: 'done', reason: 'toolUse', message: response() });
-    await received.result();
+    await measuredStream.result();
     const completed = coreEntries(log.path);
     assert.equal(completed.length, 3); // 退出前已能读取完整请求结果。
-    const end = completed[2]!;
-    assert.equal(end.callId, started[1]!.callId);
-    assert.equal(end.durationMs, 2000);
-    assert.equal(end.uncachedInputTokens, 70);
-    assert.equal(end.cacheReadTokens, 30);
-    assert.equal(end.cacheWriteTokens, 5);
-    assert.equal(end.inputTokens, 105);
-    assert.equal(end.outputTokens, 20);
-    assert.equal(end.reasoningTokens, 7);
-    assert.equal(end.totalTokens, 125);
-    assert.equal(end.outputTokensPerSecond, 10);
-    assert.deepEqual(end.toolNames, ['get_units']);
+    const callEnd = completed[2]!;
+    assert.equal(callEnd.callId, started[1]!.callId);
+    assert.equal(callEnd.durationMs, 2000);
+    assert.equal(callEnd.uncachedInputTokens, 70);
+    assert.equal(callEnd.cacheReadTokens, 30);
+    assert.equal(callEnd.cacheWriteTokens, 5);
+    assert.equal(callEnd.inputTokens, 105);
+    assert.equal(callEnd.outputTokens, 20);
+    assert.equal(callEnd.reasoningTokens, 7);
+    assert.equal(callEnd.totalTokens, 125);
+    assert.equal(callEnd.outputTokensPerSecond, 10);
+    assert.deepEqual(callEnd.toolNames, ['get_units']);
     const raw = readFileSync(log.path, 'utf8');
     assert.match(raw, /private-request-body/);
     assert.match(raw, /private-response-body/);
@@ -93,18 +93,18 @@ test('失败和取消分别记录结束状态；未完成请求保留开始行�
     const first = new AiCallLog(directory);
     const second = new AiCallLog(directory);
     assert.notEqual(first.path, second.path);
-    let now = 0;
-    const metrics = new AiMetrics(() => now);
+    let nowMs = 0;
+    const metrics = new AiMetrics(() => nowMs);
     metrics.setLog(first);
     context.after(() => { first.close(metrics.snapshot()); second.close(new AiMetrics().snapshot()); });
     const models = createModels();
     models.setProvider(deepseekProvider());
-    const measured = measureModelCalls(() => { now = 100; throw new Error('private-provider-error'); }, metrics);
+    const measured = measureModelCalls(() => { nowMs = 100; throw new Error('private-provider-error'); }, metrics);
     await assert.rejects(async () => measured(models.getModel('deepseek', 'deepseek-flash')!, normalizeContext({ messages: [] })), /private-provider-error/);
-    const cancelled = metrics.beginCall();
-    now = 200;
-    cancelled({ ...response(), stopReason: 'aborted' });
-    cancelled();
+    const finishCancelledCall = metrics.beginCall();
+    nowMs = 200;
+    finishCancelledCall({ ...response(), stopReason: 'aborted' });
+    finishCancelledCall();
     metrics.beginCall(); // 模拟请求开始后进程尚未收到模型结果。
     const rows = coreEntries(first.path);
     assert.deepEqual(rows.map(entry => entry.type), ['session_start', 'model_call_start', 'model_call_end', 'model_call_start', 'model_call_end', 'model_call_start']);
@@ -130,7 +130,7 @@ test('真实 Agent 离线循环记录提示词、思考、工具参数与结果�
         ...['blocked', 'success', 'failure'].map(name => ({ type: 'toolCall' as const, id: 'call-' + name, name, arguments: { value: 7 } })),
     ];
     const replies = [reply, { ...response(), stopReason: 'stop' as const, content: [{ type: 'text' as const, text: '处理完毕。' }] }];
-    let invoked = 0;
+    let executedToolCount = 0;
     const agent = trackAgentMetrics(new Agent({
         initialState: {
             model: models.getModel('deepseek', 'deepseek-flash')!, systemPrompt: '初始规则 ' + secret, thinkingLevel: 'high',
@@ -139,7 +139,7 @@ test('真实 Agent 离线循环记录提示词、思考、工具参数与结果�
                 parameters: { type: 'object', required: ['value'], properties: { value: { type: 'number' } } },
                 // 验证日志只观察工具执行，不改变成功、失败或拦截语义。
                 async execute(_id: string, params: unknown) {
-                    invoked += 1;
+                    executedToolCount += 1;
                     if (name === 'failure') throw new Error('工具失败 ' + secret);
                     return { content: [{ type: 'text' as const, text: '数值已写入' }], details: { params, apiKey: secret } };
                 },
@@ -164,7 +164,7 @@ test('真实 Agent 离线循环记录提示词、思考、工具参数与结果�
     await agent.prompt('当前阶段说明；玩家消息：砍打手');
     log.recordPlayerInput('/state');
     const rows = entries(log.path);
-    assert.equal(invoked, 2);
+    assert.equal(executedToolCount, 2);
     assert.deepEqual(rows.filter(row => row.type === 'player_input').map(row => row.text), ['砍打手', '/state']);
     const tasks = rows.filter(row => row.type === 'task_start');
     assert.equal(tasks.length, 1);
@@ -203,13 +203,13 @@ test('增量消息引用可重建每次实际输入，历史替换会记录截�
     const rows = entries(log.path);
     assert.equal(rows.filter(row => row.type === 'message').length, 3);
     assert.equal(rows.filter(row => row.type === 'transcript_truncate').length, 1);
-    const stored = new Map(rows.filter(row => row.type === 'message').map(row => [row.messageId, row.message]));
+    const messagesById = new Map(rows.filter(row => row.type === 'message').map(row => [row.messageId, row.message]));
     const transcript: number[] = [];
     const requests: unknown[][] = [];
     for (const row of rows) {
         if (row.type === 'transcript_truncate') transcript.length = row.fromIndex;
         if (row.type === 'transcript_append') transcript[row.index] = row.messageId;
-        if (row.type === 'model_call_start') requests.push(transcript.map(id => stored.get(id)));
+        if (row.type === 'model_call_start') requests.push(transcript.map(id => messagesById.get(id)));
     }
     assert.deepEqual(requests, [[system, first], [system, first, second], [system, second]]);
     log.recordPlayerInput('Authorization: Bearer should-not-appear');
@@ -219,13 +219,13 @@ test('增量消息引用可重建每次实际输入，历史替换会记录截�
 test('写入开始与结束日志的开销不计入 AI 耗时，日志目录无效时明确报错', context => {
     const directory = mkdtempSync(join(tmpdir(), 'airp-ai-log-timing-'));
     context.after(() => rmSync(directory, { recursive: true, force: true }));
-    let now = 0;
-    const log = new AiCallLog(directory, () => { now += 5000; return {}; });
-    const metrics = new AiMetrics(() => now);
+    let nowMs = 0;
+    const log = new AiCallLog(directory, () => { nowMs += 5000; return {}; });
+    const metrics = new AiMetrics(() => nowMs);
     metrics.setLog(log);
-    const finish = metrics.beginCall(); // context 写入模拟额外花费 5 秒。
-    now += 100;
-    finish(response());
+    const finishCall = metrics.beginCall(); // context 写入模拟额外花费 5 秒。
+    nowMs += 100;
+    finishCall(response());
     assert.equal(metrics.snapshot().totalDurationMs, 100);
     log.close(metrics.snapshot());
     const file = join(directory, 'not-a-directory');

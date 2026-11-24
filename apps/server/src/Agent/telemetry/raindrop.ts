@@ -30,17 +30,17 @@ export function trackAgentWithRaindrop(agent: Agent): Agent {
         localWorkshopUrl,
     });
     const unsubscribe = client.subscribe(agent, { runName: 'AIRPCombat 战斗 Agent' });
-    let shutdown: Promise<void> | undefined;
+    let shutdownPromise: Promise<void> | undefined;
     // 先解除订阅，再发送队列；重复关闭复用同一个 Promise。
     shutdownHandlers.set(agent, () => {
-        shutdown ??= (async () => {
+        shutdownPromise ??= (async () => {
             unsubscribe();
-            const result = await client.shutdown();
-            if (result.timedOut || result.dropped || result.queued || result.inFlight) {
+            const shutdownResult = await client.shutdown();
+            if (shutdownResult.timedOut || shutdownResult.dropped || shutdownResult.queued || shutdownResult.inFlight) {
                 console.warn('Raindrop 追踪未全部送达，请检查网络和 Write Key。');
             }
         })();
-        return shutdown;
+        return shutdownPromise;
     });
     return agent;
 }

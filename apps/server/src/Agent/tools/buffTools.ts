@@ -25,20 +25,20 @@ function readRules(value: unknown): Map<string, string> {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
         throw new Error('规则必须是字符串字典');
     }
-    const result = new Map<string, string>();
+    const ruleMap = new Map<string, string>();
     for (const [key, text] of Object.entries(value)) {
-        result.set(readString(key, '规则键'), readString(text, '规则描述'));
+        ruleMap.set(readString(key, '规则键'), readString(text, '规则描述'));
     }
-    return result;
+    return ruleMap;
 }
 
 // 按所属单位和实例 ID 查找 Buff，不能用可能重复的名称修改。
 function findBuff(world: World, unitId: string, buffId: string): BuffInstance {
-    const buffs = findUnit(world, unitId).buffInstance.filter(buff => buff.id === buffId);
-    if (buffs.length !== 1) {
+    const matchingBuffs = findUnit(world, unitId).buffInstance.filter(buff => buff.id === buffId);
+    if (matchingBuffs.length !== 1) {
         throw new Error('Buff ID 不存在或不唯一：' + buffId);
     }
-    return buffs[0]!;
+    return matchingBuffs[0]!;
 }
 
 // 添加 Buff 工具，执行时读取构造时绑定的世界。
@@ -167,9 +167,9 @@ class UpdateBuffTool implements AgentTool {
         const buffId = readString(input.buffId, 'buffId');
         const buff = findBuff(this.world, unitId, buffId);
         const remainingRounds = readRounds(input.remainingRounds);
-        const before = buff.remainingRounds;
+        const previousRemainingRounds = buff.remainingRounds;
         buff.remainingRounds = remainingRounds;
-        const result = jsonResult({ unitId: unitId, before: before, buff: buff });
+        const result = jsonResult({ unitId: unitId, before: previousRemainingRounds, buff: buff });
         return result;
     }
 }
@@ -214,8 +214,8 @@ class RemoveBuffTool implements AgentTool {
         const buffId = readString(input.buffId, 'buffId');
         const buff = findBuff(this.world, unitId, buffId);
         const unit = findUnit(this.world, unitId);
-        const index = unit.buffInstance.indexOf(buff);
-        unit.buffInstance.splice(index, 1);
+        const buffIndex = unit.buffInstance.indexOf(buff);
+        unit.buffInstance.splice(buffIndex, 1);
         const result = jsonResult({ unitId: unitId, removed: buff });
         return result;
     }

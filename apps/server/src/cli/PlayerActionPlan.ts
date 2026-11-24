@@ -59,8 +59,8 @@ export class PlayerActionPlan implements AgentTool {
         this.turnOrder = world.battleState.turnOrder.slice();
         this.initialIndex = world.battleState.turnIndex ?? 0;
         this.initialRound = world.battleState.round;
-        const id = new BattleFlow(world).currentUnitId;
-        if (id !== null) this.allowedTurns.add(`${this.initialRound}/${id}`);
+        const currentUnitId = new BattleFlow(world).currentUnitId;
+        if (currentUnitId !== null) this.allowedTurns.add(`${this.initialRound}/${currentUnitId}`);
     }
 
     // 当前玩家角色是否仍处于本条消息已经授权的那一次回合。
@@ -75,10 +75,10 @@ export class PlayerActionPlan implements AgentTool {
         if (!Array.isArray(declarationArgs.actions) || declarationArgs.actions.length === 0) throw new Error('actions 必须是非空数组');
         const actions: PlannedAction[] = [];
         const declaredUnitIds = new Set<string>();
-        for (const value of declarationArgs.actions) {
-            const action = readObject(value, ['unitId', 'instruction']);
-            const unitId = readString(action.unitId, 'unitId');
-            const instruction = readString(action.instruction, 'instruction');
+        for (const rawAction of declarationArgs.actions) {
+            const actionArgs = readObject(rawAction, ['unitId', 'instruction']);
+            const unitId = readString(actionArgs.unitId, 'unitId');
+            const instruction = readString(actionArgs.instruction, 'instruction');
             if (!this.playerUnitIds.includes(unitId) || !this.turnOrder.includes(unitId)) {
                 throw new Error('角色不属于本场玩家行动顺序：' + unitId);
             }

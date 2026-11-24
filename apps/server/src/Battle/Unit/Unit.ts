@@ -42,12 +42,12 @@ export class Unit {
 
   // 接收一个配置对象，按字段名取值。
   constructor(options: UnitOptions) {
-    for (const [key, resource] of Object.entries(options.resources)) {
+    for (const [resourceKey, resource] of Object.entries(options.resources)) {
       if (!Number.isFinite(resource.current) || !Number.isFinite(resource.max)) {
-        throw new Error('资源 ' + key + ' 的 current 和 max 必须是有限数值');
+        throw new Error('资源 ' + resourceKey + ' 的 current 和 max 必须是有限数值');
       }
       if (resource.max < 0 || resource.current < 0 || resource.current > resource.max) {
-        throw new Error('资源 ' + key + ' 必须满足 max >= 0 且 0 <= current <= max');
+        throw new Error('资源 ' + resourceKey + ' 必须满足 max >= 0 且 0 <= current <= max');
       }
     }
 

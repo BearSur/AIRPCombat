@@ -23,21 +23,21 @@ function scriptedAgent(encounter: Encounter, script: (call: (name: string, param
     };
     // 只伪造 Hook 上下文，参数和状态修改仍交给真实工具。
     async function call(name: string, params: unknown): Promise<boolean> {
-        const writing = !['get_battle_state', 'get_units', 'roll_dice'].includes(name);
-        const tool = tools.find(candidate => candidate.name === (writing ? 'execute_operations' : name));
+        const isWriteTool = !['get_battle_state', 'get_units', 'roll_dice'].includes(name);
+        const tool = tools.find(candidate => candidate.name === (isWriteTool ? 'execute_operations' : name));
         assert.ok(tool, name);
-        const input = writing ? { name: '离线操作', calls: [{ tool: name, arguments: params }] } : params;
-        const context = { toolCall: { type: 'toolCall', id: 'offline', name: tool.name, arguments: input }, args: input } as BeforeToolCallContext;
+        const scheduledToolArgs = isWriteTool ? { name: '离线操作', calls: [{ tool: name, arguments: params }] } : params;
+        const context = { toolCall: { type: 'toolCall', id: 'offline', name: tool.name, arguments: scheduledToolArgs }, args: scheduledToolArgs } as BeforeToolCallContext;
         const decision = await agent.beforeToolCall?.(context);
         if (decision?.block) return false;
         if (tool instanceof ExecuteOperationsTool) {
             tool.beforeCall = async (toolCall, args, signal) => {
                 const nestedContext = { ...context, toolCall, args, operationCallId: context.toolCall.id };
-                const nested = await agent.beforeToolCall?.(nestedContext, signal);
-                if (nested?.block) throw new Error(nested.reason);
+                const nestedDecision = await agent.beforeToolCall?.(nestedContext, signal);
+                if (nestedDecision?.block) throw new Error(nestedDecision.reason);
             };
         }
-        const result = await tool.execute('offline', input);
+        const result = await tool.execute('offline', scheduledToolArgs);
         return result.isError !== true;
     }
     return agent;
@@ -74,10 +74,10 @@ test('调度等待玩家指令，玩家可分条行动，四个角色完成后�
             return;
         }
         if (phase === 'turn_start') {
-            const unit = world.units.find(candidate => candidate.id === flow.currentUnitId)!;
+            const currentUnit = world.units.find(candidate => candidate.id === flow.currentUnitId)!;
             await call('apply_changes', { reason: '恢复行动资源', resourceChanges: [
-                { unitId: unit.id, resource: 'MOVE', delta: 4 - unit.resources.MOVE!.current },
-                { unitId: unit.id, resource: 'ACTION', delta: 1 - unit.resources.ACTION!.current },
+                { unitId: currentUnit.id, resource: 'MOVE', delta: 4 - currentUnit.resources.MOVE!.current },
+                { unitId: currentUnit.id, resource: 'ACTION', delta: 1 - currentUnit.resources.ACTION!.current },
             ] });
         }
         await call('advance_phase', { expectedPhase: phase });
@@ -94,12 +94,12 @@ test('调度等待玩家指令，玩家可分条行动，四个角色完成后�
     assert.equal(await session.step('结束回合'), true);
     assert.equal(session.needsPlayerInput, false);
     await assert.rejects(session.step('替敌人行动'), /不接受/);
-    const actingUnits = ['unit_1'];
+    const actingUnitIds = ['unit_1'];
     while (world.battleState.round === 1) {
-        if (world.battleState.phase === 'acting') actingUnits.push(flow.currentUnitId!);
+        if (world.battleState.phase === 'acting') actingUnitIds.push(flow.currentUnitId!);
         await session.step(session.needsPlayerInput ? '结束回合' : undefined);
     }
-    assert.deepEqual(actingUnits, encounter.turnOrder);
+    assert.deepEqual(actingUnitIds, encounter.turnOrder);
     assert.equal(world.battleState.round, 2);
     assert.equal(flow.currentUnitId, 'unit_1');
 });

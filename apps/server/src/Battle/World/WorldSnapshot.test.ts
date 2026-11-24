@@ -44,9 +44,9 @@ test('真实工具的资源、移动、Buff 和阶段修改均可回滚，已有
         assert.ok(tool);
         return tool.execute('snapshot-test', params);
     }
-    const before = JSON.stringify(world);
+    const originalWorldJson = JSON.stringify(world);
     const snapshot = new WorldSnapshot(world);
-    assert.equal(JSON.stringify(world), before, '捕获快照不应改变状态或消耗 ID');
+    assert.equal(JSON.stringify(world), originalWorldJson, '捕获快照不应改变状态或消耗 ID');
     await call('start_battle', { turnOrder: world.units.map(member => member.id) });
     await call('advance_phase', { expectedPhase: 'turn_start' });
     await call('apply_changes', { reason: '测试伤害', resourceChanges: [{ unitId: unit.id, resource: 'HP', delta: -3 }] });
@@ -55,10 +55,10 @@ test('真实工具的资源、移动、Buff 和阶段修改均可回滚，已有
     await call('remove_buff', { unitId: unit.id, buffId: buff.id });
     await call('add_buff', { unitId: unit.id, name: '减速', description: '移动减半', remainingRounds: 1 });
     await call('finish_battle', { reason: '测试结束' });
-    assert.notEqual(JSON.stringify(world), before);
+    assert.notEqual(JSON.stringify(world), originalWorldJson);
 
     snapshot.restore();
-    assert.equal(JSON.stringify(world), before);
+    assert.equal(JSON.stringify(world), originalWorldJson);
     assert.equal(world.units[0], unit);
     assert.equal(unit.buffInstance[0], buff);
     assert.equal(buff.remainingRounds, 3);
@@ -84,12 +84,12 @@ test('恢复被删除、替换和新增的成员，同时保留类、Map、数�
     const grids = map.grids;
     const row = grids[0]!;
     const grid = row[0]!;
-    const state = world.battleState;
-    const order = state.turnOrder;
+    const originalBattleState = world.battleState;
+    const originalTurnOrder = originalBattleState.turnOrder;
     const idGenerator = world.idGenerator;
     const entities = [skill, item, equipment, buff];
-    const maps = entities.map(entity => [entity.effect, entity.specialRules] as const);
-    const before = JSON.stringify(world);
+    const originalRuleMaps = entities.map(entity => [entity.effect, entity.specialRules] as const);
+    const originalWorldJson = JSON.stringify(world);
     const snapshot = new WorldSnapshot(world);
 
     unit.name = '修改的名字';
@@ -110,7 +110,7 @@ test('恢复被删除、替换和新增的成员，同时保留类、Map、数�
         entity.specialRules.set('新增', '新增规则');
         entity.effect = new Map();
         entity.specialRules = new Map();
-        assert.notEqual(entity.effect, maps[index]![0]);
+        assert.notEqual(entity.effect, originalRuleMaps[index]![0]);
     }
     skill.cost = '999 MP';
     skill.range = '无限';
@@ -137,17 +137,17 @@ test('恢复被删除、替换和新增的成员，同时保留类、Map、数�
     map.grids = [];
     map.width = map.height = 0;
     world.battleMap = new BattleMap();
-    order.push('missing');
-    state.turnOrder = ['replacement'];
-    state.phase = 'finished';
-    state.round = 99;
-    state.turnIndex = 3;
-    state.endReason = '结束';
+    originalTurnOrder.push('missing');
+    originalBattleState.turnOrder = ['replacement'];
+    originalBattleState.phase = 'finished';
+    originalBattleState.round = 99;
+    originalBattleState.turnIndex = 3;
+    originalBattleState.endReason = '结束';
     world.battleState = { phase: 'acting', round: 2, turnIndex: 0, turnOrder: [], endReason: null };
     for (const type of ['unit', 'skill', 'item', 'equipment', 'buff'] as const) world.idGenerator.next(type);
 
     snapshot.restore();
-    assert.equal(JSON.stringify(world), before);
+    assert.equal(JSON.stringify(world), originalWorldJson);
     assert.equal(world.units, units);
     assert.equal(world.units[0], unit);
     assert.equal(unit.resources, resources);
@@ -158,8 +158,8 @@ test('恢复被删除、替换和新增的成员，同时保留类、Map、数�
     assert.equal(unit.equipments, equipments);
     assert.equal(unit.buffInstance, buffs);
     for (const [index, entity] of entities.entries()) {
-        assert.equal(entity.effect, maps[index]![0]);
-        assert.equal(entity.specialRules, maps[index]![1]);
+        assert.equal(entity.effect, originalRuleMaps[index]![0]);
+        assert.equal(entity.specialRules, originalRuleMaps[index]![1]);
         assert.ok(entity.effect instanceof Map);
         assert.equal(typeof entity.toJSON, 'function');
     }
@@ -171,49 +171,49 @@ test('恢复被删除、替换和新增的成员，同时保留类、Map、数�
     assert.equal(map.grids, grids);
     assert.equal(grids[0], row);
     assert.equal(row[0], grid);
-    assert.equal(world.battleState, state);
-    assert.equal(state.turnOrder, order);
+    assert.equal(world.battleState, originalBattleState);
+    assert.equal(originalBattleState.turnOrder, originalTurnOrder);
     assert.equal(world.idGenerator, idGenerator);
 });
 
 test('多个快照各自独立，可重复恢复，恢复较新快照保留此前修改且不影响其他世界', () => {
     const { world, unit, buff } = fixture();
-    const other = new World(new BattleMap(1, 1));
-    const otherBefore = JSON.stringify(other);
-    const initial = JSON.stringify(world);
-    const first = new WorldSnapshot(world);
+    const otherWorld = new World(new BattleMap(1, 1));
+    const otherWorldJson = JSON.stringify(otherWorld);
+    const initialWorldJson = JSON.stringify(world);
+    const initialSnapshot = new WorldSnapshot(world);
     unit.resources.HP!.current -= 1;
     buff.remainingRounds = null;
-    const committed = JSON.stringify(world);
-    const second = new WorldSnapshot(world);
-    const counters = world.idGenerator.toJSON();
+    const laterWorldJson = JSON.stringify(world);
+    const laterSnapshot = new WorldSnapshot(world);
+    const laterCounters = world.idGenerator.toJSON();
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
         unit.resources.HP!.current = 0;
         buff.effect.set('新增', '额外效果');
         for (const type of ['unit', 'skill', 'item', 'equipment', 'buff'] as const) world.idGenerator.next(type);
-        second.restore();
-        assert.equal(JSON.stringify(world), committed);
+        laterSnapshot.restore();
+        assert.equal(JSON.stringify(world), laterWorldJson);
         for (const type of ['unit', 'skill', 'item', 'equipment', 'buff'] as const) {
-            assert.equal(world.idGenerator.next(type), `${type}_${counters[type] + 1}`);
+            assert.equal(world.idGenerator.next(type), `${type}_${laterCounters[type] + 1}`);
         }
     }
-    first.restore();
-    assert.equal(JSON.stringify(world), initial);
-    second.restore();
-    assert.equal(JSON.stringify(world), committed);
-    assert.equal(JSON.stringify(other), otherBefore);
+    initialSnapshot.restore();
+    assert.equal(JSON.stringify(world), initialWorldJson);
+    laterSnapshot.restore();
+    assert.equal(JSON.stringify(world), laterWorldJson);
+    assert.equal(JSON.stringify(otherWorld), otherWorldJson);
 });
 
 test('ID 计数恢复拒绝无效计数且不部分写入，成功后不共享调用方的计数对象', () => {
     const generator = new IdGenerator({ buff: 3 });
-    const before = generator.toJSON();
-    for (const count of [-1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
-        assert.throws(() => generator.restore({ ...before, unit: 9, buff: count }));
-        assert.deepEqual(generator.toJSON(), before);
+    const originalCounters = generator.toJSON();
+    for (const invalidCount of [-1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+        assert.throws(() => generator.restore({ ...originalCounters, unit: 9, buff: invalidCount }));
+        assert.deepEqual(generator.toJSON(), originalCounters);
     }
-    const counters = { ...before, buff: 1 };
-    generator.restore(counters);
-    counters.buff = 99;
+    const replacementCounters = { ...originalCounters, buff: 1 };
+    generator.restore(replacementCounters);
+    replacementCounters.buff = 99;
     assert.equal(generator.next('buff'), 'buff_2');
 });

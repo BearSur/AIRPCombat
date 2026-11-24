@@ -64,12 +64,12 @@ export class MoveUnitTool implements AgentTool {
         }
 
         const unitId = params.unitId;
-        const x = params.x;
-        const y = params.y;
+        const destinationX = params.x;
+        const destinationY = params.y;
 
 
         // 例如宽为 10 时，合法横坐标是 0 到 9。
-        if (x < 0 || x >= this.world.battleMap.width || y < 0 || y >= this.world.battleMap.height) {
+        if (destinationX < 0 || destinationX >= this.world.battleMap.width || destinationY < 0 || destinationY >= this.world.battleMap.height) {
             throw new Error('目标坐标超出地图范围');
         }
 
@@ -88,12 +88,12 @@ export class MoveUnitTool implements AgentTool {
         }
 
         // 所有检查通过后才修改。unit 指向数组中的原单位，不是复制出来的新单位。
-        unit.gridPosition.x = x;
-        unit.gridPosition.y = y;
+        unit.gridPosition.x = destinationX;
+        unit.gridPosition.y = destinationY;
 
         const textBlock: TextContent = {
             type: 'text',
-            text: unit.name + '（' + unit.id + '）已移动到 (' + x + ', ' + y + ')',
+            text: unit.name + '（' + unit.id + '）已移动到 (' + destinationX + ', ' + destinationY + ')',
         };
         const content: TextContent[] = [];
         content.push(textBlock);

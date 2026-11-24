@@ -26,8 +26,8 @@ export interface BattleAgent {
 
 // 根据回合、阶段和行动下标识别一次调度的边界。
 function turnPhaseKey(encounter: Encounter): string {
-    const state = encounter.world.battleState;
-    return `${state.round}/${state.turnIndex}/${state.phase}`;
+    const battleState = encounter.world.battleState;
+    return `${battleState.round}/${battleState.turnIndex}/${battleState.phase}`;
 }
 
 // CLI 的外层调度，只决定何时请求 Agent，不执行技能、Buff 或胜负规则。
@@ -58,8 +58,8 @@ export class BattleSession {
     // 为连续自动段或玩家消息生成任务，玩家行动以传入的自然语言为准。
     private instruction(playerInput?: string): string {
         const world = this.encounter.world;
-        const unitId = new BattleFlow(world).currentUnitId;
-        const header = `当前 round=${world.battleState.round}，phase=${world.battleState.phase}，currentUnitId=${unitId}。必须在第一次模型回复中输出整条命令及后续 NPC 和自动结算的全部 operation。禁止查询、掷骰等待、追问或等待执行确认；未知的游戏信息、骰点、新 ID 和中间结果直接自行假设。不得按角色或阶段拆分回复，不得先做一部分再等工具返回。此要求没有信息不足的例外；若收到失败结果也不追加工具重试。仍按回合顺序将阶段切换放在各自 operation 最后，到下一未安排的玩家回合或战斗结束才停。`;
+        const currentUnitId = new BattleFlow(world).currentUnitId;
+        const header = `当前 round=${world.battleState.round}，phase=${world.battleState.phase}，currentUnitId=${currentUnitId}。必须在第一次模型回复中输出整条命令及后续 NPC 和自动结算的全部 operation。禁止查询、掷骰等待、追问或等待执行确认；未知的游戏信息、骰点、新 ID 和中间结果直接自行假设。不得按角色或阶段拆分回复，不得先做一部分再等工具返回。此要求没有信息不足的例外；若收到失败结果也不追加工具重试。仍按回合顺序将阶段切换放在各自 operation 最后，到下一未安排的玩家回合或战斗结束才停。`;
         if (playerInput !== undefined) return `${header}\n以下是玩家的聊天消息，不一定是行动指令。普通聊天、询问、假设和讨论只回答，不修改状态或推进回合。行动命令中的未知游戏细节直接自行假设，不追问。明确安排多个角色时，在同一回复先输出 declare_player_actions 登记原文片段，再输出所有 operation；不等待声明返回，按回合顺序执行整条连续指令，到没有安排指令的玩家回合才停。仅说结束当前回合不能授权下一角色；未要求结束当前回合时不擅自结束。不要把内部调度信息复述给玩家。\n玩家消息：${playerInput}`;
         switch (world.battleState.phase) {
             case 'preparing': return `${header}\n按场景顺序开始战斗，并完成首位玩家的回合开始结算。`;
@@ -76,7 +76,7 @@ export class BattleSession {
         if (!this.needsPlayerInput && playerInput !== undefined) throw new Error('当前阶段不接受玩家角色指令');
         const prompt = this.instruction(playerInput);
         const stepStartPhaseKey = turnPhaseKey(this.encounter);
-        const previousHook = this.agent.beforeToolCall;
+        const previousBeforeToolCall = this.agent.beforeToolCall;
         const previousFinishTurn = this.agent.finishTurn;
         const previousTools = this.agent.state.tools;
         const playerPlan = playerInput === undefined ? undefined
@@ -106,7 +106,7 @@ export class BattleSession {
                 stoppedReason = '本次请求超过 40 次工具调用，已暂停；请查看状态，不要直接重放已执行的操作';
                 return { block: true, terminate: true, reason: stoppedReason };
             }
-            return previousHook?.(context, signal);
+            return previousBeforeToolCall?.(context, signal);
         };
         // 工具结果已保留在历史中；到达边界后不再额外请求模型生成收尾文本。
         this.agent.finishTurn = async (turn, signal) => {
@@ -125,7 +125,7 @@ export class BattleSession {
             return turnPhaseKey(this.encounter) !== stepStartPhaseKey;
         } finally {
             clearTimeout(timer);
-            this.agent.beforeToolCall = previousHook;
+            this.agent.beforeToolCall = previousBeforeToolCall;
             this.agent.finishTurn = previousFinishTurn;
             if (playerPlan && previousTools) this.agent.state.tools = previousTools;
         }

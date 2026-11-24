@@ -30,16 +30,16 @@ export class BattleFlow {
             throw new Error('行动顺序不能为空');
         }
 
-        const unitIds = new Set(this.world.units.map((unit) => unit.id));
-        const seenIds = new Set<string>();
+        const worldUnitIds = new Set(this.world.units.map((unit) => unit.id));
+        const seenTurnUnitIds = new Set<string>();
         for (const unitId of turnOrder) {
-            if (!unitIds.has(unitId)) {
+            if (!worldUnitIds.has(unitId)) {
                 throw new Error('行动顺序中的单位不存在：' + unitId);
             }
-            if (seenIds.has(unitId)) {
+            if (seenTurnUnitIds.has(unitId)) {
                 throw new Error('行动顺序中的单位重复：' + unitId);
             }
-            seenIds.add(unitId);
+            seenTurnUnitIds.add(unitId);
         }
 
         state.turnOrder = [...turnOrder];
@@ -67,12 +67,12 @@ export class BattleFlow {
                 if (state.turnIndex === null || !state.turnOrder[state.turnIndex]) {
                     throw new Error('当前行动下标无效，无法切换单位');
                 }
-                const nextIndex = state.turnIndex + 1;
-                if (nextIndex === state.turnOrder.length) {
+                const nextTurnIndex = state.turnIndex + 1;
+                if (nextTurnIndex === state.turnOrder.length) {
                     state.turnIndex = 0;
                     state.round += 1;
                 } else {
-                    state.turnIndex = nextIndex;
+                    state.turnIndex = nextTurnIndex;
                 }
                 state.phase = 'turn_start';
                 return;

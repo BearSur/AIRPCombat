@@ -41,13 +41,13 @@ export class ExecuteOperationsTool implements AgentTool {
     // 复用底层工具实例和参数定义，不复制其业务逻辑。
     constructor(world: World) {
         this.world = world;
-        const tools = [
+        const writeTools = [
             createApplyChangesTool(world),
             new MoveUnitTool(world),
             ...createBuffTools(world),
             ...createBattleFlowTools(world),
         ];
-        this.tools = new Map(tools.map(tool => [tool.name, tool]));
+        this.tools = new Map(writeTools.map(tool => [tool.name, tool]));
         this.parameters = {
             type: 'object',
             additionalProperties: false,
@@ -59,7 +59,7 @@ export class ExecuteOperationsTool implements AgentTool {
                     type: 'array',
                     minItems: 1,
                     items: {
-                        oneOf: tools.map(tool => ({
+                        oneOf: writeTools.map(tool => ({
                             type: 'object',
                             description: tool.description,
                             additionalProperties: false,
@@ -77,7 +77,7 @@ export class ExecuteOperationsTool implements AgentTool {
 
     // 捕获快照后依次校验和执行；中途结果不作为已提交状态对外发布。
     public async execute(toolCallId: string, params: unknown, signal?: AbortSignal, onUpdate?: AgentToolUpdateCallback): Promise<AgentToolResult> {
-        const snapshot = new WorldSnapshot(this.world);
+        const preOperationSnapshot = new WorldSnapshot(this.world);
         let name: string | null = null;
         let callIndex: number | null = null;
         let toolName: string | null = null;
@@ -90,12 +90,12 @@ export class ExecuteOperationsTool implements AgentTool {
                 throw new Error('calls 必须是非空数组');
             }
             const results: CompletedCall[] = [];
-            for (let index = 0; index < input.calls.length; index += 1) {
-                callIndex = index + 1;
+            for (let callOffset = 0; callOffset < input.calls.length; callOffset += 1) {
+                callIndex = callOffset + 1;
                 toolName = null;
                 signal?.throwIfAborted();
-                const call = readObject(input.calls[index], ['tool', 'arguments']);
-                toolName = readString(call.tool, 'tool');
+                const callInput = readObject(input.calls[callOffset], ['tool', 'arguments']);
+                toolName = readString(callInput.tool, 'tool');
                 if (toolName === this.name) {
                     throw new Error('禁止嵌套 execute_operations');
                 }
@@ -103,14 +103,14 @@ export class ExecuteOperationsTool implements AgentTool {
                 if (!tool) {
                     throw new Error('operation 不支持工具：' + toolName);
                 }
-                if (typeof call.arguments !== 'object' || call.arguments === null || Array.isArray(call.arguments)) {
+                if (typeof callInput.arguments !== 'object' || callInput.arguments === null || Array.isArray(callInput.arguments)) {
                     throw new Error('arguments 必须是对象');
                 }
                 const nestedCall: ToolCall = {
                     type: 'toolCall',
                     id: `${toolCallId}/${callIndex}`,
                     name: toolName,
-                    arguments: call.arguments as ToolCall['arguments'],
+                    arguments: callInput.arguments as ToolCall['arguments'],
                 };
                 const args = validateToolArguments(tool, nestedCall);
                 onUpdate?.(jsonResult({ operationEvent: 'call_start', name, index: callIndex, call: nestedCall }));
@@ -128,15 +128,15 @@ export class ExecuteOperationsTool implements AgentTool {
             }
             return jsonResult({ name, narration, status: 'committed', results });
         } catch (error) {
-            snapshot.restore();
-            const result = jsonResult({
+            preOperationSnapshot.restore();
+            const rollbackResult = jsonResult({
                 name,
                 status: 'rolled_back',
                 failedCall: callIndex === null ? null : { index: callIndex, tool: toolName },
                 error: error instanceof Error ? error.message : String(error),
             });
-            result.isError = true;
-            return result;
+            rollbackResult.isError = true;
+            return rollbackResult;
         }
     }
 }
