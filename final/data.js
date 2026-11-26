@@ -54,12 +54,3 @@ const ICONS = {
   feet: '<path d="M8 3.5c1.8 0 2.8 2 2.8 4.6S9.7 12 8 12 5.2 10.7 5.2 8.1 6.2 3.5 8 3.5z"/><path d="M6 14.5h4v1.8a2 2 0 01-4 0z"/><path d="M16 7.5c1.8 0 2.8 2 2.8 4.6S17.7 16 16 16s-2.8-1.3-2.8-3.9 1-4.6 2.8-4.6z"/><path d="M14 18.5h4v.3a2 2 0 01-4 0z"/>',
   skull: '<path d="M12 3a7.5 7.5 0 00-7.5 7.5c0 2.8 1.4 4.4 3 5.4V19h9v-3.1c1.6-1 3-2.6 3-5.4A7.5 7.5 0 0012 3z"/><circle cx="9" cy="11" r="1.6"/><circle cx="15" cy="11" r="1.6"/><path d="M10.5 19v-2M13.5 19v-2"/>',
 };
-
-const PORTRAIT_FILES = {};
-
-const PORTRAIT_CELLS = {
-  warrior: 0,
-  mage: 3,
-  'goblin-bruiser': 4,
-  'goblin-archer': 5,
-};

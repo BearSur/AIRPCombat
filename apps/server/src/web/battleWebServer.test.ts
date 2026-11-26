@@ -12,6 +12,7 @@ import { attachOperationScheduling } from '../Agent/attachOperationScheduling.js
 import { prepareEncounter } from '../Agent/prepareEncounter.js';
 import { createBattleTools } from '../Agent/tools/createBattleTools.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
+import { portraitCatalog } from '../Battle/content/portraitCatalog.js';
 import { createTestEncounter } from '../test/fixtures/createTestEncounter.js';
 import { createBattleWebServer, createLoggedBattleRuntime } from './battleWebServer.js';
 import type { BattleAction, BattlePageSession } from './battlePageSession.js';
@@ -130,7 +131,16 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
     const html = await fetch(url);
     assert.equal(html.status, 200);
     assert.match(await html.text(), /id="world"/);
-    assert.equal((await fetch(url + '/Character.png', { method: 'HEAD' })).headers.get('content-type'), 'image/png');
+    const portraitDirectory = url + '/assets/portraits/';
+    const manifest = await fetch(portraitDirectory + 'portraits.json');
+    assert.equal(manifest.status, 200);
+    assert.match(manifest.headers.get('content-type') ?? '', /^application\/json/);
+    assert.deepEqual(await manifest.json(), portraitCatalog);
+    for (const { file } of portraitCatalog) {
+        const image = await fetch(portraitDirectory + encodeURIComponent(file), { method: 'HEAD' });
+        assert.equal(image.status, 200, file);
+        assert.match(image.headers.get('content-type') ?? '', /^image\//);
+    }
     assert.deepEqual(await (await fetch(endpoint)).json(), { battle: null });
     assert.equal((await fetch(endpoint, { method: 'POST', headers: { Origin: 'https://example.com' } })).status, 403);
     assert.equal((await fetch(endpoint, { method: 'POST' })).status, 400);
@@ -217,7 +227,7 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
 });
 
 const roleCard = `营地决斗。使用 map2，伊芙先手。
-伊芙（玩家，旅人阵营），站在 (25,29)。力量 16、敏捷 12、体质 14、智力 10、感知 11、魅力 10。HP 24、MP 6、AC 15、移动 4 格。
+伊芙（玩家，旅人阵营），站在 (25,29)。力量 16、敏捷 12、体质 14、智力 10、感知 11、魅力 10。HP 24、MP 6、AC 15、移动 4 格。头像标签：精灵、金发。
 火焰斩是主动技能，消耗 1 动作和 2 MP，攻击 1 格内一名敌人。命中检定 1d20+5，命中造成 1d8+3 火焰伤害。
 守卫（敌方，守卫阵营），站在 (26,29)。力量 14、敏捷 10、体质 12、智力 9、感知 10、魅力 9。HP 18、AC 13、移动 3 格。
 长矛刺击是主动技能，消耗 1 动作，攻击 1 格内一名敌人。命中检定 1d20+4，命中造成 1d6+2 穿刺伤害。`;
@@ -240,6 +250,9 @@ function offlineResponse(calls: ToolCall[]) {
 
 test('角色卡开局在 map2 直接开战，保留自定义技能并允许结算', { timeout: 5000 }, async context => {
     context.mock.method(Math, 'random', () => 0.5);
+    const portrait = portraitCatalog.find(({ id }) => id === 'elf-blonde');
+    assert.ok(portrait);
+    const { id: portraitKey, name: portraitName, description: portraitDescription, tags } = portrait;
     const logDirectory = await mkdtemp(join(tmpdir(), 'airpcombat-setup-log-'));
     const models = createModels();
     models.setProvider(deepseekProvider());
@@ -261,7 +274,7 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
                 title: '营地决斗', mapId: 'map2',
                 units: [
                     {
-                        name: '伊芙', teamId: '旅人', controller: 'player', position: { x: 25, y: 29 }, portraitKey: 'warrior',
+                        name: '伊芙', teamId: '旅人', controller: 'player', position: { x: 25, y: 29 }, portraitKey,
                         stats: { strength: 16, dexterity: 12, constitution: 14, intelligence: 10, wisdom: 11, charisma: 10,
                             armorClass: 15, speedCells: 4 },
                         hp: { max: 24 }, mp: { max: 6 },
@@ -285,6 +298,9 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
                     initialState: { model, systemPrompt, tools },
                     streamFn: (_model, modelContext) => {
                         assert.deepEqual(tools.map(tool => tool.name), ['submit_encounter']);
+                        assert.ok(systemPrompt.includes(JSON.stringify({
+                            id: portraitKey, name: portraitName, description: portraitDescription, tags,
+                        })));
                         const playerMessage = modelContext.messages.find(message => message.role === 'user');
                         assert.ok(JSON.stringify(playerMessage?.content).includes('1d8+3'));
                         if (submitted) return offlineResponse([]);
@@ -361,7 +377,7 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
     assert.deepEqual(initial.playerUnitIds, ['unit_1']);
     assert.deepEqual(initial.units[0]?.position, { x: 25, y: 29 });
     assert.equal(initial.units[0]?.stats.strength, 16);
-    assert.equal(initial.units[0]?.portraitKey, 'warrior');
+    assert.equal(initial.units[0]?.portraitKey, portraitKey);
     assert.equal(initial.units[0]?.skills[0]?.iconKey, 'flame');
     assert.deepEqual(initial.units[0]?.skills[0]?.effect, { 效果: fireSlashEffect });
     assert.equal(initial.units[1]?.teamId, '守卫');

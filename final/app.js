@@ -11,13 +11,6 @@ const STATS = [
   ['intelligence', '智力'], ['wisdom', '感知'], ['charisma', '魅力'],
   ['armorClass', '护甲'], ['speedCells', '速度'],
 ];
-const CROP = {
-  square: { fx: .84, fy: .84, ox: .08, oy: .07 },
-  medal: { fx: .74, fy: .74, ox: .13, oy: .07 },
-  face: { fx: .6, fy: .6, ox: .2, oy: .12 },
-  chip: { fx: .6, fy: .75, ox: .2, oy: .07 },
-};
-
 const $ = selector => document.querySelector(selector);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const html = value => String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -53,6 +46,7 @@ let drag;
 let mapWidth = 1080;
 let mapHeight = 1620;
 let cellHeight = 60;
+let portraitFiles = new Map();
 
 const findUnit = id => ui.battle?.units.find(unit => unit.id === id);
 const currentUnit = () => findUnit(ui.battle?.currentUnitId);
@@ -63,23 +57,22 @@ const unitAt = ({ x, y }) => ui.battle?.units.find(unit =>
 const inMap = ({ x, y }) => ui.battle && x >= 0 && y >= 0 &&
   x < ui.battle.width && y < ui.battle.height;
 
-function portraitStyle(key, crop = CROP.square) {
-  const file = own(PORTRAIT_FILES, key);
-  const cell = own(PORTRAIT_CELLS, key) ?? (file ? PORTRAIT_CELLS.warrior : undefined);
-  if (cell === undefined) return '';
-  const col = cell % 4;
-  const row = Math.floor(cell / 4);
-  const size = `${400 / crop.fx}% ${200 / crop.fy}%`;
-  const position = `${(col + crop.ox) / (4 - crop.fx) * 100}% ${(row + crop.oy) / (2 - crop.fy) * 100}%`;
-  if (file) {
-    return `background-image:url('assets/portraits/${html(encodeURIComponent(file))}'),url(Character.png);background-size:cover,${size};background-position:center,${position}`;
+async function loadPortraits() {
+  try {
+    const response = await fetch('assets/portraits/portraits.json');
+    if (!response.ok) return;
+    const entries = await response.json();
+    portraitFiles = new Map(entries.map(({ id, file }) => [id, file]));
+  } catch {
+    // 清单加载失败时，战斗仍可使用头盔图标。
   }
-  return `background-image:url(Character.png);background-size:${size};background-position:${position}`;
 }
 
-function portrait(unit, crop = CROP.square) {
-  const style = portraitStyle(unit.portraitKey, crop);
-  return `<div class="por" data-portrait-key="${html(unit.portraitKey)}" style="${style}">${style ? '' : icon('helm')}</div>`;
+function portrait(unit) {
+  const file = portraitFiles.get(unit.portraitKey);
+  const url = file ? `assets/portraits/${encodeURIComponent(file)}` : '';
+  const style = url ? ` style="background-image:url(&quot;${html(url)}&quot;)"` : '';
+  return `<div class="por" data-portrait-key="${html(unit.portraitKey)}"${style}>${url ? '' : icon('helm')}</div>`;
 }
 
 function coverScale() { return Math.max(innerWidth / mapWidth, innerHeight / mapHeight); }
@@ -270,7 +263,7 @@ function renderTokens() {
     if (!token) {
       token = document.createElement('div');
       token.dataset.unitId = unit.id;
-      token.innerHTML = `<div class="halo"></div><div class="face">${portrait(unit, CROP.face)}</div>
+      token.innerHTML = `<div class="halo"></div><div class="face">${portrait(unit)}</div>
         <div class="hpb"><i></i></div><div class="sts"></div>`;
       container.appendChild(token);
     }
@@ -338,7 +331,7 @@ function renderInitiative() {
   const start = Math.max(0, order.indexOf(now));
   const arranged = [...order.slice(start), ...order.slice(0, start)];
   const chips = arranged.map(unit => `<button type="button" class="chip ${isPlayer(unit) ? 'ally' : 'foe'}${unit === now ? ' now' : ''}"
-    data-inspect="${html(unit.id)}" title="${html(unit.name)}" aria-label="${html(unit.name)}">${portrait(unit, CROP.chip)}${bar('', resource(unit, 'HP'))}</button>`);
+    data-inspect="${html(unit.id)}" title="${html(unit.name)}" aria-label="${html(unit.name)}">${portrait(unit)}${bar('', resource(unit, 'HP'))}</button>`);
   const label = canAct() ? '你的回合' : '战斗阶段';
   element.innerHTML = `<div class="ribbon glass"><div class="round"><span>第</span><b>${battle.round}</b><span>轮</span></div>
       ${chips.join('')}</div>
@@ -391,7 +384,7 @@ function renderMedal(unit) {
   return `<div class="medal"><svg viewBox="0 0 160 160" aria-hidden="true">
     ${resourceArc(60, 5, fraction(hp), 'var(--hp)')}
     ${mp.max > 0 ? resourceArc(67, 3, fraction(mp), 'var(--mp)') : ''}
-    </svg>${portrait(unit, CROP.medal)}</div>`;
+    </svg>${portrait(unit)}</div>`;
 }
 
 function renderResources(unit) {
@@ -600,4 +593,4 @@ addEventListener('keydown', event => {
 
 ui.cam.scale = coverScale();
 lookAt({ x: 7.5, y: 13.2 }, false);
-requestBattle();
+loadPortraits().then(() => requestBattle());

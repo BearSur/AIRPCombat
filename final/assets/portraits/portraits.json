@@ -1,0 +1,58 @@
+[
+  {
+    "id": "warrior",
+    "file": "warrior.png",
+    "name": "红围巾战士",
+    "description": "棕色短发的青年男子，披暗红围巾，神情坚毅。",
+    "tags": ["人类", "男性", "战士", "棕发", "红围巾"]
+  },
+  {
+    "id": "elf-blonde",
+    "file": "elf-blonde.png",
+    "name": "金发精灵",
+    "description": "金色长辫、尖耳的女性精灵，披墨绿色围巾。",
+    "tags": ["精灵", "女性", "金发", "长辫", "尖耳"]
+  },
+  {
+    "id": "dwarf-bearded",
+    "file": "dwarf-bearded.png",
+    "name": "红须矮人",
+    "description": "红棕色长发和浓密编辫胡须，穿毛皮衣，眉头紧锁。",
+    "tags": ["矮人", "男性", "红发", "长须", "毛皮"]
+  },
+  {
+    "id": "mage",
+    "file": "mage.png",
+    "name": "蓝兜帽法师",
+    "description": "黑色长发的女子，披蓝色金边兜帽，戴金色耳环。",
+    "tags": ["人类", "女性", "法师", "黑发", "兜帽", "耳环"]
+  },
+  {
+    "id": "goblin-bruiser",
+    "file": "goblin-bruiser.png",
+    "name": "哥布林打手",
+    "description": "黄绿色皮肤、尖耳和外露獠牙，光头上有一道疤，穿毛皮护肩。",
+    "tags": ["哥布林", "打手", "光头", "疤痕", "尖耳", "獠牙", "毛皮"]
+  },
+  {
+    "id": "goblin-archer",
+    "file": "goblin-archer.png",
+    "name": "哥布林弓手",
+    "description": "灰绿色皮肤、尖耳和外露獠牙，留黑色长发，脸上涂有深色颜料。",
+    "tags": ["哥布林", "弓手", "黑发", "长发", "尖耳", "獠牙", "面饰"]
+  },
+  {
+    "id": "masked-traveler",
+    "file": "masked-traveler.png",
+    "name": "蒙面旅人",
+    "description": "戴棕色兜帽和暗红色面巾，只露出双眼。",
+    "tags": ["旅人", "兜帽", "蒙面"]
+  },
+  {
+    "id": "scarred-bald-man",
+    "file": "scarred-bald-man.png",
+    "name": "刀疤壮汉",
+    "description": "光头男子，额头有一道长疤，戴圆耳环，披深色毛皮。",
+    "tags": ["人类", "男性", "光头", "疤痕", "耳环", "毛皮"]
+  }
+]

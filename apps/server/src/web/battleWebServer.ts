@@ -154,7 +154,9 @@ async function sendAsset(response: ServerResponse, pathname: string, directory: 
     } catch {
         throw new WebBattleError(400, '资源路径无效');
     }
-    const contentType = mediaTypes.get(extname(assetPath).toLowerCase());
+    const contentType = assetPath === 'assets/portraits/portraits.json'
+        ? 'application/json; charset=utf-8'
+        : mediaTypes.get(extname(assetPath).toLowerCase());
     if (!contentType || assetPath.includes('\\') || assetPath.includes('\0')
         || (assetPath.includes('/') && !assetPath.startsWith('assets/'))) {
         throw new WebBattleError(404, '找不到资源');

@@ -1,6 +1,7 @@
 import { arr, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import type { Static } from '@earendil-works/pi-schema';
 import { contentCatalog } from '../content/catalog.js';
+import { portraitCatalog } from '../content/portraitCatalog.js';
 import { createBattleResources } from '../Unit/Resource.js';
 import { Skill } from '../Unit/skill.js';
 import { Unit } from '../Unit/Unit.js';
@@ -9,14 +10,14 @@ import { loadBattleMap, mapCatalog } from '../World/mapCatalog.js';
 import { World } from '../World/World.js';
 import type { Encounter } from './Encounter.js';
 
-const portraitKeys = [...new Set(Object.values(contentCatalog.units).map(unit => unit.portraitKey))];
+const portraitKeys = portraitCatalog.map(({ id }) => id);
 const iconKeys = [...new Set(Object.values(contentCatalog.skills).map(skill => skill.iconKey))];
 
 export const encounterOptions = {
     maps: Object.entries(mapCatalog).map(([id, { title, description, width, height }]) => ({
         id, title, description, width, height,
     })),
-    portraitKeys,
+    portraits: portraitCatalog.map(({ id, name, description, tags }) => ({ id, name, description, tags })),
     iconKeys,
 };
 
