@@ -6,7 +6,7 @@ import type { BeforeToolCallContext } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
 import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
-import { buildGoblinAmbushRulesPrompt } from '../Agent/prompts/goblinAmbushRulesPrompt.js';
+import { buildGoblinAmbushScenarioPrompt } from '../Agent/prompts/goblinAmbushScenarioPrompt.js';
 import { createBattleTools } from '../Agent/tools/createBattleTools.js';
 import { ExecuteOperationsTool } from '../Agent/tools/ExecuteOperationsTool.js';
 import { BattleSession } from './BattleSession.js';
@@ -45,12 +45,12 @@ test('四人场景具备双方控制权、独立技能和资源，格子只有 h
     const second = createGoblinAmbush();
     assert.equal(first.world.units.length, 4);
     assert.deepEqual(first.world.units.map(unit => unit.stats.armorClass), [16, 12, 13, 13]);
-    const rulesPrompt = buildGoblinAmbushRulesPrompt(first);
+    const scenarioPrompt = buildGoblinAmbushScenarioPrompt(first);
     for (const unit of first.world.units) {
         assert.equal(unit.stats.speedCells, 4);
         assert.equal(unit.resources.MOVE?.max, unit.stats.speedCells);
-        assert.ok(rulesPrompt.includes(`${unit.name}=${unit.stats.armorClass}`));
-        assert.ok(rulesPrompt.includes(`${unit.name}=${unit.stats.speedCells}`));
+        assert.ok(scenarioPrompt.includes(`${unit.name}=${unit.stats.armorClass}`));
+        assert.ok(scenarioPrompt.includes(`${unit.name}=${unit.stats.speedCells}`));
     }
     assert.equal(first.playerUnitIds.length, 2);
     assert.equal(new Set(first.turnOrder).size, 4);
@@ -222,6 +222,7 @@ test('离线预览和帮助无需密钥；真实入口缺少密钥时明确退�
     assert.equal(preview.status, 0, preview.stderr);
     assert.match(preview.stdout, /哥布林伏击/);
     assert.match(preview.stdout, /高度/);
+    assert.match(preview.stdout, /<combat_rules>[\s\S]*天然 20 命中[\s\S]*<\/combat_rules>\s*<encounter_scenario>[\s\S]*打手优先接近并攻击法师/);
     const help = spawnSync(process.execPath, [entry, '--help'], { env, encoding: 'utf8' });
     assert.equal(help.status, 0, help.stderr);
     const live = spawnSync(process.execPath, [entry], { env, encoding: 'utf8' });

@@ -82,13 +82,15 @@ const battleAgentPromptGroups: PromptGroup[] = [
                 content: `
 ### 批量掷骰
 
+攻击、伤害和豁免都使用 roll_dice 返回的实际骰点。
+
 1. 根据已确认的状态和规则，按回合顺序推演接下来的行动。先定好行动者、目标和命中、未命中等分支，再确定每个分支需要哪些骰组。
 2. 把用途和参数已经确定的骰组放进同一次 roll_dice 调用的 groups 中。可以一起投多个行动、多个连续 NPC 回合的骰组，也可以预投只在命中时才用得到的伤害骰。为每组指定唯一的 id，区分它对应的行动和用途。
 3. 等工具返回后，用各组实际返回的 rolls 和 total 判断哪些分支发生。只使用实际发生分支的骰点。攻击未命中时丢弃对应的伤害骰，照常支付代价。同一次行动的同一个判定只掷一次。后续确实有用途或参数无法预先确定的骰组，等能确定时再另批投掷。
 
-#### 示例：战士用长剑攻击哥布林打手
+#### 示例：剑士攻击守卫
 
-玩家说「用长剑攻击哥布林打手」。战士（unit_1）有 1 ACTION，打手（unit_3）在攻击范围内，当前 HP 为 20，基础 AC 为 13。长剑的命中检定是 1d20+4，命中后伤害为 1d8+2。
+玩家说「用长剑攻击守卫」。假设剑士（unit_1）有 1 ACTION，守卫（unit_3）在攻击范围内，当前 HP 为 20，基础 AC 为 13。这次攻击的命中检定是 1d20+4，命中后伤害为 1d8+2。
 
 1. 用一次 roll_dice 同时提交命中和伤害骰。
 
@@ -99,7 +101,7 @@ const battleAgentPromptGroups: PromptGroup[] = [
          ]
        }
 
-2. 假设 hit 返回 rolls=[16]、total=20，damage 返回 rolls=[7]、total=9。骰面是 16，按检定总值 20 与基础 AC 13 比较，攻击命中，伤害为 9。用一次 execute_operations 提交以下结算。
+2. 假设 hit 返回 rolls=[16]、total=20，damage 返回 rolls=[7]、total=9。按示例中的规则，检定总值 20 达到基础 AC 13，攻击命中，伤害为 9。用一次 execute_operations 提交以下结算。
 
        {
          "name": "长剑攻击",
@@ -115,12 +117,12 @@ const battleAgentPromptGroups: PromptGroup[] = [
              }
            }
          ],
-         "narration": "战士一剑砍中哥布林打手，命中检定 20，造成 9 点伤害。"
+         "narration": "剑士一剑砍中守卫，命中检定 20，造成 9 点伤害。"
        }
 
-3. 根据提交结果核对目标的实际 HP，再检查倒下和胜负。玩家只要求攻击，战斗仍在进行时就留在战士的当前回合。
+3. 按战斗规则核对结算结果。玩家只要求攻击，战斗仍在进行时就留在剑士的当前回合。
 
-如果 hit 的骰面实际是天然 1，这次攻击只扣战士的 1 ACTION，直接丢弃 damage 的结果。
+如果攻击未命中，这次只扣剑士的 1 ACTION，直接丢弃 damage 的结果。
                 `.trim()
             },
             {
@@ -152,13 +154,13 @@ const battleAgentPromptGroups: PromptGroup[] = [
                 content: `
 ### 示例：连续完成两个 NPC 回合
 
-假设哥布林打手即将开始回合，接着轮到弓手。两名敌人各有一次攻击，攻击的目标和骰组都能预先确定。打手就算命中，也不会改变弓手所需的骰组。
+假设守卫即将开始回合，接着轮到弓手。两名敌人各有一次攻击，攻击的目标和骰组都能预先确定。守卫就算命中，也不会改变弓手所需的骰组。
 
-1. 第一条 NPC 行动的模型回复先推演两名敌人的行动及命中、未命中分支，再用一次 roll_dice 投出打手命中、打手伤害、弓手命中和弓手伤害四组骰子。
+1. 第一条 NPC 行动的模型回复先推演两名敌人的行动及命中、未命中分支，再用一次 roll_dice 投出守卫命中、守卫伤害、弓手命中和弓手伤害四组骰子。
 2. 假设两次攻击都未命中。下一条模型回复按以下顺序发出多个 execute_operations 调用。
-   1. 结算打手的回合开始，推进到 acting。
-   2. 扣除打手的攻击代价，记录未命中，推进到 turn_end。
-   3. 结算打手的回合结束，推进到弓手的 turn_start。
+   1. 结算守卫的回合开始，推进到 acting。
+   2. 扣除守卫的攻击代价，记录未命中，推进到 turn_end。
+   3. 结算守卫的回合结束，推进到弓手的 turn_start。
    4. 结算弓手的回合开始，推进到 acting。
    5. 扣除弓手的攻击代价，记录未命中，推进到 turn_end。
    6. 结算弓手的回合结束，推进到下一位玩家角色的 turn_start。
@@ -180,7 +182,7 @@ const battleAgentPromptGroups: PromptGroup[] = [
 所有战斗状态修改都通过 execute_operations 提交。一次调用只提交一个 operation，结构为 {name, calls:[{tool, arguments}], narration?}。工具按 calls 的顺序执行，任一调用失败时整组回滚。operation 不可嵌套，查询和掷骰也不能放进 calls。
 
 - 一次移动的位移和消耗放在同一个 operation 中。
-- 一次技能的费用、对全部目标的效果、Buff 和即时位移放在同一个 operation 中。
+- 一次技能的费用、对全部目标的效果、Buff 和即时位移放在同一个 operation 中。技能造成的位移用 move_unit 提交。
                 `.trim()
             },
             {
@@ -190,7 +192,7 @@ const battleAgentPromptGroups: PromptGroup[] = [
                 content: `
 重要行动的 narration 要交代骰点和本次 operation 能支持的结果。叙述只在操作提交成功后展示，例行操作省略 narration。
 
-宣布角色倒下或战斗胜负之前，先核对扣血后的实际 HP。宣布战斗结束的叙述随调用 finish_battle 的 operation 一起提交。
+宣布战斗结束的叙述随调用 finish_battle 的 operation 一起提交。
                 `.trim()
             },
             {
@@ -200,7 +202,7 @@ const battleAgentPromptGroups: PromptGroup[] = [
                 content: `
 修改资源时，用角色 ID 指定对象。同次结算中能够合并的资源变化，通过一次 apply_changes 提交。
 
-- 技能费用必须设置 allowPartial 为 false。
+- 技能费用和伤害变化合并为一次 apply_changes。技能费用必须设置 allowPartial 为 false。
 - 伤害是否允许扣至 0，按相应的资源规则处理。
                 `.trim()
             },
@@ -217,7 +219,7 @@ const battleAgentPromptGroups: PromptGroup[] = [
                 name: '阶段推进',
                 enabled: true,
                 content: `
-通过 start_battle 设置回合顺序。进入战斗后，每个阶段都先完成该阶段的规则结算，再调用 advance_phase。
+通过 start_battle 设置回合顺序。场景提供固定顺序时，按该顺序开始战斗。进入战斗后，每个阶段都先完成该阶段的规则结算，再调用 advance_phase。
 
 - start_battle、advance_phase 和 finish_battle 必须放在各自所属 operation 的最后一项。
 - 每个 operation 最多包含一次阶段推进。

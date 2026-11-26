@@ -5,7 +5,7 @@ import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Agent } from '@earendil-works/pi-agent-core';
 import { createWorldAgent } from '../Agent/createWorldAgent.js';
-import { buildGoblinAmbushRulesPrompt } from '../Agent/prompts/goblinAmbushRulesPrompt.js';
+import { buildGoblinAmbushPrompt } from '../Agent/prompts/goblinAmbushScenarioPrompt.js';
 import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
 import { getAgentStats, setAgentLog, trackAgentMetrics } from '../Agent/telemetry/aiMetrics.js';
 import { shutdownAgentRaindrop } from '../Agent/telemetry/raindrop.js';
@@ -55,7 +55,7 @@ export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, lo
 }
 
 function createLiveRuntime(encounter: Encounter): WebBattleRuntime {
-    const agent = createWorldAgent(encounter.world, buildGoblinAmbushRulesPrompt(encounter));
+    const agent = createWorldAgent(encounter.world, buildGoblinAmbushPrompt(encounter));
     return createLoggedBattleRuntime(encounter, agent);
 }
 

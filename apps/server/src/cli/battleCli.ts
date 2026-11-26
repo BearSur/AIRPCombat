@@ -5,7 +5,7 @@ import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
 import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
 import { createWorldAgent } from '../Agent/createWorldAgent.js';
-import { buildGoblinAmbushRulesPrompt } from '../Agent/prompts/goblinAmbushRulesPrompt.js';
+import { buildGoblinAmbushPrompt } from '../Agent/prompts/goblinAmbushScenarioPrompt.js';
 import { BattleSession } from './BattleSession.js';
 import { getAgentStats, setAgentLog } from '../Agent/telemetry/aiMetrics.js';
 import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
@@ -54,14 +54,14 @@ export async function runBattleCli(args: readonly string[] = process.argv.slice(
     }
     if (args.some(arg => arg !== '--preview' && arg !== '--debug')) throw new Error('不支持的启动参数，使用 --help 查看帮助');
     const encounter = createGoblinAmbush();
-    const rulesPrompt = buildGoblinAmbushRulesPrompt(encounter);
+    const encounterPrompt = buildGoblinAmbushPrompt(encounter);
     if (args.includes('--preview')) {
         console.log(`\n${encounter.title}\n${renderEncounter(encounter)}\n`);
-        console.log(rulesPrompt);
+        console.log(encounterPrompt);
         for (const unit of encounter.world.units) console.log(`${unit.name}技能：${unit.skills.map(skill => skill.name).join('、')}`);
         return;
     }
-    await runInteractiveBattle(encounter, rulesPrompt, args.includes('--debug'));
+    await runInteractiveBattle(encounter, encounterPrompt, args.includes('--debug'));
 }
 
 type CliAction =
@@ -71,8 +71,8 @@ type CliAction =
     | { kind: 'continueCommand' }
     | { kind: 'playerInput'; text: string };
 
-async function runInteractiveBattle(encounter: Encounter, rulesPrompt: string, startInDebugMode: boolean): Promise<void> {
-    const agent = createWorldAgent(encounter.world, rulesPrompt);
+async function runInteractiveBattle(encounter: Encounter, encounterPrompt: string, startInDebugMode: boolean): Promise<void> {
+    const agent = createWorldAgent(encounter.world, encounterPrompt);
     const log = new AiCallLog(undefined, () => ({
         round: encounter.world.battleState.round,
         phase: encounter.world.battleState.phase,
@@ -176,7 +176,7 @@ async function runInteractiveBattle(encounter: Encounter, rulesPrompt: string, s
                 console.log(debug ? '详细日志已开启。' : '详细日志已关闭。');
                 break;
             case '/rules':
-                console.log(rulesPrompt);
+                console.log(encounterPrompt);
                 break;
             case '/skills':
                 for (const unit of encounter.world.units) {
