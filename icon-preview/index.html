@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>战斗图标库</title>
+  <link rel="stylesheet" href="../final/style.css">
+  <style>
+    html, body { height: auto; min-height: 100%; overflow: visible; user-select: auto; }
+    body { background: radial-gradient(ellipse at top, #231b12, #100e0c 620px); }
+    main { max-width: 1120px; margin: auto; padding: 40px clamp(16px, 5vw, 56px) 64px; }
+    header { padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+    h1 { color: var(--gold); font: 600 clamp(28px, 5vw, 40px) var(--serif); }
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 20px 0 10px; }
+    .controls label { display: grid; gap: 6px; color: var(--bone-2); }
+    .search { flex: 1 1 190px; }
+    input, select {
+      min-height: 42px;
+      min-width: 0;
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #1b1611;
+      color: var(--bone);
+      color-scheme: dark;
+      font: inherit;
+    }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+    #icon-count { margin-bottom: 14px; color: var(--bone-2); }
+    #icon-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 10px; }
+    .icon-card {
+      display: grid;
+      grid-template-columns: 48px minmax(0, 1fr);
+      align-items: center;
+      gap: 9px;
+      min-height: 73px;
+      padding: 8px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: rgba(235, 225, 203, .035);
+    }
+    .sample.slot { width: 48px; height: 48px; padding: 0; cursor: inherit; pointer-events: none; }
+    .sample.slot .ic { width: 28px; height: 28px; }
+    .icon-card strong, .icon-card code { display: block; overflow-wrap: anywhere; }
+    .icon-card code { margin-top: 3px; color: var(--bone-2); font-size: 11px; }
+    #empty { padding: 22px 0; color: var(--bone-2); }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>战斗图标库</h1>
+    </header>
+    <div class="controls">
+      <label class="search">搜索
+        <input id="icon-search" type="search" placeholder="如 火球术、flame" autocomplete="off">
+      </label>
+      <label>分类
+        <select id="icon-category">
+          <option value="all">所有条目</option>
+          <option value="skills">技能</option>
+          <option value="items">物品</option>
+          <option value="equipment">装备</option>
+          <option value="status">状态</option>
+          <option value="shapes">全部图形</option>
+        </select>
+      </label>
+    </div>
+    <p id="icon-count" role="status"></p>
+    <ul id="icon-results" aria-label="图标列表"></ul>
+    <p id="empty" hidden>没有匹配的图标。</p>
+  </main>
+  <script src="../final/data.js"></script>
+  <script>
+    'use strict';
+
+    const sources = { skills: SK, items: IT, equipment: EQ, status: ST };
+    const entries = Object.entries(sources).flatMap(([category, source]) =>
+      Object.entries(source).map(([id, { n, ic, tint, q, good }]) => ({
+        category, id, name: n, key: ic,
+        appearance: [tint && `tint-${tint}`, q && `q-${q}`, category === 'status' && 'st',
+          category === 'status' && !good && 'bad'].filter(Boolean).join(' '),
+      })),
+    );
+    const shapes = Object.keys(I).map(key => ({ category: 'shapes', id: key, name: key, key, appearance: '' }));
+    const search = document.querySelector('#icon-search');
+    const category = document.querySelector('#icon-category');
+    const count = document.querySelector('#icon-count');
+    const results = document.querySelector('#icon-results');
+    const empty = document.querySelector('#empty');
+
+    function renderIcons() {
+      const filter = category.value;
+      const query = search.value.trim().toLowerCase();
+      const source = filter === 'shapes' ? shapes : entries;
+      const matches = source.filter(entry =>
+        (filter === 'all' || entry.category === filter) &&
+        [entry.name, entry.key, entry.id].some(value => value.toLowerCase().includes(query)),
+      );
+      results.innerHTML = matches.map(({ name, key, appearance }) => `
+        <li class="icon-card">
+          <span class="sample slot ${appearance}">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${I[key]}</svg>
+          </span>
+          <span><strong>${name}</strong>${name === key ? '' : `<code>${key}</code>`}</span>
+        </li>`).join('');
+      count.textContent = `${matches.length} ${filter === 'shapes' ? '个图形' : '个条目'}`;
+      empty.hidden = matches.length > 0;
+    }
+
+    search.addEventListener('input', renderIcons);
+    category.addEventListener('change', renderIcons);
+    renderIcons();
+  </script>
+</body>
+</html>
