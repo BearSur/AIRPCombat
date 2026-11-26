@@ -18,7 +18,9 @@ export function buildBattleStepPrompt({
 
     const groups = battleStepPromptGroups.map(group => ({
         ...group,
-        content: group.content.filter(entry => entry.id === 'current_turn' || entry.id === instructionEntryId),
+        content: group.content.filter(entry => entry.id === 'step_rules' || entry.id === instructionEntryId),
     }));
-    return buildAgentPrompt(groups, { round, phase, currentUnitId, playerInput });
+    const currentTurn = `当前 round=${round}，phase=${phase}，currentUnitId=${currentUnitId}。`;
+    const playerMessage = playerInput === undefined ? undefined : `玩家消息：${playerInput}`;
+    return [currentTurn, buildAgentPrompt(groups), playerMessage].filter(Boolean).join('\n\n');
 }

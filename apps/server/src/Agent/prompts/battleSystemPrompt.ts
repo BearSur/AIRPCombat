@@ -2,13 +2,11 @@ import type { Encounter } from '../../Battle/encounters/Encounter.js';
 import { buildAgentPrompt } from './buildAgentPrompt.js';
 import { battleAgentPromptGroups } from './definitions/battleAgentPromptGroups.js';
 import { combatRulesPromptGroups } from './definitions/combatRulesPromptGroups.js';
-import { encounterPromptGroups, supplementalPromptGroups } from './definitions/encounterPromptGroups.js';
+import { encounterPromptGroups } from './definitions/encounterPromptGroups.js';
 
 export function buildBattleSystemPrompt(battleContext: Encounter | string = ''): string {
     if (typeof battleContext === 'string') {
-        return buildAgentPrompt([...battleAgentPromptGroups, ...supplementalPromptGroups], {
-            additionalInstructions: battleContext,
-        });
+        return [buildAgentPrompt(battleAgentPromptGroups), battleContext].filter(Boolean).join('\n\n');
     }
     const { title, scene, world, playerUnitIds, turnOrder } = battleContext;
     const roster = world.units.map(unit => ({
@@ -17,7 +15,6 @@ export function buildBattleSystemPrompt(battleContext: Encounter | string = ''):
         teamId: unit.teamId,
         controller: playerUnitIds.includes(unit.id) ? 'player' : 'agent',
     }));
-    return buildAgentPrompt([...battleAgentPromptGroups, ...combatRulesPromptGroups, ...encounterPromptGroups], {
-        encounterData: JSON.stringify({ title, scene, turnOrder, roster }),
-    });
+    const rules = buildAgentPrompt([...battleAgentPromptGroups, ...combatRulesPromptGroups, ...encounterPromptGroups]);
+    return `${rules}\n\n${JSON.stringify({ title, scene, turnOrder, roster })}`;
 }

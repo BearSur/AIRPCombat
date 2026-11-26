@@ -3,5 +3,6 @@ import { buildAgentPrompt } from './buildAgentPrompt.js';
 import { setupAgentPromptGroups } from './definitions/setupAgentPromptGroups.js';
 
 export function buildSetupAgentPrompt(): string {
-    return buildAgentPrompt(setupAgentPromptGroups, { encounterOptions: JSON.stringify(encounterOptions) });
+    const rules = buildAgentPrompt(setupAgentPromptGroups);
+    return `${rules}\n\n可用地图与素材：\n${JSON.stringify(encounterOptions)}`;
 }

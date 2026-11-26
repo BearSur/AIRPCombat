@@ -18,23 +18,6 @@ export const encounterPromptGroups: readonly PromptGroup[] = [
 以下场景字段提供叙事背景。
                 `.trim(),
             },
-            {
-                id: 'encounter_data',
-                name: '场景与阵容',
-                enabled: true,
-                content: '{{encounterData}}',
-            },
-        ],
-    },
-];
-
-export const supplementalPromptGroups: readonly PromptGroup[] = [
-    {
-        id: 'additional_instructions',
-        name: '额外说明',
-        enabled: true,
-        content: [
-            { id: 'instructions', name: '额外说明', enabled: true, content: '{{additionalInstructions}}' },
         ],
     },
 ];

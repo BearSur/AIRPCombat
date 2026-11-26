@@ -12,10 +12,7 @@ export interface PromptGroup {
     content: readonly PromptEntry[];
 }
 
-export function buildAgentPrompt(
-    promptGroups: readonly PromptGroup[],
-    values: Readonly<Record<string, string | number | null | undefined>> = {},
-): string {
+export function buildAgentPrompt(promptGroups: readonly PromptGroup[]): string {
     const groups: string[] = [];
 
     for (const group of promptGroups) {
@@ -23,11 +20,7 @@ export function buildAgentPrompt(
 
         const content = group.content
             .filter(entry => entry.enabled)
-            .map(entry => entry.content.replace(/\{\{(\w+)\}\}/g, (_placeholder, key: string) => {
-                const value = Object.hasOwn(values, key) ? values[key] : undefined;
-                if (value === undefined) throw new Error('提示词缺少变量：' + key);
-                return String(value);
-            }))
+            .map(entry => entry.content)
             .join('\n\n');
 
         if (!content) continue;
