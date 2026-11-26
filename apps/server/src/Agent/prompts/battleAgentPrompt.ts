@@ -1,4 +1,4 @@
-import { type PromptGroup, buildAgentPrompt } from './prompt.js';
+import { type PromptGroup, renderPromptGroups } from './renderPromptGroups.js';
 
 const battleAgentPromptGroups: PromptGroup[] = [
     {
@@ -233,4 +233,4 @@ const battleAgentPromptGroups: PromptGroup[] = [
     }
 ];
 
-export const battleAgentPrompt = buildAgentPrompt(battleAgentPromptGroups);
+export const battleAgentPrompt = renderPromptGroups(battleAgentPromptGroups);

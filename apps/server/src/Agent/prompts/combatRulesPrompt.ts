@@ -1,6 +1,6 @@
-import { buildAgentPrompt } from './prompt.js';
+import { renderPromptGroups } from './renderPromptGroups.js';
 
-export const combatRulesPrompt = buildAgentPrompt([
+export const combatRulesPrompt = renderPromptGroups([
     {
         id: 'combat_rules',
         name: '简化 D&D 战斗规则',

@@ -9,15 +9,16 @@ import type {
     TranscriptContext,
 } from '@earendil-works/pi-ai';
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
+import type { Encounter } from '../Battle/encounters/Encounter.js';
 import type { World } from '../Battle/World/World.js';
 import { createGetWorldStateToolExpanded } from './tools/getWorldStateToolExpanded.js';
 import { createBattleTools } from './tools/createBattleTools.js';
-import { battleAgentPrompt } from './prompts/battleAgentPrompt.js';
+import { buildBattleSystemPrompt } from './prompts/battleSystemPrompt.js';
 import { trackAgentMetrics } from './telemetry/aiMetrics.js';
 import { trackAgentWithRaindrop } from './telemetry/raindrop.js';
 import { attachOperationScheduling } from './attachOperationScheduling.js';
 
-export function createWorldAgentExpanded(world: World, additionalInstructions = ''): Agent {
+export function createWorldAgentExpanded(world: World, battleContext: Encounter | string = ''): Agent {
     const apiKey = process.env.DEEPSEEK_API_KEY;
     if (!apiKey) {
         throw new Error('请配置 DEEPSEEK_API_KEY');
@@ -42,7 +43,7 @@ export function createWorldAgentExpanded(world: World, additionalInstructions = 
     tools.push(worldStateTool);
     tools.push(...createBattleTools(world));
 
-    const systemPrompt: string = [battleAgentPrompt, additionalInstructions].filter(Boolean).join('\n\n');
+    const systemPrompt = buildBattleSystemPrompt(battleContext);
 
     // Pi 把 systemPrompt 标为 readonly，因此创建时填写，不能创建后再给该成员赋值。
     const initialState: AgentInitialState = {

@@ -52,6 +52,7 @@ node -e 'console.log(JSON.stringify({description: require("node:fs").readFileSyn
 - `apps/server/src/Agent/prepareEncounter.ts` 调用开局 Agent 来组装战斗。
 - `apps/server/src/Agent/BattleSession.ts` 调度回合和工具调用。
 - `apps/server/src/Agent/createWorldAgent.ts` 创建战斗 Agent。
+- `apps/server/src/Agent/prompts/` 保存开局系统提示词、战斗系统提示词和逐阶段指令。战斗系统提示词由 `battleSystemPrompt.ts` 组装。
 - `apps/server/src/Agent/README.md`：工具参数及结算边界。
 
 Pi 提供模型与工具循环。战斗会话连续处理自动阶段，直到下一玩家输入点或战斗结束。阶段切换须为 operation 最后一项，后续阶段可在新的 operation 中继续提交。单次 prompt 最多 40 次工具调用，包含内部写入，operation 外壳免计，超时 120 秒。失败 operation 的世界修改和 ID 计数一起恢复，此前提交保留，同一条模型回复的后续调用跳过。到达输入点后不再请求模型收尾，由已提交 operation 的可选 `narration` 展示结果。中断、超限或超时时，先在网页查看已结算的状态，再继续未完成操作。尚未实现持久化或操作 ID 去重，Agent 对规则的理解仍需真实对战验证。

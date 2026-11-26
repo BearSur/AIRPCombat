@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import type { Agent } from '@earendil-works/pi-agent-core';
 import { createWorldAgent } from '../Agent/createWorldAgent.js';
 import { prepareEncounter } from '../Agent/prepareEncounter.js';
-import { buildCustomEncounterPrompt } from '../Agent/prompts/customEncounterPrompt.js';
 import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
 import { getAgentStats, setAgentLog, trackAgentMetrics } from '../Agent/telemetry/aiMetrics.js';
 import { shutdownAgentRaindrop } from '../Agent/telemetry/raindrop.js';
@@ -55,7 +54,7 @@ export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, lo
 }
 
 function createLiveRuntime(encounter: Encounter): WebBattleRuntime {
-    const agent = createWorldAgent(encounter.world, buildCustomEncounterPrompt(encounter));
+    const agent = createWorldAgent(encounter.world, encounter);
     return createLoggedBattleRuntime(encounter, agent);
 }
 

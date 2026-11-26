@@ -12,7 +12,7 @@ export interface PromptGroup{
 }
 
 
-export function buildAgentPrompt(promptGroups: PromptGroup[]): string {
+export function renderPromptGroups(promptGroups: PromptGroup[]): string {
     const groups: string[] = [];
 
     for (const group of promptGroups) {
