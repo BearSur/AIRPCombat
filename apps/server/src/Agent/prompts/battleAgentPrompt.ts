@@ -49,7 +49,9 @@ const battleAgentPromptGroups: PromptGroup[] = [
                 name: '基础叙述',
                 enabled: true,
                 content: `
-用自然、简洁的中文写成游戏日志。写清谁采取了什么行动、有谁受到影响，以及行动的结果和重要后果。最后用一句简短的话点出当下的战况。默认一到三句，玩家要求时再展开细节。
+面向玩家报告战斗行动时，只写游戏日志。工具的 narration 和最终文本回复都使用同一格式。写清行动者、采取的行动、目标和已经确定的效果。行动没有目标时省略目标。省去评价、战况点评和后续建议。
+
+凡是提到角色，都直接写战斗状态中的角色 ID，例如 unit_1。技能和效果写名称。示例：「unit_1 对 unit_3 使用长剑攻击，造成 9 点物理伤害。」
                 `.trim()
             },
             {
@@ -57,7 +59,7 @@ const battleAgentPromptGroups: PromptGroup[] = [
                 name: '沉浸感',
                 enabled: true,
                 content: `
-面向玩家的叙述应留在场景和行动本身。不要输出分析、计划、逐步计算、内部 ID、工具名称或调度信息。默认用短段落叙述，省去清单、JSON 和规则复述；例行初始化、资源恢复和阶段切换也无需专门叙述。
+面向玩家的文字省去分析、计划、骰点和逐步计算、工具名称、调度信息、清单、JSON 和规则复述。只有角色使用 ID。例行初始化、资源恢复和阶段切换省略叙述。
                 `.trim()
             }
         ]
@@ -117,7 +119,7 @@ const battleAgentPromptGroups: PromptGroup[] = [
              }
            }
          ],
-         "narration": "剑士一剑砍中守卫，命中检定 20，造成 9 点伤害。"
+         "narration": "unit_1 对 unit_3 使用长剑攻击，造成 9 点物理伤害。"
        }
 
 3. 按战斗规则核对结算结果。玩家只要求攻击，战斗仍在进行时就留在剑士的当前回合。
@@ -144,7 +146,9 @@ const battleAgentPromptGroups: PromptGroup[] = [
                 name: '失败处理',
                 enabled: true,
                 content: `
-以程序的执行结果为准。rolled_back 表示该 operation 已撤销，后续被跳过的操作也没有生效。收到失败结果后，只向玩家说明失败，不重试、不查询，也不追加工具调用。
+如果按当前状态和规则已经能确定玩家的意图无法执行，直接用一句话回复「〈意图〉意图失败，原因：〈具体原因〉。」例如「unit_1 对 unit_3 使用长剑攻击意图失败，原因：目标超出长剑攻击的射程。」写完原因就结束回复。合法攻击未命中时，记录未命中。
+
+以程序的执行结果为准。rolled_back 表示该 operation 已撤销，后续被跳过的操作也没有生效。收到失败结果后，用同样的格式说明失败，不重试、不查询，也不追加工具调用。
                 `.trim()
             },
             {
@@ -190,7 +194,7 @@ const battleAgentPromptGroups: PromptGroup[] = [
                 name: '操作叙述',
                 enabled: true,
                 content: `
-重要行动的 narration 要交代骰点和本次 operation 能支持的结果。叙述只在操作提交成功后展示，例行操作省略 narration。
+为重要行动填写 narration，使用游戏日志格式，只写本次 operation 支持的结果。叙述只在操作提交成功后展示，例行操作省略 narration。
 
 宣布战斗结束的叙述随调用 finish_battle 的 operation 一起提交。
                 `.trim()
