@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Agent } from '@earendil-works/pi-agent-core';
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { createAssistantMessageEventStream, createModels } from '@earendil-works/pi-ai';
-import type { AssistantMessage, ToolCall } from '@earendil-works/pi-ai';
+import type { AssistantMessage, Message, ToolCall } from '@earendil-works/pi-ai';
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import { attachOperationScheduling } from '../Agent/attachOperationScheduling.js';
 import { createBattleTools } from '../Agent/tools/createBattleTools.js';
@@ -26,7 +26,9 @@ function operation(operationId: string, calls: { tool: string; arguments: object
     return { type: 'toolCall', id: operationId, name: 'execute_operations', arguments: { name: operationId, calls } as ToolCall['arguments'] };
 }
 
-function fixture(assistantToolCallBatches: ToolCall[][]) {
+type ToolCallBatch = ToolCall[] | ((messages: readonly Message[]) => ToolCall[]);
+
+function fixture(assistantToolCallBatches: ToolCallBatch[]) {
     const encounter = createGoblinAmbush();
     const models = createModels();
     models.setProvider(deepseekProvider());
@@ -38,10 +40,11 @@ function fixture(assistantToolCallBatches: ToolCall[][]) {
             tools: [createGetWorldStateTool(encounter.world), ...createBattleTools(encounter.world)],
         },
         // 每组代表一次完整模型回复，工具必须在该回复结束后才执行。
-        streamFn: () => {
+        streamFn: (_model, context) => {
             requests += 1;
-            const assistantToolCalls = pendingToolCallBatches.shift();
-            assert.ok(assistantToolCalls, '不应额外请求模型');
+            const batch = pendingToolCallBatches.shift();
+            assert.ok(batch, '不应额外请求模型');
+            const assistantToolCalls = typeof batch === 'function' ? batch(context.messages) : batch;
             const message: AssistantMessage = {
                 role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'offline', timestamp: 0,
                 stopReason: assistantToolCalls.length ? 'toolUse' : 'stop',
@@ -308,4 +311,42 @@ test('操作失败后修正时保留本条消息的玩家计划，不必重新�
     assert.equal(ends.filter(event => event.toolName === 'declare_player_actions').length, 1);
     assert.equal(ends.find(event => event.toolCallId === 'bad-boundary')!.result.details.status, 'rolled_back');
     assert.equal(ends.find(event => event.toolCallId === 'mage-action')!.result.details.status, 'committed');
+});
+
+test('一次掷骰得到命中和伤害，后续回复读取结果后才提交攻击', async context => {
+    context.mock.method(Math, 'random', () => 0.75);
+    const { encounter, agent, events } = fixture([
+        [{ type: 'toolCall', id: 'attack-rolls', name: 'roll_dice', arguments: { groups: [
+            { id: 'hit', count: 1, sides: 20, modifier: 4 },
+            { id: 'damage', count: 1, sides: 8, modifier: 2 },
+        ] } }],
+        messages => {
+            const result = messages.findLast(message => message.role === 'toolResult' && message.toolCallId === 'attack-rolls');
+            assert.ok(result?.role === 'toolResult' && !result.isError);
+            const content = result.content[0];
+            assert.ok(content?.type === 'text');
+            const [hit, damage] = JSON.parse(content.text).groups;
+            assert.equal(hit.total, 20);
+            assert.equal(damage.total, 9);
+            assert.equal(encounter.world.units[2]!.resources.HP!.current, 20);
+            return [operation('resolve-attack', [{ tool: 'apply_changes', arguments: {
+                reason: '长剑命中', resourceChanges: [
+                    { unitId: 'unit_1', resource: 'ACTION', delta: -1, allowPartial: false },
+                    { unitId: 'unit_3', resource: 'HP', delta: -damage.total },
+                ],
+            } }])];
+        },
+    ]);
+    new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+    encounter.world.battleState.phase = 'acting';
+    const warrior = encounter.world.units[0]!;
+    warrior.gridPosition.x = 4;
+    warrior.resources.ACTION!.current = 1;
+    const session = new BattleSession(encounter, agent);
+    await session.step('用长剑攻击相邻的哥布林打手');
+    assert.equal(encounter.world.units[0]!.resources.ACTION!.current, 0);
+    assert.equal(encounter.world.units[2]!.resources.HP!.current, 11);
+    assert.equal(session.needsPlayerInput, true);
+    assert.deepEqual(events.filter(event => event.type === 'tool_execution_end').map(event => event.toolCallId),
+        ['attack-rolls', 'resolve-attack']);
 });

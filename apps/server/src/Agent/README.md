@@ -67,4 +67,4 @@ apply_changes({
 
 ## 掷骰
 
-`roll_dice` 在 operation 外使用，返回 `rolls`、`modifier` 和 `total`。工具已注册，当前实验提示词要求模型自行假设骰点并在首次回复提交操作。
+`roll_dice` 在 operation 外使用。用 `groups` 在一次调用中提交多组骰子，每组提供 `id`、`count`、`sides` 和可选的 `modifier`。结果按组返回 `id`、`rolls`、`modifier` 和 `total`。单组仍可直接传 `count`、`sides` 和可选的 `modifier`。Agent 收到骰点后提交依赖结果的操作。

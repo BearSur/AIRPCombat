@@ -64,16 +64,18 @@ const battleAgentPromptGroups: PromptGroup[] = [
                 id: 'dice_strategy',
                 name: '骰点生成策略',
                 enabled: true,
-                content: '命中骰、伤害骰及豁免结果自行合理假设，不调用 roll_dice，不等待真实骰点。'
+                content: `
+先按已确认的状态和规则推演行动，确定目标、骰子及命中、未命中等分支。把能事先确定的骰组放进一次 roll_dice 的 groups，各组用唯一 id 标明用途。例如检定 1d20+4、命中伤害 1d8+2，分别传入 {id:"hit",count:1,sides:20,modifier:4} 和 {id:"damage",count:1,sides:8,modifier:2}。
+等待工具结果，再根据返回的 rolls 和 total 判定对应分支，随后提交依赖骰点的 operation。未命中时丢弃预投的伤害骰，仍按规则支付代价。一次行动的同一判定只掷一次。后续行动出现尚无法预先确定的骰组时，再另批掷骰。
+                `.trim()
             },
             {
-                id: 'single_response',
-                name: '单次回复执行',
+                id: 'action_sequence',
+                name: '行动顺序',
                 enabled: true,
                 content: `
-必须在第一次 API 生成中提交完整行动命令，包括已安排的玩家行动、连续 NPC 回合和自动结算，直到需要新的玩家决策或战斗结束。
-预测前序操作成功后的状态，连续提交所有后续 operation，不等待工具结果或声明结果。各 operation 保持独立，不合并跨阶段操作。
-结束回复前确认所有必要操作均已提交。
+在同一次玩家请求中处理已安排的行动、连续 NPC 回合和自动结算，直到需要新的玩家决策或战斗结束。
+不依赖未返回结果的操作可以连续提交，并各自保持独立。涉及先前的骰点或实际结算状态时，先读取对应工具返回，再决定下一步。阶段推进须位于所属 operation 的最后一项。
                 `.trim()
             },
             {
@@ -86,7 +88,7 @@ const battleAgentPromptGroups: PromptGroup[] = [
                 id: 'example',
                 name: '执行示例',
                 enabled: true,
-                content: '例如玩家安排战士攻击并结束回合、法师施法并结束回合，随后有两个 NPC 行动。同一次回复依次提交玩家行动声明、战士剩余行动、法师完整回合、两个 NPC 的完整回合及下一玩家的开始结算，然后停止。'
+                content: '例如玩家安排战士攻击并结束回合、法师施法并结束回合，随后有两个 NPC 行动。先声明已安排的玩家行动，再按回合顺序批量掷骰和提交结算。两个 NPC 完成行动后，在下一位未安排的玩家完成回合开始结算时停止。'
             }
         ]
     },
@@ -110,7 +112,7 @@ const battleAgentPromptGroups: PromptGroup[] = [
                 id: 'operation_narration',
                 name: '操作叙述',
                 enabled: true,
-                content: '重要行动的简短结果写入 narration，仅提交成功后展示；例行操作省略 narration，无需额外生成收尾回复。'
+                content: '重要行动的 narration 描述骰点和本操作支持的结果，仅提交成功后展示。宣布倒下或胜负前，先核对扣血后的实际 HP。宣布战斗结束的叙述随 finish_battle 所在 operation 提交；例行操作省略 narration。'
             },
             {
                 id: 'resource',

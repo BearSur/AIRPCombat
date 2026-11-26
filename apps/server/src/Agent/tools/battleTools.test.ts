@@ -188,3 +188,19 @@ test('已注册的掷骰工具可产生最大点数，修正值只加一次且�
     assert.deepEqual(result, { rolls: [6, 6], modifier: 3, total: 15 });
     assert.deepEqual(await call('roll_dice', { count: 1, sides: 20 }), { rolls: [20], modifier: 0, total: 20 });
 });
+
+test('一次掷骰返回不同面数的骰组，整批校验通过后才掷骰', async context => {
+    const random = context.mock.method(Math, 'random', () => 0.999999);
+    const { call } = fixture();
+    const hit = { id: 'hit', count: 1, sides: 20, modifier: 4 };
+    const damage = { id: 'damage', count: 2, sides: 8, modifier: 2 };
+    await assert.rejects(call('roll_dice', { groups: [hit, { ...damage, id: hit.id }] }), /ID 重复/);
+    await assert.rejects(call('roll_dice', { groups: [hit, { ...damage, count: 100 }] }), /最多投掷/);
+    assert.equal(random.mock.callCount(), 0);
+    assert.deepEqual(await call('roll_dice', { groups: [hit, damage] }), {
+        groups: [
+            { id: 'hit', rolls: [20], modifier: 4, total: 24 },
+            { id: 'damage', rolls: [8, 8], modifier: 2, total: 18 },
+        ],
+    });
+});
