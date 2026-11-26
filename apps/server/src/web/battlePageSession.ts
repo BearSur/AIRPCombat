@@ -20,6 +20,7 @@ export interface WebBattleAgent extends BattleAgent {
 
 export interface WebBattleRuntime {
     agent: WebBattleAgent;
+    recordPlayerInput?(text: string): void;
     close?(): Promise<void>;
 }
 
@@ -94,6 +95,7 @@ export class BattlePageSession {
     private committedNarrations: string[] = [];
     private finalReply: string | undefined;
     private operationFailure: string | undefined;
+    private closePromise: Promise<void> | undefined;
 
     constructor(private readonly encounter: Encounter, private readonly runtime: WebBattleRuntime) {
         this.session = new BattleSession(encounter, runtime.agent);
@@ -128,13 +130,22 @@ export class BattlePageSession {
         if (this.busy) throw new WebBattleError(409, '战斗正在结算，请等待当前操作完成');
         if (revision !== this.revision) throw new WebBattleError(409, '战斗状态已更新，请按最新状态操作');
         const playerInput = this.playerInstruction(action);
+        this.runtime.recordPlayerInput?.(playerInput ?? '/continue');
         await this.run(playerInput);
     }
 
-    async close(): Promise<void> {
-        this.unsubscribe?.();
-        if (this.busy) this.runtime.agent.abort();
-        await this.runtime.close?.();
+    close(): Promise<void> {
+        return this.closePromise ??= this.dispose();
+    }
+
+    private async dispose(): Promise<void> {
+        try {
+            this.unsubscribe?.();
+            if (this.busy) this.runtime.agent.abort();
+            await this.runtime.close?.();
+        } catch (error) {
+            console.error('关闭战斗会话失败', error);
+        }
     }
 
     private snapshot(busy: boolean) {
@@ -216,6 +227,7 @@ export class BattlePageSession {
         } finally {
             this.revision += 1;
             this.pendingView = undefined;
+            if (this.encounter.world.battleState.phase === 'finished') void this.close();
         }
     }
 

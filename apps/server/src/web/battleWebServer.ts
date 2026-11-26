@@ -3,9 +3,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Agent } from '@earendil-works/pi-agent-core';
 import { createWorldAgent } from '../Agent/createWorldAgent.js';
 import { buildGoblinAmbushRulesPrompt } from '../Agent/prompts/goblinAmbushRulesPrompt.js';
+import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
+import { getAgentStats, setAgentLog, trackAgentMetrics } from '../Agent/telemetry/aiMetrics.js';
 import { shutdownAgentRaindrop } from '../Agent/telemetry/raindrop.js';
+import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
 import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
 import { BattlePageSession, WebBattleError } from './battlePageSession.js';
@@ -25,9 +29,34 @@ const mediaTypes = new Map([
     ['.svg', 'image/svg+xml'],
 ]);
 
+export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, logDirectory?: string): WebBattleRuntime {
+    trackAgentMetrics(agent);
+    const { world } = encounter;
+    const flow = new BattleFlow(world);
+    const log = new AiCallLog(logDirectory, () => ({
+        round: world.battleState.round,
+        phase: world.battleState.phase,
+        currentUnitId: flow.currentUnitId,
+    }));
+    const stopLogging = setAgentLog(agent, log);
+    console.log('网页战斗日志：' + log.path);
+    return {
+        agent,
+        recordPlayerInput: text => log.recordPlayerInput(text),
+        async close() {
+            stopLogging();
+            try {
+                log.close(getAgentStats(agent));
+            } finally {
+                await shutdownAgentRaindrop(agent);
+            }
+        },
+    };
+}
+
 function createLiveRuntime(encounter: Encounter): WebBattleRuntime {
     const agent = createWorldAgent(encounter.world, buildGoblinAmbushRulesPrompt(encounter));
-    return { agent, close: () => shutdownAgentRaindrop(agent) };
+    return createLoggedBattleRuntime(encounter, agent);
 }
 
 export function createBattleWebServer({
@@ -46,7 +75,7 @@ export function createBattleWebServer({
             sendJson(response, requestError.status, { error: requestError.message, battle: battle?.view ?? null });
         });
     });
-    server.on('close', () => void closeBattle(battle));
+    server.on('close', () => void battle?.close());
 
     async function handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
         validateRequestOrigin(request);
@@ -68,7 +97,7 @@ export function createBattleWebServer({
             const previousBattle = battle;
             const newBattle = new BattlePageSession(encounter, runtime);
             battle = newBattle;
-            void closeBattle(previousBattle);
+            void previousBattle?.close();
             await newBattle.start();
             sendJson(response, 200, { battle: newBattle.view });
             return;
@@ -97,14 +126,6 @@ function validateRequestOrigin(request: IncomingMessage): void {
     const origin = request.headers.origin;
     if ((origin && origin !== 'http://' + host) || request.headers['sec-fetch-site'] === 'cross-site') {
         throw new WebBattleError(403, '请从战斗页面提交操作');
-    }
-}
-
-async function closeBattle(battle?: BattlePageSession): Promise<void> {
-    try {
-        await battle?.close();
-    } catch (error) {
-        console.error('关闭战斗会话失败', error);
     }
 }
 

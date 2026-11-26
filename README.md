@@ -101,9 +101,9 @@ Pi 提供模型与工具循环。CLI 连续处理自动部分，直到下一玩�
 
 ## 调用日志
 
-每次启动交互战斗都会在仓库根目录 `logs/` 生成独立的 `ai-时间-会话ID.jsonl` 文件，终端会显示其绝对路径。`logs/` 已忽略，不纳入 Git；预览和帮助模式不创建日志。
+CLI 和网页每开一场战斗，都会在仓库根目录 `logs/` 生成独立的 `ai-时间-会话ID.jsonl` 文件。启动服务的终端会打印每场的绝对路径。日志在战斗过程中逐条写入，可直接用来核对掷骰、扣血和结算。`logs/` 已忽略，不纳入 Git；预览和帮助模式不创建日志。
 
-每行都是独立 JSON，时间使用 UTC ISO 8601。新日志的 `session_start.schemaVersion` 为 2，所有事件带递增 `eventId`。`player_input` 保存玩家原话（包括 `/state` 等本地命令），`task_start` / `task_end` 标记一次 Agent 任务，`model_call_start` / `model_call_end` 标记实际模型请求及用量，`session_end` 保存退出汇总。通过 `inputEventId`、`taskId`、`callId` 和 `toolCallId` 可以串起一次玩家指令的全部过程。
+每行都是独立 JSON，时间使用 UTC ISO 8601。新日志的 `session_start.schemaVersion` 为 2，所有事件带递增 `eventId`。`player_input` 保存 CLI 输入（包括 `/state` 等本地命令）或网页操作传给 Agent 的指令，`task_start` / `task_end` 标记一次 Agent 任务，`model_call_start` / `model_call_end` 标记实际模型请求及用量，`session_end` 保存退出汇总。通过 `inputEventId`、`taskId`、`callId` 和 `toolCallId` 可以串起一次玩家指令的全部过程。
 
 每次请求仍记录模型、思考级别、回合、阶段、消息数量、上下文 JSON 字节数和 token、耗时统计。字节数不是 token 估算；推理是输出子项，缓存属于输入，都不能再次加到总 token 上。
 
