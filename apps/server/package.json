@@ -8,11 +8,12 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc",
-    "test": "npm run build && node --test dist/Agent/tools/battleTools.test.js dist/Agent/tools/ExecuteOperationsTool.test.js dist/Agent/telemetry/aiMetrics.test.js dist/Agent/telemetry/aiCallLog.test.js dist/Battle/Unit/*.test.js dist/Battle/World/*.test.js dist/cli/*.test.js",
+    "test": "npm run build && node --test dist/Agent/tools/battleTools.test.js dist/Agent/tools/ExecuteOperationsTool.test.js dist/Agent/telemetry/aiMetrics.test.js dist/Agent/telemetry/aiCallLog.test.js dist/Battle/Unit/*.test.js dist/Battle/World/*.test.js dist/cli/*.test.js dist/web/*.test.js",
     "battle": "npm run build && node --env-file-if-exists=.env dist/cli/main.js",
     "battle:preview": "npm run build && node dist/cli/main.js --preview",
     "agent:demo": "npm run battle:preview",
-    "agent:live": "npm run battle"
+    "agent:live": "npm run battle",
+    "battle:web": "npm run build && node --env-file-if-exists=.env dist/web/main.js"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.5.2",

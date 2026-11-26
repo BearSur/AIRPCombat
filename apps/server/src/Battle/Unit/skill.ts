@@ -1,6 +1,7 @@
 // 创建技能时的配置；规则文字交给 Agent 理解。
 export interface SkillOptions {
     id: string;
+    definitionId?: string;
     name: string;
     type: string;
     description: string;
@@ -14,6 +15,7 @@ export interface SkillOptions {
 
 export class Skill {
     readonly id: string;
+    declare readonly definitionId?: string;
     name: string;
     type: string;
     description: string;
@@ -25,6 +27,7 @@ export class Skill {
 
     constructor(options: SkillOptions) {
         this.id = options.id;
+        if (options.definitionId !== undefined) this.definitionId = options.definitionId;
         this.name = options.name;
         this.type = options.type;
         this.description = options.description;
@@ -39,6 +42,7 @@ export class Skill {
     toJSON() {
         return {
             id: this.id,
+            ...(this.definitionId === undefined ? {} : { definitionId: this.definitionId }),
             name: this.name,
             type: this.type,
             description: this.description,

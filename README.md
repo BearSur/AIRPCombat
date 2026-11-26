@@ -1,10 +1,8 @@
 # AIRPCombat
 
-使用 Agent 作为战斗运行时的 CRPG 原型。程序保存世界、推进阶段并提供数据工具；Agent 阅读规则，判断技能、伤害、Buff 和胜负。当前提供四人战斗 CLI 和独立的战斗界面演示。
+使用 Agent 作为战斗运行时的 CRPG 原型。程序保存世界、推进阶段并提供数据工具。Agent 阅读规则，判断技能、伤害、Buff 和胜负。可以用网页或 CLI 游玩固定的哥布林伏击。
 
 ## 运行
-
-在浏览器打开 [final/index.html](final/index.html) 即可体验静态战斗界面。旧前端的启动方式见 [legacy/README.md](legacy/README.md)。
 
 需要 Node.js 22.19.0 或更新版本，在仓库根目录执行：
 
@@ -26,13 +24,27 @@ AGENT_MODEL=deepseek-flash
 DEEPSEEK_API_KEY=你的实际密钥
 ```
 
-然后运行：
+启动战斗页：
+
+```sh
+npm run battle:web
+```
+
+打开 [本地战斗页](http://127.0.0.1:8787/)，选择 **开始战斗**。点棋盘上的空地格移动，或选技能再点目标。后端结算后，页面更新位置、资源和回合。物品和装备栏显示当前携带的内容。
+
+用终端游玩时运行：
 
 ```sh
 npm run battle
 ```
 
 脚本载入 `apps/server/.env`。真实战斗会请求模型服务；密钥由后端读取，`.env` 已被 Git 忽略。当前 Agent 工厂只使用 DeepSeek，不读取 `AGENT_PROVIDER`。`agent:demo` 是预览的别名，`agent:live` 是交互战斗的别名。
+
+## 添加内容和更换头像
+
+在 [内容目录](apps/server/src/Battle/content/catalog.ts) 为角色、技能、Buff、物品和装备登记稳定 ID 与素材键。给角色增加技能时，把技能 ID 加进角色的 `skillIds`。给角色配置随身物品或装备时，使用 `items` 或 `equipments`。图标键对应 [前端图标表](final/data.js) 中的 `ICONS`。
+
+战士、法师和两个哥布林暂用 `Character.png` 中的四张头像。更换法师头像时，把图片放进 [头像目录](final/assets/portraits/)，例如 `my-mage.webp`，然后在 [素材配置](final/data.js) 的 `PORTRAIT_FILES` 中添加 `mage: 'my-mage.webp'`。`mage` 对应角色定义里的 `portraitKey`。
 
 ## 营地高台：哥布林伏击
 
@@ -66,7 +78,7 @@ npm run battle
 - `/continue`：自动阶段暂停后继续；玩家行动阶段仍需具体指令。
 - `/quit` 或 Ctrl+C：退出；当前原型不保存进度。
 
-地图为 10×8，仅有现成的 `Grid.height`；右上角四格高台为高度 1，其余为 0。没有添加墙体、障碍、掩体、遮挡或其他地形字段。普通相邻移动消耗 1 点移动，向更高格子移动额外消耗 1 点，位于高处的远程攻击获得 +1 命中；这些是场景交给 Agent 的规则，不是工具自动执行的地形逻辑。
+棋盘宽 18 格、高 27 格。`x=7–8`、`y=2–3` 的四格高台为高度 1，其余为 0。普通直步消耗 1 点移动，斜步按本回合已走的斜步数交替消耗 1 和 2 点。向更高格子移动额外消耗 1 点，位于高处的远程攻击获得 +1 命中。
 
 当前场景采用单次模型回复的实验提示词，攻击、伤害和豁免的骰点由模型自行假设。所有写入统一经过 `execute_operations`，其内部使用 `apply_changes`、移动、Buff 和阶段工具；一次移动或技能的费用与效果放在同一个 operation。倒下角色保留在行动顺序中并跳过行动，胜负由 Agent 判断后在 operation 内调用结束工具。
 
@@ -110,4 +122,4 @@ npm run typecheck
 npm test
 ```
 
-测试在本地构建后运行，不请求模型，覆盖数据工具、四人阶段轮转、玩家等待、阶段边界、超预算、中断与超时，以及无需密钥的 CLI 预览。这些测试不代表已经验证真实模型能正确完成整场战斗。
+测试在本地构建后运行，不请求模型。测试覆盖 CLI 预览、数据工具、回合调度，以及战斗页 HTTP 接口的开局、移动、技能和结束回合。

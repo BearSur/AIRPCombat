@@ -1,5 +1,6 @@
 export interface ItemOptions {
     id: string;
+    definitionId?: string;
     name: string;
     description: string;
     // 堆叠数量，默认 1。
@@ -12,6 +13,7 @@ export interface ItemOptions {
 
 export class Item {
     readonly id: string;
+    declare readonly definitionId?: string;
     name: string;
     description: string;
     count: number;
@@ -20,6 +22,7 @@ export class Item {
 
     constructor(options: ItemOptions) {
         this.id = options.id;
+        if (options.definitionId !== undefined) this.definitionId = options.definitionId;
         this.name = options.name;
         this.description = options.description;
         this.count = options.count ?? 1;
@@ -31,6 +34,7 @@ export class Item {
     toJSON() {
         return {
             id: this.id,
+            ...(this.definitionId === undefined ? {} : { definitionId: this.definitionId }),
             name: this.name,
             description: this.description,
             count: this.count,

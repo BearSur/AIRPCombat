@@ -216,7 +216,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .capsule { height: 150px; border-radius: 75px; display: flex; align-items: center; background: linear-gradient(180deg, rgba(22, 19, 16, .8), rgba(12, 11, 9, .9)); }
 
 .medal { width: 150px; height: 150px; position: relative; flex: none; }
-.medal svg { position: absolute; left: -5px; top: -5px; width: 160px; height: 160px; overflow: visible; }
+.medal > svg { position: absolute; left: -5px; top: -5px; width: 160px; height: 160px; overflow: visible; }
 .medal .por { position: absolute; left: 23px; top: 23px; width: 104px; height: 104px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), inset 0 0 0 1px var(--line); }
 .medal .trk { stroke: rgba(255, 255, 255, .08); fill: none; }
 .medal .arc { fill: none; transition: stroke-dasharray .45s ease; }
@@ -351,3 +351,65 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 #banner.on { opacity: 1; }
 #banner h1 { font: 44px var(--serif); font-weight: 400; letter-spacing: .4em; text-shadow: 0 2px 20px rgba(0, 0, 0, .9); color: var(--gold); }
 #banner p { margin-top: 6px; color: var(--bone-2); letter-spacing: .2em; text-shadow: 0 1px 6px #000; }
+
+#view { touch-action: none; }
+#map, #overlay { width: 100%; height: 100%; }
+#hud button { border: 0; color: inherit; font-family: inherit; }
+#hud button:focus-visible, #hud [tabindex]:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+#hud .chip { background: #29221d; }
+.chip .por, .face .por { position: absolute; inset: 0; border-radius: inherit; }
+.por { background-color: #29221d; display: grid; place-items: center; }
+.por > .ic { width: 52%; height: 52%; color: var(--bone-2); }
+#hud .pm { text-align: left; }
+#hud .log-h, #hud .tab, #hud .pg-btn { background: transparent; }
+#hud .log-h { width: 100%; }
+#hud .pg-btn:disabled { color: var(--bone-3); cursor: default; }
+#hud .tab { color: var(--bone-3); }
+#hud .tab.on { color: var(--bone); }
+#hud .slot[aria-disabled="true"] { opacity: .52; cursor: default; }
+#hud .slot .nm { text-overflow: ellipsis; }
+#battle-status { top: 125px; left: 50%; transform: translateX(-50%); max-width: min(520px, calc(100% - 32px)); padding: 8px 14px; border-radius: 12px; text-align: center; pointer-events: auto; }
+#battle-status.center { top: 42%; padding: 20px 28px; }
+#battle-status h1 { color: var(--gold); font: 28px var(--serif); }
+#battle-status p:not(:empty) { margin: 5px 0; }
+#battle-status button { margin: 5px 0 2px; padding: 6px 14px; border-radius: 6px; background: rgba(217, 181, 108, .2); cursor: pointer; }
+#battle-status button:hover { background: rgba(217, 181, 108, .36); }
+
+@media (max-width: 1450px) {
+  #log { bottom: 177px; }
+}
+
+@media (max-width: 980px) {
+  #dock { width: min(740px, calc(100% - 20px)); }
+  .capsule { border-radius: 20px; padding: 10px; height: auto; min-height: 130px; gap: 5px; }
+  .medal, .sep { display: none; }
+  .info { width: auto; flex: 0 0 96px; padding: 0 4px; }
+  .info .nm { font-size: 15px; }
+  .deck { flex: 1; min-width: 0; }
+  .grid { grid-template-columns: repeat(9, minmax(0, 1fr)); grid-auto-rows: 42px; }
+  .slot .nm { max-width: 100%; }
+  .slot .ic { width: 16px; height: 16px; }
+  .endwrap { width: 65px; height: auto; margin-right: 0; }
+  .endbtn { width: 61px; height: 61px; }
+  .endbtn span { font-size: 10px; }
+  .endbtn kbd { display: none; }
+  #log { bottom: 153px; width: 225px; }
+  #log.open .log-b { height: 290px; }
+}
+
+@media (max-width: 560px) {
+  #party { top: 108px; left: 8px; gap: 4px; }
+  .pm { width: 132px; padding: 4px; gap: 4px; }
+  .pm .por { width: 32px; height: 32px; flex: none; }
+  .pm .nm { font-size: 11px; }
+  .pm .hpn { font-size: 10px; }
+  .info { display: none; }
+  .tab { padding: 0 4px; font-size: 10px; white-space: nowrap; }
+  .hint b { display: none; }
+  .grid { gap: 2px; grid-auto-rows: 36px; }
+  .slot .nm { font-size: 8px; }
+  .endwrap { width: 46px; }
+  .endbtn { width: 45px; height: 45px; }
+  #log { right: 8px; width: 165px; }
+  .log-b { height: 72px; }
+}

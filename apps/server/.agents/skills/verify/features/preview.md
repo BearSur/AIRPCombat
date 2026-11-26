@@ -23,7 +23,7 @@ proof_parent="$(mktemp -d "${TMPDIR:-/tmp}/airpcombat-preview-proof.XXXXXX")"
 apps/server/.agents/skills/verify/scripts/preview.sh "$proof_parent/preview"
 ```
 
-- **预览。** `preview.exit` 为 `0`。核对 `preview.stdout` 中的 10×8 地图和第 0 轮 `preparing`。四名角色的坐标是战士 `(3,4)`、法师 `(2,5)`、打手 `(5,4)`、弓手 `(8,2)`。弓手占据的格子高度为 1。初始资源、技能清单和行动顺序应与场景一致。
+- **预览。** `preview.exit` 为 `0`。核对 `preview.stdout` 中的 18×27 地图和第 0 轮 `preparing`。四名角色的坐标是战士 `(3,4)`、法师 `(2,5)`、打手 `(5,4)`、弓手 `(8,2)`。弓手占据的格子高度为 1。初始资源、技能清单和行动顺序应与场景一致。
 - **启动分支。** `doctor.exit` 为 `0`，帮助列出 `/state` 等指令。`missing-key.exit` 和 `bad-flag.exit` 为 `1`，各自的标准错误应指明密钥缺失和参数不受支持。
 - **流程证据。** `checks.txt` 记录预览和启动检查未创建会话日志。脚本退出后检查 `cleanup.txt`，确认临时构建已删除且输出文件仍在。
 - **npm 转发。** 如果本次改动涉及 npm 脚本，从仓库根目录分别执行 `npm run battle:preview` 和 `npm run agent:demo`。记录各自的退出码和 stdout，核对两条命令打印相同的遭遇内容。涉及帮助参数转发时，执行上述带 `--help` 的 npm 命令并核对帮助文本。

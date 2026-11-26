@@ -18,6 +18,7 @@ export interface Stats {
 
 export interface UnitOptions {
   id: string;
+  definitionId?: string;
   name: string;
   stats: Stats;
   resources: Record<string, Resource>;
@@ -32,6 +33,7 @@ export interface UnitOptions {
 
 export class Unit {
   readonly id: string;
+  declare readonly definitionId?: string;
   teamId:string='';
   name: string;
   readonly stats: Stats;
@@ -57,6 +59,7 @@ export class Unit {
     }
 
     this.id = options.id;
+    if (options.definitionId !== undefined) this.definitionId = options.definitionId;
     this.name = options.name;
     this.stats = Object.freeze({ ...options.stats });
     this.resources = options.resources;

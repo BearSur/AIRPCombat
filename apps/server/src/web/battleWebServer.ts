@@ -1,0 +1,218 @@
+import { createServer } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { readFile, realpath } from 'node:fs/promises';
+import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createWorldAgent } from '../Agent/createWorldAgent.js';
+import { buildGoblinAmbushRulesPrompt } from '../Agent/prompts/goblinAmbushRulesPrompt.js';
+import { shutdownAgentRaindrop } from '../Agent/telemetry/raindrop.js';
+import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
+import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
+import { BattlePageSession, WebBattleError } from './battlePageSession.js';
+import type { BattleAction, WebBattleRuntime } from './battlePageSession.js';
+
+const defaultPublicDirectory = fileURLToPath(new URL('../../../../final/', import.meta.url));
+const mediaTypes = new Map([
+    ['.html', 'text/html; charset=utf-8'],
+    ['.js', 'text/javascript; charset=utf-8'],
+    ['.css', 'text/css; charset=utf-8'],
+    ['.png', 'image/png'],
+    ['.jpg', 'image/jpeg'],
+    ['.jpeg', 'image/jpeg'],
+    ['.webp', 'image/webp'],
+    ['.avif', 'image/avif'],
+    ['.gif', 'image/gif'],
+    ['.svg', 'image/svg+xml'],
+]);
+
+function createLiveRuntime(encounter: Encounter): WebBattleRuntime {
+    const agent = createWorldAgent(encounter.world, buildGoblinAmbushRulesPrompt(encounter));
+    return { agent, close: () => shutdownAgentRaindrop(agent) };
+}
+
+export function createBattleWebServer({
+    publicDirectory = defaultPublicDirectory,
+    createRuntime = createLiveRuntime,
+}: {
+    publicDirectory?: string;
+    createRuntime?: (encounter: Encounter) => WebBattleRuntime;
+} = {}) {
+    let battle: BattlePageSession | undefined;
+
+    const server = createServer((request, response) => {
+        void handleRequest(request, response).catch(error => {
+            const requestError = error instanceof WebBattleError ? error : new WebBattleError(500, '战斗服务器请求失败');
+            if (requestError.status === 500) console.error(error);
+            sendJson(response, requestError.status, { error: requestError.message, battle: battle?.view ?? null });
+        });
+    });
+    server.on('close', () => void closeBattle(battle));
+
+    async function handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
+        validateRequestOrigin(request);
+        const { pathname } = new URL(request.url ?? '/', 'http://localhost');
+        if (pathname === '/api/battle') {
+            if (request.method === 'GET') {
+                sendJson(response, 200, { battle: battle?.view ?? null });
+                return;
+            }
+            if (request.method !== 'POST') throw new WebBattleError(405, '此接口支持 GET 和 POST');
+            if (battle?.busy) throw new WebBattleError(409, '战斗正在结算，请等待当前操作完成');
+            const encounter = createGoblinAmbush();
+            let runtime: WebBattleRuntime;
+            try {
+                runtime = createRuntime(encounter);
+            } catch (error) {
+                throw new WebBattleError(503, error instanceof Error ? error.message : '无法创建战斗会话');
+            }
+            const previousBattle = battle;
+            const newBattle = new BattlePageSession(encounter, runtime);
+            battle = newBattle;
+            void closeBattle(previousBattle);
+            await newBattle.start();
+            sendJson(response, 200, { battle: newBattle.view });
+            return;
+        }
+        if (pathname === '/api/battle/action') {
+            if (request.method !== 'POST') throw new WebBattleError(405, '此接口支持 POST');
+            const { battleId, revision, action } = parseCommand(await readJson(request));
+            const activeBattle = battle;
+            if (!activeBattle || activeBattle.id !== battleId) throw new WebBattleError(409, '当前战斗已更换，请查看最新战斗');
+            await activeBattle.act(revision, action);
+            sendJson(response, 200, { battle: activeBattle.view });
+            return;
+        }
+        if (request.method !== 'GET' && request.method !== 'HEAD') throw new WebBattleError(405, '此路径支持 GET 和 HEAD');
+        await sendAsset(response, pathname, publicDirectory, request.method === 'HEAD');
+    }
+
+    return server;
+}
+
+function validateRequestOrigin(request: IncomingMessage): void {
+    const host = request.headers.host;
+    if (!host || !/^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i.test(host)) {
+        throw new WebBattleError(403, '请从本机地址打开战斗页');
+    }
+    const origin = request.headers.origin;
+    if ((origin && origin !== 'http://' + host) || request.headers['sec-fetch-site'] === 'cross-site') {
+        throw new WebBattleError(403, '请从战斗页面提交操作');
+    }
+}
+
+async function closeBattle(battle?: BattlePageSession): Promise<void> {
+    try {
+        await battle?.close();
+    } catch (error) {
+        console.error('关闭战斗会话失败', error);
+    }
+}
+
+function sendJson(response: ServerResponse, status: number, body: object): void {
+    response.writeHead(status, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+    });
+    response.end(JSON.stringify(body));
+}
+
+async function sendAsset(response: ServerResponse, pathname: string, directory: string, headOnly: boolean): Promise<void> {
+    let assetPath: string;
+    try {
+        assetPath = pathname === '/' ? 'index.html' : decodeURIComponent(pathname.slice(1));
+    } catch {
+        throw new WebBattleError(400, '资源路径无效');
+    }
+    const contentType = mediaTypes.get(extname(assetPath).toLowerCase());
+    if (!contentType || assetPath.includes('\\') || assetPath.includes('\0')
+        || (assetPath.includes('/') && !assetPath.startsWith('assets/'))) {
+        throw new WebBattleError(404, '找不到资源');
+    }
+
+    let data: Buffer;
+    try {
+        const realDirectory = await realpath(directory);
+        const requestedPath = resolve(realDirectory, assetPath);
+        if (!isWithinDirectory(realDirectory, requestedPath)) throw new WebBattleError(404, '找不到资源');
+        const realPath = await realpath(requestedPath);
+        if (!isWithinDirectory(realDirectory, realPath)) throw new WebBattleError(404, '找不到资源');
+        data = await readFile(realPath);
+    } catch (error) {
+        if (error instanceof Error && 'code' in error && ['ENOENT', 'ENOTDIR', 'EISDIR'].includes(String(error.code))) {
+            throw new WebBattleError(404, '找不到资源');
+        }
+        throw error;
+    }
+
+    response.writeHead(200, {
+        'Content-Type': contentType,
+        'Content-Length': data.byteLength,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+    });
+    response.end(headOnly ? undefined : data);
+}
+
+function isWithinDirectory(directory: string, filePath: string): boolean {
+    const relativePath = relative(directory, filePath);
+    return relativePath !== '' && relativePath !== '..' && !relativePath.startsWith('..' + sep) && !isAbsolute(relativePath);
+}
+
+async function readJson(request: IncomingMessage): Promise<unknown> {
+    if (request.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
+        throw new WebBattleError(415, '战斗操作需要 application/json');
+    }
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+        bytes += chunk.byteLength;
+        if (bytes > 4096) {
+            request.resume();
+            throw new WebBattleError(413, '战斗操作数据太大');
+        }
+        chunks.push(chunk);
+    }
+    try {
+        return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch {
+        throw new WebBattleError(400, '战斗操作 JSON 无效');
+    }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isInteger(value: unknown): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value);
+}
+
+function isId(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0;
+}
+
+function parseCommand(value: unknown): { battleId: string; revision: number; action: BattleAction } {
+    if (!isRecord(value) || !isId(value.battleId) || !isInteger(value.revision) || value.revision < 0 || !isRecord(value.action)) {
+        throw new WebBattleError(400, '战斗操作需要 battleId、revision 和 action');
+    }
+    const { battleId, revision, action } = value;
+    return { battleId, revision, action: parseAction(action) };
+}
+
+function parseAction(action: Record<string, unknown>): BattleAction {
+    switch (action.kind) {
+        case 'move':
+            if (isInteger(action.x) && isInteger(action.y)) return { kind: 'move', x: action.x, y: action.y };
+            break;
+        case 'skill':
+            if (isId(action.skillId) && isId(action.targetUnitId)) {
+                return { kind: 'skill', skillId: action.skillId, targetUnitId: action.targetUnitId };
+            }
+            break;
+        case 'endTurn':
+        case 'continue':
+            return { kind: action.kind };
+    }
+    throw new WebBattleError(400, '战斗操作类型或参数无效');
+}

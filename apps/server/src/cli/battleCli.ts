@@ -15,14 +15,17 @@ import { finalReplyText, formatAiStats, narrativeState } from './chatPresentatio
 export function renderEncounter(encounter: Encounter): string {
     const world = encounter.world;
     const symbols = ['W', 'M', 'G', 'A'];
-    const lines = ['    ' + Array.from({ length: world.battleMap.width }, (_, x) => x).join(' ')];
+    const columnWidth = String(world.battleMap.width - 1).length;
+    const rowLabelWidth = String(world.battleMap.height - 1).length;
+    const columns = Array.from({ length: world.battleMap.width }, (_, x) => String(x).padStart(columnWidth));
+    const lines = [' '.repeat(rowLabelWidth + 3) + columns.join(' ')];
     for (let y = 0; y < world.battleMap.height; y += 1) {
         const row: string[] = [];
         for (let x = 0; x < world.battleMap.width; x += 1) {
             const occupyingUnitIndex = world.units.findIndex(unit => unit.gridPosition.x === x && unit.gridPosition.y === y && unit.resources.HP!.current > 0);
             row.push(occupyingUnitIndex >= 0 ? symbols[occupyingUnitIndex]! : String(world.battleMap.grids[y]![x]!.height));
         }
-        lines.push(`${y} | ${row.join(' ')}`);
+        lines.push(`${String(y).padStart(rowLabelWidth)} | ${row.map(cell => cell.padStart(columnWidth)).join(' ')}`);
     }
     lines.push('W=战士 M=法师 G=打手 A=弓手；数字仅表示格子高度。');
     const flow = new BattleFlow(world);

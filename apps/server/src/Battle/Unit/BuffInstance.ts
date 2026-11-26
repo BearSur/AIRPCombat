@@ -1,6 +1,7 @@
 export interface BuffInstanceOptions {
     // 稳定的实例 ID，创建或恢复时由调用方传入。
     id: string;
+    definitionId?: string;
     name: string;
     description: string;
     // 来源实体 ID，可省略，来源不限于施法者。
@@ -14,6 +15,7 @@ export interface BuffInstanceOptions {
 
 export class BuffInstance {
     readonly id: string;
+    declare readonly definitionId?: string;
     name: string;
     description: string;
     sourceId?: string;
@@ -24,6 +26,7 @@ export class BuffInstance {
 
     constructor(options: BuffInstanceOptions) {
         this.id = options.id;
+        if (options.definitionId !== undefined) this.definitionId = options.definitionId;
         this.name = options.name;
         this.description = options.description;
         this.sourceId = options.sourceId;
@@ -36,6 +39,7 @@ export class BuffInstance {
     toJSON() {
         return {
             id: this.id,
+            ...(this.definitionId === undefined ? {} : { definitionId: this.definitionId }),
             name: this.name,
             description: this.description,
             sourceId: this.sourceId,

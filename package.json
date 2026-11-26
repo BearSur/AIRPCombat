@@ -17,6 +17,7 @@
     "battle": "npm run battle --workspace @airpcombat/server",
     "battle:preview": "npm run battle:preview --workspace @airpcombat/server",
     "agent:demo": "npm run agent:demo --workspace @airpcombat/server",
-    "agent:live": "npm run agent:live --workspace @airpcombat/server"
+    "agent:live": "npm run agent:live --workspace @airpcombat/server",
+    "battle:web": "npm run battle:web --workspace @airpcombat/server"
   }
 }

@@ -1,5 +1,6 @@
 export interface EquipmentOptions {
     id: string;
+    definitionId?: string;
     name: string;
     type: string;
     // 穿戴部位，不表示存放位置。
@@ -16,6 +17,7 @@ export interface EquipmentOptions {
 // 每件装备独立拥有 ID，不继承 Item，也不按数量堆叠。
 export class Equipment {
     readonly id: string;
+    declare readonly definitionId?: string;
     name: string;
     type: string;
     slot: string;
@@ -26,6 +28,7 @@ export class Equipment {
 
     constructor(options: EquipmentOptions) {
         this.id = options.id;
+        if (options.definitionId !== undefined) this.definitionId = options.definitionId;
         this.name = options.name;
         this.type = options.type;
         this.slot = options.slot;
@@ -39,6 +42,7 @@ export class Equipment {
     toJSON() {
         return {
             id: this.id,
+            ...(this.definitionId === undefined ? {} : { definitionId: this.definitionId }),
             name: this.name,
             type: this.type,
             slot: this.slot,
