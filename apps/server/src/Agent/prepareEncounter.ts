@@ -4,6 +4,9 @@ import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createCustomEncounter, customEncounterSchema, encounterOptions } from '../Battle/encounters/createCustomEncounter.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { createDeepSeekAgent } from './createDeepSeekAgent.js';
+import { AiCallLog } from './telemetry/aiCallLog.js';
+import { getAgentStats, setAgentLog, trackAgentMetrics } from './telemetry/aiMetrics.js';
+import { shutdownAgentRaindrop, trackAgentWithRaindrop } from './telemetry/raindrop.js';
 import { jsonResult } from './tools/toolHelpers.js';
 
 const setupPrompt = `
@@ -20,7 +23,10 @@ const setupPrompt = `
 ${JSON.stringify(encounterOptions)}
 `.trim();
 
-export async function prepareEncounter(description: string, createAgent = createDeepSeekAgent): Promise<Encounter> {
+export async function prepareEncounter(description: string, {
+    createAgent = createDeepSeekAgent,
+    logDirectory,
+}: { createAgent?: typeof createDeepSeekAgent; logDirectory?: string } = {}): Promise<Encounter> {
     if (!description.trim()) throw new Error('战斗描述不能为空');
     let encounter: Encounter | undefined;
     let lastToolError: string | undefined;
@@ -36,7 +42,15 @@ export async function prepareEncounter(description: string, createAgent = create
             return jsonResult({ accepted: true });
         },
     };
-    const agent = createAgent(setupPrompt, [submitEncounter]);
+    const agent = trackAgentMetrics(createAgent(setupPrompt, [submitEncounter]));
+    let setupError: string | null = null;
+    const log = new AiCallLog(logDirectory, () => ({
+        agentRole: 'setup',
+        phase: encounter?.world.battleState.phase ?? 'preparing',
+        error: setupError,
+    }));
+    console.log('开局 Agent 日志：' + log.path);
+    const stopLogging = setAgentLog(agent, log);
     agent.toolExecution = 'sequential';
     let turns = 0;
     agent.finishTurn = () => {
@@ -55,14 +69,25 @@ export async function prepareEncounter(description: string, createAgent = create
         agent.abort();
     }, 120_000);
     try {
+        trackAgentWithRaindrop(agent, 'AIRPCombat 开局 Agent');
+        log.recordPlayerInput(description);
         await agent.prompt(description);
         if (timedOut) throw new Error('开局 Agent 请求超时');
         if (agent.state.errorMessage) throw new Error('开局 Agent 运行中断：' + agent.state.errorMessage);
         if (!encounter) throw new Error(lastToolError || '开局 Agent 未提交有效战斗配置');
         new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
         return encounter;
+    } catch (error) {
+        setupError = error instanceof Error ? error.message : String(error);
+        throw error;
     } finally {
         clearTimeout(timeout);
         unsubscribe();
+        stopLogging();
+        try {
+            log.close(getAgentStats(agent));
+        } finally {
+            await shutdownAgentRaindrop(agent).catch(error => console.error('关闭开局 Agent 追踪失败', error));
+        }
     }
 }

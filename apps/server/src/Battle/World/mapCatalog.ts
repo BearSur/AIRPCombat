@@ -26,8 +26,8 @@ export const mapCatalog: Readonly<Record<string, MapDefinition>> = {
     map2: {
         title: '山间岔路',
         description: '山岩之间有蜿蜒岔路；地图目前所有格子的规则高度为零。',
-        width: 50,
-        height: 50,
+        width: 30,
+        height: 40,
         image: 'assets/maps/map2.webp',
         imageAspectRatio: 1080 / 1440,
     },

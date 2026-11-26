@@ -1,6 +1,6 @@
 # Raindrop 运行追踪
 
-已安装 `@raindrop-ai/pi-agent@0.2.7`，通过程序订阅接入紧凑版与展开版的 World Agent。它记录模型请求、回答、工具调用及 token 用量，便于在 Raindrop 控制台查看一次战斗的执行过程。现有本地日志和 `/stats` 继续可用。
+项目通过 `@raindrop-ai/pi-agent@0.2.7` 记录开局 Agent 和战斗 Agent 的模型请求、回答、工具调用和 token 用量。文本开战的追踪名为 `AIRPCombat 开局 Agent`。每次开局另写一份本地 JSONL，服务端会打印路径。开局请求结束时会刷新 Raindrop 追踪。
 
 SDK 支持本地 Workshop 和 Raindrop 云服务。官方安装说明：[Pi SDK](https://github.com/raindrop-ai/pi-agent)、[Workshop](https://github.com/raindrop-ai/workshop)。
 

@@ -229,6 +229,7 @@ function offlineResponse(calls: ToolCall[]) {
 
 test('角色卡开局在 map2 直接开战，保留自定义技能并允许结算', { timeout: 5000 }, async context => {
     context.mock.method(Math, 'random', () => 0.5);
+    const logDirectory = await mkdtemp(join(tmpdir(), 'airpcombat-setup-log-'));
     const models = createModels();
     models.setProvider(deepseekProvider());
     const model = models.getModel('deepseek', 'deepseek-flash');
@@ -267,17 +268,20 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
                 ],
             };
             let submitted = false;
-            return prepareEncounter(description, (systemPrompt, tools) => new Agent({
-                initialState: { model, systemPrompt, tools },
-                streamFn: (_model, modelContext) => {
-                    assert.deepEqual(tools.map(tool => tool.name), ['submit_encounter']);
-                    const playerMessage = modelContext.messages.find(message => message.role === 'user');
-                    assert.ok(JSON.stringify(playerMessage?.content).includes('1d8+3'));
-                    if (submitted) return offlineResponse([]);
-                    submitted = true;
-                    return offlineResponse([{ type: 'toolCall', name: 'submit_encounter', id: 'setup', arguments: draft }]);
-                },
-            }));
+            return prepareEncounter(description, {
+                logDirectory,
+                createAgent: (systemPrompt, tools) => new Agent({
+                    initialState: { model, systemPrompt, tools },
+                    streamFn: (_model, modelContext) => {
+                        assert.deepEqual(tools.map(tool => tool.name), ['submit_encounter']);
+                        const playerMessage = modelContext.messages.find(message => message.role === 'user');
+                        assert.ok(JSON.stringify(playerMessage?.content).includes('1d8+3'));
+                        if (submitted) return offlineResponse([]);
+                        submitted = true;
+                        return offlineResponse([{ type: 'toolCall', name: 'submit_encounter', id: 'setup', arguments: draft }]);
+                    },
+                }),
+            });
         },
         createRuntime: (encounter, source) => {
             assert.equal(source, 'description');
@@ -313,6 +317,7 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
         server.close();
         server.closeAllConnections();
         await closed;
+        await rm(logDirectory, { recursive: true, force: true });
     });
     const address = server.address();
     assert.ok(address && typeof address !== 'string');
@@ -336,8 +341,8 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
     const { battle: initial }: { battle: BattleView } = await response.json();
     assert.equal(initial.title, '营地决斗');
     assert.equal(initial.map.id, 'map2');
-    assert.equal(initial.width, 50);
-    assert.equal(initial.height, 50);
+    assert.equal(initial.width, 30);
+    assert.equal(initial.height, 40);
     assert.equal((await fetch(url + '/' + initial.map.image, { method: 'HEAD' })).headers.get('content-type'), 'image/webp');
     assert.equal(initial.currentUnitId, 'unit_1');
     assert.equal(initial.error, undefined);
@@ -361,11 +366,29 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
     assert.equal(attacked.units[0]?.resources.ACTION?.current, 0);
     assert.equal(attacked.units[1]?.resources.HP?.current, 10);
 
-    enemyX = 50;
+    const logFiles = await readdir(logDirectory);
+    assert.equal(logFiles.length, 1);
+    const readEvents = async (file: string) => (await readFile(join(logDirectory, file), 'utf8')).trimEnd()
+        .split('\n').map(line => JSON.parse(line));
+    const setupEvents = await readEvents(logFiles[0]!);
+    const inputEvent = setupEvents.find(event => event.type === 'player_input');
+    assert.equal(inputEvent?.text, roleCard);
+    assert.equal(setupEvents.find(event => event.type === 'task_start')?.inputEventId, inputEvent.eventId);
+    assert.equal(setupEvents.find(event => event.type === 'tool_result' && event.toolName === 'submit_encounter')?.isError, false);
+    assert.deepEqual(setupEvents.at(-1)?.battle, { agentRole: 'setup', phase: 'turn_start', error: null });
+    assert.equal(setupEvents.at(-1)?.stats.calls, 1);
+
+    enemyX = 30;
     const rejectedStart = await post('', { description: roleCard });
     assert.equal(rejectedStart.status, 503);
     const rejected = await rejectedStart.json();
     assert.match(rejected.error, /超出地图范围/);
     assert.equal(rejected.battle.battleId, initial.battleId);
     assert.equal(rejected.battle.revision, attacked.revision);
+    const failedLog = (await readdir(logDirectory)).find(file => !logFiles.includes(file));
+    assert.ok(failedLog);
+    const failedEvents = await readEvents(failedLog);
+    assert.equal(failedEvents.find(event => event.type === 'tool_result' && event.toolName === 'submit_encounter')?.isError, true);
+    assert.equal(failedEvents.at(-1)?.type, 'session_end');
+    assert.match(failedEvents.at(-1)?.battle.error, /超出地图范围/);
 });

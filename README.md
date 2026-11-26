@@ -34,14 +34,14 @@ npm run battle:web
 
 ### 用角色卡开战
 
-把战斗名、地图、角色属性、站位和技能效果写入 `battle.txt`。使用 `map2` 可选中 50×50 的山间岔路。角色卡示例见[网页接口测试](apps/server/src/web/battleWebServer.test.ts)。
+打开[文本开战测试页](http://127.0.0.1:8787/battle-setup.html)，粘贴角色卡或点击 **填入示例**，然后点击 **开战**。创建成功后会打开战斗页。示例使用 30×40 的 `map2`。
+
+也可以把描述保存为 `battle.txt`，从命令行提交。
 
 ```sh
 node -e 'console.log(JSON.stringify({description: require("node:fs").readFileSync(process.argv[1], "utf8")}))' battle.txt \
 	| curl -fsS http://127.0.0.1:8787/api/battle -H 'Content-Type: application/json' --data-binary @-
 ```
-
-开局 Agent 根据文本创建角色和技能。服务端校验通过后直接开战。刷新网页查看这场战斗。
 
 ### 使用终端
 

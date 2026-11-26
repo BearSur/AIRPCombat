@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文本开战</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 16px/1.5 system-ui, sans-serif;
+      color: #ede7db;
+      background: #141310;
+    }
+    main { width: min(48rem, calc(100% - 2rem)); margin: 8vh auto; }
+    h1 { margin: 0 0 1.5rem; font-size: 1.75rem; }
+    label { display: block; margin-bottom: .5rem; }
+    textarea {
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 18rem;
+      padding: 1rem;
+      border: 1px solid #625745;
+      border-radius: .5rem;
+      background: #211e18;
+      color: inherit;
+      font: inherit;
+      resize: vertical;
+    }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: .9rem; }
+    button { padding: .5rem 1rem; border-radius: .35rem; border: 1px solid #796848; font: inherit; cursor: pointer; }
+    button[type="submit"] { color: #20180a; background: #d9b56e; }
+    button:disabled { opacity: .6; cursor: default; }
+    a { color: #e2bc79; }
+    #status { overflow-wrap: anywhere; white-space: pre-wrap; }
+    #status[data-error] { color: #f1a89a; }
+    :focus-visible { outline: 2px solid #efcf90; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>文本开战</h1>
+    <form id="setup">
+      <label for="description">角色卡与战斗描述</label>
+      <textarea id="description" required placeholder="粘贴战斗名、地图、角色属性、站位和技能效果"></textarea>
+      <div class="actions">
+        <button type="submit">开战</button>
+        <button id="fill-example" type="button">填入示例</button>
+        <a href="/">返回战斗页</a>
+      </div>
+      <p id="status" role="status"></p>
+    </form>
+  </main>
+  <script type="module">
+    const example = `山间决斗。使用 map2，伊芙先手。
+伊芙（玩家，旅人阵营），站在 (25,29)。力量 16、敏捷 12、体质 14、智力 10、感知 11、魅力 10。HP 24、MP 6、AC 15、移动 4 格。
+火焰斩是主动技能，消耗 1 动作和 2 MP，攻击 1 格内一名敌人。命中检定 1d20+5，命中造成 1d8+3 火焰伤害。
+守卫（敌方，守卫阵营），站在 (26,29)。力量 14、敏捷 10、体质 12、智力 9、感知 10、魅力 9。HP 18、AC 13、移动 3 格。
+长矛刺击是主动技能，消耗 1 动作，攻击 1 格内一名敌人。命中检定 1d20+4，命中造成 1d6+2 穿刺伤害。`;
+
+    const form = document.querySelector('#setup');
+    const description = document.querySelector('#description');
+    const submit = form.querySelector('[type="submit"]');
+    const fillExample = document.querySelector('#fill-example');
+    const status = document.querySelector('#status');
+
+    fillExample.addEventListener('click', () => {
+      description.value = example;
+      description.focus();
+    });
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      if (!description.value.trim()) {
+        status.textContent = '请输入战斗描述。';
+        status.dataset.error = '';
+        description.focus();
+        return;
+      }
+
+      submit.disabled = true;
+      fillExample.disabled = true;
+      description.readOnly = true;
+      delete status.dataset.error;
+      status.textContent = '正在创建战斗…';
+      try {
+        const response = await fetch('/api/battle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ description: description.value }),
+        });
+        const result = await response.json();
+        if (!response.ok || !result.battle?.battleId) {
+          status.textContent = result.error || '无法创建战斗。';
+          status.dataset.error = '';
+          return;
+        }
+        location.assign('/');
+      } catch {
+        status.textContent = '无法获取战斗服务的响应。';
+        status.dataset.error = '';
+      } finally {
+        submit.disabled = false;
+        fillExample.disabled = false;
+        description.readOnly = false;
+      }
+    });
+  </script>
+</body>
+</html>

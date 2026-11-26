@@ -5,7 +5,7 @@ import { createRaindropPiAgent } from '@raindrop-ai/pi-agent';
 const shutdownHandlers = new WeakMap<Agent, () => Promise<void>>();
 
 // 配置本地 Workshop 或云端 Write Key 后订阅模型与工具事件。
-export function trackAgentWithRaindrop(agent: Agent): Agent {
+export function trackAgentWithRaindrop(agent: Agent, runName = 'AIRPCombat 战斗 Agent'): Agent {
     const writeKey = process.env.RAINDROP_WRITE_KEY?.trim();
     const localWorkshopUrl = process.env.RAINDROP_LOCAL_DEBUGGER?.trim() || null;
     if ((!writeKey && !localWorkshopUrl) || shutdownHandlers.has(agent)) return agent;
@@ -22,7 +22,7 @@ export function trackAgentWithRaindrop(agent: Agent): Agent {
         // 显式指定本地接收地址；未配置时关闭自动探测。
         localWorkshopUrl,
     });
-    const unsubscribe = client.subscribe(agent, { runName: 'AIRPCombat 战斗 Agent' });
+    const unsubscribe = client.subscribe(agent, { runName });
     let shutdownPromise: Promise<void> | undefined;
     shutdownHandlers.set(agent, () => {
         shutdownPromise ??= (async () => {
