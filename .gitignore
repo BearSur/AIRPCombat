@@ -1,6 +1,7 @@
 node_modules/
 dist/
 /logs/
+/头像库/
 .env
 .env.*
 !.env.example
