@@ -4,7 +4,7 @@ import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createCustomEncounter, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { createDeepSeekAgent } from './createDeepSeekAgent.js';
-import { setupAgentPrompt } from './prompts/setupAgentPrompt.js';
+import { buildSetupAgentPrompt } from './prompts/setupAgentPrompt.js';
 import { AiCallLog } from './telemetry/aiCallLog.js';
 import { getAgentStats, setAgentLog, trackAgentMetrics } from './telemetry/aiMetrics.js';
 import { shutdownAgentRaindrop, trackAgentWithRaindrop } from './telemetry/raindrop.js';
@@ -29,7 +29,7 @@ export async function prepareEncounter(description: string, {
             return jsonResult({ accepted: true });
         },
     };
-    const agent = trackAgentMetrics(createAgent(setupAgentPrompt, [submitEncounter]));
+    const agent = trackAgentMetrics(createAgent(buildSetupAgentPrompt(), [submitEncounter]));
     let setupError: string | null = null;
     const log = new AiCallLog(logDirectory, () => ({
         agentRole: 'setup',

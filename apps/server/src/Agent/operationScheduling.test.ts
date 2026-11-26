@@ -11,7 +11,7 @@ import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import { attachOperationScheduling } from './attachOperationScheduling.js';
 import { createBattleTools } from './tools/createBattleTools.js';
 import { createGetWorldStateTool } from './tools/getWorldStateTool.js';
-import { battleAgentPrompt } from './prompts/battleAgentPrompt.js';
+import { buildBattleSystemPrompt } from './prompts/battleSystemPrompt.js';
 import { AiCallLog } from './telemetry/aiCallLog.js';
 import { AiMetrics } from './telemetry/aiMetrics.js';
 import { createTestEncounter } from '../test/fixtures/createTestEncounter.js';
@@ -36,7 +36,7 @@ function fixture(assistantToolCallBatches: ToolCallBatch[]) {
     let requests = 0;
     const agent = attachOperationScheduling(new Agent({
         initialState: {
-            model: models.getModel('deepseek', 'deepseek-flash')!, systemPrompt: battleAgentPrompt,
+            model: models.getModel('deepseek', 'deepseek-flash')!, systemPrompt: buildBattleSystemPrompt(),
             tools: [createGetWorldStateTool(encounter.world), ...createBattleTools(encounter.world)],
         },
         // 每组代表一次完整模型回复，工具必须在该回复结束后才执行。

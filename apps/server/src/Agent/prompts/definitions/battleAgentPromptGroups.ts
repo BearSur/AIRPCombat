@@ -1,6 +1,6 @@
-import { type PromptGroup, renderPromptGroups } from './renderPromptGroups.js';
+import type { PromptGroup } from '../buildAgentPrompt.js';
 
-const battleAgentPromptGroups: PromptGroup[] = [
+export const battleAgentPromptGroups: readonly PromptGroup[] = [
     {
         id: 'behavior',
         name: '角色与行为',
@@ -232,5 +232,3 @@ const battleAgentPromptGroups: PromptGroup[] = [
         ]
     }
 ];
-
-export const battleAgentPrompt = renderPromptGroups(battleAgentPromptGroups);

@@ -1,6 +1,6 @@
-import { renderPromptGroups } from './renderPromptGroups.js';
+import type { PromptGroup } from '../buildAgentPrompt.js';
 
-export const combatRulesPrompt = renderPromptGroups([
+export const combatRulesPromptGroups: readonly PromptGroup[] = [
     {
         id: 'combat_rules',
         name: '简化 D&D 战斗规则',
@@ -90,4 +90,4 @@ HP = 0 的角色倒下，无法行动，也不再受到燃烧伤害或恢复资�
             },
         ],
     },
-]);
+];
