@@ -44,7 +44,9 @@ node -e 'console.log(JSON.stringify({description: require("node:fs").readFileSyn
 
 在 [内容目录](apps/server/src/Battle/content/catalog.ts) 为角色、技能、Buff、物品和装备登记稳定 ID 与素材键。给角色增加技能时，把技能 ID 加进角色的 `skillIds`。给角色配置随身物品或装备时，使用 `items` 或 `equipments`。图标键对应 [前端图标表](final/data.js) 中的 `ICONS`。
 
-每个头像在 [头像目录](final/assets/portraits/) 中有一张独立图片。新增头像时，放入图片并在 [头像清单](final/assets/portraits/portraits.json) 添加一项，填写唯一的 `id`、图片文件名 `file`、名称 `name`、外观描述 `description` 和标签列表 `tags`。重启服务后，开局 Agent 会根据这些信息挑选头像。在角色卡里写「头像标签：精灵、金发」即可让 Agent 先按这两个标签筛选。
+每个头像在 [头像目录](final/assets/portraits/) 中有一张独立图片。新增头像时，放入图片并在 [头像清单](final/assets/portraits/portraits.json) 添加一项，填写唯一的 `id`、图片文件名 `file`、名称 `name`、外观描述 `description` 和标签列表 `tags`。重启服务后，开局 Agent 会根据这些信息挑选头像。在角色卡里写「头像标签：精灵、羽毛披肩」即可让 Agent 先按这两个标签筛选。
+
+`garion-*` 头像来自 Garion's Portrait Pack。ID 末尾是素材包中的角色编号，对应该角色的 `Medium.png`。
 
 更换已有头像时，更新清单中的 `file` 并保留 `id`。`id` 对应角色的 `portraitKey`。
 

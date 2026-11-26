@@ -158,7 +158,7 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
     assert.equal(initial.heights[0]?.length, 18);
     assert.equal(initial.currentUnitId, 'unit_1');
     assert.equal(initial.needsPlayerInput, true);
-    assert.equal(initial.units[0]?.portraitKey, 'warrior');
+    assert.deepEqual(initial.units.map(unit => unit.portraitKey), ['garion-0076', 'garion-0058', 'garion-0091', 'garion-0047']);
     assert.equal(initial.units[0]?.skills[0]?.iconKey, 'sword');
 
     const submit = (battle: BattleView, action: BattleAction) => fetch(endpoint + '/action', {
@@ -227,7 +227,7 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
 });
 
 const roleCard = `营地决斗。使用 map2，伊芙先手。
-伊芙（玩家，旅人阵营），站在 (25,29)。力量 16、敏捷 12、体质 14、智力 10、感知 11、魅力 10。HP 24、MP 6、AC 15、移动 4 格。头像标签：精灵、金发。
+伊芙（玩家，旅人阵营），站在 (25,29)。力量 16、敏捷 12、体质 14、智力 10、感知 11、魅力 10。HP 24、MP 6、AC 15、移动 4 格。头像标签：精灵、羽毛披肩。
 火焰斩是主动技能，消耗 1 动作和 2 MP，攻击 1 格内一名敌人。命中检定 1d20+5，命中造成 1d8+3 火焰伤害。
 守卫（敌方，守卫阵营），站在 (26,29)。力量 14、敏捷 10、体质 12、智力 9、感知 10、魅力 9。HP 18、AC 13、移动 3 格。
 长矛刺击是主动技能，消耗 1 动作，攻击 1 格内一名敌人。命中检定 1d20+4，命中造成 1d6+2 穿刺伤害。`;
@@ -250,7 +250,7 @@ function offlineResponse(calls: ToolCall[]) {
 
 test('角色卡开局在 map2 直接开战，保留自定义技能并允许结算', { timeout: 5000 }, async context => {
     context.mock.method(Math, 'random', () => 0.5);
-    const portrait = portraitCatalog.find(({ id }) => id === 'elf-blonde');
+    const portrait = portraitCatalog.find(({ id }) => id === 'garion-0032');
     assert.ok(portrait);
     const { id: portraitKey, name: portraitName, description: portraitDescription, tags } = portrait;
     const logDirectory = await mkdtemp(join(tmpdir(), 'airpcombat-setup-log-'));
@@ -282,7 +282,7 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
                             description: '用火焰斩击敌人。', cost: '1 ACTION 和 2 MP', effect: fireSlashEffect, iconKey: 'flame' }],
                     },
                     {
-                        name: '守卫', teamId: '守卫', controller: 'agent', position: { x: enemyX, y: 29 }, portraitKey: 'goblin-bruiser',
+                        name: '守卫', teamId: '守卫', controller: 'agent', position: { x: enemyX, y: 29 }, portraitKey: 'garion-0091',
                         stats: { strength: 14, dexterity: 10, constitution: 12, intelligence: 9, wisdom: 10, charisma: 9,
                             armorClass: 13, speedCells: 3 },
                         hp: { max: 18 },
