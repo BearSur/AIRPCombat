@@ -11,10 +11,8 @@
     main { max-width: 1120px; margin: auto; padding: 40px clamp(16px, 5vw, 56px) 64px; }
     header { padding-bottom: 22px; border-bottom: 1px solid var(--line); }
     h1 { color: var(--gold); font: 600 clamp(28px, 5vw, 40px) var(--serif); }
-    .controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 20px 0 10px; }
-    .controls label { display: grid; gap: 6px; color: var(--bone-2); }
-    .search { flex: 1 1 190px; }
-    input, select {
+    .search { display: grid; gap: 6px; margin-top: 20px; color: var(--bone-2); }
+    input, .categories button {
       min-height: 42px;
       min-width: 0;
       padding: 8px 12px;
@@ -26,8 +24,17 @@
       font: inherit;
     }
     :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
-    #icon-count { margin-bottom: 14px; color: var(--bone-2); }
-    #icon-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 10px; }
+    .categories { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+    .categories button { cursor: pointer; }
+    .categories button:hover, .categories button[aria-pressed="true"] { border-color: var(--gold); }
+    .categories button[aria-pressed="true"] { background: #3b2e1e; color: var(--gold); }
+    #icon-count { margin-bottom: 20px; color: var(--bone-2); }
+    .category + .category { margin-top: 30px; padding-top: 24px; border-top: 1px solid var(--line); }
+    .category h2 { color: var(--gold); font: 600 22px var(--serif); }
+    .icon-group { margin-top: 14px; }
+    .icon-group h3 { margin-bottom: 8px; font-size: 13px; }
+    .icon-group h3 small { margin-left: 6px; color: var(--bone-2); font-weight: normal; }
+    .icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 154px), 1fr)); gap: 10px; }
     .icon-card {
       display: grid;
       grid-template-columns: 48px minmax(0, 1fr);
@@ -51,65 +58,141 @@
     <header>
       <h1>战斗图标库</h1>
     </header>
-    <div class="controls">
-      <label class="search">搜索
-        <input id="icon-search" type="search" placeholder="如 火球术、flame" autocomplete="off">
-      </label>
-      <label>分类
-        <select id="icon-category">
-          <option value="all">所有条目</option>
-          <option value="skills">技能</option>
-          <option value="items">物品</option>
-          <option value="equipment">装备</option>
-          <option value="status">状态</option>
-          <option value="shapes">全部图形</option>
-        </select>
-      </label>
-    </div>
+    <label class="search">搜索
+      <input id="icon-search" type="search" placeholder="如 火球术、flame" autocomplete="off">
+    </label>
+    <div class="categories" id="icon-categories" role="group" aria-label="图标分类"></div>
     <p id="icon-count" role="status"></p>
-    <ul id="icon-results" aria-label="图标列表"></ul>
+    <div id="icon-results"></div>
     <p id="empty" hidden>没有匹配的图标。</p>
   </main>
   <script src="../final/data.js"></script>
   <script>
     'use strict';
 
-    const sources = { skills: SK, items: IT, equipment: EQ, status: ST };
-    const entries = Object.entries(sources).flatMap(([category, source]) =>
-      Object.entries(source).map(([id, { n, ic, tint, q, good }]) => ({
-        category, id, name: n, key: ic,
-        appearance: [tint && `tint-${tint}`, q && `q-${q}`, category === 'status' && 'st',
-          category === 'status' && !good && 'bad'].filter(Boolean).join(' '),
-      })),
-    );
-    const shapes = Object.keys(I).map(key => ({ category: 'shapes', id: key, name: key, key, appearance: '' }));
+    function readEntries(source, status = false) {
+      return Object.entries(source).map(([id, { n, ic, tint, q, good }]) => ({
+        id, name: n, key: ic,
+        appearance: [tint && `tint-${tint}`, q && `q-${q}`, status && 'st', status && !good && 'bad']
+          .filter(Boolean).join(' '),
+      }));
+    }
+
+    function groupEntries(entries, definitions, other = '其他') {
+      const remaining = new Map(entries.map(entry => [entry.id, entry]));
+      const groups = Object.entries(definitions).map(([name, ids]) => {
+        const members = ids.split(' ').map(id => {
+          const entry = remaining.get(id);
+          remaining.delete(id);
+          return entry;
+        }).filter(Boolean);
+        return { name, entries: members };
+      });
+      if (other && remaining.size) groups.push({ name: other, entries: [...remaining.values()] });
+      return groups;
+    }
+
+    const skills = readEntries(SK);
+    const spells = groupEntries(skills, {
+      '元素与奥术伤害': 'firebolt fireball frost icelance chain missile drain',
+      '神圣伤害': 'smite turn pillar',
+      '治疗与祝福': 'cure mend revive bless guide',
+      '防护与反制': 'ward sanct faith counter shieldsp',
+      '位移与幻术': 'shadow blink mirror haste',
+    }, null);
+    const spellIds = new Set(spells.flatMap(group => group.entries.map(entry => entry.id)));
+    const shapes = Object.keys(I).map(key => ({ id: key, name: key, key, appearance: '' }));
+    const categories = [
+      { id: 'skills', name: '武技与行动', groups: groupEntries(skills.filter(entry => !spellIds.has(entry.id)), {
+        '近战与突击': 'strike cleave bash charge sunder hammer execute kick lunge hamstring venom shove',
+        '射击与狩猎': 'shoot volley aimed pin snare quick overwatch mark hawk trap',
+        '防御与反击': 'brace riposte dodge',
+        '战术与支援': 'rally taunt second focus roar',
+        '机动与隐匿': 'swift camo dash disengage hide',
+      }) },
+      { id: 'spells', name: '法术', groups: spells },
+      { id: 'items', name: '物品', groups: groupEntries(readEntries(IT), {
+        '药剂与医疗': 'potion potion2 mana stamina antidote bandage',
+        '投掷道具': 'firebomb acid holy smoke',
+        '卷轴与弹药': 'scroll arrows',
+        '旅行补给与工具': 'rope torch ration oil lockpick oldmap whetstone',
+        '材料与财物': 'herbs amethyst silver idol',
+      }) },
+      { id: 'equipment', name: '装备', groups: groupEntries(readEntries(EQ), {
+        '近战武器': 'longsword shortsword warhammer knife handaxe spear',
+        '远程武器': 'xbow longbow',
+        '盾牌与护甲': 'oakshield towershld chain leather plate hood ironhelm oldhelm',
+        '衣物与配件': 'wolfcloak robe oldcape gaunt silkglove irongreave elfboots travboots',
+        '戒指与护符': 'sigring moonring copring leafamu holysym fangamu',
+        '法器与书籍': 'oakstaff grimoire tactics',
+        '随身杂物': 'gem key coins',
+      }) },
+      { id: 'status', name: '状态', groups: groupEntries(readEntries(ST, true), {
+        '防护与恢复': 'guard regen fireres warded',
+        '行动与强化': 'blessed rally hidden disengaged hasted focused inspired lucky',
+        '控制与限制': 'marked rooted stun taunted frightened fatigued encumbered chilled',
+        '持续伤害与环境': 'burning poisoned wet',
+      }) },
+      { id: 'shapes', name: '全部图形', groups: groupEntries(shapes, {
+        '武器与战斗': 'sword dagger axe hammer bow arrow volley target shield bash horn parry',
+        '魔法与元素': 'wind vine heal sun bolt flame snow moon spark drop',
+        '装备与穿戴': 'boots helm armor gloves ring amulet cloak staff',
+        '物品与补给': 'potion bomb scroll herb rope key gem coin book torch bread quiver',
+        '动作与界面': 'eyeoff hand back whirl chevL chevR hourglass feet skull',
+      }) },
+    ];
+
     const search = document.querySelector('#icon-search');
-    const category = document.querySelector('#icon-category');
+    const filters = document.querySelector('#icon-categories');
     const count = document.querySelector('#icon-count');
     const results = document.querySelector('#icon-results');
     const empty = document.querySelector('#empty');
+    let filter = 'all';
 
-    function renderIcons() {
-      const filter = category.value;
-      const query = search.value.trim().toLowerCase();
-      const source = filter === 'shapes' ? shapes : entries;
-      const matches = source.filter(entry =>
-        (filter === 'all' || entry.category === filter) &&
-        [entry.name, entry.key, entry.id].some(value => value.toLowerCase().includes(query)),
-      );
-      results.innerHTML = matches.map(({ name, key, appearance }) => `
+    function renderCard({ name, key, appearance }) {
+      return `
         <li class="icon-card">
           <span class="sample slot ${appearance}">
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${I[key]}</svg>
           </span>
           <span><strong>${name}</strong>${name === key ? '' : `<code>${key}</code>`}</span>
-        </li>`).join('');
-      count.textContent = `${matches.length} ${filter === 'shapes' ? '个图形' : '个条目'}`;
-      empty.hidden = matches.length > 0;
+        </li>`;
     }
 
+    function renderIcons() {
+      const query = search.value.trim().toLowerCase();
+      const visibleCategories = categories.filter(({ id }) => filter === 'all' ? id !== 'shapes' : id === filter);
+      let total = 0;
+      results.innerHTML = visibleCategories.map(({ name, groups }) => {
+        const sections = groups.map(group => {
+          const matches = group.entries.filter(entry =>
+            [entry.name, entry.key, entry.id].some(value => value.toLowerCase().includes(query)),
+          );
+          if (!matches.length) return '';
+          total += matches.length;
+          return `<section class="icon-group">
+            <h3>${group.name}<small>${matches.length}</small></h3>
+            <ul class="icon-grid">${matches.map(renderCard).join('')}</ul>
+          </section>`;
+        }).join('');
+        return sections ? `<section class="category"><h2>${name}</h2>${sections}</section>` : '';
+      }).join('');
+      count.textContent = `${total} ${filter === 'shapes' ? '个图形' : '个条目'}`;
+      empty.hidden = total > 0;
+    }
+
+    filters.innerHTML = [{ id: 'all', name: '全部条目' }, ...categories].map(({ id, name }) =>
+      `<button type="button" data-category="${id}" aria-pressed="${id === filter}">${name}</button>`,
+    ).join('');
+    filters.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button || button.dataset.category === filter) return;
+      filters.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false');
+      filter = button.dataset.category;
+      button.setAttribute('aria-pressed', 'true');
+      renderIcons();
+    });
     search.addEventListener('input', renderIcons);
-    category.addEventListener('change', renderIcons);
     renderIcons();
   </script>
 </body>
