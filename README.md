@@ -1,6 +1,6 @@
 # AIRPCombat
 
-使用 Agent 作为战斗运行时的 CRPG 原型。程序保存世界、推进阶段并提供数据工具。Agent 阅读规则，判断技能、伤害、Buff 和胜负。可以用网页或 CLI 游玩固定的哥布林伏击。
+使用 Agent 作为战斗运行时的 CRPG 原型。程序保存世界、推进阶段并提供数据工具。Agent 阅读规则，判断技能、伤害、Buff 和胜负。网页提供哥布林伏击和文本开局，CLI 提供哥布林伏击。
 
 ## 运行
 
@@ -31,6 +31,19 @@ npm run battle:web
 ```
 
 打开 [本地战斗页](http://127.0.0.1:8787/)，选择 **开始战斗**。点棋盘上的空地格移动，或选技能再点目标。后端结算后，页面更新位置、资源和回合。物品和装备栏显示当前携带的内容。
+
+### 用角色卡开战
+
+把战斗名、地图、角色属性、站位和技能效果写入 `battle.txt`。使用 `map2` 可选中 50×50 的山间岔路。角色卡示例见[网页接口测试](apps/server/src/web/battleWebServer.test.ts)。
+
+```sh
+node -e 'console.log(JSON.stringify({description: require("node:fs").readFileSync(process.argv[1], "utf8")}))' battle.txt \
+	| curl -fsS http://127.0.0.1:8787/api/battle -H 'Content-Type: application/json' --data-binary @-
+```
+
+开局 Agent 根据文本创建角色和技能。服务端校验通过后直接开战。刷新网页查看这场战斗。
+
+### 使用终端
 
 用终端游玩时运行：
 

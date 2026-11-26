@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { Agent } from '@earendil-works/pi-agent-core';
 import { createAssistantMessageEventStream, createModels } from '@earendil-works/pi-ai';
-import type { AssistantMessage, ToolCall } from '@earendil-works/pi-ai';
+import type { AssistantMessage, JsonObject, ToolCall } from '@earendil-works/pi-ai';
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import { attachOperationScheduling } from '../Agent/attachOperationScheduling.js';
+import { prepareEncounter } from '../Agent/prepareEncounter.js';
 import { createBattleTools } from '../Agent/tools/createBattleTools.js';
 import { createBattleWebServer, createLoggedBattleRuntime } from './battleWebServer.js';
 import type { BattleAction, BattlePageSession } from './battlePageSession.js';
@@ -131,6 +132,7 @@ test('战斗页接口启动固定战斗并提交移动、技能与结束回合',
     const { battle: initial }: { battle: BattleView } = await start.json();
     assert.equal(initial.width, 18);
     assert.equal(initial.height, 27);
+    assert.equal(initial.map.image, 'map.png');
     assert.equal(initial.heights.length, 27);
     assert.equal(initial.heights[0]?.length, 18);
     assert.equal(initial.currentUnitId, 'unit_1');
@@ -201,4 +203,169 @@ test('战斗页接口启动固定战斗并提交移动、技能与结束回合',
     const end = (await readEvents()).at(-1);
     assert.equal(end?.type, 'session_end');
     assert.equal(end?.battle.phase, 'finished');
+});
+
+const roleCard = `营地决斗。使用 map2，伊芙先手。
+伊芙（玩家，旅人阵营），站在 (25,29)。力量 16、敏捷 12、体质 14、智力 10、感知 11、魅力 10。HP 24、MP 6、AC 15、移动 4 格。
+火焰斩是主动技能，消耗 1 动作和 2 MP，攻击 1 格内一名敌人。命中检定 1d20+5，命中造成 1d8+3 火焰伤害。
+守卫（敌方，守卫阵营），站在 (26,29)。力量 14、敏捷 10、体质 12、智力 9、感知 10、魅力 9。HP 18、AC 13、移动 3 格。
+长矛刺击是主动技能，消耗 1 动作，攻击 1 格内一名敌人。命中检定 1d20+4，命中造成 1d6+2 穿刺伤害。`;
+
+function offlineResponse(calls: ToolCall[]) {
+    const stream = createAssistantMessageEventStream();
+    const reason = calls.length ? 'toolUse' : 'stop';
+    stream.push({
+        type: 'done',
+        reason,
+        message: {
+            role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'offline', timestamp: 0,
+            stopReason: reason, content: calls,
+            usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        },
+    });
+    return stream;
+}
+
+test('角色卡开局在 map2 直接开战，保留自定义技能并允许结算', { timeout: 5000 }, async context => {
+    context.mock.method(Math, 'random', () => 0.5);
+    const models = createModels();
+    models.setProvider(deepseekProvider());
+    const model = models.getModel('deepseek', 'deepseek-flash');
+    assert.ok(model);
+    const fireSlashEffect = '命中检定 1d20+5，命中造成 1d8+3 火焰伤害。';
+    let enemyX = 26;
+    let setupCalls = 0;
+    const { promise: setupRequested, resolve: notifySetup } = deferred();
+    const { promise: setupAllowed, resolve: releaseSetup } = deferred();
+    const server = createBattleWebServer({
+        prepareFromDescription: async description => {
+            setupCalls += 1;
+            if (setupCalls === 1) {
+                notifySetup();
+                await setupAllowed;
+            }
+            const draft: JsonObject = {
+                title: '营地决斗', mapId: 'map2',
+                units: [
+                    {
+                        name: '伊芙', teamId: '旅人', controller: 'player', position: { x: 25, y: 29 }, portraitKey: 'warrior',
+                        stats: { strength: 16, dexterity: 12, constitution: 14, intelligence: 10, wisdom: 11, charisma: 10,
+                            armorClass: 15, speedCells: 4 },
+                        hp: { max: 24 }, mp: { max: 6 },
+                        skills: [{ name: '火焰斩', type: '主动', target: '一名敌人', range: '1 格',
+                            description: '用火焰斩击敌人。', cost: '1 ACTION 和 2 MP', effect: fireSlashEffect, iconKey: 'flame' }],
+                    },
+                    {
+                        name: '守卫', teamId: '守卫', controller: 'agent', position: { x: enemyX, y: 29 }, portraitKey: 'goblin-bruiser',
+                        stats: { strength: 14, dexterity: 10, constitution: 12, intelligence: 9, wisdom: 10, charisma: 9,
+                            armorClass: 13, speedCells: 3 },
+                        hp: { max: 18 },
+                        skills: [{ name: '长矛刺击', type: '主动', target: '一名敌人', range: '1 格',
+                            description: '用长矛刺击敌人。', cost: '1 ACTION', effect: '命中检定 1d20+4，命中造成 1d6+2 穿刺伤害。' }],
+                    },
+                ],
+            };
+            let submitted = false;
+            return prepareEncounter(description, (systemPrompt, tools) => new Agent({
+                initialState: { model, systemPrompt, tools },
+                streamFn: (_model, modelContext) => {
+                    assert.deepEqual(tools.map(tool => tool.name), ['submit_encounter']);
+                    const playerMessage = modelContext.messages.find(message => message.role === 'user');
+                    assert.ok(JSON.stringify(playerMessage?.content).includes('1d8+3'));
+                    if (submitted) return offlineResponse([]);
+                    submitted = true;
+                    return offlineResponse([{ type: 'toolCall', name: 'submit_encounter', id: 'setup', arguments: draft }]);
+                },
+            }));
+        },
+        createRuntime: (encounter, source) => {
+            assert.equal(source, 'description');
+            assert.equal(encounter.world.battleState.phase, 'turn_start');
+            const batches = [
+                [operation('first-turn', '伊芙准备行动', turnStart('unit_1'))],
+                [{ type: 'toolCall', name: 'get_units', id: 'skill-rules', arguments: { ids: ['unit_1'], sections: ['skills'] } }],
+                [{ type: 'toolCall', name: 'roll_dice', id: 'dice', arguments: { groups: [
+                    { id: 'hit', count: 1, sides: 20, modifier: 5 }, { id: 'damage', count: 1, sides: 8, modifier: 3 },
+                ] } }],
+                [operation('fire-slash', '伊芙用火焰斩命中守卫', [
+                    apply(change('unit_1', 'ACTION', -1), change('unit_1', 'MP', -2), change('unit_2', 'HP', -8)),
+                ])],
+                [],
+            ] satisfies ToolCall[][];
+            const agent = attachOperationScheduling(new Agent({
+                initialState: { model, tools: createBattleTools(encounter.world) },
+                streamFn: (_model, modelContext) => {
+                    const calls = batches.shift();
+                    assert.ok(calls);
+                    if (calls[0]?.id === 'dice') assert.ok(JSON.stringify(modelContext.messages.at(-1)).includes(fireSlashEffect));
+                    return offlineResponse(calls);
+                },
+            }));
+            return { agent };
+        },
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    context.after(async () => {
+        releaseSetup();
+        const closed = once(server, 'close');
+        server.close();
+        server.closeAllConnections();
+        await closed;
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const url = 'http://127.0.0.1:' + address.port;
+    const endpoint = url + '/api/battle';
+    const post = (path: string, body: object) => fetch(endpoint + path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+
+    assert.equal((await post('', { description: ' ' })).status, 400);
+    const pendingStart = post('', { description: roleCard });
+    await setupRequested;
+    try {
+        assert.equal((await post('', { description: roleCard })).status, 409);
+        assert.deepEqual(await (await fetch(endpoint)).json(), { battle: null });
+    } finally {
+        releaseSetup();
+    }
+    const response = await pendingStart;
+    assert.equal(response.status, 200);
+    const { battle: initial }: { battle: BattleView } = await response.json();
+    assert.equal(initial.title, '营地决斗');
+    assert.equal(initial.map.id, 'map2');
+    assert.equal(initial.width, 50);
+    assert.equal(initial.height, 50);
+    assert.equal((await fetch(url + '/' + initial.map.image, { method: 'HEAD' })).headers.get('content-type'), 'image/webp');
+    assert.equal(initial.currentUnitId, 'unit_1');
+    assert.equal(initial.error, undefined);
+    assert.equal(initial.phase, 'acting');
+    assert.equal(initial.needsPlayerInput, true);
+    assert.deepEqual(initial.playerUnitIds, ['unit_1']);
+    assert.deepEqual(initial.units[0]?.position, { x: 25, y: 29 });
+    assert.equal(initial.units[0]?.stats.strength, 16);
+    assert.equal(initial.units[0]?.portraitKey, 'warrior');
+    assert.equal(initial.units[0]?.skills[0]?.iconKey, 'flame');
+    assert.deepEqual(initial.units[0]?.skills[0]?.effect, { 效果: fireSlashEffect });
+    assert.equal(initial.units[1]?.teamId, '守卫');
+
+    const strike = await post('/action', {
+        battleId: initial.battleId, revision: initial.revision, action: { kind: 'skill', skillId: 'skill_1', targetUnitId: 'unit_2' },
+    });
+    const { battle: attacked }: { battle: BattleView } = await strike.json();
+    assert.equal(strike.status, 200);
+    assert.equal(attacked.error, undefined);
+    assert.equal(attacked.units[0]?.resources.MP?.current, 4);
+    assert.equal(attacked.units[0]?.resources.ACTION?.current, 0);
+    assert.equal(attacked.units[1]?.resources.HP?.current, 10);
+
+    enemyX = 50;
+    const rejectedStart = await post('', { description: roleCard });
+    assert.equal(rejectedStart.status, 503);
+    const rejected = await rejectedStart.json();
+    assert.match(rejected.error, /超出地图范围/);
+    assert.equal(rejected.battle.battleId, initial.battleId);
+    assert.equal(rejected.battle.revision, attacked.revision);
 });

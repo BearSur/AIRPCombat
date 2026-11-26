@@ -5,13 +5,15 @@ import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Agent } from '@earendil-works/pi-agent-core';
 import { createWorldAgent } from '../Agent/createWorldAgent.js';
+import { prepareEncounter } from '../Agent/prepareEncounter.js';
+import { buildCustomEncounterPrompt } from '../Agent/prompts/customEncounterPrompt.js';
 import { buildGoblinAmbushPrompt } from '../Agent/prompts/goblinAmbushScenarioPrompt.js';
 import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
 import { getAgentStats, setAgentLog, trackAgentMetrics } from '../Agent/telemetry/aiMetrics.js';
 import { shutdownAgentRaindrop } from '../Agent/telemetry/raindrop.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
-import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
+import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { BattlePageSession, WebBattleError } from './battlePageSession.js';
 import type { BattleAction, WebBattleRuntime } from './battlePageSession.js';
 
@@ -54,19 +56,23 @@ export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, lo
     };
 }
 
-function createLiveRuntime(encounter: Encounter): WebBattleRuntime {
-    const agent = createWorldAgent(encounter.world, buildGoblinAmbushPrompt(encounter));
+function createLiveRuntime(encounter: Encounter, source: 'preset' | 'description'): WebBattleRuntime {
+    const prompt = source === 'preset' ? buildGoblinAmbushPrompt(encounter) : buildCustomEncounterPrompt(encounter);
+    const agent = createWorldAgent(encounter.world, prompt);
     return createLoggedBattleRuntime(encounter, agent);
 }
 
 export function createBattleWebServer({
     publicDirectory = defaultPublicDirectory,
     createRuntime = createLiveRuntime,
+    prepareFromDescription = prepareEncounter,
 }: {
     publicDirectory?: string;
-    createRuntime?: (encounter: Encounter) => WebBattleRuntime;
+    createRuntime?: typeof createLiveRuntime;
+    prepareFromDescription?: (description: string) => Promise<Encounter>;
 } = {}) {
     let battle: BattlePageSession | undefined;
+    let startingBattle = false;
 
     const server = createServer((request, response) => {
         void handleRequest(request, response).catch(error => {
@@ -86,25 +92,32 @@ export function createBattleWebServer({
                 return;
             }
             if (request.method !== 'POST') throw new WebBattleError(405, '此接口支持 GET 和 POST');
-            if (battle?.busy) throw new WebBattleError(409, '战斗正在结算，请等待当前操作完成');
-            const encounter = createGoblinAmbush();
-            let runtime: WebBattleRuntime;
+            if (startingBattle || battle?.busy) throw new WebBattleError(409, '战斗正在开局或结算，请等待当前操作完成');
+            startingBattle = true;
             try {
-                runtime = createRuntime(encounter);
-            } catch (error) {
-                throw new WebBattleError(503, error instanceof Error ? error.message : '无法创建战斗会话');
+                const description = await readBattleDescription(request);
+                let newBattle: BattlePageSession;
+                try {
+                    const encounter = description === undefined ? createGoblinAmbush() : await prepareFromDescription(description);
+                    const runtime = createRuntime(encounter, description === undefined ? 'preset' : 'description');
+                    newBattle = new BattlePageSession(encounter, runtime);
+                } catch (error) {
+                    throw new WebBattleError(503, error instanceof Error ? error.message : '无法创建战斗会话');
+                }
+                const previousBattle = battle;
+                battle = newBattle;
+                void previousBattle?.close();
+                await newBattle.start();
+                sendJson(response, 200, { battle: newBattle.view });
+            } finally {
+                startingBattle = false;
             }
-            const previousBattle = battle;
-            const newBattle = new BattlePageSession(encounter, runtime);
-            battle = newBattle;
-            void previousBattle?.close();
-            await newBattle.start();
-            sendJson(response, 200, { battle: newBattle.view });
             return;
         }
         if (pathname === '/api/battle/action') {
             if (request.method !== 'POST') throw new WebBattleError(405, '此接口支持 POST');
             const { battleId, revision, action } = parseCommand(await readJson(request));
+            if (startingBattle) throw new WebBattleError(409, '正在准备新战斗，请等待开局完成');
             const activeBattle = battle;
             if (!activeBattle || activeBattle.id !== battleId) throw new WebBattleError(409, '当前战斗已更换，请查看最新战斗');
             await activeBattle.act(revision, action);
@@ -180,24 +193,35 @@ function isWithinDirectory(directory: string, filePath: string): boolean {
     return relativePath !== '' && relativePath !== '..' && !relativePath.startsWith('..' + sep) && !isAbsolute(relativePath);
 }
 
-async function readJson(request: IncomingMessage): Promise<unknown> {
+async function readBattleDescription(request: IncomingMessage): Promise<string | undefined> {
+    if (!request.headers['transfer-encoding'] && Number(request.headers['content-length'] ?? 0) === 0) {
+        return undefined;
+    }
+    const input = await readJson(request, 64 * 1024);
+    if (!isRecord(input) || !isId(input.description)) {
+        throw new WebBattleError(400, '开局需要非空的 description 文本');
+    }
+    return input.description;
+}
+
+async function readJson(request: IncomingMessage, maxBytes = 4096): Promise<unknown> {
     if (request.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
-        throw new WebBattleError(415, '战斗操作需要 application/json');
+        throw new WebBattleError(415, '战斗请求需要 application/json');
     }
     const chunks: Buffer[] = [];
     let bytes = 0;
     for await (const chunk of request.iterator({ destroyOnReturn: false })) {
         bytes += chunk.byteLength;
-        if (bytes > 4096) {
+        if (bytes > maxBytes) {
             request.resume();
-            throw new WebBattleError(413, '战斗操作数据太大');
+            throw new WebBattleError(413, '战斗请求数据太大');
         }
         chunks.push(chunk);
     }
     try {
         return JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } catch {
-        throw new WebBattleError(400, '战斗操作 JSON 无效');
+        throw new WebBattleError(400, '战斗请求 JSON 无效');
     }
 }
 

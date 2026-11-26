@@ -1,6 +1,6 @@
 'use strict';
 
-const CELL = 60;
+const CELL_WIDTH = 60;
 const PAGE_SIZE = 18;
 const TABS = [
   ['skills', '技能'], ['items', '物品'], ['equipments', '装备'], ['buffs', '状态'],
@@ -32,6 +32,8 @@ const alive = unit => resource(unit, 'HP').current > 0;
 
 const view = $('#view');
 const world = $('#world');
+const mapImage = $('#map');
+const backdrop = $('#backdrop');
 const overlay = $('#overlay');
 const ui = {
   battle: null,
@@ -50,6 +52,7 @@ let busyRefresh;
 let drag;
 let mapWidth = 1080;
 let mapHeight = 1620;
+let cellHeight = 60;
 
 const findUnit = id => ui.battle?.units.find(unit => unit.id === id);
 const currentUnit = () => findUnit(ui.battle?.currentUnitId);
@@ -96,8 +99,8 @@ function applyCam() {
 
 function lookAt({ x, y }, glide = true) {
   const cam = ui.cam;
-  cam.x = innerWidth / 2 - (x + .5) * CELL * cam.scale;
-  cam.y = innerHeight * .46 - (y + .5) * CELL * cam.scale;
+  cam.x = innerWidth / 2 - (x + .5) * CELL_WIDTH * cam.scale;
+  cam.y = innerHeight * .46 - (y + .5) * cellHeight * cam.scale;
   world.classList.toggle('glide', glide);
   applyCam();
   if (glide) setTimeout(() => world.classList.remove('glide'), 600);
@@ -106,8 +109,8 @@ function lookAt({ x, y }, glide = true) {
 function screenToCell(event) {
   const bounds = world.getBoundingClientRect();
   return {
-    x: Math.floor((event.clientX - bounds.left) / bounds.width * mapWidth / CELL),
-    y: Math.floor((event.clientY - bounds.top) / bounds.height * mapHeight / CELL),
+    x: Math.floor((event.clientX - bounds.left) / bounds.width * mapWidth / CELL_WIDTH),
+    y: Math.floor((event.clientY - bounds.top) / bounds.height * mapHeight / cellHeight),
   };
 }
 
@@ -197,8 +200,12 @@ function applyBattle(battle) {
   const changedTurn = ui.battle?.currentUnitId !== battle?.currentUnitId;
   ui.battle = battle;
   if (isNewBattle) {
-    mapWidth = battle.width * CELL;
-    mapHeight = battle.height * CELL;
+    mapWidth = battle.width * CELL_WIDTH;
+    mapHeight = mapWidth / battle.map.imageAspectRatio;
+    cellHeight = mapHeight / battle.height;
+    mapImage.src = battle.map.image;
+    backdrop.style.backgroundImage = `url("${mapImage.src}")`;
+    document.title = battle.title;
     world.style.width = `${mapWidth}px`;
     world.style.height = `${mapHeight}px`;
     overlay.setAttribute('viewBox', `0 0 ${mapWidth} ${mapHeight}`);
@@ -276,8 +283,8 @@ function renderTokens() {
     token.dataset.x = x;
     token.dataset.y = y;
     token.className = `token ${isPlayer(unit) ? 'ally' : 'foe'}${unit === currentUnit() ? ' now' : ''}${alive(unit) ? '' : ' dead'}`;
-    token.style.left = `${(x + .5) * CELL}px`;
-    token.style.top = `${(y + .5) * CELL}px`;
+    token.style.left = `${(x + .5) * CELL_WIDTH}px`;
+    token.style.top = `${(y + .5) * cellHeight}px`;
     token.querySelector('.hpb i').style.setProperty('--v', fraction(resource(unit, 'HP')));
     token.querySelector('.sts').innerHTML = buffIcons(unit, 4);
   }
@@ -291,7 +298,7 @@ function renderOverlay() {
   const canChoose = cell && canAct() &&
     (selecting ? unit : !unit && resource(currentUnit(), 'MOVE').current > 0);
   const selection = canChoose
-    ? `<rect class="dest" x="${cell.x * CELL + 5}" y="${cell.y * CELL + 5}" width="${CELL - 10}" height="${CELL - 10}" rx="8"/>`
+    ? `<rect class="dest" x="${cell.x * CELL_WIDTH + 5}" y="${cell.y * cellHeight + 5}" width="${CELL_WIDTH - 10}" height="${cellHeight - 10}" rx="8"/>`
     : '';
   overlay.innerHTML = selection;
 
@@ -444,8 +451,10 @@ function slotTip(entry) {
     entry.remainingRounds === undefined ? undefined
       : entry.remainingRounds === null ? '持续时间依效果决定' : `剩余 ${entry.remainingRounds} 回合`,
   ].filter(Boolean);
+  const rules = [...Object.values(entry.effect ?? {}), ...Object.values(entry.specialRules ?? {})];
   return `<div class="tt-h"><b>${html(entry.name)}</b></div>
-    <div class="tt-m">${html(detail.join(' · '))}</div><div class="tt-d">${html(entry.description)}</div>`;
+    <div class="tt-m">${html(detail.join(' · '))}</div><div class="tt-d">${html(entry.description)}</div>
+    ${rules.map(rule => `<p class="tt-d">${html(rule)}</p>`).join('')}`;
 }
 
 const tip = $('#tip');

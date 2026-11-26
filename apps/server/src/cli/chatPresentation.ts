@@ -1,5 +1,5 @@
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
-import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
+import type { Encounter } from '../Battle/encounters/Encounter.js';
 import type { AiStats } from '../Agent/telemetry/aiMetrics.js';
 
 // 仅提取模型最终回复，隐藏工具调用之间的计划、分析和计算文本。

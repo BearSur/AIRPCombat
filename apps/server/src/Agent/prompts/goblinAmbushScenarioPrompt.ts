@@ -1,4 +1,4 @@
-import type { Encounter } from '../../Battle/encounters/goblinAmbush.js';
+import type { Encounter } from '../../Battle/encounters/Encounter.js';
 import { combatRulesPrompt } from './combatRulesPrompt.js';
 import { buildAgentPrompt } from './prompt.js';
 

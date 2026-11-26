@@ -3,7 +3,7 @@ import { stdin, stdout } from 'node:process';
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
-import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
+import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { createWorldAgent } from '../Agent/createWorldAgent.js';
 import { buildGoblinAmbushPrompt } from '../Agent/prompts/goblinAmbushScenarioPrompt.js';
 import { BattleSession } from './BattleSession.js';

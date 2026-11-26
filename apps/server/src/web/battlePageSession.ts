@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { contentCatalog } from '../Battle/content/catalog.js';
-import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
+import type { Encounter } from '../Battle/encounters/Encounter.js';
 import type { Unit } from '../Battle/Unit/Unit.js';
 import { BattleSession } from '../cli/BattleSession.js';
 import type { BattleAgent } from '../cli/BattleSession.js';
@@ -34,12 +34,13 @@ function assetFor<T>(definitions: Readonly<Record<string, T>>, definitionId: str
     return definitionId && Object.hasOwn(definitions, definitionId) ? definitions[definitionId] : undefined;
 }
 
-function unitView(unit: Unit) {
+function unitView(unit: Unit, encounter: Encounter) {
     return {
         id: unit.id,
         definitionId: unit.definitionId,
         name: unit.name,
-        portraitKey: assetFor(contentCatalog.units, unit.definitionId)?.portraitKey,
+        teamId: unit.teamId,
+        portraitKey: encounter.portraits?.get(unit.id) ?? assetFor(contentCatalog.units, unit.definitionId)?.portraitKey,
         position: { x: unit.gridPosition.x, y: unit.gridPosition.y },
         stats: unit.stats,
         resources: Object.fromEntries(Object.entries(unit.resources).map(([key, resource]) => [key, { ...resource }])),
@@ -52,7 +53,9 @@ function unitView(unit: Unit) {
             range: skill.range,
             target: skill.target,
             cost: skill.cost,
-            iconKey: assetFor(contentCatalog.skills, skill.definitionId)?.iconKey,
+            effect: Object.fromEntries(skill.effect),
+            specialRules: Object.fromEntries(skill.specialRules),
+            iconKey: encounter.skillIcons?.get(skill.id) ?? assetFor(contentCatalog.skills, skill.definitionId)?.iconKey,
         })),
         items: unit.items.map(item => ({
             id: item.id,
@@ -149,16 +152,17 @@ export class BattlePageSession {
     }
 
     private snapshot(busy: boolean) {
-        const { world, title, playerUnitIds, turnOrder } = this.encounter;
+        const { world, title, playerUnitIds, turnOrder, map } = this.encounter;
         const { battleMap, battleState } = world;
         return {
             battleId: this.id,
             revision: this.revision,
             title,
+            map,
             width: battleMap.width,
             height: battleMap.height,
             heights: battleMap.grids.map(row => row.map(grid => grid.height)),
-            units: world.units.map(unitView),
+            units: world.units.map(unit => unitView(unit, this.encounter)),
             playerUnitIds: [...playerUnitIds],
             turnOrder: battleState.phase === 'preparing' ? [...turnOrder] : [...battleState.turnOrder],
             round: battleState.round,

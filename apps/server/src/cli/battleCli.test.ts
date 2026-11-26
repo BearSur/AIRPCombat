@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { BeforeToolCallContext } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
-import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
+import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { buildGoblinAmbushScenarioPrompt } from '../Agent/prompts/goblinAmbushScenarioPrompt.js';
 import { createBattleTools } from '../Agent/tools/createBattleTools.js';
 import { ExecuteOperationsTool } from '../Agent/tools/ExecuteOperationsTool.js';

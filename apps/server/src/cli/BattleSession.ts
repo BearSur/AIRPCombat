@@ -1,5 +1,5 @@
 import type { Agent, AgentTool } from '@earendil-works/pi-agent-core';
-import type { Encounter } from '../Battle/encounters/goblinAmbush.js';
+import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { PlayerActionPlan } from './PlayerActionPlan.js';
 
