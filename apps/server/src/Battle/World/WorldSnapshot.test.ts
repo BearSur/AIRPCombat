@@ -6,7 +6,7 @@ import { createBattleFlowTools } from '../../Agent/tools/battleFlowTools.js';
 import { MoveUnitTool } from '../../Agent/tools/MoveUnitTool.js';
 import { BattleFlow } from '../BattleFlow.js';
 import { IdGenerator } from '../IdGenerator.js';
-import { createGoblinAmbush } from '../encounters/goblinAmbush.js';
+import { createTestEncounter } from '../../test/fixtures/createTestEncounter.js';
 import { BuffInstance } from '../Unit/BuffInstance.js';
 import { Item } from '../Unit/item.js';
 import { Equipment } from '../Unit/equipment.js';
@@ -16,7 +16,7 @@ import { World } from './World.js';
 import { WorldSnapshot } from './WorldSnapshot.js';
 
 function fixture() {
-    const { world } = createGoblinAmbush();
+    const { world } = createTestEncounter();
     const unit = world.units[0]!;
     const item = new Item({ id: world.idGenerator.next('item'), name: '药水', description: '恢复生命', count: 2 });
     const equipment = new Equipment({

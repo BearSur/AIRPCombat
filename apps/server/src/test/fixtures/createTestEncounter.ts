@@ -1,15 +1,15 @@
-import { loadBattleMap } from '../World/mapCatalog.js';
-import { GridPosition } from '../World/GridPosition.js';
-import { World } from '../World/World.js';
-import { Unit } from '../Unit/Unit.js';
-import { Skill } from '../Unit/skill.js';
-import { Item } from '../Unit/item.js';
-import { Equipment } from '../Unit/equipment.js';
-import { createBattleResources } from '../Unit/Resource.js';
-import { contentCatalog } from '../content/catalog.js';
-import type { UnitDefinitionId } from '../content/catalog.js';
+import { loadBattleMap } from '../../Battle/World/mapCatalog.js';
+import { GridPosition } from '../../Battle/World/GridPosition.js';
+import { World } from '../../Battle/World/World.js';
+import { Unit } from '../../Battle/Unit/Unit.js';
+import { Skill } from '../../Battle/Unit/skill.js';
+import { Item } from '../../Battle/Unit/item.js';
+import { Equipment } from '../../Battle/Unit/equipment.js';
+import { createBattleResources } from '../../Battle/Unit/Resource.js';
+import { contentCatalog } from '../../Battle/content/catalog.js';
+import type { UnitDefinitionId } from '../../Battle/content/catalog.js';
 
-import type { Encounter } from './Encounter.js';
+import type { Encounter } from '../../Battle/encounters/Encounter.js';
 
 function createUnit(world: World, definitionId: UnitDefinitionId, gridPosition: GridPosition, teamId: string): Unit {
     const definition = contentCatalog.units[definitionId];
@@ -51,7 +51,7 @@ function createUnit(world: World, definitionId: UnitDefinitionId, gridPosition: 
     return unit;
 }
 
-export function createGoblinAmbush(): Encounter {
+export function createTestEncounter(): Encounter {
     const { battleMap, presentation } = loadBattleMap('camp');
     const world = new World(battleMap);
 
@@ -62,6 +62,6 @@ export function createGoblinAmbush(): Encounter {
     world.units.push(warrior, mage, bruiser, archer);
     const turnOrder = [warrior.id, mage.id, bruiser.id, archer.id];
     return {
-        title: '营地高台：哥布林伏击', world, playerUnitIds: [warrior.id, mage.id], turnOrder, map: presentation,
+        title: '四人测试遭遇', world, playerUnitIds: [warrior.id, mage.id], turnOrder, map: presentation,
     };
 }

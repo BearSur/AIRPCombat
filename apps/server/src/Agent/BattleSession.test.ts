@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import type { BeforeToolCallContext } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../Battle/BattleFlow.js';
-import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
+import { createTestEncounter } from '../test/fixtures/createTestEncounter.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
-import { buildGoblinAmbushScenarioPrompt } from '../Agent/prompts/goblinAmbushScenarioPrompt.js';
-import { createBattleTools } from '../Agent/tools/createBattleTools.js';
-import { ExecuteOperationsTool } from '../Agent/tools/ExecuteOperationsTool.js';
+import { createBattleTools } from './tools/createBattleTools.js';
+import { ExecuteOperationsTool } from './tools/ExecuteOperationsTool.js';
 import { BattleSession } from './BattleSession.js';
 import type { BattleAgent } from './BattleSession.js';
 
@@ -41,16 +38,13 @@ function scriptedAgent(encounter: Encounter, script: (call: (name: string, param
 }
 
 test('四人场景具备双方控制权、独立技能和资源，格子只有 height', () => {
-    const first = createGoblinAmbush();
-    const second = createGoblinAmbush();
+    const first = createTestEncounter();
+    const second = createTestEncounter();
     assert.equal(first.world.units.length, 4);
     assert.deepEqual(first.world.units.map(unit => unit.stats.armorClass), [16, 12, 13, 13]);
-    const scenarioPrompt = buildGoblinAmbushScenarioPrompt(first);
     for (const unit of first.world.units) {
         assert.equal(unit.stats.speedCells, 4);
         assert.equal(unit.resources.MOVE?.max, unit.stats.speedCells);
-        assert.ok(scenarioPrompt.includes(`${unit.name}=${unit.stats.armorClass}`));
-        assert.ok(scenarioPrompt.includes(`${unit.name}=${unit.stats.speedCells}`));
     }
     assert.equal(first.playerUnitIds.length, 2);
     assert.equal(new Set(first.turnOrder).size, 4);
@@ -65,7 +59,7 @@ test('四人场景具备双方控制权、独立技能和资源，格子只有 h
 });
 
 test('调度等待玩家指令，玩家可分条行动，四个角色完成后进入第二轮', async () => {
-    const encounter = createGoblinAmbush();
+    const encounter = createTestEncounter();
     const world = encounter.world;
     const flow = new BattleFlow(world);
     const agent = scriptedAgent(encounter, async (call, input) => {
@@ -110,7 +104,7 @@ test('调度等待玩家指令，玩家可分条行动，四个角色完成后�
 });
 
 test('玩家闲聊或询问只读取状态，保持资源和当前回合不变', async () => {
-    const encounter = createGoblinAmbush();
+    const encounter = createTestEncounter();
     const flow = new BattleFlow(encounter.world);
     flow.startBattle(encounter.turnOrder);
     flow.advancePhase('turn_start');
@@ -127,7 +121,7 @@ test('玩家闲聊或询问只读取状态，保持资源和当前回合不变',
 });
 
 test('到达玩家输入点后，后续工具不能替该玩家行动', async () => {
-    const encounter = createGoblinAmbush();
+    const encounter = createTestEncounter();
     let blocked = false;
     const agent = scriptedAgent(encounter, async call => {
         await call('start_battle', { turnOrder: encounter.turnOrder });
@@ -142,7 +136,7 @@ test('到达玩家输入点后，后续工具不能替该玩家行动', async ()
 });
 
 test('工具超预算时停止并还原 Hook，不重复调用模型', async () => {
-    const encounter = createGoblinAmbush();
+    const encounter = createTestEncounter();
     let prompts = 0;
     const agent = scriptedAgent(encounter, async call => {
         prompts += 1;
@@ -155,7 +149,7 @@ test('工具超预算时停止并还原 Hook，不重复调用模型', async () 
 });
 
 test('请求中断保留已写入资源，不自动重放，倒下玩家角色不等待输入', async () => {
-    const encounter = createGoblinAmbush();
+    const encounter = createTestEncounter();
     const flow = new BattleFlow(encounter.world);
     flow.startBattle(encounter.turnOrder);
     flow.advancePhase('turn_start');
@@ -182,13 +176,13 @@ test('请求超时会取消 Agent 并清理 Hook', async () => {
         async prompt() { await new Promise<void>(resolve => { release = resolve; }); },
         abort() { aborted = true; release?.(); },
     };
-    await assert.rejects(new BattleSession(createGoblinAmbush(), agent, 5).step(), /超时/);
+    await assert.rejects(new BattleSession(createTestEncounter(), agent, 5).step(), /超时/);
     assert.equal(aborted, true);
     assert.equal(agent.beforeToolCall, undefined);
 });
 
 test('Agent 可通过真实结算和结束工具完成战斗，结束后不再调度行动', async () => {
-    const encounter = createGoblinAmbush();
+    const encounter = createTestEncounter();
     new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
     const agent = scriptedAgent(encounter, async call => {
         await call('apply_changes', { reason: '离线结算最终伤害', resourceChanges: [
@@ -205,27 +199,12 @@ test('Agent 可通过真实结算和结束工具完成战斗，结束后不再�
     await assert.rejects(session.step(), /战斗已结束/);
 });
 
-test('Pi 返回服务错误时保留具体原因供 CLI 排查', async () => {
+test('Pi 返回服务错误时保留具体原因供调用方排查', async () => {
     const agent: BattleAgent = {
         state: { errorMessage: '模拟认证失败' }, toolExecution: 'parallel',
         // 模拟 Pi 将服务错误记录在 state 中而不是抛出异常。
         async prompt() {},
         abort() {},
     };
-    await assert.rejects(new BattleSession(createGoblinAmbush(), agent).step(), /模拟认证失败/);
-});
-
-test('离线预览和帮助无需密钥；真实入口缺少密钥时明确退出', () => {
-    const entry = fileURLToPath(new URL('./main.js', import.meta.url));
-    const env = { ...process.env, DEEPSEEK_API_KEY: '' };
-    const preview = spawnSync(process.execPath, [entry, '--preview'], { env, encoding: 'utf8' });
-    assert.equal(preview.status, 0, preview.stderr);
-    assert.match(preview.stdout, /哥布林伏击/);
-    assert.match(preview.stdout, /高度/);
-    assert.match(preview.stdout, /<combat_rules>[\s\S]*天然 20 命中[\s\S]*<\/combat_rules>\s*<encounter_scenario>[\s\S]*打手优先接近并攻击法师/);
-    const help = spawnSync(process.execPath, [entry, '--help'], { env, encoding: 'utf8' });
-    assert.equal(help.status, 0, help.stderr);
-    const live = spawnSync(process.execPath, [entry], { env, encoding: 'utf8' });
-    assert.equal(live.status, 1);
-    assert.match(live.stderr, /DEEPSEEK_API_KEY/);
+    await assert.rejects(new BattleSession(createTestEncounter(), agent).step(), /模拟认证失败/);
 });

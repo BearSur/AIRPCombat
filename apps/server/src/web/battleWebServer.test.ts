@@ -11,6 +11,8 @@ import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import { attachOperationScheduling } from '../Agent/attachOperationScheduling.js';
 import { prepareEncounter } from '../Agent/prepareEncounter.js';
 import { createBattleTools } from '../Agent/tools/createBattleTools.js';
+import { BattleFlow } from '../Battle/BattleFlow.js';
+import { createTestEncounter } from '../test/fixtures/createTestEncounter.js';
 import { createBattleWebServer, createLoggedBattleRuntime } from './battleWebServer.js';
 import type { BattleAction, BattlePageSession } from './battlePageSession.js';
 
@@ -46,17 +48,22 @@ function deferred() {
     return { promise, resolve };
 }
 
-test('战斗页接口启动固定战斗并提交移动、技能与结束回合', { timeout: 5000 }, async context => {
+test('战斗页接口接收开局描述并提交移动、技能与结束回合', { timeout: 5000 }, async context => {
     let requests = 0;
     const logDirectory = await mkdtemp(join(tmpdir(), 'airpcombat-web-log-'));
     context.mock.method(Math, 'random', () => 0.5);
     const { promise: moveRequested, resolve: notifyMove } = deferred();
     const { promise: moveAllowed, resolve: releaseMove } = deferred();
     const server = createBattleWebServer({
+        prepareFromDescription: async description => {
+            assert.equal(description, '在营地进行四人测试战斗');
+            const encounter = createTestEncounter();
+            new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+            return encounter;
+        },
         createRuntime: encounter => {
             const batches: ToolCall[][] = [
-                [operation('start', '战斗开始', [{ tool: 'start_battle', arguments: { turnOrder: encounter.turnOrder } }]),
-                    operation('warrior-start', '战士准备行动', turnStart('unit_1'))],
+                [operation('warrior-start', '战士准备行动', turnStart('unit_1'))],
                 [operation('move', '战士前进一格', [move('unit_1', 4, 4), apply(change('unit_1', 'MOVE', -1))])],
                 [],
                 [{ type: 'toolCall', id: 'attack-dice', name: 'roll_dice', arguments: { groups: [
@@ -126,8 +133,12 @@ test('战斗页接口启动固定战斗并提交移动、技能与结束回合',
     assert.equal((await fetch(url + '/Character.png', { method: 'HEAD' })).headers.get('content-type'), 'image/png');
     assert.deepEqual(await (await fetch(endpoint)).json(), { battle: null });
     assert.equal((await fetch(endpoint, { method: 'POST', headers: { Origin: 'https://example.com' } })).status, 403);
+    assert.equal((await fetch(endpoint, { method: 'POST' })).status, 400);
     assert.deepEqual(await readdir(logDirectory), []);
-    const start = await fetch(endpoint, { method: 'POST' });
+    const start = await fetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ description: '在营地进行四人测试战斗' }),
+    });
     assert.equal(start.status, 200);
     const { battle: initial }: { battle: BattleView } = await start.json();
     assert.equal(initial.width, 18);
@@ -283,8 +294,7 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
                 }),
             });
         },
-        createRuntime: (encounter, source) => {
-            assert.equal(source, 'description');
+        createRuntime: encounter => {
             assert.equal(encounter.world.battleState.phase, 'turn_start');
             const batches = [
                 [operation('first-turn', '伊芙准备行动', turnStart('unit_1'))],

@@ -4,9 +4,9 @@ import { BattleFlow } from '../Battle/BattleFlow.js';
 import { contentCatalog } from '../Battle/content/catalog.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
 import type { Unit } from '../Battle/Unit/Unit.js';
-import { BattleSession } from '../cli/BattleSession.js';
-import type { BattleAgent } from '../cli/BattleSession.js';
-import { finalReplyText } from '../cli/chatPresentation.js';
+import { BattleSession } from '../Agent/BattleSession.js';
+import type { BattleAgent } from '../Agent/BattleSession.js';
+import { finalReplyText } from './finalReplyText.js';
 
 export type BattleAction =
     | { kind: 'move'; x: number; y: number }

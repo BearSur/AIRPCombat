@@ -7,12 +7,10 @@ import type { Agent } from '@earendil-works/pi-agent-core';
 import { createWorldAgent } from '../Agent/createWorldAgent.js';
 import { prepareEncounter } from '../Agent/prepareEncounter.js';
 import { buildCustomEncounterPrompt } from '../Agent/prompts/customEncounterPrompt.js';
-import { buildGoblinAmbushPrompt } from '../Agent/prompts/goblinAmbushScenarioPrompt.js';
 import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
 import { getAgentStats, setAgentLog, trackAgentMetrics } from '../Agent/telemetry/aiMetrics.js';
 import { shutdownAgentRaindrop } from '../Agent/telemetry/raindrop.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
-import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { BattlePageSession, WebBattleError } from './battlePageSession.js';
 import type { BattleAction, WebBattleRuntime } from './battlePageSession.js';
@@ -56,9 +54,8 @@ export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, lo
     };
 }
 
-function createLiveRuntime(encounter: Encounter, source: 'preset' | 'description'): WebBattleRuntime {
-    const prompt = source === 'preset' ? buildGoblinAmbushPrompt(encounter) : buildCustomEncounterPrompt(encounter);
-    const agent = createWorldAgent(encounter.world, prompt);
+function createLiveRuntime(encounter: Encounter): WebBattleRuntime {
+    const agent = createWorldAgent(encounter.world, buildCustomEncounterPrompt(encounter));
     return createLoggedBattleRuntime(encounter, agent);
 }
 
@@ -98,8 +95,8 @@ export function createBattleWebServer({
                 const description = await readBattleDescription(request);
                 let newBattle: BattlePageSession;
                 try {
-                    const encounter = description === undefined ? createGoblinAmbush() : await prepareFromDescription(description);
-                    const runtime = createRuntime(encounter, description === undefined ? 'preset' : 'description');
+                    const encounter = await prepareFromDescription(description);
+                    const runtime = createRuntime(encounter);
                     newBattle = new BattlePageSession(encounter, runtime);
                 } catch (error) {
                     throw new WebBattleError(503, error instanceof Error ? error.message : '无法创建战斗会话');
@@ -193,9 +190,9 @@ function isWithinDirectory(directory: string, filePath: string): boolean {
     return relativePath !== '' && relativePath !== '..' && !relativePath.startsWith('..' + sep) && !isAbsolute(relativePath);
 }
 
-async function readBattleDescription(request: IncomingMessage): Promise<string | undefined> {
+async function readBattleDescription(request: IncomingMessage): Promise<string> {
     if (!request.headers['transfer-encoding'] && Number(request.headers['content-length'] ?? 0) === 0) {
-        return undefined;
+        throw new WebBattleError(400, '开局需要非空的 description 文本');
     }
     const input = await readJson(request, 64 * 1024);
     if (!isRecord(input) || !isId(input.description)) {

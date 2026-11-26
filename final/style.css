@@ -372,8 +372,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 #battle-status.center { top: 42%; padding: 20px 28px; }
 #battle-status h1 { color: var(--gold); font: 28px var(--serif); }
 #battle-status p:not(:empty) { margin: 5px 0; }
-#battle-status button { margin: 5px 0 2px; padding: 6px 14px; border-radius: 6px; background: rgba(217, 181, 108, .2); cursor: pointer; }
-#battle-status button:hover { background: rgba(217, 181, 108, .36); }
+#battle-status :is(button, a) { display: inline-block; margin: 5px 0 2px; padding: 6px 14px; border-radius: 6px; color: inherit; background: rgba(217, 181, 108, .2); cursor: pointer; text-decoration: none; }
+#battle-status :is(button, a):hover { background: rgba(217, 181, 108, .36); }
 
 @media (max-width: 1450px) {
   #log { bottom: 177px; }

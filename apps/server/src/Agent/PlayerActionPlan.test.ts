@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
+import { createTestEncounter } from '../test/fixtures/createTestEncounter.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { PlayerActionPlan } from './PlayerActionPlan.js';
 
 function fixture() {
-    const encounter = createGoblinAmbush();
+    const encounter = createTestEncounter();
     new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
     encounter.world.battleState.phase = 'acting';
     const input = '战士结束回合，法师用火焰术攻击打手，然后结束回合';

@@ -244,10 +244,6 @@ async function requestBattle(path = '/api/battle', options) {
   }
 }
 
-function startBattle() {
-  if (!ui.loading && !ui.battle?.busy) requestBattle('/api/battle', { method: 'POST' });
-}
-
 function sendAction(action) {
   if (ui.loading || ui.battle?.busy || !ui.battle) return;
   const { battleId, revision } = ui.battle;
@@ -558,19 +554,17 @@ function renderBattleStatus() {
   panel.classList.toggle('center', !battle || finished);
   panel.hidden = Boolean(battle && !error && !waiting && !finished && !paused);
   if (panel.hidden) return;
-  const title = !battle ? '哥布林伏击' : finished ? '战斗结束' : '';
+  const title = finished ? '战斗结束' : '';
   const message = error || (waiting ? (battle ? '正在结算…' : '正在读取战斗…')
     : finished ? battle.endReason : paused ? '战斗已暂停。' : '');
   const button = waiting ? '' : ui.error
     ? '<button type="button" data-refresh-battle>刷新状态</button>'
     : !battle || finished
-      ? '<button type="button" data-start-battle>开始战斗</button>'
+      ? '<a href="/battle-setup.html">开始战斗</a>'
       : paused ? '<button type="button" data-continue-battle>继续结算</button>' : '';
   panel.innerHTML = `${title ? `<h1>${title}</h1>` : ''}<p role="status">${html(message)}</p>${button}`;
-  const start = panel.querySelector('[data-start-battle]');
   const refresh = panel.querySelector('[data-refresh-battle]');
   const resume = panel.querySelector('[data-continue-battle]');
-  if (start) start.onclick = startBattle;
   if (refresh) refresh.onclick = () => requestBattle();
   if (resume) resume.onclick = () => sendAction({ kind: 'continue' });
 }

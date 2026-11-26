@@ -8,13 +8,13 @@ import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { createAssistantMessageEventStream, createModels } from '@earendil-works/pi-ai';
 import type { AssistantMessage, Message, ToolCall } from '@earendil-works/pi-ai';
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
-import { attachOperationScheduling } from '../Agent/attachOperationScheduling.js';
-import { createBattleTools } from '../Agent/tools/createBattleTools.js';
-import { createGetWorldStateTool } from '../Agent/tools/getWorldStateTool.js';
-import { battleAgentPrompt } from '../Agent/prompts/battleAgentPrompt.js';
-import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
-import { AiMetrics } from '../Agent/telemetry/aiMetrics.js';
-import { createGoblinAmbush } from '../Battle/encounters/goblinAmbush.js';
+import { attachOperationScheduling } from './attachOperationScheduling.js';
+import { createBattleTools } from './tools/createBattleTools.js';
+import { createGetWorldStateTool } from './tools/getWorldStateTool.js';
+import { battleAgentPrompt } from './prompts/battleAgentPrompt.js';
+import { AiCallLog } from './telemetry/aiCallLog.js';
+import { AiMetrics } from './telemetry/aiMetrics.js';
+import { createTestEncounter } from '../test/fixtures/createTestEncounter.js';
 import { BattleSession } from './BattleSession.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 
@@ -29,7 +29,7 @@ function operation(operationId: string, calls: { tool: string; arguments: object
 type ToolCallBatch = ToolCall[] | ((messages: readonly Message[]) => ToolCall[]);
 
 function fixture(assistantToolCallBatches: ToolCallBatch[]) {
-    const encounter = createGoblinAmbush();
+    const encounter = createTestEncounter();
     const models = createModels();
     models.setProvider(deepseekProvider());
     const pendingToolCallBatches = [...assistantToolCallBatches, []];
