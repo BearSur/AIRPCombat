@@ -14,7 +14,7 @@ import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { BattlePageSession, WebBattleError } from './battlePageSession.js';
 import type { BattleAction, WebBattleRuntime } from './battlePageSession.js';
 
-const defaultPublicDirectory = fileURLToPath(new URL('../../../../final/', import.meta.url));
+const defaultPublicDirectory = fileURLToPath(new URL('../../../battle-ui/', import.meta.url));
 const mediaTypes = new Map([
     ['.html', 'text/html; charset=utf-8'],
     ['.js', 'text/javascript; charset=utf-8'],

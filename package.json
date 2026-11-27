@@ -3,17 +3,18 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "apps/server",
-    "legacy/web"
+    "apps/server"
   ],
   "engines": {
     "node": ">=22.19.0"
   },
   "scripts": {
-    "web": "npm run dev --workspace @airpcombat/web --",
     "typecheck": "npm run typecheck --workspaces",
     "build": "npm run build --workspaces",
     "test": "npm run test --workspaces",
     "battle:web": "npm run battle:web --workspace @airpcombat/server"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>战斗图标库</title>
+  <link rel="stylesheet" href="../../apps/battle-ui/style.css">
+  <style>
+    html, body { height: auto; min-height: 100%; overflow: visible; user-select: auto; }
+    body { background: radial-gradient(ellipse at top, #231b12, #100e0c 620px); }
+    main { max-width: 1120px; margin: auto; padding: 40px clamp(16px, 5vw, 56px) 64px; }
+    header { padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+    h1 { color: var(--gold); font: 600 clamp(28px, 5vw, 40px) var(--serif); }
+    .search { display: grid; gap: 6px; margin-top: 20px; color: var(--bone-2); }
+    input, .categories button {
+      min-height: 42px;
+      min-width: 0;
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #1b1611;
+      color: var(--bone);
+      color-scheme: dark;
+      font: inherit;
+    }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+    .categories { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+    .categories button { cursor: pointer; }
+    .categories button:hover, .categories button[aria-pressed="true"] { border-color: var(--gold); }
+    .categories button[aria-pressed="true"] { background: #3b2e1e; color: var(--gold); }
+    #icon-count { margin-bottom: 20px; color: var(--bone-2); }
+    .category + .category { margin-top: 30px; padding-top: 24px; border-top: 1px solid var(--line); }
+    .category h2 { color: var(--gold); font: 600 22px var(--serif); }
+    .icon-grid { margin-top: 14px; }
+    .icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 154px), 1fr)); gap: 10px; }
+    .icon-card {
+      display: grid;
+      grid-template-columns: 48px minmax(0, 1fr);
+      align-items: center;
+      gap: 9px;
+      min-height: 73px;
+      padding: 8px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: rgba(235, 225, 203, .035);
+    }
+    .sample.slot { width: 48px; height: 48px; padding: 0; cursor: inherit; pointer-events: none; }
+    .sample.slot .ic { width: 28px; height: 28px; }
+    .icon-card code { overflow-wrap: anywhere; }
+    #empty { padding: 22px 0; color: var(--bone-2); }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>战斗图标库</h1>
+    </header>
+    <label class="search">搜索
+      <input id="icon-search" type="search" placeholder="如 flame" autocomplete="off">
+    </label>
+    <div class="categories" id="icon-categories" role="group" aria-label="图标分类"></div>
+    <p id="icon-count" role="status"></p>
+    <div id="icon-results"></div>
+    <p id="empty" hidden>没有匹配的图标。</p>
+  </main>
+  <script src="../../apps/battle-ui/data.js"></script>
+  <script>
+    'use strict';
+
+    const remainingIcons = new Set(Object.keys(ICONS));
+    const categories = [
+      { id: 'combat', name: '武器与战斗', keys: 'sword dagger axe hammer bow arrow volley target shield bash horn parry' },
+      { id: 'magic', name: '魔法与元素', keys: 'wind vine heal sun bolt flame snow moon spark drop' },
+      { id: 'gear', name: '装备与穿戴', keys: 'boots helm armor gloves ring amulet cloak staff' },
+      { id: 'supplies', name: '物品与补给', keys: 'potion bomb scroll herb rope key gem coin book torch bread quiver' },
+      { id: 'actions', name: '动作与界面', keys: 'eyeoff hand back whirl chevL chevR hourglass feet skull' },
+    ].map(({ id, name, keys }) => ({ id, name, icons: keys.split(' ').filter(key => remainingIcons.delete(key)) }));
+    if (remainingIcons.size) categories.push({ id: 'other', name: '其他', icons: [...remainingIcons] });
+
+    const search = document.querySelector('#icon-search');
+    const filters = document.querySelector('#icon-categories');
+    const count = document.querySelector('#icon-count');
+    const results = document.querySelector('#icon-results');
+    const empty = document.querySelector('#empty');
+    let filter = 'all';
+
+    function renderCard(key) {
+      return `
+        <li class="icon-card">
+          <span class="sample slot">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[key]}</svg>
+          </span>
+          <code>${key}</code>
+        </li>`;
+    }
+
+    function renderIcons() {
+      const query = search.value.trim().toLowerCase();
+      const visibleCategories = categories.filter(({ id }) => filter === 'all' || id === filter);
+      let total = 0;
+      results.innerHTML = visibleCategories.map(({ name, icons }) => {
+        const matches = icons.filter(key => key.toLowerCase().includes(query));
+        if (!matches.length) return '';
+        total += matches.length;
+        return `<section class="category">
+          <h2>${name}</h2>
+          <ul class="icon-grid">${matches.map(renderCard).join('')}</ul>
+        </section>`;
+      }).join('');
+      count.textContent = `${total} 个图标`;
+      empty.hidden = total > 0;
+    }
+
+    filters.innerHTML = [{ id: 'all', name: '全部图标' }, ...categories].map(({ id, name }) =>
+      `<button type="button" data-category="${id}" aria-pressed="${id === filter}">${name}</button>`,
+    ).join('');
+    filters.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button || button.dataset.category === filter) return;
+      filters.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false');
+      filter = button.dataset.category;
+      button.setAttribute('aria-pressed', 'true');
+      renderIcons();
+    });
+    search.addEventListener('input', renderIcons);
+    renderIcons();
+  </script>
+</body>
+</html>

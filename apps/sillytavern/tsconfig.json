@@ -1,5 +1,5 @@
 {
-  "extends": "../apps/server/tsconfig.json",
+  "extends": "../server/tsconfig.json",
   "compilerOptions": {
     "rootDir": "..",
     "lib": ["ES2023", "DOM"],

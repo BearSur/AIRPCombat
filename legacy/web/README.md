@@ -1,6 +1,6 @@
 # 秋林伏击 · 前端战斗原型
 
-从仓库根目录运行 `npm ci`，再运行 `npm run web`，打开终端显示的本地地址。运行 `npm run build -w @airpcombat/web` 可在 `legacy/web/dist` 生成静态页面。演示数据、移动规则与回合状态均在浏览器内。
+在 `legacy/web` 运行 `npm ci`，再运行 `npm run dev`，打开终端显示的本地地址。运行 `npm run build` 可在 `dist/` 生成静态页面。演示数据、移动规则与回合状态均在浏览器内。
 
 ## 交互验收
 
@@ -23,7 +23,7 @@
 - `src/battle.ts` 保存固定场景和四向最短路径。路径输出包含目的地，消耗等于路径长度。
 - `src/useBoardCamera.ts` 处理鼠标与多点触摸。镜头只改变地图坐标与屏幕坐标的映射。
 - `src/main.tsx` 保存原型的场景和界面状态，`src/BattleHud.tsx` 渲染行动顺序、角色面板与圆环，`src/hudEntries.ts` 保存分页的演示内容。
-- 运行 `npm run test -w @airpcombat/web` 可验证三步移动、绕行、占位、预算与边界。
+- 运行 `npm test` 可验证三步移动、绕行、占位、预算与边界。
 
 ## 素材
 

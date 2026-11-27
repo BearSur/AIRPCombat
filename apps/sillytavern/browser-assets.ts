@@ -1,4 +1,4 @@
-import portraits from '../final/assets/portraits/portraits.json' with { type: 'json' };
+import portraits from '../battle-ui/assets/portraits/portraits.json' with { type: 'json' };
 
 export const portraitCatalog = portraits;
 

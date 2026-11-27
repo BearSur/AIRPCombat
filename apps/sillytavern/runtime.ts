@@ -2,13 +2,13 @@ import { Agent } from '@earendil-works/pi-agent-core';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { createModels } from '@earendil-works/pi-ai';
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
-import { attachOperationScheduling } from '../apps/server/src/Agent/attachOperationScheduling.js';
-import { prepareEncounter } from '../apps/server/src/Agent/prepareEncounter.js';
-import { buildBattleSystemPrompt } from '../apps/server/src/Agent/prompts/battleSystemPrompt.js';
-import { createBattleTools } from '../apps/server/src/Agent/tools/createBattleTools.js';
-import { createGetWorldStateTool } from '../apps/server/src/Agent/tools/getWorldStateTool.js';
-import { BattlePageSession, WebBattleError } from '../apps/server/src/web/battlePageSession.js';
-import type { BattleAction } from '../apps/server/src/web/battlePageSession.js';
+import { attachOperationScheduling } from '../server/src/Agent/attachOperationScheduling.js';
+import { prepareEncounter } from '../server/src/Agent/prepareEncounter.js';
+import { buildBattleSystemPrompt } from '../server/src/Agent/prompts/battleSystemPrompt.js';
+import { createBattleTools } from '../server/src/Agent/tools/createBattleTools.js';
+import { createGetWorldStateTool } from '../server/src/Agent/tools/getWorldStateTool.js';
+import { BattlePageSession, WebBattleError } from '../server/src/web/battlePageSession.js';
+import type { BattleAction } from '../server/src/web/battlePageSession.js';
 import { BattleCallLog } from './battle-call-log.js';
 
 export interface ModelSettings {

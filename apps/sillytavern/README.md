@@ -17,6 +17,6 @@
 
 ```sh
 npm ci
-node sillytavern/build.mjs
-node_modules/.bin/tsc -p sillytavern/tsconfig.json
+node apps/sillytavern/build.mjs
+node_modules/.bin/tsc -p apps/sillytavern/tsconfig.json
 ```

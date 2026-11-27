@@ -1,6 +1,7 @@
 node_modules/
 dist/
 /logs/
+/local-assets/
 /头像库/
 .env
 .env.*

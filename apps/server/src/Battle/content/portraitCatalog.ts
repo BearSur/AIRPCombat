@@ -10,7 +10,7 @@ const portraitSchema = arr(obj({
 }), { minItems: 1 });
 
 function loadPortraitCatalog() {
-    const manifest = new URL('../../../../../final/assets/portraits/portraits.json', import.meta.url);
+    const manifest = new URL('../../../../battle-ui/assets/portraits/portraits.json', import.meta.url);
     const entries: unknown = JSON.parse(readFileSync(manifest, 'utf8'));
     const validator = compile(portraitSchema);
     if (!validator.check(entries)) {

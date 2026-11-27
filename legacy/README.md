@@ -4,7 +4,7 @@
 
 ## 前端原型
 
-- [web](web/README.md)。在仓库根目录运行 `npm ci` 和 `npm run web`。
+- [web](web/README.md)。在该目录运行 `npm ci` 和 `npm run dev`。
 - [combat-ui](combat-ui/)。在该目录运行 `npm ci` 和 `npm run dev`。
 - [ui-prototype](ui-prototype/README.md)。在该目录运行 `npm ci` 和 `npm run dev`。
 

@@ -42,9 +42,9 @@ node -e 'console.log(JSON.stringify({description: require("node:fs").readFileSyn
 
 ## 添加内容和更换头像
 
-在 [内容目录](apps/server/src/Battle/content/catalog.ts) 为角色、技能、Buff、物品和装备登记稳定 ID 与素材键。给角色增加技能时，把技能 ID 加进角色的 `skillIds`。给角色配置随身物品或装备时，使用 `items` 或 `equipments`。图标键对应 [前端图标表](final/data.js) 中的 `ICONS`。
+在 [内容目录](apps/server/src/Battle/content/catalog.ts) 为角色、技能、Buff、物品和装备登记稳定 ID 与素材键。给角色增加技能时，把技能 ID 加进角色的 `skillIds`。给角色配置随身物品或装备时，使用 `items` 或 `equipments`。图标键对应 [前端图标表](apps/battle-ui/data.js) 中的 `ICONS`。用浏览器打开 `tools/icon-preview/index.html` 可搜索图标键。
 
-每个头像在 [头像目录](final/assets/portraits/) 中有一张独立图片。新增头像时，放入图片并在 [头像清单](final/assets/portraits/portraits.json) 添加一项，填写唯一的 `id`、图片文件名 `file`、名称 `name`、外观描述 `description` 和标签列表 `tags`。重启服务后，开局 Agent 会根据这些信息挑选头像。在角色卡里写「头像标签：精灵、羽毛披肩」即可让 Agent 先按这两个标签筛选。
+每个头像在 [头像目录](apps/battle-ui/assets/portraits/) 中有一张独立图片。新增头像时，放入图片并在 [头像清单](apps/battle-ui/assets/portraits/portraits.json) 添加一项，填写唯一的 `id`、图片文件名 `file`、名称 `name`、外观描述 `description` 和标签列表 `tags`。重启服务后，开局 Agent 会根据这些信息挑选头像。在角色卡里写「头像标签：精灵、羽毛披肩」即可让 Agent 先按这两个标签筛选。
 
 `garion-*` 头像来自 Garion's Portrait Pack。ID 末尾是素材包中的角色编号，对应该角色的 `Medium.png`。
 
@@ -52,6 +52,9 @@ node -e 'console.log(JSON.stringify({description: require("node:fs").readFileSyn
 
 ## 代码入口
 
+- `apps/battle-ui/` 保存本地网页和酒馆共用的棋盘，以及本地开战页和素材。
+- `apps/sillytavern/` 保存酒馆扩展的源码和构建产物。安装和构建命令见 [酒馆扩展说明](apps/sillytavern/README.md)。
+- `legacy/` 保存独立运行的 [历史原型和实验](legacy/README.md)。
 - `apps/server/src/web/battleWebServer.ts` 接收开战文本和网页操作。
 - `apps/server/src/Agent/prepareEncounter.ts` 调用开局 Agent 来组装战斗。
 - `apps/server/src/Agent/BattleSession.ts` 调度回合和工具调用。
