@@ -23,6 +23,26 @@
     background: rgb(0 0 0 / 65%);
 }
 
+.airp-dialog[open][data-board-mode] {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.airp-dialog[data-board-mode="fullscreen"] {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+}
+
+.airp-dialog[data-board-mode="window"] {
+    height: min(58rem, 90dvh);
+}
+
 .airp-header,
 .airp-buttons {
     display: flex;
@@ -87,6 +107,20 @@
     border: 0;
     background: #141210;
 }
+
+.airp-dialog[data-board-mode] .airp-board {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.airp-dialog[data-board-mode] .airp-frame {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+}
+
 .airp-dialog [hidden] {
     display: none;
 }

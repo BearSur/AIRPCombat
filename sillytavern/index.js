@@ -22,7 +22,8 @@ dialog.innerHTML = `
     <header class="airp-header">
         <strong>AIRPCombat</strong>
         <span data-status role="status" aria-live="polite"></span>
-        <button type="button" data-close class="menu_button" aria-label="收起战斗面板">关闭</button>
+        <button type="button" data-window-mode class="menu_button" hidden>窗口模式</button>
+        <button type="button" data-close class="menu_button" aria-label="收起战斗面板">收起</button>
     </header>
     <form data-setup class="airp-setup">
         <details>
@@ -57,6 +58,7 @@ const startButton = dialog.querySelector('[data-start]');
 const resetButton = dialog.querySelector('[data-reset]');
 const resumeButton = dialog.querySelector('[data-resume]');
 const sendButton = dialog.querySelector('[data-send]');
+const windowModeButton = dialog.querySelector('[data-window-mode]');
 const status = dialog.querySelector('[data-status]');
 setup.querySelector('[data-worldbook]').href = asset('worldbook.json').href;
 const mount = document.querySelector('#extensions_settings2') ?? document.querySelector('#extensions_settings');
@@ -102,6 +104,13 @@ function render() {
     resumeButton.hidden = !battle || setup.hidden;
     if (battle?.frame) battle.frame.hidden = !setup.hidden;
     board.hidden = !battle;
+    windowModeButton.hidden = !battle || !setup.hidden;
+    if (battle && setup.hidden) {
+        dialog.dataset.boardMode = battle.boardMode;
+        windowModeButton.textContent = battle.boardMode === 'fullscreen' ? '窗口模式' : '全屏棋盘';
+    } else {
+        delete dialog.dataset.boardMode;
+    }
 }
 
 function showSetup() {
@@ -203,7 +212,7 @@ function mountBattle(runtime, match, controller) {
         },
     };
     frame.src = asset('board.html').href;
-    battle = { ...match, frame, controller, handoff: 'new' };
+    battle = { ...match, frame, controller, handoff: 'new', boardMode: 'fullscreen' };
     setup.hidden = true;
     board.append(frame);
     render();
@@ -319,6 +328,10 @@ sendButton.addEventListener('click', async () => {
 
 launcher.addEventListener('click', open);
 dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+windowModeButton.addEventListener('click', () => {
+    battle.boardMode = battle.boardMode === 'fullscreen' ? 'window' : 'fullscreen';
+    render();
+});
 setup.querySelector('[data-prefill]').addEventListener('click', () => prefill());
 resetButton.addEventListener('click', () => {
     if (battle?.handoff === 'done' || window.confirm('结束这场战斗并清除记录吗？')) clearBattle();
