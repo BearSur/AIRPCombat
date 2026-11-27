@@ -60,6 +60,22 @@ dialog.innerHTML = `
             <button type="button" data-download-log class="menu_button">下载战斗日志</button>
             <button type="button" data-send class="menu_button interactable" hidden>确认并生成战斗描述</button>
         </div>
+        <div data-fs-hud class="airp-fs-hud" hidden>
+            <span data-fs-status class="airp-fs-status" hidden></span>
+            <button type="button" data-fs-send class="airp-fs-send" hidden>✦ 生成战斗描述</button>
+            <div class="airp-fs-menu-wrap">
+                <button type="button" data-fs-toggle class="airp-fs-toggle" aria-haspopup="menu" aria-expanded="false" aria-label="打开棋盘菜单" title="菜单">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+                </button>
+                <div data-fs-menu class="airp-fs-menu" role="menu" hidden>
+                    <button type="button" role="menuitem" data-fs-window>❐ 切换窗口模式</button>
+                    <button type="button" role="menuitem" data-fs-download>⬇ 下载战斗日志</button>
+                    <button type="button" role="menuitem" data-fs-close>✕ 收起面板</button>
+                    <div class="airp-fs-sep" role="separator"></div>
+                    <button type="button" role="menuitem" data-fs-reset class="danger">⚑ 结束本地战斗</button>
+                </div>
+            </div>
+        </div>
     </div>
 `;
 
@@ -73,6 +89,29 @@ const resumeButton = dialog.querySelector('[data-resume]');
 const sendButton = dialog.querySelector('[data-send]');
 const windowModeButton = dialog.querySelector('[data-window-mode]');
 const status = dialog.querySelector('[data-status]');
+const fsHud = dialog.querySelector('[data-fs-hud]');
+const fsStatus = dialog.querySelector('[data-fs-status]');
+const fsSendButton = dialog.querySelector('[data-fs-send]');
+const fsToggleButton = dialog.querySelector('[data-fs-toggle]');
+const fsMenu = dialog.querySelector('[data-fs-menu]');
+const fsWindowButton = dialog.querySelector('[data-fs-window]');
+const fsDownloadButton = dialog.querySelector('[data-fs-download]');
+const fsCloseButton = dialog.querySelector('[data-fs-close]');
+const fsResetButton = dialog.querySelector('[data-fs-reset]');
+let fsMenuOpen = false;
+
+function setFsMenuOpen(open) {
+    fsMenuOpen = Boolean(open);
+    fsToggleButton.setAttribute('aria-expanded', String(fsMenuOpen));
+    fsToggleButton.classList.toggle('open', fsMenuOpen);
+    fsMenu.hidden = !fsMenuOpen;
+}
+
+function setStatusText(text) {
+    status.textContent = text;
+    fsStatus.textContent = text;
+    fsStatus.hidden = !text;
+}
 const setupActivity = dialog.querySelector('[data-setup-activity]');
 const setupActivityToggle = dialog.querySelector('[data-setup-activity-toggle]');
 const setupStage = dialog.querySelector('[data-setup-stage]');
@@ -124,16 +163,36 @@ function prefill(messageIndex) {
 }
 
 function render() {
+    const isBoardVisible = Boolean(battle && setup.hidden);
+    const isFullscreen = isBoardVisible && battle.boardMode === 'fullscreen';
+    const canSend = battle?.session.view.phase === 'finished' && battle.handoff !== 'done';
+    const sendLabel = battle?.handoff === 'posted' ? '重试生成战斗描述' : '确认并生成战斗描述';
     startButton.disabled = Boolean(job);
     resetButton.disabled = Boolean(job);
-    sendButton.hidden = battle?.session.view.phase !== 'finished' || battle.handoff === 'done';
+    fsResetButton.disabled = Boolean(job);
+    sendButton.hidden = !canSend;
     sendButton.disabled = Boolean(job);
-    sendButton.textContent = battle?.handoff === 'posted' ? '重试生成战斗描述' : '确认并生成战斗描述';
+    sendButton.textContent = sendLabel;
+    fsSendButton.hidden = !canSend;
+    fsSendButton.disabled = Boolean(job);
+    fsSendButton.textContent = battle?.handoff === 'posted' ? '✦ 重试生成描述' : '✦ 生成战斗描述';
     resumeButton.hidden = !battle || setup.hidden;
-    if (battle?.frame) battle.frame.hidden = !setup.hidden;
+    if (battle?.frame) {
+        battle.frame.hidden = !setup.hidden;
+        try {
+            const frameRoot = battle.frame.contentDocument?.documentElement;
+            if (frameRoot) frameRoot.dataset.airpFullscreen = isFullscreen ? 'true' : 'false';
+        } catch {
+            // iframe 尚未就绪时由 board-bridge 初始化读取。
+        }
+    }
     board.hidden = !battle;
-    windowModeButton.hidden = !battle || !setup.hidden;
-    if (battle && setup.hidden) {
+    fsHud.hidden = !isFullscreen;
+    fsStatus.textContent = status.textContent;
+    fsStatus.hidden = !status.textContent;
+    if (!isFullscreen && fsMenuOpen) setFsMenuOpen(false);
+    windowModeButton.hidden = !isBoardVisible;
+    if (isBoardVisible) {
         dialog.dataset.boardMode = battle.boardMode;
         windowModeButton.textContent = battle.boardMode === 'fullscreen' ? '窗口模式' : '全屏棋盘';
     } else {
@@ -245,6 +304,8 @@ function mountBattle(runtime, match, controller) {
     });
     frame.airpBattle = {
         openSetup: showSetup,
+        isFullscreen: () => battle?.frame === frame && setup.hidden && battle.boardMode === 'fullscreen',
+        closeMenu: () => setFsMenuOpen(false),
         subscribe(listener) {
             frameListener = listener;
             while (bufferedEvents.length > 0) listener(bufferedEvents.shift());
@@ -342,13 +403,13 @@ setup.addEventListener('submit', async event => {
             return;
         }
         tracker.stop(true);
-        status.textContent = '正在推进到玩家回合…';
+        setStatusText('正在推进到玩家回合…');
         mountBattle(runtime, match, controller);
         await match.session.start();
-        if (job === controller) status.textContent = '';
+        if (job === controller) setStatusText('');
     } catch (error) {
         tracker.stop(false);
-        if (job === controller) status.textContent = error instanceof Error ? error.message : '开战失败';
+        if (job === controller) setStatusText(error instanceof Error ? error.message : '开战失败');
     } finally {
         tracker.stop(false);
         if (job === controller) {
@@ -429,7 +490,8 @@ windowModeButton.addEventListener('click', () => {
     render();
 });
 setup.querySelector('[data-prefill]').addEventListener('click', () => prefill());
-board.querySelector('[data-download-log]').addEventListener('click', () => {
+function downloadBattleLog() {
+    if (!battle) return;
     const blob = new Blob([battle.logJsonl()], { type: 'application/x-ndjson;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -437,11 +499,52 @@ board.querySelector('[data-download-log]').addEventListener('click', () => {
     link.download = 'AIRPCombat-' + battle.session.id + '.jsonl';
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
-resetButton.addEventListener('click', () => {
+}
+board.querySelector('[data-download-log]').addEventListener('click', downloadBattleLog);
+function confirmResetBattle() {
     if (battle?.handoff === 'done' || window.confirm('结束这场战斗并清除记录吗？')) clearBattle();
-});
+}
+resetButton.addEventListener('click', confirmResetBattle);
 resumeButton.addEventListener('click', () => {
     setup.hidden = true;
     render();
+});
+
+fsToggleButton.addEventListener('click', event => {
+    event.stopPropagation();
+    setFsMenuOpen(!fsMenuOpen);
+});
+fsWindowButton.addEventListener('click', () => {
+    setFsMenuOpen(false);
+    if (!battle) return;
+    battle.boardMode = 'window';
+    render();
+});
+fsDownloadButton.addEventListener('click', () => {
+    setFsMenuOpen(false);
+    downloadBattleLog();
+});
+fsCloseButton.addEventListener('click', () => {
+    setFsMenuOpen(false);
+    dialog.close();
+});
+fsResetButton.addEventListener('click', () => {
+    setFsMenuOpen(false);
+    confirmResetBattle();
+});
+fsSendButton.addEventListener('click', () => {
+    setFsMenuOpen(false);
+    sendButton.click();
+});
+dialog.addEventListener('pointerdown', event => {
+    if (fsMenuOpen && !event.target.closest('[data-fs-hud]')) setFsMenuOpen(false);
+});
+dialog.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && fsMenuOpen) {
+        event.preventDefault();
+        setFsMenuOpen(false);
+    }
+});
+window.addEventListener('blur', () => {
+    if (fsMenuOpen) setFsMenuOpen(false);
 });

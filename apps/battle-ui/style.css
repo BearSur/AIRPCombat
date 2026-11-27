@@ -162,6 +162,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 
 /* ============ 检视卡 ============ */
 #inspector { right: 16px; top: 16px; width: 248px; border-radius: 14px; padding: 10px; opacity: 0; transform: translateY(-4px); transition: opacity .15s, transform .15s; }
+html[data-airp-fullscreen="true"] #inspector { top: 60px; }
 #inspector.on { opacity: 1; transform: none; }
 .ins-h { display: flex; gap: 10px; align-items: center; }
 .ins-h .por { width: 52px; height: 52px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }

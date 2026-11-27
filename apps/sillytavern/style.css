@@ -37,6 +37,166 @@
     margin: 0;
     border: 0;
     border-radius: 0;
+    background: #0b0a09;
+}
+
+.airp-dialog[data-board-mode="fullscreen"] > .airp-header,
+.airp-dialog[data-board-mode="fullscreen"] .airp-board > .airp-buttons {
+    display: none;
+}
+
+.airp-fs-hud {
+    position: fixed;
+    top: 14px;
+    right: 14px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+}
+
+.airp-fs-hud > * {
+    pointer-events: auto;
+}
+
+.airp-fs-status {
+    max-width: min(320px, 50vw);
+    padding: 6px 12px;
+    border-radius: 99px;
+    background: rgb(16 14 12 / 84%);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgb(235 225 203 / 18%);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+    color: #ebe1cb;
+    font-size: 12px;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.airp-fs-send {
+    height: 36px;
+    padding: 0 13px;
+    border-radius: 99px;
+    border: 1px solid rgb(217 181 108 / 68%);
+    background: linear-gradient(180deg, rgb(217 181 108 / 30%), rgb(28 23 17 / 90%));
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
+    color: #f3d89c;
+    font-size: 12.5px;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+    transition: background 0.16s, border-color 0.16s, transform 0.14s;
+}
+
+.airp-fs-send:hover:not(:disabled) {
+    border-color: #d9b56c;
+    background: linear-gradient(180deg, rgb(217 181 108 / 45%), rgb(36 29 21 / 94%));
+}
+
+.airp-fs-send:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.airp-fs-menu-wrap {
+    position: relative;
+}
+
+.airp-fs-toggle {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid rgb(235 225 203 / 24%);
+    background: rgb(16 14 12 / 78%);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+    color: #ebe1cb;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    opacity: 0.76;
+    transition: opacity 0.16s, border-color 0.16s, background 0.16s, color 0.16s;
+}
+
+.airp-fs-toggle svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+}
+
+.airp-fs-toggle:hover,
+.airp-fs-toggle.open,
+.airp-fs-toggle:focus-visible {
+    opacity: 1;
+    border-color: rgb(217 181 108 / 72%);
+    background: rgb(22 19 15 / 92%);
+    color: #d9b56c;
+}
+
+.airp-fs-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    min-width: 164px;
+    padding: 6px;
+    border-radius: 12px;
+    border: 1px solid rgb(217 181 108 / 32%);
+    background: rgb(16 14 12 / 92%);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 14px 36px rgb(0 0 0 / 62%);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.airp-fs-menu button {
+    width: 100%;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #ebe1cb;
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.14s, color 0.14s;
+}
+
+.airp-fs-menu button:hover:not(:disabled) {
+    background: rgb(217 181 108 / 16%);
+    color: #f4d89a;
+}
+
+.airp-fs-menu button.danger {
+    color: #f0a090;
+}
+
+.airp-fs-menu button.danger:hover:not(:disabled) {
+    background: rgb(196 74 63 / 22%);
+    color: #ffbeb2;
+}
+
+.airp-fs-menu button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.airp-fs-sep {
+    height: 1px;
+    margin: 4px 6px;
+    background: rgb(235 225 203 / 12%);
 }
 
 .airp-dialog[data-board-mode="window"] {
