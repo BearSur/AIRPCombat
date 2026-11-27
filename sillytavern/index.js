@@ -4,6 +4,8 @@ const context = () => SillyTavern.getContext();
 const asset = name => new URL(name, import.meta.url);
 const battleTag = /<battle_setup>\s*([\s\S]*?)\s*<\/battle_setup>/i;
 const recordHeader = '【AIRPCombat 战斗已结算】';
+const { eventSource, eventTypes } = context();
+const chatElement = document.querySelector('#chat');
 let loadRuntime;
 let battle;
 let job;
@@ -67,17 +69,23 @@ function chatKey() {
     return chatId ? JSON.stringify([groupId, characters?.[characterId]?.avatar, chatId]) : undefined;
 }
 
-function prefill() {
+function readBattleSetup(message) {
+    if (!message || message.is_user || message.is_system || typeof message.mes !== 'string') return undefined;
+    return message.mes.match(battleTag)?.[1].trim();
+}
+
+function prefill(messageIndex) {
     const chat = context();
     const { description: card, scenario, persona } = chat.getCharacterCardFields();
-    const recent = chat.chat.filter(message => !message.is_system && typeof message.mes === 'string' && message.mes.trim());
-    const latestReply = recent.findLast(message => !message.is_user);
-    const setupBlock = latestReply?.mes.match(battleTag)?.[1];
+    const messages = messageIndex === undefined ? chat.chat : chat.chat.slice(0, messageIndex + 1);
+    const recent = messages.filter(message => !message.is_system && typeof message.mes === 'string' && message.mes.trim());
+    const reply = messageIndex === undefined ? recent.findLast(message => !message.is_user) : chat.chat[messageIndex];
+    const setupBlock = readBattleSetup(reply);
     const history = recent.slice(-6).map(message =>
         (message.is_user ? '玩家' : message.name || '旁白') + '：' + message.mes.slice(-1500),
     ).join('\n');
     description.value = [
-        setupBlock && '开战信息\n' + setupBlock.slice(0, 5000),
+        setupBlock && '开战信息\n' + setupBlock,
         '角色\n' + [chat.name2, card?.slice(0, 3000), scenario?.slice(0, 1200)].filter(Boolean).join('\n'),
         persona && '玩家设定\n' + persona.slice(0, 2000),
         history && '近期对话\n' + history,
@@ -114,7 +122,7 @@ function clearBattle() {
     showSetup();
 }
 
-context().eventSource.on(context().eventTypes.CHAT_CHANGED, () => {
+eventSource.on(eventTypes.CHAT_CHANGED, () => {
     const activeChat = chatKey();
     if (activeChat === owner) return;
     clearBattle();
@@ -132,6 +140,54 @@ function open() {
     if (!description.value) prefill();
     if (!apiKeyInput.value) setup.querySelector('details').open = true;
     if (!dialog.open) dialog.showModal();
+}
+
+function syncBattleButton(messageElement) {
+    const block = messageElement.querySelector('.mes_block');
+    if (!block) return;
+    const button = block.querySelector('[data-airp-start-battle]');
+    const messageIndex = Number(messageElement.getAttribute('mesid'));
+    if (!readBattleSetup(context().chat[messageIndex])) {
+        button?.remove();
+    } else if (!button) {
+        const start = document.createElement('button');
+        start.type = 'button';
+        start.className = 'menu_button airp-message-start';
+        start.dataset.airpStartBattle = '';
+        start.textContent = '开始战斗';
+        block.append(start);
+    }
+}
+
+if (chatElement) {
+    chatElement.querySelectorAll('.mes[mesid]').forEach(syncBattleButton);
+    new MutationObserver(records => {
+        for (const { addedNodes } of records) {
+            for (const node of addedNodes) {
+                if (node instanceof Element && node.matches('.mes[mesid]')) syncBattleButton(node);
+            }
+        }
+    }).observe(chatElement, { childList: true });
+
+    for (const type of [eventTypes.CHARACTER_MESSAGE_RENDERED, eventTypes.MESSAGE_UPDATED, eventTypes.MESSAGE_SWIPED]) {
+        eventSource.on(type, messageIndex => {
+            const messageElement = chatElement.querySelector(`.mes[mesid="${Number(messageIndex)}"]`);
+            if (messageElement) syncBattleButton(messageElement);
+        });
+    }
+    chatElement.addEventListener('click', event => {
+        const button = event.target.closest('[data-airp-start-battle]');
+        if (!button || job) return;
+        const messageIndex = Number(button.closest('.mes[mesid]').getAttribute('mesid'));
+        if (!readBattleSetup(context().chat[messageIndex])) return;
+        open();
+        prefill(messageIndex);
+        if (!setup.checkValidity()) {
+            showSetup();
+            setup.querySelector('details').open = true;
+        }
+        setup.requestSubmit();
+    });
 }
 
 function mountBattle(runtime, match, controller) {
@@ -263,7 +319,7 @@ sendButton.addEventListener('click', async () => {
 
 launcher.addEventListener('click', open);
 dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
-setup.querySelector('[data-prefill]').addEventListener('click', prefill);
+setup.querySelector('[data-prefill]').addEventListener('click', () => prefill());
 resetButton.addEventListener('click', () => {
     if (battle?.handoff === 'done' || window.confirm('结束这场战斗并清除记录吗？')) clearBattle();
 });

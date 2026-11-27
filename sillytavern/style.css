@@ -2,6 +2,10 @@
     width: 100%;
 }
 
+.airp-message-start {
+    margin-block-start: 0.5rem;
+}
+
 .airp-dialog {
     box-sizing: border-box;
     width: min(70rem, 97vw);
