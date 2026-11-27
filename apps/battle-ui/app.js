@@ -7,6 +7,8 @@ const HEIGHT_MAP_RADIUS = 2;
 const HEIGHT_MAP_DEFAULT_OPACITY = 0.65;
 const HEIGHT_MAP_MIN_OPACITY = 0.1;
 const HEIGHT_MAP_OPACITY_KEY = 'airpcombat.heightMap.opacity';
+const AI_PILL_OPEN_KEY = 'airpcombat.aiPill.open';
+const PILL_TITLE_THROTTLE_MS = 400;
 const TABS = [
   ['skills', '技能'], ['items', '物品'], ['equipments', '装备'], ['buffs', '状态'],
 ];
@@ -34,7 +36,25 @@ const mapImage = $('#map');
 const heightMapCanvas = $('#height-map');
 const backdrop = $('#backdrop');
 const overlay = $('#overlay');
+const trailOverlay = $('#trail-overlay');
+const fxLayer = $('#fx');
 const heightLabels = $('#height-labels');
+
+function loadAiPillOpen() {
+  try {
+    return localStorage.getItem(AI_PILL_OPEN_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveAiPillOpen(open) {
+  try {
+    localStorage.setItem(AI_PILL_OPEN_KEY, open ? 'true' : 'false');
+  } catch {
+    // 忽略存储不可用错误。
+  }
+}
 
 function loadHeightMapOpacity() {
   try {
@@ -60,6 +80,7 @@ function saveHeightMapOpacity(opacity) {
 const ui = {
   battle: null,
   loading: true,
+  playing: false,
   error: '',
   tab: 'skills',
   page: 0,
@@ -68,11 +89,27 @@ const ui = {
   hoveredCell: null,
   inspectedUnitId: null,
   logOpen: false,
+  pillOpen: loadAiPillOpen(),
   heightMap: {
     enabled: false,
     opacity: loadHeightMapOpacity(),
   },
   cam: { x: 0, y: 0, scale: 1 },
+  ai: {
+    active: false,
+    scope: 'battle',
+    actorId: null,
+    startedAt: 0,
+    elapsedSec: 0,
+    thinking: '',
+    text: '',
+    items: [], // { id, toolName, label, status: 'plan'|'running'|'playing'|'done'|'err', summary? }
+    bubble: null, // { unitId, kind, text }
+    compactTitle: '',
+    compactKind: '',
+    lastTitleAt: 0,
+    pendingTitle: null,
+  },
 };
 let busyRefresh;
 let drag;
@@ -81,11 +118,17 @@ let mapHeight = 1620;
 let cellHeight = 60;
 let renderedHeightSignature = '';
 let portraitFiles = new Map();
+let aiElapsedTimer = null;
+let pillTitleTimer = null;
+let playbackQueue = [];
+let pendingFinalBattle = null;
+let playbackToken = 0;
+const animatingUnitIds = new Set();
 
 const findUnit = id => ui.battle?.units.find(unit => unit.id === id);
 const currentUnit = () => findUnit(ui.battle?.currentUnitId);
 const isPlayer = unit => ui.battle.playerUnitIds.includes(unit.id);
-const canAct = () => !ui.loading && !ui.battle?.busy && ui.battle?.needsPlayerInput;
+const canAct = () => !ui.loading && !ui.playing && !ui.battle?.busy && ui.battle?.needsPlayerInput;
 const unitAt = ({ x, y }) => ui.battle?.units.find(unit =>
   alive(unit) && unit.position.x === x && unit.position.y === y);
 const inMap = ({ x, y }) => ui.battle && x >= 0 && y >= 0 &&
@@ -257,11 +300,18 @@ function applyBattle(battle) {
     world.style.width = `${mapWidth}px`;
     world.style.height = `${mapHeight}px`;
     overlay.setAttribute('viewBox', `0 0 ${mapWidth} ${mapHeight}`);
+    trailOverlay?.setAttribute('viewBox', `0 0 ${mapWidth} ${mapHeight}`);
     heightLabels.setAttribute('viewBox', `0 0 ${mapWidth} ${mapHeight}`);
     renderedHeightSignature = '';
     world.dataset.width = battle.width;
     world.dataset.height = battle.height;
     $('#tokens').replaceChildren();
+    playbackToken += 1;
+    playbackQueue = [];
+    pendingFinalBattle = null;
+    clearMoveTrail();
+    animatingUnitIds.clear();
+    ui.playing = false;
     ui.cam.scale = coverScale();
   }
   if (isNewBattle || changedTurn) {
@@ -283,19 +333,25 @@ async function requestBattle(path = '/api/battle', options) {
   try {
     const response = await fetch(path, options);
     const result = await response.json();
-    if (Object.hasOwn(result, 'battle')) applyBattle(result.battle);
+    if (Object.hasOwn(result, 'battle')) {
+      if (ui.playing || playbackQueue.length > 0) {
+        pendingFinalBattle = result.battle;
+      } else {
+        applyBattle(result.battle);
+      }
+    }
     if (!response.ok) ui.error = result.error ?? '请求失败';
   } catch {
     ui.error = '无法连接战斗服务。请刷新状态后继续。';
   } finally {
     ui.loading = false;
     renderBattle();
-    if (ui.battle?.busy && !ui.error) busyRefresh = setTimeout(requestBattle, 1200);
+    if (ui.battle?.busy && !ui.error && !ui.ai.active) busyRefresh = setTimeout(requestBattle, 1200);
   }
 }
 
 function sendAction(action) {
-  if (ui.loading || ui.battle?.busy || !ui.battle) return;
+  if (ui.loading || ui.playing || ui.battle?.busy || !ui.battle) return;
   const { battleId, revision } = ui.battle;
   ui.selectedSkillId = null;
   requestBattle('/api/battle/action', {
@@ -315,6 +371,7 @@ function buffIcons(unit, limit) {
 function renderTokens() {
   const container = $('#tokens');
   const existing = new Map(Array.from(container.children, el => [el.dataset.unitId, el]));
+  const bubble = ui.ai.bubble;
   for (const unit of ui.battle?.units ?? []) {
     let token = existing.get(unit.id);
     if (!token) {
@@ -325,14 +382,28 @@ function renderTokens() {
       container.appendChild(token);
     }
     existing.delete(unit.id);
-    const { x, y } = unit.position;
-    token.dataset.x = x;
-    token.dataset.y = y;
-    token.className = `token ${isPlayer(unit) ? 'ally' : 'foe'}${unit === currentUnit() ? ' now' : ''}${alive(unit) ? '' : ' dead'}`;
-    token.style.left = `${(x + .5) * CELL_WIDTH}px`;
-    token.style.top = `${(y + .5) * cellHeight}px`;
+    if (!animatingUnitIds.has(unit.id)) {
+      const { x, y } = unit.position;
+      token.dataset.x = x;
+      token.dataset.y = y;
+      token.className = `token ${isPlayer(unit) ? 'ally' : 'foe'}${unit === currentUnit() ? ' now' : ''}${alive(unit) ? '' : ' dead'}`;
+      token.style.left = `${(x + .5) * CELL_WIDTH}px`;
+      token.style.top = `${(y + .5) * cellHeight}px`;
+    }
     token.querySelector('.hpb i').style.setProperty('--v', fraction(resource(unit, 'HP')));
     token.querySelector('.sts').innerHTML = buffIcons(unit, 4);
+
+    let bubbleEl = token.querySelector('.ai-bubble');
+    if (bubble && bubble.unitId === unit.id && alive(unit)) {
+      if (!bubbleEl) {
+        bubbleEl = document.createElement('div');
+        bubbleEl.className = 'ai-bubble';
+        token.prepend(bubbleEl);
+      }
+      bubbleEl.innerHTML = `<i class="ai-dot ${html(bubble.kind || '')}"></i><span>${html(bubble.text)}</span>`;
+    } else if (bubbleEl) {
+      bubbleEl.remove();
+    }
   }
   for (const token of existing.values()) token.remove();
 }
@@ -807,6 +878,38 @@ function endTurn() {
   if (canAct()) sendAction({ kind: 'endTurn' });
 }
 
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function unitRefBadge(unit) {
+  const side = isPlayer(unit) ? 'ally' : 'foe';
+  return `<button type="button" class="unit-ref ${side}" data-inspect="${html(unit.id)}">${html(unit.name)}</button>`;
+}
+
+function formatNarrationText(rawText) {
+  const text = String(rawText ?? '');
+  const units = ui.battle?.units ?? [];
+  if (!units.length) return html(text);
+  const byId = new Map(units.map(unit => [unit.id, unit]));
+  const sortedIds = [...byId.keys()].sort((a, b) => b.length - a.length);
+  const idAlt = sortedIds.map(escapeRegExp).join('|');
+  // 优先匹配 [[unit_id]]，再以 ASCII 词边界安全兜底裸 unit_id。
+  const pattern = new RegExp(`\\[\\[([^\\]]+)\\]\\]|(?<![A-Za-z0-9_])(${idAlt})(?![A-Za-z0-9_])`, 'g');
+  let cursor = 0;
+  let result = '';
+  for (const match of text.matchAll(pattern)) {
+    const start = match.index ?? 0;
+    result += html(text.slice(cursor, start));
+    const unitId = match[1] ?? match[2];
+    const unit = byId.get(unitId);
+    result += unit ? unitRefBadge(unit) : html(match[0]);
+    cursor = start + match[0].length;
+  }
+  result += html(text.slice(cursor));
+  return result;
+}
+
 function renderLog() {
   const log = $('#log');
   const { battle } = ui;
@@ -816,7 +919,15 @@ function renderLog() {
     return;
   }
   const entries = battle.narrations.slice(ui.logOpen ? -60 : -5);
-  const rows = entries.map(entry => `<div class="le"><i class="who mark">${icon('spark')}</i><span class="tx">${html(entry)}</span></div>`).join('');
+  const rows = entries.map(raw => {
+    const entry = typeof raw === 'string' ? { text: raw, tone: 'normal' } : raw;
+    const actor = entry.actorId ? findUnit(entry.actorId) : null;
+    const toneClass = entry.tone && entry.tone !== 'normal' ? ` t-${entry.tone}` : '';
+    const whoHtml = actor
+      ? `<span class="who${isPlayer(actor) ? '' : ' foe'}">${portrait(actor)}</span>`
+      : `<i class="who mark">${icon('spark')}</i>`;
+    return `<div class="le${toneClass}">${whoHtml}<span class="tx">${formatNarrationText(entry.text)}</span></div>`;
+  }).join('');
   log.className = `glass${ui.logOpen ? ' open' : ''}`;
   log.innerHTML = `<button type="button" class="log-h" aria-expanded="${ui.logOpen}">
     <span class="ttl">${icon('scroll')}战斗记录</span><small>${battle.narrations.length} 条</small>${icon('chevR')}</button><div class="log-b">${rows}</div>`;
@@ -826,22 +937,813 @@ function renderLog() {
     ui.logOpen = !ui.logOpen;
     renderLog();
   };
+  bindUnitControls(log);
+}
+
+/* ==================== AI 紧凑灵动胶囊 + 透视卡 ==================== */
+function startAiClock() {
+  if (aiElapsedTimer) return;
+  if (!ui.ai.startedAt) ui.ai.startedAt = performance.now();
+  aiElapsedTimer = setInterval(() => {
+    if (!ui.ai.active && !ui.playing && !ui.battle?.busy) {
+      stopAiClock();
+      return;
+    }
+    ui.ai.elapsedSec = (performance.now() - ui.ai.startedAt) / 1000;
+    const el = $('#ai-pill-wrap .elapsed');
+    if (el) el.textContent = `${ui.ai.elapsedSec.toFixed(1)}s`;
+  }, 100);
+}
+
+function stopAiClock() {
+  clearInterval(aiElapsedTimer);
+  aiElapsedTimer = null;
+}
+
+function setCompactPillTitle(title, kind = '', immediate = false) {
+  const now = performance.now();
+  const elapsed = now - ui.ai.lastTitleAt;
+  if (immediate || !ui.ai.compactTitle || elapsed >= PILL_TITLE_THROTTLE_MS) {
+    clearTimeout(pillTitleTimer);
+    pillTitleTimer = null;
+    ui.ai.compactTitle = title;
+    ui.ai.compactKind = kind;
+    ui.ai.lastTitleAt = now;
+    ui.ai.pendingTitle = null;
+    renderAiPill();
+    return;
+  }
+  ui.ai.pendingTitle = { title, kind };
+  if (!pillTitleTimer) {
+    pillTitleTimer = setTimeout(() => {
+      pillTitleTimer = null;
+      if (ui.ai.pendingTitle) {
+        const next = ui.ai.pendingTitle;
+        ui.ai.pendingTitle = null;
+        setCompactPillTitle(next.title, next.kind, true);
+      }
+    }, PILL_TITLE_THROTTLE_MS - elapsed);
+  }
+}
+
+function pillTagForTool(toolName) {
+  if (toolName === 'roll_dice') return { tag: '掷骰', cls: 'dice' };
+  if (toolName === 'execute_operations') return { tag: '操作', cls: 'exec' };
+  return { tag: '查询', cls: 'tool' };
+}
+
+function renderAiPill() {
+  const wrap = $('#ai-pill-wrap');
+  if (!wrap) return;
+  const active = ui.ai.active || ui.playing || Boolean(ui.battle?.busy);
+  wrap.hidden = !active;
+  if (!active) return;
+
+  wrap.classList.toggle('open', ui.pillOpen);
+  const actor = findUnit(ui.ai.actorId) ?? currentUnit();
+  const whoClass = actor && !isPlayer(actor) ? 'who foe' : 'who';
+  const whoHtml = actor ? portrait(actor) : icon('spark');
+  const titleText = ui.ai.compactTitle || (ui.ai.scope === 'setup' ? '正在构建战场…' : 'AI 正在结算…');
+  const skipBtn = ui.playing
+    ? '<button type="button" class="ai-skip-btn" data-skip-playback>跳过</button>'
+    : '';
+
+  const hasItems = ui.ai.items.length > 0;
+  const thinkHtml = ui.ai.thinking
+    ? `<div class="pill-think${hasItems ? ' compact' : ''}" data-pill-think>${html(ui.ai.thinking.slice(-1400))}${ui.ai.active && !hasItems ? '<span class="ai-caret"></span>' : ''}</div>`
+    : '';
+
+  const listHtml = ui.ai.items.map(item => {
+    const { tag, cls } = pillTagForTool(item.toolName);
+    const isErr = item.status === 'err';
+    const isCur = item.status === 'plan' || item.status === 'running' || item.status === 'playing';
+    const stateText = item.status === 'plan' ? '拟定中…'
+      : item.status === 'running' ? '执行中…'
+      : item.status === 'playing' ? '⚔ 演出中'
+      : item.status === 'err' ? '✕ 回滚'
+      : '✓';
+    const stateCls = item.status === 'done' ? 'ok' : isErr ? 'err' : item.status === 'playing' ? 'play' : '';
+    return `<div class="pill-ev${isCur ? ' cur' : ''}${isErr ? ' err' : ''}">
+      <span class="ai-tag ${isErr ? 'err' : cls}">${tag}</span>
+      <div class="ev-tx"><b>${html(item.label)}</b>${item.summary ? `<div class="ev-sub">${html(item.summary)}</div>` : ''}</div>
+      <span class="ev-st ${stateCls}">${stateText}</span>
+    </div>`;
+  }).join('');
+
+  const textHtml = ui.ai.text
+    ? `<div class="pill-ev"><span class="ai-tag text">回复</span><div class="ev-tx">${html(ui.ai.text)}</div></div>`
+    : '';
+
+  const emptyHint = !thinkHtml && !listHtml && !textHtml
+    ? '<div class="pill-ev"><div class="ev-tx">正在等待模型响应…</div></div>'
+    : '';
+
+  wrap.innerHTML = `<div class="ai-pill">
+      <button type="button" class="ai-pill-main" data-pill-toggle aria-expanded="${ui.pillOpen}" title="点击展开/收起 AI 实时思考与操作">
+        <i class="ai-dot ${html(ui.ai.compactKind || '')}"></i>
+        <span class="${whoClass}">${whoHtml}</span>
+        <span class="stage">${html(titleText)}</span>
+        <span class="elapsed">${ui.ai.elapsedSec.toFixed(1)}s</span>
+        <span class="chev">${icon('chevR')}</span>
+      </button>${skipBtn}
+    </div>
+    <div class="ai-pill-drawer" data-pill-drawer>${thinkHtml}<div class="pill-timeline">${listHtml}${textHtml}${emptyHint}</div></div>`;
+
+  wrap.querySelector('[data-pill-toggle]').onclick = () => {
+    ui.pillOpen = !ui.pillOpen;
+    saveAiPillOpen(ui.pillOpen);
+    renderAiPill();
+  };
+  const skip = wrap.querySelector('[data-skip-playback]');
+  if (skip) skip.onclick = skipPlayback;
+  if (ui.pillOpen) {
+    const thinkBox = wrap.querySelector('[data-pill-think]');
+    if (thinkBox) thinkBox.scrollTop = thinkBox.scrollHeight;
+    const drawer = wrap.querySelector('[data-pill-drawer]');
+    if (drawer) drawer.scrollTop = drawer.scrollHeight;
+  }
+}
+
+/* ==================== 演出队列 + 8 方向 7 种移动特效 ==================== */
+function cellCenterPx(cell) {
+  return { cx: (cell.x + 0.5) * CELL_WIDTH, cy: (cell.y + 0.5) * cellHeight };
+}
+
+function clearMoveTrail() {
+  if (trailOverlay) trailOverlay.innerHTML = '';
+}
+
+function sleepPlayback(ms, token) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (token !== playbackToken) reject('skipped');
+      else resolve();
+    }, ms);
+    if (token !== playbackToken) {
+      clearTimeout(timer);
+      reject('skipped');
+    }
+  });
+}
+
+function animatePlaybackRaf(durationMs, token, onFrame) {
+  return new Promise((resolve, reject) => {
+    const started = performance.now();
+    function tick(now) {
+      if (token !== playbackToken) { reject('skipped'); return; }
+      const t = clamp((now - started) / Math.max(1, durationMs), 0, 1);
+      onFrame(t);
+      if (t >= 1) resolve();
+      else requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  });
+}
+
+function findGridPath(from, to, unitId) {
+  if (!ui.battle || (from.x === to.x && from.y === to.y)) return [from];
+  const width = ui.battle.width;
+  const height = ui.battle.height;
+  const key = (x, y) => `${x},${y}`;
+  const startKey = key(from.x, from.y);
+  const targetKey = key(to.x, to.y);
+  const blocked = new Set(
+    ui.battle.units
+      .filter(unit => unit.id !== unitId && alive(unit))
+      .map(unit => key(unit.position.x, unit.position.y)),
+  );
+  const dirs = [
+    [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+    [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414],
+  ];
+  const h = (x, y) => Math.hypot(to.x - x, to.y - y);
+  const open = [{ x: from.x, y: from.y, g: 0, f: h(from.x, from.y) }];
+  const gScore = new Map([[startKey, 0]]);
+  const prev = new Map([[startKey, null]]);
+  const closed = new Set();
+
+  while (open.length) {
+    open.sort((a, b) => a.f - b.f);
+    const cur = open.shift();
+    const ck = key(cur.x, cur.y);
+    if (closed.has(ck)) continue;
+    closed.add(ck);
+    if (ck === targetKey) break;
+    for (const [dx, dy, cost] of dirs) {
+      const nx = cur.x + dx;
+      const ny = cur.y + dy;
+      const nk = key(nx, ny);
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height || closed.has(nk)) continue;
+      if (blocked.has(nk) && nk !== targetKey) continue;
+      if (dx !== 0 && dy !== 0 && blocked.has(key(cur.x + dx, cur.y)) && blocked.has(key(cur.x, cur.y + dy))) continue;
+      const ng = cur.g + cost;
+      if (ng < (gScore.get(nk) ?? Infinity)) {
+        gScore.set(nk, ng);
+        prev.set(nk, { x: cur.x, y: cur.y });
+        open.push({ x: nx, y: ny, g: ng, f: ng + h(nx, ny) });
+      }
+    }
+  }
+  if (!prev.has(targetKey)) return [from, to];
+  const path = [];
+  let cur = to;
+  while (cur) {
+    path.push(cur);
+    cur = prev.get(key(cur.x, cur.y));
+  }
+  return path.reverse();
+}
+
+function renderWalkTrail(path, doneIdx, foe, fading = false) {
+  if (!trailOverlay || !path || path.length < 2) {
+    clearMoveTrail();
+    return;
+  }
+  const pts = path.map(cellCenterPx);
+  const toPoints = arr => arr.map(p => `${p.cx},${p.cy}`).join(' ');
+  const donePts = pts.slice(0, Math.min(pts.length, doneIdx + 1));
+  const remPts = pts.slice(Math.max(0, doneIdx));
+  const start = pts[0];
+  const dest = path[path.length - 1];
+  const destPt = pts[pts.length - 1];
+  const nodes = pts.slice(1, -1).map((p, i) =>
+    `<circle class="move-node${i + 1 <= doneIdx ? ' done' : ''}" cx="${p.cx}" cy="${p.cy}" r="3.2"/>`,
+  ).join('');
+  trailOverlay.innerHTML = `<g class="${foe ? 'move-trail-foe' : ''}${fading ? ' trail-fade' : ''}">
+    <rect class="move-dest" x="${dest.x * CELL_WIDTH + 5}" y="${dest.y * cellHeight + 5}" width="${CELL_WIDTH - 10}" height="${cellHeight - 10}"/>
+    <polyline class="move-trail-bg" points="${toPoints(pts)}"/>
+    ${donePts.length >= 2 ? `<polyline class="move-trail-done" points="${toPoints(donePts)}"/>` : ''}
+    ${remPts.length >= 2 ? `<polyline class="move-trail-rem" points="${toPoints(remPts)}"/>` : ''}
+    <circle class="move-origin" cx="${start.cx}" cy="${start.cy}" r="7"/>
+    ${nodes}
+    <text class="move-dist" x="${destPt.cx}" y="${dest.y * cellHeight - 6}">${path.length - 1} 格</text>
+  </g>`;
+}
+
+function buildBurrowCrack(p1, p2, progress) {
+  const steps = 10;
+  const dx = p2.cx - p1.cx;
+  const dy = p2.cy - p1.cy;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const pts = [];
+  const maxStep = Math.max(1, Math.round(steps * progress));
+  for (let i = 0; i <= maxStep; i++) {
+    const t = Math.min(i / steps, progress);
+    const jitter = (i === 0 || i === steps) ? 0 : ((i % 2 === 0 ? 1 : -1) * 7);
+    pts.push(`${(p1.cx + dx * t + nx * jitter).toFixed(1)},${(p1.cy + dy * t + ny * jitter).toFixed(1)}`);
+  }
+  return pts.join(' ');
+}
+
+function spawnFloatAt(unitId, text, cls) {
+  if (!fxLayer) return;
+  const unit = findUnit(unitId);
+  if (!unit) return;
+  const el = document.createElement('div');
+  el.className = `float ${cls}`;
+  el.textContent = text;
+  el.style.left = `${(unit.position.x + 0.5) * CELL_WIDTH}px`;
+  el.style.top = `${(unit.position.y + 0.25) * cellHeight}px`;
+  fxLayer.appendChild(el);
+  setTimeout(() => el.remove(), 1400);
+}
+
+async function playMovement(movement, token) {
+  const { unitId, from, to, style = 'walk' } = movement;
+  if (!from || !to || (from.x === to.x && from.y === to.y)) return;
+  const unit = findUnit(unitId);
+  const foe = unit ? !isPlayer(unit) : false;
+  const p1 = cellCenterPx(from);
+  const p2 = cellCenterPx(to);
+  const tokenEl = () => $(`#tokens .token[data-unit-id="${CSS.escape(unitId)}"]`);
+
+  animatingUnitIds.add(unitId);
+  lookAt({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, true);
+  try {
+    const startEl = tokenEl();
+    if (startEl) {
+      startEl.style.left = `${p1.cx}px`;
+      startEl.style.top = `${p1.cy}px`;
+    }
+
+    if (style === 'teleport') {
+      const mx = (p1.cx + p2.cx) / 2;
+      const my = Math.min(p1.cy, p2.cy) - 56;
+      const drawTp = (fading = false) => {
+        if (!trailOverlay) return;
+        trailOverlay.innerHTML = `<g class="${fading ? 'trail-fade' : ''}">
+          <circle class="tp-ring" cx="${p1.cx}" cy="${p1.cy}" r="18"/>
+          <circle class="tp-ring" cx="${p2.cx}" cy="${p2.cy}" r="22"/>
+          <path class="tp-arc" d="M ${p1.cx} ${p1.cy} Q ${mx} ${my} ${p2.cx} ${p2.cy}"/>
+        </g>`;
+      };
+      drawTp(false);
+      startEl?.classList.add('blink-out');
+      await sleepPlayback(240, token);
+      if (startEl) {
+        startEl.classList.remove('blink-out');
+        startEl.style.left = `${p2.cx}px`;
+        startEl.style.top = `${p2.cy}px`;
+        startEl.classList.add('blink-in');
+      }
+      await sleepPlayback(260, token);
+      startEl?.classList.remove('blink-in');
+      drawTp(true);
+      await sleepPlayback(280, token);
+      clearMoveTrail();
+      return;
+    }
+
+    if (style === 'charge') {
+      const dx = p2.cx - p1.cx;
+      const dy = p2.cy - p1.cy;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const drawCharge = (t, fading = false) => {
+        if (!trailOverlay) return;
+        const cx = p1.cx + dx * t;
+        const cy = p1.cy + dy * t;
+        trailOverlay.innerHTML = `<g class="${fading ? 'trail-fade' : ''}">
+          <line class="charge-wake" x1="${p1.cx + nx * 10}" y1="${p1.cy + ny * 10}" x2="${cx + nx * 6}" y2="${cy + ny * 6}"/>
+          <line class="charge-wake" x1="${p1.cx - nx * 10}" y1="${p1.cy - ny * 10}" x2="${cx - nx * 6}" y2="${cy - ny * 6}"/>
+          <line class="charge-line" x1="${p1.cx}" y1="${p1.cy}" x2="${cx}" y2="${cy}"/>
+          <rect class="move-dest" x="${to.x * CELL_WIDTH + 5}" y="${to.y * cellHeight + 5}" width="${CELL_WIDTH - 10}" height="${cellHeight - 10}"/>
+        </g>`;
+      };
+      drawCharge(0);
+      await sleepPlayback(120, token);
+      startEl?.classList.add('manual-anim');
+      await animatePlaybackRaf(340, token, t => {
+        const ease = t < 0.82 ? Math.pow(t / 0.82, 0.55) * 1.04 : 1.04 - ((t - 0.82) / 0.18) * 0.04;
+        if (startEl) {
+          startEl.style.left = `${p1.cx + dx * ease}px`;
+          startEl.style.top = `${p1.cy + dy * ease}px`;
+          startEl.style.transform = `scale(${t < 0.85 ? 1.08 : 1}, ${t < 0.85 ? 0.94 : 1})`;
+        }
+        drawCharge(clamp(ease, 0, 1));
+      });
+      if (startEl) {
+        startEl.classList.remove('manual-anim');
+        startEl.style.transform = '';
+        startEl.style.left = `${p2.cx}px`;
+        startEl.style.top = `${p2.cy}px`;
+      }
+      if (trailOverlay) trailOverlay.innerHTML += `<circle class="shock-ring" cx="${p2.cx}" cy="${p2.cy}" r="24"/>`;
+      await sleepPlayback(220, token);
+      drawCharge(1, true);
+      await sleepPlayback(260, token);
+      clearMoveTrail();
+      return;
+    }
+
+    if (style === 'jump') {
+      const mx = (p1.cx + p2.cx) / 2;
+      const peakLift = 88;
+      const my = Math.min(p1.cy, p2.cy) - peakLift;
+      const drawJump = (gx, gy, lift, fading = false) => {
+        if (!trailOverlay) return;
+        const sc = clamp(1 - lift / 180, 0.55, 1);
+        trailOverlay.innerHTML = `<g class="${fading ? 'trail-fade' : ''}">
+          <line class="ground-proj" x1="${p1.cx}" y1="${p1.cy}" x2="${p2.cx}" y2="${p2.cy}"/>
+          <path class="jump-arc" d="M ${p1.cx} ${p1.cy} Q ${mx} ${my} ${p2.cx} ${p2.cy}"/>
+          <rect class="move-dest" x="${to.x * CELL_WIDTH + 5}" y="${to.y * cellHeight + 5}" width="${CELL_WIDTH - 10}" height="${cellHeight - 10}"/>
+          ${!fading ? `<ellipse class="air-shadow" cx="${gx}" cy="${gy + 18}" rx="${20 * sc}" ry="${9 * sc}"/>` : ''}
+        </g>`;
+      };
+      drawJump(p1.cx, p1.cy, 0);
+      await sleepPlayback(120, token);
+      startEl?.classList.add('manual-anim');
+      await animatePlaybackRaf(520, token, t => {
+        const inv = 1 - t;
+        const gx = p1.cx + (p2.cx - p1.cx) * t;
+        const gy = p1.cy + (p2.cy - p1.cy) * t;
+        const arcX = inv * inv * p1.cx + 2 * inv * t * mx + t * t * p2.cx;
+        const arcY = inv * inv * p1.cy + 2 * inv * t * my + t * t * p2.cy;
+        const lift = Math.max(0, gy - arcY);
+        if (startEl) {
+          startEl.style.left = `${arcX}px`;
+          startEl.style.top = `${arcY}px`;
+          startEl.style.transform = `scale(${(1 + (lift / peakLift) * 0.26).toFixed(3)})`;
+        }
+        drawJump(gx, gy, lift);
+      });
+      if (startEl) {
+        startEl.classList.remove('manual-anim');
+        startEl.style.transform = '';
+        startEl.style.left = `${p2.cx}px`;
+        startEl.style.top = `${p2.cy}px`;
+        startEl.classList.add('land-pop');
+      }
+      if (trailOverlay) trailOverlay.innerHTML += `<circle class="shock-ring" cx="${p2.cx}" cy="${p2.cy}" r="26"/>`;
+      await sleepPlayback(240, token);
+      startEl?.classList.remove('land-pop');
+      drawJump(p2.cx, p2.cy, 0, true);
+      await sleepPlayback(260, token);
+      clearMoveTrail();
+      return;
+    }
+
+    if (style === 'fly') {
+      const mx = (p1.cx + p2.cx) / 2;
+      const my = (p1.cy + p2.cy) / 2 - 40;
+      const drawFly = (gx, gy, alt, fading = false) => {
+        if (!trailOverlay) return;
+        const sc = clamp(1 - alt / 160, 0.62, 1);
+        trailOverlay.innerHTML = `<g class="${fading ? 'trail-fade' : ''}">
+          <line class="ground-proj" x1="${p1.cx}" y1="${p1.cy + 16}" x2="${p2.cx}" y2="${p2.cy + 16}"/>
+          <path class="fly-arc" d="M ${p1.cx} ${p1.cy - 18} Q ${mx} ${my - 18} ${p2.cx} ${p2.cy - 18}"/>
+          <rect class="move-dest" x="${to.x * CELL_WIDTH + 5}" y="${to.y * cellHeight + 5}" width="${CELL_WIDTH - 10}" height="${cellHeight - 10}" style="stroke:#99d3f7;fill:rgba(153,211,247,.1)"/>
+          ${!fading ? `<ellipse class="air-shadow" cx="${gx}" cy="${gy + 22}" rx="${21 * sc}" ry="${9 * sc}"/>` : ''}
+        </g>`;
+      };
+      drawFly(p1.cx, p1.cy, 10);
+      await sleepPlayback(120, token);
+      startEl?.classList.add('manual-anim');
+      await animatePlaybackRaf(700, token, t => {
+        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        const gx = p1.cx + (p2.cx - p1.cx) * ease;
+        const gy = p1.cy + (p2.cy - p1.cy) * ease;
+        const env = Math.sin(Math.PI * ease);
+        const alt = 28 * Math.pow(env, 0.55) + Math.sin(t * Math.PI * 4) * 3.5 * env;
+        if (startEl) {
+          startEl.style.left = `${gx}px`;
+          startEl.style.top = `${gy - alt}px`;
+          startEl.style.transform = `scale(${(1 + 0.15 * Math.pow(env, 0.55)).toFixed(3)})`;
+        }
+        drawFly(gx, gy, alt);
+      });
+      if (startEl) {
+        startEl.classList.remove('manual-anim');
+        startEl.style.transform = '';
+        startEl.style.left = `${p2.cx}px`;
+        startEl.style.top = `${p2.cy}px`;
+      }
+      await sleepPlayback(200, token);
+      drawFly(p2.cx, p2.cy, 0, true);
+      await sleepPlayback(260, token);
+      clearMoveTrail();
+      return;
+    }
+
+    if (style === 'burrow') {
+      const drawBurrow = (prog, fading = false) => {
+        if (!trailOverlay) return;
+        const cx = p1.cx + (p2.cx - p1.cx) * prog;
+        const cy = p1.cy + (p2.cy - p1.cy) * prog;
+        trailOverlay.innerHTML = `<g class="${fading ? 'trail-fade' : ''}">
+          <circle class="burrow-dust" cx="${p1.cx}" cy="${p1.cy}" r="20"/>
+          <circle class="burrow-dust" cx="${p2.cx}" cy="${p2.cy}" r="20" opacity="${prog > 0.85 ? 1 : 0.35}"/>
+          ${prog > 0.02 ? `<polyline class="burrow-crack" points="${buildBurrowCrack(p1, p2, prog)}"/>` : ''}
+          ${!fading && prog > 0.02 && prog < 0.99 ? `<circle class="burrow-mound" cx="${cx}" cy="${cy}" r="13"/>` : ''}
+        </g>`;
+      };
+      drawBurrow(0);
+      startEl?.classList.add('dig-in');
+      if (trailOverlay) trailOverlay.innerHTML += `<circle class="shock-ring earth" cx="${p1.cx}" cy="${p1.cy}" r="22"/>`;
+      await sleepPlayback(260, token);
+      await animatePlaybackRaf(580, token, t => drawBurrow(t));
+      if (startEl) {
+        startEl.classList.remove('dig-in');
+        startEl.style.left = `${p2.cx}px`;
+        startEl.style.top = `${p2.cy}px`;
+        startEl.classList.add('dig-out');
+      }
+      drawBurrow(1);
+      if (trailOverlay) trailOverlay.innerHTML += `<circle class="shock-ring earth" cx="${p2.cx}" cy="${p2.cy}" r="26"/>`;
+      await sleepPlayback(280, token);
+      startEl?.classList.remove('dig-out');
+      drawBurrow(1, true);
+      await sleepPlayback(260, token);
+      clearMoveTrail();
+      return;
+    }
+
+    if (style === 'forced') {
+      const dx = p2.cx - p1.cx;
+      const dy = p2.cy - p1.cy;
+      const drawForced = (t, fading = false) => {
+        if (!trailOverlay) return;
+        trailOverlay.innerHTML = `<g class="${fading ? 'trail-fade' : ''}">
+          <circle class="shock-ring foe" cx="${p1.cx}" cy="${p1.cy}" r="20"/>
+          <line class="forced-line" x1="${p1.cx}" y1="${p1.cy}" x2="${p1.cx + dx * t}" y2="${p1.cy + dy * t}"/>
+        </g>`;
+      };
+      startEl?.classList.add('hit');
+      drawForced(0.05);
+      await sleepPlayback(120, token);
+      startEl?.classList.remove('hit');
+      startEl?.classList.add('manual-anim');
+      await animatePlaybackRaf(340, token, t => {
+        const ease = 1 - Math.pow(1 - t, 3.2);
+        const shake = (1 - t) * Math.sin(t * 28) * 3.5;
+        if (startEl) {
+          startEl.style.left = `${p1.cx + dx * ease}px`;
+          startEl.style.top = `${p1.cy + dy * ease + shake}px`;
+        }
+        drawForced(ease);
+      });
+      if (startEl) {
+        startEl.classList.remove('manual-anim');
+        startEl.style.left = `${p2.cx}px`;
+        startEl.style.top = `${p2.cy}px`;
+      }
+      await sleepPlayback(220, token);
+      drawForced(1, true);
+      await sleepPlayback(260, token);
+      clearMoveTrail();
+      return;
+    }
+
+    // 默认 walk：8 方向斜走寻路 + 虚线轨迹 + 逐格脚步起伏
+    const path = findGridPath(from, to, unitId);
+    const stepMs = 165;
+    renderWalkTrail(path, 0, foe, false);
+    await sleepPlayback(160, token);
+    if (startEl) {
+      startEl.classList.add('walking');
+      startEl.style.setProperty('--step-ms', `${stepMs}ms`);
+    }
+    for (let i = 1; i < path.length; i++) {
+      const pt = cellCenterPx(path[i]);
+      if (startEl) {
+        startEl.style.left = `${pt.cx}px`;
+        startEl.style.top = `${pt.cy}px`;
+      }
+      renderWalkTrail(path, i, foe, false);
+      await sleepPlayback(stepMs, token);
+    }
+    startEl?.classList.remove('walking');
+    await sleepPlayback(200, token);
+    renderWalkTrail(path, path.length - 1, foe, true);
+    await sleepPlayback(260, token);
+    clearMoveTrail();
+  } finally {
+    const el = tokenEl();
+    if (el) {
+      el.classList.remove('walking', 'manual-anim', 'blink-out', 'blink-in', 'dig-in', 'dig-out', 'land-pop');
+      el.style.transform = '';
+    }
+    animatingUnitIds.delete(unitId);
+  }
+}
+
+function playOperationFeedback(op) {
+  for (const delta of op.resourceDeltas ?? []) {
+    if (delta.resource === 'HP') {
+      if (delta.delta < 0) {
+        spawnFloatAt(delta.unitId, String(delta.delta), 'dmg');
+        const el = $(`#tokens .token[data-unit-id="${CSS.escape(delta.unitId)}"]`);
+        if (el) {
+          el.classList.remove('hit');
+          void el.offsetWidth;
+          el.classList.add('hit');
+        }
+      } else if (delta.delta > 0) {
+        spawnFloatAt(delta.unitId, `+${delta.delta}`, 'heal');
+      }
+    } else if (delta.resource === 'MP' && delta.delta !== 0) {
+      spawnFloatAt(delta.unitId, `${delta.delta > 0 ? '+' : ''}${delta.delta} MP`, 'mp');
+    } else if (delta.resource === 'SP' && delta.delta !== 0) {
+      spawnFloatAt(delta.unitId, `${delta.delta > 0 ? '+' : ''}${delta.delta} SP`, 'sp');
+    }
+  }
+  for (const buff of op.buffChanges ?? []) {
+    if (buff.kind === 'add') {
+      spawnFloatAt(buff.unitId, `+${buff.name}`, 'info');
+    }
+  }
+  if (op.narration?.tone === 'miss' && op.actorId) {
+    spawnFloatAt(op.actorId, '未命中', 'miss');
+  }
+}
+
+async function drainPlaybackQueue() {
+  if (ui.playing) return;
+  ui.playing = true;
+  startAiClock();
+  const token = playbackToken;
+  try {
+    while (playbackQueue.length > 0) {
+      const op = playbackQueue.shift();
+      const item = ui.ai.items.find(candidate => candidate.id === op.toolCallId);
+      if (item) item.status = 'playing';
+      if (op.actorId) ui.ai.actorId = op.actorId;
+      ui.ai.bubble = op.actorId ? { unitId: op.actorId, kind: 'exec', text: `⚔ ${op.name.slice(0, 12)}` } : null;
+      setCompactPillTitle(`执行 · ${op.name}`, 'exec', true);
+      renderTokens();
+      renderDock();
+
+      for (const movement of op.movements ?? []) {
+        await playMovement(movement, token);
+      }
+      if (op.snapshot) {
+        applyBattle(op.snapshot);
+        renderBattle();
+      }
+      playOperationFeedback(op);
+      if (item) item.status = 'done';
+      renderAiPill();
+
+      const hasFeedback = (op.movements?.length ?? 0) > 0
+        || (op.resourceDeltas?.some(d => d.resource === 'HP' || d.resource === 'MP' || d.resource === 'SP') ?? false)
+        || (op.buffChanges?.length ?? 0) > 0
+        || Boolean(op.narration);
+      if (hasFeedback) {
+        await sleepPlayback(280, token);
+      }
+    }
+  } catch (reason) {
+    if (reason !== 'skipped') console.error('战斗演出播放异常', reason);
+  } finally {
+    clearMoveTrail();
+    animatingUnitIds.clear();
+    ui.playing = false;
+    if (pendingFinalBattle) {
+      const finalBattle = pendingFinalBattle;
+      pendingFinalBattle = null;
+      applyBattle(finalBattle);
+    }
+    if (!ui.ai.active) {
+      ui.ai.bubble = null;
+      stopAiClock();
+    }
+    renderBattle();
+  }
+}
+
+function skipPlayback() {
+  playbackToken += 1;
+  const lastQueued = playbackQueue.at(-1);
+  playbackQueue = [];
+  if (!pendingFinalBattle && lastQueued?.snapshot) {
+    pendingFinalBattle = lastQueued.snapshot;
+  }
+  for (const item of ui.ai.items) {
+    if (item.status === 'playing') item.status = 'done';
+  }
+  clearMoveTrail();
+  animatingUnitIds.clear();
+  ui.playing = false;
+  if (pendingFinalBattle) {
+    const finalBattle = pendingFinalBattle;
+    pendingFinalBattle = null;
+    applyBattle(finalBattle);
+  }
+  if (!ui.ai.active) {
+    ui.ai.bubble = null;
+    stopAiClock();
+  }
+  renderBattle();
+}
+
+/* ==================== 实时事件流接入（Web SSE / SillyTavern bridge） ==================== */
+function handleStreamEvent(event) {
+  if (!event || typeof event !== 'object') return;
+  if (event.type === 'activity_start') {
+    ui.ai.active = true;
+    ui.ai.scope = event.scope || 'battle';
+    ui.ai.actorId = event.actorId ?? ui.battle?.currentUnitId ?? null;
+    ui.ai.startedAt = performance.now();
+    ui.ai.elapsedSec = 0;
+    ui.ai.thinking = '';
+    ui.ai.text = '';
+    ui.ai.items = [];
+    ui.ai.bubble = ui.ai.actorId ? { unitId: ui.ai.actorId, kind: '', text: '思考中…' } : null;
+    startAiClock();
+    setCompactPillTitle(event.label || 'AI 思考中…', '', true);
+    renderTokens();
+    return;
+  }
+  if (event.type === 'thinking_delta') {
+    if (!ui.ai.active) {
+      ui.ai.active = true;
+      ui.ai.startedAt = performance.now();
+      startAiClock();
+    }
+    ui.ai.thinking += event.delta;
+    if (ui.ai.items.length === 0) {
+      const actor = ui.ai.actorId ?? ui.battle?.currentUnitId ?? null;
+      ui.ai.bubble = actor ? { unitId: actor, kind: '', text: '思考中…' } : null;
+      setCompactPillTitle(event.scope === 'setup' ? 'AI 构建战场中…' : 'AI 思考中…', '');
+    } else {
+      renderAiPill();
+    }
+    return;
+  }
+  if (event.type === 'text_delta') {
+    ui.ai.text += event.delta;
+    setCompactPillTitle('撰写回复中…', 'text');
+    return;
+  }
+  if (event.type === 'tool_plan' || event.type === 'tool_start') {
+    if (!ui.ai.active) {
+      ui.ai.active = true;
+      ui.ai.startedAt = performance.now();
+      startAiClock();
+    }
+    let item = ui.ai.items.find(candidate => candidate.id === event.toolCallId);
+    if (!item) {
+      item = { id: event.toolCallId, toolName: event.toolName, label: event.label, status: event.type === 'tool_plan' ? 'plan' : 'running' };
+      ui.ai.items.push(item);
+    } else {
+      item.label = event.label;
+      if (event.type === 'tool_start' && item.status === 'plan') item.status = 'running';
+    }
+    const kind = event.toolName === 'roll_dice' ? 'dice' : event.toolName === 'execute_operations' ? 'exec' : '';
+    const opCount = ui.ai.items.filter(candidate => candidate.toolName === 'execute_operations').length;
+    const shortTitle = event.toolName === 'roll_dice'
+      ? '🎲 掷骰判定'
+      : event.toolName === 'execute_operations'
+        ? (event.type === 'tool_plan' ? `拟定 (${opCount}) · ${event.label}` : `执行 · ${event.label}`)
+        : event.label;
+    const bubbleActor = ui.ai.actorId ?? ui.battle?.currentUnitId ?? null;
+    ui.ai.bubble = bubbleActor ? {
+      unitId: bubbleActor,
+      kind,
+      text: event.toolName === 'roll_dice' ? '🎲 掷骰判定' : `✎ ${event.label.slice(0, 10)}`,
+    } : null;
+    renderTokens();
+    setCompactPillTitle(shortTitle, kind);
+    return;
+  }
+  if (event.type === 'tool_end') {
+    const item = ui.ai.items.find(candidate => candidate.id === event.toolCallId);
+    if (item) {
+      item.summary = event.summary;
+      if (event.isError) {
+        item.status = 'err';
+        setCompactPillTitle(`回滚重试 · ${item.label}`, 'err', true);
+      } else if (event.toolName !== 'execute_operations') {
+        item.status = 'done';
+      }
+    }
+    renderAiPill();
+    return;
+  }
+  if (event.type === 'operation_committed') {
+    if (ui.battle && event.battleId !== ui.battle.battleId) return;
+    playbackQueue.push(event);
+    void drainPlaybackQueue();
+    return;
+  }
+  if (event.type === 'activity_end') {
+    ui.ai.active = false;
+    if (!ui.playing && playbackQueue.length === 0) {
+      ui.ai.bubble = null;
+      stopAiClock();
+      renderTokens();
+      renderAiPill();
+    }
+    return;
+  }
+  if (event.type === 'battle_sync') {
+    if (!event.battle) return;
+    if (ui.playing || playbackQueue.length > 0) {
+      pendingFinalBattle = event.battle;
+    } else {
+      applyBattle(event.battle);
+      renderBattle();
+    }
+  }
+}
+
+function connectBattleStream() {
+  if (typeof subscribeBattleStream === 'function') {
+    subscribeBattleStream(handleStreamEvent);
+    return;
+  }
+  if (typeof EventSource !== 'function') return;
+  try {
+    const source = new EventSource('/api/battle/stream');
+    source.onmessage = message => {
+      try {
+        handleStreamEvent(JSON.parse(message.data));
+      } catch {
+        // 忽略格式异常帧。
+      }
+    };
+  } catch {
+    // 浏览器不支持或离线环境下静默退回普通轮询。
+  }
 }
 
 function renderBattleStatus() {
   const panel = $('#battle-status');
   const { battle } = ui;
   const error = ui.error || battle?.error;
-  const waiting = ui.loading || battle?.busy;
+  const waitingInitial = ui.loading && !battle;
   const finished = battle?.phase === 'finished';
-  const paused = battle && !battle.needsPlayerInput && !finished && !waiting;
+  const paused = battle && !battle.needsPlayerInput && !finished && !battle.busy && !ui.playing && !ui.ai.active;
   panel.classList.toggle('center', !battle || finished);
-  panel.hidden = Boolean(battle && !error && !waiting && !finished && !paused);
+  panel.hidden = Boolean(battle && !error && !waitingInitial && !finished && !paused);
   if (panel.hidden) return;
   const title = finished ? '战斗结束' : '';
-  const message = error || (waiting ? (battle ? '正在结算…' : '正在读取战斗…')
+  const message = error || (waitingInitial ? '正在读取战斗…'
     : finished ? battle.endReason : paused ? '战斗已暂停。' : '');
-  const button = waiting ? '' : ui.error
+  const button = waitingInitial ? '' : ui.error
     ? '<button type="button" data-refresh-battle>刷新状态</button>'
     : !battle || finished
       ? '<a href="/battle-setup.html">开始战斗</a>'
@@ -864,6 +1766,7 @@ function renderBattle() {
   renderInspector();
   renderMapTools();
   renderLog();
+  renderAiPill();
   renderBattleStatus();
 }
 
@@ -889,4 +1792,5 @@ addEventListener('keydown', event => {
 
 ui.cam.scale = coverScale();
 lookAt({ x: 7.5, y: 13.2 }, false);
+connectBattleStream();
 loadPortraits().then(() => requestBattle());
