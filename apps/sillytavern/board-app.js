@@ -68,12 +68,18 @@ const ICONS = {
   hourglass: '<path d="M6 3h12M6 21h12"/><path d="M7.5 3c0 5 4.5 6 4.5 9s-4.5 4-4.5 9M16.5 3c0 5-4.5 6-4.5 9s4.5 4 4.5 9"/><path d="M9.5 18.5h5"/>',
   feet: '<path d="M8 3.5c1.8 0 2.8 2 2.8 4.6S9.7 12 8 12 5.2 10.7 5.2 8.1 6.2 3.5 8 3.5z"/><path d="M6 14.5h4v1.8a2 2 0 01-4 0z"/><path d="M16 7.5c1.8 0 2.8 2 2.8 4.6S17.7 16 16 16s-2.8-1.3-2.8-3.9 1-4.6 2.8-4.6z"/><path d="M14 18.5h4v.3a2 2 0 01-4 0z"/>',
   skull: '<path d="M12 3a7.5 7.5 0 00-7.5 7.5c0 2.8 1.4 4.4 3 5.4V19h9v-3.1c1.6-1 3-2.6 3-5.4A7.5 7.5 0 0012 3z"/><circle cx="9" cy="11" r="1.6"/><circle cx="15" cy="11" r="1.6"/><path d="M10.5 19v-2M13.5 19v-2"/>',
+  terrain: '<path d="M12 4L3.5 8.5 12 13l8.5-4.5z"/><path d="M3.5 12.5L12 17l8.5-4.5"/><path d="M3.5 16.5L12 21l8.5-4.5" opacity=".7"/>',
 };
 
 'use strict';
 
 const CELL_WIDTH = 60;
 const PAGE_SIZE = 18;
+const HEIGHT_MAP_K = 4;
+const HEIGHT_MAP_RADIUS = 2;
+const HEIGHT_MAP_DEFAULT_OPACITY = 0.65;
+const HEIGHT_MAP_MIN_OPACITY = 0.1;
+const HEIGHT_MAP_OPACITY_KEY = 'airpcombat.heightMap.opacity';
 const TABS = [
   ['skills', '技能'], ['items', '物品'], ['equipments', '装备'], ['buffs', '状态'],
 ];
@@ -98,8 +104,32 @@ const alive = unit => resource(unit, 'HP').current > 0;
 const view = $('#view');
 const world = $('#world');
 const mapImage = $('#map');
+const heightMapCanvas = $('#height-map');
 const backdrop = $('#backdrop');
 const overlay = $('#overlay');
+const heightLabels = $('#height-labels');
+
+function loadHeightMapOpacity() {
+  try {
+    const stored = localStorage.getItem(HEIGHT_MAP_OPACITY_KEY);
+    if (stored !== null && stored !== '') {
+      const raw = Number(stored);
+      if (Number.isFinite(raw)) return clamp(raw, HEIGHT_MAP_MIN_OPACITY, 1);
+    }
+  } catch {
+    // 某些嵌入式环境可能禁用本地存储。
+  }
+  return HEIGHT_MAP_DEFAULT_OPACITY;
+}
+
+function saveHeightMapOpacity(opacity) {
+  try {
+    localStorage.setItem(HEIGHT_MAP_OPACITY_KEY, String(opacity));
+  } catch {
+    // 忽略存储不可用错误。
+  }
+}
+
 const ui = {
   battle: null,
   loading: true,
@@ -111,6 +141,10 @@ const ui = {
   hoveredCell: null,
   inspectedUnitId: null,
   logOpen: false,
+  heightMap: {
+    enabled: false,
+    opacity: loadHeightMapOpacity(),
+  },
   cam: { x: 0, y: 0, scale: 1 },
 };
 let busyRefresh;
@@ -118,6 +152,7 @@ let drag;
 let mapWidth = 1080;
 let mapHeight = 1620;
 let cellHeight = 60;
+let renderedHeightSignature = '';
 let portraitFiles = new Map();
 
 const findUnit = id => ui.battle?.units.find(unit => unit.id === id);
@@ -179,6 +214,15 @@ function screenToCell(event) {
   };
 }
 
+function setHoveredCell(cell) {
+  const hovered = cell && inMap(cell) ? cell : null;
+  if (hovered?.x === ui.hoveredCell?.x && hovered?.y === ui.hoveredCell?.y) return;
+  ui.hoveredCell = hovered;
+  renderOverlay();
+  renderHeightLabels();
+  renderInspector();
+}
+
 view.addEventListener('pointerdown', event => {
   if (event.button !== 0) return;
   world.classList.remove('glide');
@@ -191,6 +235,7 @@ addEventListener('pointermove', event => {
     if (Math.hypot(dx, dy) > 5) {
       drag.moved = true;
       view.classList.add('drag');
+      setHoveredCell(null);
     }
     if (drag.moved) {
       ui.cam.x = drag.camX + dx;
@@ -199,13 +244,10 @@ addEventListener('pointermove', event => {
       return;
     }
   }
-  const cell = view.contains(event.target) ? screenToCell(event) : null;
-  const hovered = cell && inMap(cell) ? cell : null;
-  if (hovered?.x === ui.hoveredCell?.x && hovered?.y === ui.hoveredCell?.y) return;
-  ui.hoveredCell = hovered;
-  renderOverlay();
-  renderInspector();
+  setHoveredCell(view.contains(event.target) ? screenToCell(event) : null);
 });
+document.documentElement.addEventListener('pointerleave', () => setHoveredCell(null));
+addEventListener('blur', () => setHoveredCell(null));
 addEventListener('pointerup', event => {
   if (!drag) return;
   const moved = drag.moved;
@@ -228,6 +270,7 @@ view.addEventListener('wheel', event => {
   cam.x = event.clientX - x * scale;
   cam.y = event.clientY - y * scale;
   applyCam();
+  setHoveredCell(screenToCell(event));
 }, { passive: false });
 view.addEventListener('contextmenu', event => {
   event.preventDefault();
@@ -287,6 +330,8 @@ function applyBattle(battle) {
     world.style.width = `${mapWidth}px`;
     world.style.height = `${mapHeight}px`;
     overlay.setAttribute('viewBox', `0 0 ${mapWidth} ${mapHeight}`);
+    heightLabels.setAttribute('viewBox', `0 0 ${mapWidth} ${mapHeight}`);
+    renderedHeightSignature = '';
     world.dataset.width = battle.width;
     world.dataset.height = battle.height;
     $('#tokens').replaceChildren();
@@ -363,6 +408,237 @@ function renderTokens() {
     token.querySelector('.sts').innerHTML = buffIcons(unit, 4);
   }
   for (const token of existing.values()) token.remove();
+}
+
+function heightIntensity(height, k = HEIGHT_MAP_K) {
+  const abs = Math.abs(height);
+  return abs === 0 ? 0 : abs / (abs + k);
+}
+
+function cellHeightAt(x, y) {
+  const value = ui.battle?.heights?.[y]?.[x];
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function formatHeight(height) {
+  const rounded = Number.isInteger(height) ? height : Number(height.toFixed(2));
+  if (rounded === 0) return '0';
+  return rounded > 0 ? `+${rounded}` : `−${Math.abs(rounded)}`;
+}
+
+function heightCellColors(height) {
+  const t = heightIntensity(height);
+  if (height > 0) {
+    const fillHue = (38 - 44 * t + 360) % 360;
+    const fillSat = 84 + 12 * t;
+    const fillLight = 57 - 12 * t;
+    const fillAlpha = 0.56 + 0.32 * t;
+    const borderHue = (fillHue + 8) % 360;
+    const borderSat = 94;
+    const borderLight = 88 - 8 * t;
+    const borderAlpha = 0.58 + 0.18 * t;
+    return {
+      fill: `hsla(${fillHue.toFixed(1)}, ${fillSat.toFixed(1)}%, ${fillLight.toFixed(1)}%, ${fillAlpha.toFixed(3)})`,
+      border: `hsla(${borderHue.toFixed(1)}, ${borderSat.toFixed(1)}%, ${borderLight.toFixed(1)}%, ${borderAlpha.toFixed(3)})`,
+    };
+  }
+  if (height < 0) {
+    const fillHue = 198 + 36 * t;
+    const fillSat = 80 + 14 * t;
+    const fillLight = 58 - 19 * t;
+    const fillAlpha = 0.56 + 0.32 * t;
+    const borderHue = fillHue - 10;
+    const borderSat = 92;
+    const borderLight = 86 - 8 * t;
+    const borderAlpha = 0.58 + 0.18 * t;
+    return {
+      fill: `hsla(${fillHue.toFixed(1)}, ${fillSat.toFixed(1)}%, ${fillLight.toFixed(1)}%, ${fillAlpha.toFixed(3)})`,
+      border: `hsla(${borderHue.toFixed(1)}, ${borderSat.toFixed(1)}%, ${borderLight.toFixed(1)}%, ${borderAlpha.toFixed(3)})`,
+    };
+  }
+  return {
+    fill: 'hsla(222, 12%, 58%, 0.44)',
+    border: 'hsla(222, 16%, 88%, 0.54)',
+  };
+}
+
+function heightMapSignature(battle) {
+  const rows = Array.isArray(battle.heights)
+    ? battle.heights.map(row => (Array.isArray(row) ? row.join(',') : '')).join(';')
+    : '';
+  return `${mapWidth}x${mapHeight}:${battle.width}x${battle.height}:${rows}`;
+}
+
+function renderHeightMap() {
+  const { battle } = ui;
+  const visible = Boolean(battle && ui.heightMap.enabled);
+  heightMapCanvas.hidden = !visible;
+  heightMapCanvas.style.opacity = String(ui.heightMap.opacity);
+  if (!visible) return;
+
+  const signature = heightMapSignature(battle);
+  if (signature === renderedHeightSignature) return;
+  renderedHeightSignature = signature;
+
+  const scale = Math.min(2, 4096 / Math.max(mapWidth, mapHeight, 1));
+  const canvasW = Math.max(1, Math.round(mapWidth * scale));
+  const canvasH = Math.max(1, Math.round(mapHeight * scale));
+  heightMapCanvas.width = canvasW;
+  heightMapCanvas.height = canvasH;
+  const ctx = heightMapCanvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvasW, canvasH);
+
+  // 使用整数像素边界，保证格子紧贴无缝、接缝锐利工整
+  const colX = Array.from({ length: battle.width + 1 }, (_, x) => Math.round(x * CELL_WIDTH * scale));
+  const rowY = Array.from({ length: battle.height + 1 }, (_, y) => Math.round(y * cellHeight * scale));
+  const styles = new Map();
+  const styleFor = h => {
+    let cached = styles.get(h);
+    if (!cached) {
+      cached = heightCellColors(h);
+      styles.set(h, cached);
+    }
+    return cached;
+  };
+
+  // Pass 1：无缝铺满色块
+  for (let y = 0; y < battle.height; y++) {
+    const y0 = rowY[y];
+    const hPx = rowY[y + 1] - y0;
+    for (let x = 0; x < battle.width; x++) {
+      const x0 = colX[x];
+      const wPx = colX[x + 1] - x0;
+      ctx.fillStyle = styleFor(cellHeightAt(x, y)).fill;
+      ctx.fillRect(x0, y0, wPx, hPx);
+    }
+  }
+
+  // Pass 2：紧贴格边的直角细边框（相邻格直接衔接为干净利落的网格线）
+  const lineW = Math.max(1, Math.round(0.85 * scale));
+  const half = lineW / 2;
+  ctx.lineWidth = lineW;
+  ctx.lineJoin = 'miter';
+
+  for (let y = 0; y < battle.height; y++) {
+    const y0 = rowY[y];
+    const hPx = rowY[y + 1] - y0;
+    for (let x = 0; x < battle.width; x++) {
+      const x0 = colX[x];
+      const wPx = colX[x + 1] - x0;
+      ctx.strokeStyle = styleFor(cellHeightAt(x, y)).border;
+      ctx.strokeRect(x0 + half, y0 + half, wPx - lineW, hPx - lineW);
+    }
+  }
+}
+
+function renderHeightLabels() {
+  const { battle, hoveredCell } = ui;
+  if (!battle || !ui.heightMap.enabled || !hoveredCell) {
+    heightLabels.replaceChildren();
+    return;
+  }
+  const radius = HEIGHT_MAP_RADIUS;
+  const maxDistSq = radius * radius;
+  const parts = [];
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const distSq = dx * dx + dy * dy;
+      if (distSq > maxDistSq) continue;
+      const x = hoveredCell.x + dx;
+      const y = hoveredCell.y + dy;
+      if (!inMap({ x, y })) continue;
+
+      const h = cellHeightAt(x, y);
+      const label = formatHeight(h);
+      const isCenter = distSq === 0;
+      const isOuter = distSq >= maxDistSq;
+      const opacity = isCenter ? 1 : isOuter ? 0.74 : 0.90;
+      const baseFont = isCenter ? 17 : isOuter ? 14 : 15.5;
+      const fontSize = label.length >= 5 ? baseFont * 0.74 : label.length >= 4 ? baseFont * 0.84 : baseFont;
+      const pillH = isCenter ? 25 : isOuter ? 20 : 22;
+      const pillW = Math.min(CELL_WIDTH - 6, Math.max(pillH + 4, label.length * fontSize * 0.64 + 12));
+      const cx = (x + 0.5) * CELL_WIDTH;
+      const cy = (y + 0.5) * cellHeight;
+
+      let textFill = '#ebe1cb';
+      let pillFill = isCenter ? 'rgba(18, 17, 15, 0.84)' : 'rgba(16, 15, 13, 0.72)';
+      let pillStroke = isCenter ? 'rgba(235, 225, 203, 0.78)' : 'rgba(235, 225, 203, 0.42)';
+      if (h > 0) {
+        textFill = '#ffd59e';
+        pillFill = isCenter ? 'rgba(26, 15, 7, 0.88)' : 'rgba(22, 14, 8, 0.76)';
+        pillStroke = isCenter ? 'rgba(255, 184, 96, 0.95)' : 'rgba(255, 168, 76, 0.68)';
+      } else if (h < 0) {
+        textFill = '#b0e0ff';
+        pillFill = isCenter ? 'rgba(8, 17, 28, 0.88)' : 'rgba(9, 16, 24, 0.76)';
+        pillStroke = isCenter ? 'rgba(116, 196, 255, 0.95)' : 'rgba(98, 178, 245, 0.68)';
+      }
+
+      parts.push(`<g class="hm-cell${isCenter ? ' center' : ''}" opacity="${opacity}">` +
+        `<rect class="hm-pill" x="${(cx - pillW / 2).toFixed(1)}" y="${(cy - pillH / 2).toFixed(1)}" ` +
+        `width="${pillW.toFixed(1)}" height="${pillH.toFixed(1)}" rx="${(pillH / 2).toFixed(1)}" ` +
+        `fill="${pillFill}" stroke="${pillStroke}"/>` +
+        `<text class="hm-lbl" x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" ` +
+        `font-size="${fontSize.toFixed(1)}" fill="${textFill}">${html(label)}</text></g>`);
+    }
+  }
+  heightLabels.innerHTML = parts.join('');
+}
+
+function toggleHeightMap() {
+  if (!ui.battle) return;
+  ui.heightMap.enabled = !ui.heightMap.enabled;
+  renderHeightMap();
+  renderHeightLabels();
+  renderMapTools();
+}
+
+function setHeightMapOpacity(opacity) {
+  ui.heightMap.opacity = clamp(opacity, HEIGHT_MAP_MIN_OPACITY, 1);
+  heightMapCanvas.style.opacity = String(ui.heightMap.opacity);
+  saveHeightMapOpacity(ui.heightMap.opacity);
+}
+
+function renderMapTools() {
+  const container = $('#map-tools');
+  if (!ui.battle) {
+    container.replaceChildren();
+    return;
+  }
+  const enabled = ui.heightMap.enabled;
+  const pct = Math.round(ui.heightMap.opacity * 100);
+  const sliderPct = ((pct - HEIGHT_MAP_MIN_OPACITY * 100) / (100 - HEIGHT_MAP_MIN_OPACITY * 100)) * 100;
+  const body = enabled
+    ? `<div class="hm-body">
+        <label class="hm-opacity">
+          <span class="hm-opacity-head"><span>不透明度</span><b data-hm-pct>${pct}%</b></span>
+          <input type="range" class="hm-slider" data-hm-opacity min="${Math.round(HEIGHT_MAP_MIN_OPACITY * 100)}" max="100" step="1"
+            value="${pct}" style="--pct:${sliderPct.toFixed(1)}%" aria-label="高度图不透明度">
+        </label>
+        <div class="hm-legend" aria-hidden="true">
+          <div class="hm-bar"></div>
+          <div class="hm-ticks"><span>低 (−)</span><span>0</span><span>(+) 高</span></div>
+        </div>
+      </div>`
+    : '';
+  container.innerHTML = `<div class="hm-card glass${enabled ? ' on' : ''}">
+    <button type="button" class="hm-toggle" data-hm-toggle aria-pressed="${enabled}">
+      ${icon('terrain')}<span class="ttl">高度图</span><span class="hm-dot" aria-hidden="true"></span><kbd>H</kbd>
+    </button>${body}</div>`;
+  container.querySelector('[data-hm-toggle]').onclick = toggleHeightMap;
+  const slider = container.querySelector('[data-hm-opacity]');
+  if (slider) {
+    const pctLabel = container.querySelector('[data-hm-pct]');
+    slider.addEventListener('input', () => {
+      const value = Number(slider.value);
+      setHeightMapOpacity(value / 100);
+      const fillRatio = ((value - Number(slider.min)) / (Number(slider.max) - Number(slider.min))) * 100;
+      slider.style.setProperty('--pct', `${fillRatio.toFixed(1)}%`);
+      if (pctLabel) pctLabel.textContent = `${value}%`;
+    });
+  }
 }
 
 function renderOverlay() {
@@ -651,12 +927,15 @@ function renderBattleStatus() {
 }
 
 function renderBattle() {
+  renderHeightMap();
   renderTokens();
   renderInitiative();
   renderParty();
   renderDock();
   renderOverlay();
+  renderHeightLabels();
   renderInspector();
+  renderMapTools();
   renderLog();
   renderBattleStatus();
 }
@@ -671,6 +950,8 @@ addEventListener('keydown', event => {
   if (event.code === 'Space') {
     event.preventDefault();
     endTurn();
+  } else if ((event.key === 'h' || event.key === 'H') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    toggleHeightMap();
   } else if (event.key === '[' || event.key === ']') {
     flipPage(event.key === ']' ? 1 : -1);
   } else if (/^[1-9]$/.test(event.key) && ui.tab === 'skills' && canAct()) {

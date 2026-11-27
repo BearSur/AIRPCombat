@@ -32,8 +32,15 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 #world { position: absolute; left: 0; top: 0; width: 1080px; height: 1620px; transform-origin: 0 0; will-change: transform; box-shadow: 0 0 0 1px rgba(235, 225, 203, .08), 0 0 60px 10px rgba(0, 0, 0, .65); }
 #world.glide { transition: transform .55s cubic-bezier(.3, .7, .2, 1); }
 #map { display: block; width: 1080px; height: 1620px; }
+#height-map { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity .15s ease; }
+#height-map[hidden] { display: none; }
 #overlay { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 #tokens, #fx { position: absolute; inset: 0; pointer-events: none; }
+#height-labels { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+
+#height-labels .hm-pill { stroke-width: 1.4; }
+#height-labels .hm-lbl { font-family: var(--num); font-weight: 700; text-anchor: middle; dominant-baseline: central; letter-spacing: -.02em; }
+#height-labels .hm-cell.center .hm-pill { stroke-width: 1.8; }
 
 #overlay .reach { fill: rgba(235, 225, 203, .07); }
 #overlay .reach-edge { stroke: rgba(235, 225, 203, .55); stroke-width: 1.5; fill: none; stroke-linecap: round; }
@@ -353,7 +360,35 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 #banner p { margin-top: 6px; color: var(--bone-2); letter-spacing: .2em; text-shadow: 0 1px 6px #000; }
 
 #view { touch-action: none; }
-#map, #overlay { width: 100%; height: 100%; }
+#map, #overlay, #height-labels { width: 100%; height: 100%; }
+
+/* ============ 地图覆盖层控制（高度图） ============ */
+#map-tools { left: 16px; bottom: 16px; pointer-events: auto; display: flex; flex-direction: column; align-items: flex-start; }
+.hm-card { border-radius: 14px; overflow: hidden; transition: box-shadow .18s ease; }
+.hm-card.on { width: 222px; box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .34), 0 8px 24px rgba(0, 0, 0, .42); }
+.hm-toggle { width: 100%; height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 11px; background: transparent; cursor: pointer; color: var(--bone-2); transition: color .15s, background .15s; }
+.hm-toggle:hover { color: var(--bone); background: rgba(255, 245, 225, .05); }
+.hm-toggle .ic { width: 15px; height: 15px; color: var(--bone-2); transition: color .15s; }
+.hm-card.on .hm-toggle { color: var(--bone); }
+.hm-card.on .hm-toggle .ic { color: var(--gold); }
+.hm-toggle .ttl { font: 13px var(--serif); letter-spacing: .1em; }
+.hm-toggle .hm-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--bone-3); opacity: .45; transition: background .18s, box-shadow .18s, opacity .18s; }
+.hm-card.on .hm-toggle .hm-dot { background: var(--gold); opacity: 1; box-shadow: 0 0 8px rgba(217, 181, 108, .8); }
+.hm-toggle kbd { margin-left: auto; font: 9.5px var(--sans); padding: 1px 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line); color: var(--bone-3); letter-spacing: .04em; }
+.hm-body { padding: 8px 11px 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.hm-opacity { display: flex; flex-direction: column; gap: 5px; }
+.hm-opacity-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; color: var(--bone-2); }
+.hm-opacity-head b { font: 600 12px var(--num); color: var(--bone); }
+.hm-slider { -webkit-appearance: none; appearance: none; width: 100%; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--gold) var(--pct, 65%), rgba(235, 225, 203, .16) var(--pct, 65%)); outline: none; cursor: pointer; }
+.hm-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 13px; height: 13px; border-radius: 50%; background: var(--bone); border: 2px solid var(--gold); box-shadow: 0 1px 5px rgba(0, 0, 0, .65); cursor: pointer; transition: transform .12s; }
+.hm-slider::-webkit-slider-thumb:hover { transform: scale(1.14); }
+.hm-slider::-moz-range-thumb { width: 13px; height: 13px; border-radius: 50%; background: var(--bone); border: 2px solid var(--gold); box-shadow: 0 1px 5px rgba(0, 0, 0, .65); cursor: pointer; }
+.hm-slider:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+.hm-legend { display: flex; flex-direction: column; gap: 3px; }
+.hm-bar { height: 6px; border-radius: 3px; background: linear-gradient(90deg, hsl(228, 92%, 42%) 0%, hsl(206, 84%, 55%) 30%, hsl(222, 12%, 58%) 50%, hsl(28, 88%, 55%) 70%, hsl(358, 94%, 47%) 100%); box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .22); }
+.hm-ticks { display: flex; justify-content: space-between; font: 10px var(--sans); color: var(--bone-2); }
+.hm-ticks span:first-child { color: #8fc8f5; }
+.hm-ticks span:last-child { color: #f6b36b; }
 #hud button { border: 0; color: inherit; font-family: inherit; }
 #hud button:focus-visible, #hud [tabindex]:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 #hud .chip { background: #29221d; }
@@ -377,6 +412,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 
 @media (max-width: 1450px) {
   #log { bottom: 177px; }
+  #map-tools { bottom: 177px; }
 }
 
 @media (max-width: 980px) {
@@ -395,6 +431,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
   .endbtn kbd { display: none; }
   #log { bottom: 153px; width: 225px; }
   #log.open .log-b { height: 290px; }
+  #map-tools { bottom: 153px; }
 }
 
 @media (max-width: 560px) {
@@ -412,4 +449,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
   .endbtn { width: 45px; height: 45px; }
   #log { right: 8px; width: 165px; }
   .log-b { height: 72px; }
+  #map-tools { left: 8px; }
+  .hm-card.on { width: 176px; }
+  .hm-toggle kbd { display: none; }
 }
