@@ -40,6 +40,18 @@ dialog.innerHTML = `
             <a data-worldbook download="AIRPCombat-worldbook.json">下载开战世界书</a>
             <button type="submit" data-start class="menu_button interactable">开战</button>
         </div>
+        <section data-setup-activity class="airp-setup-activity" hidden>
+            <button type="button" data-setup-activity-toggle class="airp-setup-activity-head" aria-expanded="false">
+                <span class="airp-setup-dot" aria-hidden="true"></span>
+                <span data-setup-stage class="airp-setup-stage">开局 Agent 正在组装战斗…</span>
+                <span data-setup-time class="airp-setup-time">0.0s</span>
+                <span data-setup-arrow aria-hidden="true">▾</span>
+            </button>
+            <div data-setup-body class="airp-setup-activity-body" hidden>
+                <div data-setup-steps class="airp-setup-steps"></div>
+                <div data-setup-think></div>
+            </div>
+        </section>
     </form>
     <div data-board class="airp-board" hidden>
         <div class="airp-buttons">
@@ -61,6 +73,21 @@ const resumeButton = dialog.querySelector('[data-resume]');
 const sendButton = dialog.querySelector('[data-send]');
 const windowModeButton = dialog.querySelector('[data-window-mode]');
 const status = dialog.querySelector('[data-status]');
+const setupActivity = dialog.querySelector('[data-setup-activity]');
+const setupActivityToggle = dialog.querySelector('[data-setup-activity-toggle]');
+const setupStage = dialog.querySelector('[data-setup-stage]');
+const setupTime = dialog.querySelector('[data-setup-time]');
+const setupArrow = dialog.querySelector('[data-setup-arrow]');
+const setupBody = dialog.querySelector('[data-setup-body]');
+const setupSteps = dialog.querySelector('[data-setup-steps]');
+const setupThink = dialog.querySelector('[data-setup-think]');
+let setupActivityOpen = false;
+setupActivityToggle.addEventListener('click', () => {
+    setupActivityOpen = !setupActivityOpen;
+    setupActivityToggle.setAttribute('aria-expanded', String(setupActivityOpen));
+    setupBody.hidden = !setupActivityOpen;
+    setupArrow.textContent = setupActivityOpen ? '▴' : '▾';
+});
 setup.querySelector('[data-worldbook]').href = asset('worldbook.json').href;
 const mount = document.querySelector('#extensions_settings2') ?? document.querySelector('#extensions_settings');
 mount?.append(launcher);
@@ -123,12 +150,14 @@ function clearBattle() {
     job?.abort();
     job = undefined;
     if (battle) {
+        battle.unsubscribe?.();
         battle.controller.abort();
         void battle.session.close();
         battle.frame.remove();
     }
     battle = undefined;
     status.textContent = '';
+    setupActivity.hidden = true;
     showSetup();
 }
 
@@ -204,8 +233,25 @@ function mountBattle(runtime, match, controller) {
     const frame = document.createElement('iframe');
     frame.className = 'airp-frame';
     frame.title = 'AIRPCombat 棋盘';
+    const bufferedEvents = [];
+    let frameListener;
+    const unsubscribe = match.session.subscribe?.(event => {
+        if (frameListener) {
+            frameListener(event);
+        } else {
+            bufferedEvents.push(event);
+            if (bufferedEvents.length > 200) bufferedEvents.shift();
+        }
+    });
     frame.airpBattle = {
         openSetup: showSetup,
+        subscribe(listener) {
+            frameListener = listener;
+            while (bufferedEvents.length > 0) listener(bufferedEvents.shift());
+            return () => {
+                if (frameListener === listener) frameListener = undefined;
+            };
+        },
         async request(path, options) {
             const response = await runtime.boardRequest(match.session, path, options);
             if (battle?.frame === frame) render();
@@ -213,10 +259,56 @@ function mountBattle(runtime, match, controller) {
         },
     };
     frame.src = asset('board.html').href;
-    battle = { ...match, frame, controller, handoff: 'new', boardMode: 'fullscreen' };
+    battle = { ...match, frame, controller, unsubscribe, handoff: 'new', boardMode: 'fullscreen' };
     setup.hidden = true;
     board.append(frame);
     render();
+}
+
+function createSetupActivityTracker() {
+    const startedAt = performance.now();
+    const steps = new Map();
+    let thinking = '';
+    setupActivity.hidden = false;
+    setupStage.textContent = '开局 Agent 正在组装战斗…';
+    setupTime.textContent = '0.0s';
+    setupSteps.replaceChildren();
+    setupThink.textContent = '';
+
+    const timer = setInterval(() => {
+        setupTime.textContent = ((performance.now() - startedAt) / 1000).toFixed(1) + 's';
+    }, 100);
+
+    const renderSteps = () => {
+        setupSteps.replaceChildren(...[...steps.values()].map(step => {
+            const el = document.createElement('span');
+            el.className = 'airp-setup-step' + (step.state ? ' ' + step.state : '');
+            el.textContent = (step.state === 'done' ? '✓ ' : step.state === 'err' ? '✕ ' : '⟳ ') + step.label;
+            return el;
+        }));
+    };
+
+    return {
+        onActivity(event) {
+            if (event.type === 'thinking_delta') {
+                thinking += event.delta;
+                setupThink.textContent = thinking.slice(-1600);
+                setupBody.scrollTop = setupBody.scrollHeight;
+                setupStage.textContent = 'AI 正在构思战场与数值…';
+            } else if (event.type === 'tool_plan' || event.type === 'tool_start') {
+                steps.set(event.toolCallId, { label: event.label, state: '' });
+                setupStage.textContent = event.label;
+                renderSteps();
+            } else if (event.type === 'tool_end') {
+                steps.set(event.toolCallId, { label: event.label, state: event.isError ? 'err' : 'done' });
+                renderSteps();
+            }
+        },
+        stop(hide = false) {
+            clearInterval(timer);
+            if (hide) setupActivity.hidden = true;
+        },
+    };
 }
 
 setup.addEventListener('submit', async event => {
@@ -232,6 +324,7 @@ setup.addEventListener('submit', async event => {
     const controller = new AbortController();
     job = controller;
     status.textContent = '开局 Agent 正在组装战斗…';
+    const tracker = createSetupActivityTracker();
     render();
     try {
         loadRuntime ??= import('./runtime.bundle.js').catch(error => {
@@ -243,19 +336,21 @@ setup.addEventListener('submit', async event => {
             baseUrl: String(input.get('endpoint') ?? ''),
             apiKey: String(input.get('apiKey') ?? ''),
             model: String(input.get('model') ?? ''),
-        }, controller.signal);
+        }, controller.signal, tracker.onActivity);
         if (job !== controller || chatKey() !== owner) {
             await match.session.close();
             return;
         }
+        tracker.stop(true);
         status.textContent = '正在推进到玩家回合…';
-        const initialTurn = match.session.start();
         mountBattle(runtime, match, controller);
-        await initialTurn;
+        await match.session.start();
         if (job === controller) status.textContent = '';
     } catch (error) {
+        tracker.stop(false);
         if (job === controller) status.textContent = error instanceof Error ? error.message : '开战失败';
     } finally {
+        tracker.stop(false);
         if (job === controller) {
             job = undefined;
             render();

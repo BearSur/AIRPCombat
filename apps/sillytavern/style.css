@@ -124,3 +124,73 @@
 .airp-dialog [hidden] {
     display: none;
 }
+
+.airp-setup-activity {
+    border-radius: 10px;
+    border: 1px solid rgb(217 181 108 / 34%);
+    background: rgb(20 18 15 / 90%);
+    overflow: hidden;
+}
+.airp-setup-activity-head {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.5rem 0.75rem;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.airp-setup-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #d9b56e;
+    box-shadow: 0 0 8px rgb(217 181 108 / 80%);
+    flex: none;
+}
+.airp-setup-stage {
+    color: #e2bc79;
+    font-size: 0.9rem;
+}
+.airp-setup-time {
+    margin-inline-start: auto;
+    color: rgb(238 233 223 / 58%);
+    font-size: 0.82rem;
+}
+.airp-setup-activity-body {
+    border-top: 1px solid rgb(238 233 223 / 12%);
+    padding: 0.6rem 0.75rem;
+    max-height: 13rem;
+    overflow-y: auto;
+    font-size: 0.84rem;
+    line-height: 1.5;
+    color: rgb(238 233 223 / 74%);
+    white-space: pre-wrap;
+}
+.airp-setup-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-block-end: 0.45rem;
+}
+.airp-setup-step {
+    padding: 0.1rem 0.45rem;
+    border-radius: 99px;
+    font-size: 0.78rem;
+    border: 1px solid rgb(217 181 108 / 35%);
+    color: #e2bc79;
+    background: rgb(217 181 108 / 10%);
+}
+.airp-setup-step.done {
+    border-color: rgb(143 209 137 / 42%);
+    color: #9fe39a;
+    background: rgb(98 177 88 / 12%);
+}
+.airp-setup-step.err {
+    border-color: rgb(241 168 154 / 45%);
+    color: #f1a89a;
+    background: rgb(216 73 61 / 14%);
+}

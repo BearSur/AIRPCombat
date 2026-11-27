@@ -7,6 +7,7 @@ import { prepareEncounter } from '../server/src/Agent/prepareEncounter.js';
 import { buildBattleSystemPrompt } from '../server/src/Agent/prompts/battleSystemPrompt.js';
 import { createBattleTools } from '../server/src/Agent/tools/createBattleTools.js';
 import { createGetWorldStateTool } from '../server/src/Agent/tools/getWorldStateTool.js';
+import type { ActivityListener } from '../server/src/web/battleActivity.js';
 import { BattlePageSession, WebBattleError } from '../server/src/web/battlePageSession.js';
 import type { BattleAction } from '../server/src/web/battlePageSession.js';
 import { BattleCallLog } from './battle-call-log.js';
@@ -49,12 +50,18 @@ function createAgentFactory(settings: ModelSettings, signal: AbortSignal) {
     });
 }
 
-export async function createBattle(description: string, settings: ModelSettings, signal: AbortSignal) {
+export async function createBattle(
+    description: string,
+    settings: ModelSettings,
+    signal: AbortSignal,
+    onActivity?: ActivityListener,
+) {
     signal.throwIfAborted();
     const createAgent = createAgentFactory(settings, signal);
     const log = new BattleCallLog(settings.apiKey.trim());
     let stopSetupLogging: (() => void) | undefined;
     const encounter = await prepareEncounter(description, {
+        onActivity,
         createAgent(systemPrompt, tools) {
             const agent = createAgent(systemPrompt, tools);
             stopSetupLogging = log.trackAgent(agent, 'setup');
