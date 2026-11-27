@@ -33,6 +33,58 @@
     a { color: #e2bc79; }
     #status { overflow-wrap: anywhere; white-space: pre-wrap; }
     #status[data-error] { color: #f1a89a; }
+    .setup-activity {
+      margin-top: 1rem;
+      border-radius: .75rem;
+      border: 1px solid rgba(217, 181, 108, .34);
+      background: rgba(24, 21, 17, .9);
+      overflow: hidden;
+    }
+    .setup-activity[hidden] { display: none; }
+    .setup-activity-head {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: .6rem;
+      padding: .55rem .85rem;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .setup-activity-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #d9b56e;
+      box-shadow: 0 0 8px rgba(217, 181, 108, .85);
+      flex: none;
+    }
+    .setup-activity-stage { color: #e2bc79; font-size: .95rem; }
+    .setup-activity-time { margin-left: auto; color: rgba(237, 231, 219, .55); font-size: .85rem; }
+    .setup-activity-body {
+      border-top: 1px solid rgba(237, 231, 219, .12);
+      padding: .7rem .85rem;
+      max-height: 15rem;
+      overflow-y: auto;
+      font-size: .88rem;
+      line-height: 1.55;
+      color: rgba(237, 231, 219, .72);
+      white-space: pre-wrap;
+    }
+    .setup-activity-body[hidden] { display: none; }
+    .setup-activity-steps { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .5rem; }
+    .setup-step {
+      padding: .12rem .5rem;
+      border-radius: 99px;
+      font-size: .8rem;
+      border: 1px solid rgba(217, 181, 108, .35);
+      color: #e2bc79;
+      background: rgba(217, 181, 108, .1);
+    }
+    .setup-step.done { border-color: rgba(143, 209, 137, .4); color: #9fe39a; background: rgba(98, 177, 88, .12); }
+    .setup-step.err { border-color: rgba(241, 168, 154, .45); color: #f1a89a; background: rgba(216, 73, 61, .14); }
     :focus-visible { outline: 2px solid #efcf90; outline-offset: 3px; }
   </style>
 </head>
@@ -48,6 +100,18 @@
         <a href="/">返回战斗页</a>
       </div>
       <p id="status" role="status"></p>
+      <section id="setup-activity" class="setup-activity" hidden>
+        <button type="button" id="setup-activity-toggle" class="setup-activity-head" aria-expanded="false">
+          <span class="setup-activity-dot" aria-hidden="true"></span>
+          <span id="setup-activity-stage" class="setup-activity-stage">正在构建战场与角色…</span>
+          <span id="setup-activity-time" class="setup-activity-time">0.0s</span>
+          <span id="setup-activity-arrow" aria-hidden="true">▾</span>
+        </button>
+        <div id="setup-activity-body" class="setup-activity-body" hidden>
+          <div id="setup-activity-steps" class="setup-activity-steps"></div>
+          <div id="setup-activity-think"></div>
+        </div>
+      </section>
     </form>
   </main>
   <script type="module">
@@ -62,6 +126,75 @@
     const submit = form.querySelector('[type="submit"]');
     const fillExample = document.querySelector('#fill-example');
     const status = document.querySelector('#status');
+    const activityBox = document.querySelector('#setup-activity');
+    const activityToggle = document.querySelector('#setup-activity-toggle');
+    const activityStage = document.querySelector('#setup-activity-stage');
+    const activityTime = document.querySelector('#setup-activity-time');
+    const activityArrow = document.querySelector('#setup-activity-arrow');
+    const activityBody = document.querySelector('#setup-activity-body');
+    const activitySteps = document.querySelector('#setup-activity-steps');
+    const activityThink = document.querySelector('#setup-activity-think');
+    let activityOpen = false;
+
+    activityToggle.addEventListener('click', () => {
+      activityOpen = !activityOpen;
+      activityToggle.setAttribute('aria-expanded', String(activityOpen));
+      activityBody.hidden = !activityOpen;
+      activityArrow.textContent = activityOpen ? '▴' : '▾';
+    });
+
+    function openSetupStream() {
+      const startedAt = performance.now();
+      const steps = new Map();
+      let thinkingText = '';
+      activityBox.hidden = false;
+      activityStage.textContent = '正在构建战场与角色…';
+      activityTime.textContent = '0.0s';
+      activitySteps.replaceChildren();
+      activityThink.textContent = '';
+
+      const timer = setInterval(() => {
+        activityTime.textContent = ((performance.now() - startedAt) / 1000).toFixed(1) + 's';
+      }, 100);
+
+      const renderSteps = () => {
+        activitySteps.replaceChildren(...[...steps.values()].map(step => {
+          const pill = document.createElement('span');
+          pill.className = 'setup-step' + (step.state ? ' ' + step.state : '');
+          pill.textContent = (step.state === 'done' ? '✓ ' : step.state === 'err' ? '✕ ' : '⟳ ') + step.label;
+          return pill;
+        }));
+      };
+
+      let source;
+      try {
+        source = new EventSource('/api/battle/stream');
+        source.onmessage = message => {
+          let event;
+          try { event = JSON.parse(message.data); } catch { return; }
+          if (event.type === 'thinking_delta') {
+            thinkingText += event.delta;
+            activityThink.textContent = thinkingText.slice(-1600);
+            activityBody.scrollTop = activityBody.scrollHeight;
+            activityStage.textContent = event.scope === 'setup' ? 'AI 正在构思战场与数值…' : 'AI 正在准备开场回合…';
+          } else if (event.type === 'tool_plan' || event.type === 'tool_start') {
+            steps.set(event.toolCallId, { label: event.label, state: '' });
+            activityStage.textContent = event.label;
+            renderSteps();
+          } else if (event.type === 'tool_end') {
+            steps.set(event.toolCallId, { label: event.label, state: event.isError ? 'err' : 'done' });
+            renderSteps();
+          }
+        };
+      } catch {
+        // SSE 不可用时保持基础状态提示。
+      }
+
+      return () => {
+        clearInterval(timer);
+        source?.close();
+      };
+    }
 
     fillExample.addEventListener('click', () => {
       description.value = example;
@@ -82,7 +215,8 @@
       fillExample.disabled = true;
       description.readOnly = true;
       delete status.dataset.error;
-      status.textContent = '正在创建战斗…';
+      status.textContent = '';
+      const stopStream = openSetupStream();
       try {
         const response = await fetch('/api/battle', {
           method: 'POST',
@@ -100,6 +234,7 @@
         status.textContent = '无法获取战斗服务的响应。';
         status.dataset.error = '';
       } finally {
+        stopStream();
         submit.disabled = false;
         fillExample.disabled = false;
         description.readOnly = false;

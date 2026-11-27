@@ -11,8 +11,9 @@ import { getAgentStats, setAgentLog, trackAgentMetrics } from '../Agent/telemetr
 import { shutdownAgentRaindrop } from '../Agent/telemetry/raindrop.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
+import type { ActivityListener, BattleStreamEvent } from './battleActivity.js';
 import { BattlePageSession, WebBattleError } from './battlePageSession.js';
-import type { BattleAction, WebBattleRuntime } from './battlePageSession.js';
+import type { BattleAction, BattleViewSnapshot, WebBattleRuntime } from './battlePageSession.js';
 
 const defaultPublicDirectory = fileURLToPath(new URL('../../../battle-ui/', import.meta.url));
 const mediaTypes = new Map([
@@ -65,23 +66,83 @@ export function createBattleWebServer({
 }: {
     publicDirectory?: string;
     createRuntime?: typeof createLiveRuntime;
-    prepareFromDescription?: (description: string) => Promise<Encounter>;
+    prepareFromDescription?: (description: string, options?: { onActivity?: ActivityListener }) => Promise<Encounter>;
 } = {}) {
     let battle: BattlePageSession | undefined;
+    let unsubscribeBattle: (() => void) | undefined;
     let startingBattle = false;
+    const streamClients = new Set<ServerResponse>();
+    const keepaliveTimer = setInterval(() => {
+        for (const client of streamClients) {
+            if (!client.writableEnded) client.write(': keepalive\n\n');
+        }
+    }, 15_000);
+    keepaliveTimer.unref();
+
+    function writeStreamEvent(client: ServerResponse, event: BattleStreamEvent<BattleViewSnapshot | null>): void {
+        if (client.writableEnded) {
+            streamClients.delete(client);
+            return;
+        }
+        try {
+            client.write(`data: ${JSON.stringify(event)}\n\n`);
+        } catch {
+            streamClients.delete(client);
+        }
+    }
+
+    function broadcastStreamEvent(event: BattleStreamEvent<BattleViewSnapshot | null>): void {
+        for (const client of streamClients) {
+            writeStreamEvent(client, event);
+        }
+    }
 
     const server = createServer((request, response) => {
         void handleRequest(request, response).catch(error => {
+            if (response.headersSent) {
+                response.end();
+                return;
+            }
             const requestError = error instanceof WebBattleError ? error : new WebBattleError(500, '战斗服务器请求失败');
             if (requestError.status === 500) console.error(error);
             sendJson(response, requestError.status, { error: requestError.message, battle: battle?.view ?? null });
         });
     });
-    server.on('close', () => void battle?.close());
+    server.on('close', () => {
+        clearInterval(keepaliveTimer);
+        for (const client of streamClients) {
+            if (!client.writableEnded) client.end();
+        }
+        streamClients.clear();
+        unsubscribeBattle?.();
+        unsubscribeBattle = undefined;
+        void battle?.close();
+    });
 
     async function handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
         validateRequestOrigin(request);
         const { pathname } = new URL(request.url ?? '/', 'http://localhost');
+        if (pathname === '/api/battle/stream') {
+            if (request.method !== 'GET') throw new WebBattleError(405, '此接口支持 GET');
+            response.writeHead(200, {
+                'Content-Type': 'text/event-stream; charset=utf-8',
+                'Cache-Control': 'no-cache, no-store',
+                'Connection': 'keep-alive',
+                'X-Accel-Buffering': 'no',
+                'X-Content-Type-Options': 'nosniff',
+            });
+            response.flushHeaders();
+            streamClients.add(response);
+            request.on('close', () => {
+                streamClients.delete(response);
+            });
+            if (startingBattle) {
+                writeStreamEvent(response, { type: 'activity_start', scope: 'setup', label: '正在构建战场与角色…' });
+            } else {
+                writeStreamEvent(response, { type: 'battle_sync', battle: battle?.view ?? null });
+            }
+            return;
+        }
         if (pathname === '/api/battle') {
             if (request.method === 'GET') {
                 sendJson(response, 200, { battle: battle?.view ?? null });
@@ -94,14 +155,18 @@ export function createBattleWebServer({
                 const description = await readBattleDescription(request);
                 let newBattle: BattlePageSession;
                 try {
-                    const encounter = await prepareFromDescription(description);
+                    const encounter = await prepareFromDescription(description, {
+                        onActivity: event => broadcastStreamEvent(event as BattleStreamEvent<BattleViewSnapshot | null>),
+                    });
                     const runtime = createRuntime(encounter);
                     newBattle = new BattlePageSession(encounter, runtime);
                 } catch (error) {
                     throw new WebBattleError(503, error instanceof Error ? error.message : '无法创建战斗会话');
                 }
                 const previousBattle = battle;
+                unsubscribeBattle?.();
                 battle = newBattle;
+                unsubscribeBattle = newBattle.subscribe(event => broadcastStreamEvent(event));
                 void previousBattle?.close();
                 await newBattle.start();
                 sendJson(response, 200, { battle: newBattle.view });

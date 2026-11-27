@@ -229,6 +229,98 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
     assert.equal(end?.battle.phase, 'finished');
 });
 
+test('SSE 实时流接口同时推送开局准备进度、战斗思考与操作演出包', { timeout: 5000 }, async context => {
+    const models = createModels();
+    models.setProvider(deepseekProvider());
+    const model = models.getModel('deepseek', 'deepseek-flash');
+    assert.ok(model);
+
+    const server = createBattleWebServer({
+        prepareFromDescription: async (_description, options) => {
+            options?.onActivity?.({ type: 'activity_start', scope: 'setup', label: '正在构建战场与角色…' });
+            options?.onActivity?.({ type: 'thinking_delta', scope: 'setup', delta: '正在解析角色卡' });
+            options?.onActivity?.({ type: 'activity_end', scope: 'setup' });
+            const encounter = createTestEncounter();
+            new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+            return encounter;
+        },
+        createRuntime: encounter => {
+            let calls = 0;
+            const agent = attachOperationScheduling(new Agent({
+                initialState: { model, systemPrompt: 'SSE 验证', tools: createBattleTools(encounter.world) },
+                streamFn: () => {
+                    calls += 1;
+                    if (calls === 1) {
+                        return offlineResponse([operation('turn-start', '战士开场', turnStart('unit_1'))]);
+                    }
+                    return offlineResponse([]);
+                },
+            }));
+            return { agent };
+        },
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const abortStream = new AbortController();
+    context.after(async () => {
+        abortStream.abort();
+        const closed = once(server, 'close');
+        server.close();
+        server.closeAllConnections();
+        await closed;
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const url = 'http://127.0.0.1:' + address.port;
+
+    const streamResponse = await fetch(url + '/api/battle/stream', { signal: abortStream.signal });
+    assert.equal(streamResponse.status, 200);
+    assert.match(streamResponse.headers.get('content-type') ?? '', /^text\/event-stream/);
+
+    const events: { type: string; scope?: string; delta?: string; name?: string }[] = [];
+    const reader = streamResponse.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    const consumeLoop = (async () => {
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                let boundary = buffer.indexOf('\n\n');
+                while (boundary !== -1) {
+                    const frame = buffer.slice(0, boundary);
+                    buffer = buffer.slice(boundary + 2);
+                    for (const line of frame.split('\n')) {
+                        if (line.startsWith('data: ')) events.push(JSON.parse(line.slice(6)));
+                    }
+                    boundary = buffer.indexOf('\n\n');
+                }
+            }
+        } catch {
+            // 测试结束主动中断流。
+        }
+    })();
+
+    const startResponse = await fetch(url + '/api/battle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ description: 'SSE 测试开局' }),
+    });
+    assert.equal(startResponse.status, 200);
+
+    // 等待最后一条 battle_sync 到达 SSE 读取循环。
+    for (let attempt = 0; attempt < 30 && !events.some(event => event.type === 'operation_committed'); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 15));
+    }
+    abortStream.abort();
+    await consumeLoop;
+
+    assert.ok(events.some(event => event.type === 'thinking_delta' && event.scope === 'setup' && event.delta === '正在解析角色卡'));
+    assert.ok(events.some(event => event.type === 'operation_committed' && event.name === 'turn-start'));
+    assert.ok(events.some(event => event.type === 'battle_sync'));
+});
+
 const roleCard = `营地决斗。使用 map2，伊芙先手。
 伊芙（玩家，旅人阵营），站在 (25,29)。力量 16、敏捷 12、体质 14、智力 10、感知 11、魅力 10。HP 24、MP 6、AC 15、移动 4 格。头像标签：精灵、羽毛披肩。
 火焰斩是主动技能，消耗 1 动作和 2 MP，攻击 1 格内一名敌人。命中检定 1d20+5，命中造成 1d8+3 火焰伤害。
