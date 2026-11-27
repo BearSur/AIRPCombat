@@ -6,9 +6,9 @@
   --glass: rgba(16, 14, 12, .74);
   --glass-2: rgba(16, 14, 12, .86);
   --gold: #d9b56c;
-  --hp: #d8493d;
-  --mp: #4f8ee0;
-  --sp: #62b158;
+  --hp: #c44a3f;
+  --mp: #4e80bd;
+  --sp: #6ca364;
   --act: #e6bb5c;
   --bonus: #e4813f;
   --react: #ab86e8;
@@ -226,9 +226,35 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 
 .medal { width: 150px; height: 150px; position: relative; flex: none; }
 .medal > svg { position: absolute; left: -5px; top: -5px; width: 160px; height: 160px; overflow: visible; }
-.medal .por { position: absolute; left: 23px; top: 23px; width: 104px; height: 104px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), inset 0 0 0 1px var(--line); }
-.medal .trk { stroke: rgba(255, 255, 255, .08); fill: none; }
+.medal-frame {
+  position: absolute; left: 21px; top: 21px; width: 108px; height: 108px;
+  border-radius: 50%; overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .65), inset 0 0 0 1px rgba(217, 181, 108, .32);
+}
+.medal-frame .por { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; }
+.medal-frame .por-lost {
+  position: absolute; inset: 0; pointer-events: none;
+  filter: grayscale(1) brightness(.52) contrast(.92);
+  clip-path: inset(0 0 calc(var(--hp-pct, 100) * 1%) 0);
+  transition: clip-path .45s ease;
+}
+.medal-frame .hp-waterline {
+  position: absolute; left: 0; right: 0; bottom: calc(var(--hp-pct, 100) * 1%);
+  height: 1.5px; pointer-events: none;
+  background: linear-gradient(90deg, rgba(196, 74, 63, .3), #e66a5e 50%, rgba(196, 74, 63, .3));
+  box-shadow: 0 0 7px rgba(224, 92, 78, .85), 0 4px 10px rgba(196, 74, 63, .38);
+  transition: bottom .45s ease, opacity .3s ease;
+}
+.medal-frame .hp-waterline.low { animation: waterlinePulse 1.5s ease-in-out infinite; }
+@keyframes waterlinePulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 10px rgba(235, 96, 82, .95), 0 4px 12px rgba(196, 74, 63, .48); }
+  50% { opacity: .55; box-shadow: 0 0 4px rgba(224, 92, 78, .45); }
+}
+.medal-frame.down .por-lost { filter: grayscale(1) brightness(.42); }
+.medal .trk { stroke: rgba(255, 255, 255, .1); fill: none; }
 .medal .arc { fill: none; transition: stroke-dasharray .45s ease; }
+.medal .rivet { fill: rgba(217, 181, 108, .48); }
+.medal .rim-only { fill: none; stroke: rgba(217, 181, 108, .22); stroke-width: 1; }
 .medal .ghost { fill: none; stroke: #fff; animation: blink .9s ease-in-out infinite; }
 .medal .lvl { position: absolute; left: 50%; bottom: 0; transform: translate(-50%, 0); width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: #15120f; box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .6); font: 600 13px var(--num); color: var(--gold); }
 @keyframes blink { 0%, 100% { opacity: .9; } 50% { opacity: .25; } }
