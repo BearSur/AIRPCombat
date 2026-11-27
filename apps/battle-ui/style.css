@@ -148,6 +148,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .bar { height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .09); overflow: hidden; }
 .bar i { display: block; height: 100%; width: calc(var(--v) * 100%); border-radius: inherit; transition: width .4s; }
 .bar.hp { grid-column: 1 / -1; height: 5px; }
+.bar.solo { grid-column: 1 / -1; }
 .bar.hp i { background: var(--hp); }
 .bar.mp i { background: var(--mp); }
 .bar.sp i { background: var(--sp); }

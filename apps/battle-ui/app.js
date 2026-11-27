@@ -694,10 +694,15 @@ function renderParty() {
   element.innerHTML = (ui.battle?.units ?? []).filter(isPlayer).map(unit => {
     const hp = resource(unit, 'HP');
     const mp = resource(unit, 'MP');
+    const sp = resource(unit, 'SP');
+    const hasMp = mp.max > 0;
+    const hasSp = sp.max > 0;
+    const secondary = (hasMp ? bar(hasSp ? 'mp' : 'mp solo', mp) : '')
+      + (hasSp ? bar(hasMp ? 'sp' : 'sp solo', sp) : '');
     return `<button type="button" class="pm glass${unit === currentUnit() ? ' now' : ''}${alive(unit) ? '' : ' down'}"
       data-inspect="${html(unit.id)}">${portrait(unit)}<div class="body">
         <div class="row1"><span class="nm">${html(unit.name)}</span><span class="hpn"><b>${hp.current}</b>/${hp.max}</span></div>
-        <div class="bars">${bar('hp', hp)}${mp.max ? bar('mp', mp) : ''}</div>
+        <div class="bars">${bar('hp', hp)}${secondary}</div>
         <div class="sts">${buffIcons(unit, 7)}</div>
       </div></button>`;
   }).join('');
@@ -731,9 +736,12 @@ function resourceArc(radius, width, value, color) {
 function renderMedal(unit) {
   const hp = resource(unit, 'HP');
   const mp = resource(unit, 'MP');
+  const sp = resource(unit, 'SP');
+  const spRadius = mp.max > 0 ? 73 : 67;
   return `<div class="medal"><svg viewBox="0 0 160 160" aria-hidden="true">
     ${resourceArc(60, 5, fraction(hp), 'var(--hp)')}
     ${mp.max > 0 ? resourceArc(67, 3, fraction(mp), 'var(--mp)') : ''}
+    ${sp.max > 0 ? resourceArc(spRadius, 3, fraction(sp), 'var(--sp)') : ''}
     </svg>${portrait(unit)}</div>`;
 }
 
