@@ -799,38 +799,13 @@ function renderInspector() {
       <span>${icon('feet')} 速度 ${unit.stats.speedCells} 格</span>${buffs}</div>`;
 }
 
-function halfResourceArc(side, radius, width, value, color) {
-  const circumference = 2 * Math.PI * radius;
-  const span = circumference * (156 / 360);
-  // 左侧从底左(102°)顺时针向上，右侧镜像翻转从底右对称逆时针向上。
-  const transform = side === 'left'
-    ? 'rotate(102 80 80)'
-    : 'translate(160 0) scale(-1 1) rotate(102 80 80)';
-  const geometry = `cx="80" cy="80" r="${radius}" stroke-width="${width}" transform="${transform}"`;
-  const fill = value > 0
-    ? `<circle class="arc" ${geometry} stroke="${color}" stroke-linecap="round" stroke-dasharray="${(span * value).toFixed(2)} ${circumference.toFixed(2)}"/>`
-    : '';
-  return `<circle class="trk" ${geometry} stroke-linecap="round" stroke-dasharray="${span.toFixed(2)} ${circumference.toFixed(2)}"/>${fill}`;
-}
-
 function renderMedal(unit) {
   const hp = resource(unit, 'HP');
-  const mp = resource(unit, 'MP');
-  const sp = resource(unit, 'SP');
-  const hpRatio = fraction(hp);
-  const hpPct = Number((hpRatio * 100).toFixed(2));
-  const hasMp = mp.max > 0;
-  const hasSp = sp.max > 0;
-  const radius = 63;
-  const arcs = (hasMp ? halfResourceArc('left', radius, 3.5, fraction(mp), 'var(--mp)') : '')
-    + (hasSp ? halfResourceArc('right', radius, 3.5, fraction(sp), 'var(--sp)') : '');
-  const rivets = (hasMp || hasSp)
-    ? '<polygon class="rivet" points="80,14.5 82.2,17 80,19.5 77.8,17"/><polygon class="rivet" points="80,140.5 82.2,143 80,145.5 77.8,143"/>'
-    : `<circle class="rim-only" cx="80" cy="80" r="${radius}"/>`;
+  const hpPct = Number((fraction(hp) * 100).toFixed(2));
   const showWaterline = hpPct > 0 && hpPct < 100;
   const lowClass = hpPct <= 30 ? ' low' : '';
   const portraitBlock = portrait(unit);
-  return `<div class="medal"><svg viewBox="0 0 160 160" aria-hidden="true">${arcs}${rivets}</svg>
+  return `<div class="medal">
     <div class="medal-frame${hpPct <= 0 ? ' down' : ''}" style="--hp-pct:${hpPct}">
       ${portraitBlock}
       <div class="por-lost" aria-hidden="true">${portraitBlock}</div>
