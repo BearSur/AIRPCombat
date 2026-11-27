@@ -1745,18 +1745,51 @@ function playOperationFeedback(op) {
   }
 }
 
+function operationHasVisualBeat(op) {
+  const deltas = op.resourceDeltas ?? [];
+  return (op.movements?.length ?? 0) > 0
+    || deltas.some(d => d.resource === 'HP' || d.resource === 'MP' || d.resource === 'SP')
+    || (op.buffChanges?.length ?? 0) > 0
+    || Boolean(op.narration);
+}
+
+function operationRestMs(op) {
+  if (!operationHasVisualBeat(op)) return 0;
+  const deltas = op.resourceDeltas ?? [];
+  const hasDeath = op.narration?.tone === 'death'
+    || deltas.some(d => d.resource === 'HP' && d.before > 0 && d.current <= 0);
+  if (hasDeath) return 800;
+  const hasHeavyOutcome = deltas.some(d => d.resource === 'HP' && d.delta !== 0)
+    || (op.buffChanges?.some(b => b.kind === 'add') ?? false)
+    || op.narration?.tone === 'miss';
+  if (hasHeavyOutcome) return 650;
+  return 400;
+}
+
 async function drainPlaybackQueue() {
   if (ui.playing) return;
   ui.playing = true;
   startAiClock();
   const token = playbackToken;
+  let lastVisualActorId = null;
+  let lastRestMs = 0;
   try {
     while (playbackQueue.length > 0) {
       const op = playbackQueue.shift();
+      const hasVisual = operationHasVisualBeat(op);
       const item = ui.ai.items.find(candidate => candidate.id === op.toolCallId);
       if (item) item.status = 'playing';
+
+      // 切换行动者边界：先平滑移动镜头对准新行动者，并保证足够的换人呼吸停顿。
+      if (hasVisual && op.actorId && lastVisualActorId && op.actorId !== lastVisualActorId) {
+        const nextActor = findUnit(op.actorId);
+        if (nextActor) lookAt(nextActor.position, true);
+        const turnSwitchWaitMs = Math.max(420, 900 - lastRestMs);
+        await sleepPlayback(turnSwitchWaitMs, token);
+      }
+
       if (op.actorId) ui.ai.actorId = op.actorId;
-      setCompactPillTitle(`执行 · ${op.name}`, 'exec', true);
+      if (hasVisual) setCompactPillTitle(`执行 · ${op.name}`, 'exec', true);
       renderDock();
 
       for (const movement of op.movements ?? []) {
@@ -1772,12 +1805,11 @@ async function drainPlaybackQueue() {
       if (item) item.status = 'done';
       renderAiPill();
 
-      const hasFeedback = (op.movements?.length ?? 0) > 0
-        || (op.resourceDeltas?.some(d => d.resource === 'HP' || d.resource === 'MP' || d.resource === 'SP') ?? false)
-        || (op.buffChanges?.length ?? 0) > 0
-        || Boolean(op.narration);
-      if (hasFeedback) {
-        await sleepPlayback(280, token);
+      const restMs = operationRestMs(op);
+      if (hasVisual && op.actorId) lastVisualActorId = op.actorId;
+      lastRestMs = restMs;
+      if (restMs > 0) {
+        await sleepPlayback(restMs, token);
       }
     }
   } catch (reason) {
