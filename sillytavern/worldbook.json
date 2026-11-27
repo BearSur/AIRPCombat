@@ -1,0 +1,22 @@
+{
+  "entries": {
+    "0": {
+      "uid": 0,
+      "displayIndex": 0,
+      "key": [],
+      "keysecondary": [],
+      "comment": "AIRPCombat 开战提示",
+      "content": "当剧情明确即将进入一场新的战斗时，先写正常剧情，停在双方交战前。在回复末尾另起一个纯文本代码块，按下列格式列出当前事实。每场新战斗只输出一次。收到标题为「【AIRPCombat 战斗已结算】」的消息时，按其中的行动和结果写战斗经过，并接回剧情。\n\n<battle_setup>\n交战起因：\n参战双方：\n场景：\n双方当前动作：\n</battle_setup>",
+      "constant": true,
+      "selective": false,
+      "disable": false,
+      "position": 1,
+      "order": 100,
+      "depth": 4,
+      "probability": 100,
+      "useProbability": true,
+      "excludeRecursion": true,
+      "preventRecursion": true
+    }
+  }
+}

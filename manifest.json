@@ -1,0 +1,10 @@
+{
+  "display_name": "AIRPCombat",
+  "loading_order": 90,
+  "js": "sillytavern/index.js",
+  "css": "sillytavern/style.css",
+  "author": "BearSur",
+  "version": "0.1.0",
+  "homePage": "https://github.com/BearSur/Agentic-CRPG",
+  "minimum_client_version": "1.18.0"
+}

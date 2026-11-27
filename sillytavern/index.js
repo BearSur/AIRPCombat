@@ -1,0 +1,273 @@
+import { isGenerating, sendTextareaMessage } from '/script.js';
+
+const context = () => SillyTavern.getContext();
+const asset = name => new URL(name, import.meta.url);
+const battleTag = /<battle_setup>\s*([\s\S]*?)\s*<\/battle_setup>/i;
+const recordHeader = '【AIRPCombat 战斗已结算】';
+let loadRuntime;
+let battle;
+let job;
+let owner;
+
+const launcher = document.createElement('button');
+launcher.type = 'button';
+launcher.className = 'airp-launcher menu_button';
+launcher.textContent = 'AIRPCombat';
+const dialog = document.createElement('dialog');
+dialog.className = 'airp-dialog';
+dialog.setAttribute('aria-label', 'AIRPCombat');
+dialog.innerHTML = `
+    <header class="airp-header">
+        <strong>AIRPCombat</strong>
+        <span data-status role="status" aria-live="polite"></span>
+        <button type="button" data-close class="menu_button" aria-label="收起战斗面板">关闭</button>
+    </header>
+    <form data-setup class="airp-setup">
+        <details>
+            <summary>战斗模型设置</summary>
+            <div class="airp-settings">
+                <label>API 地址<input name="endpoint" type="url" value="https://api.deepseek.com" required></label>
+                <label>模型<input name="model" value="deepseek-flash" required></label>
+                <label>API 密钥<input name="apiKey" type="password" autocomplete="off" required></label>
+            </div>
+        </details>
+        <label class="airp-description">开战信息<textarea name="description" required rows="8"></textarea></label>
+        <div class="airp-buttons">
+            <button type="button" data-prefill class="menu_button">从当前聊天预填</button>
+            <a data-worldbook download="AIRPCombat-worldbook.json">下载开战世界书</a>
+            <button type="submit" data-start class="menu_button interactable">开战</button>
+        </div>
+    </form>
+    <div data-board class="airp-board" hidden>
+        <div class="airp-buttons">
+            <button type="button" data-reset class="menu_button">结束本地战斗</button>
+            <button type="button" data-resume class="menu_button" hidden>返回棋盘</button>
+            <button type="button" data-send class="menu_button interactable" hidden>确认并生成战斗描述</button>
+        </div>
+    </div>
+`;
+
+const setup = dialog.querySelector('[data-setup]');
+const board = dialog.querySelector('[data-board]');
+const description = setup.elements.namedItem('description');
+const apiKeyInput = setup.elements.namedItem('apiKey');
+const startButton = dialog.querySelector('[data-start]');
+const resetButton = dialog.querySelector('[data-reset]');
+const resumeButton = dialog.querySelector('[data-resume]');
+const sendButton = dialog.querySelector('[data-send]');
+const status = dialog.querySelector('[data-status]');
+setup.querySelector('[data-worldbook]').href = asset('worldbook.json').href;
+const mount = document.querySelector('#extensions_settings2') ?? document.querySelector('#extensions_settings');
+mount?.append(launcher);
+document.body.append(dialog);
+
+function chatKey() {
+    const { getCurrentChatId, characterId, groupId, characters } = context();
+    const chatId = getCurrentChatId();
+    return chatId ? JSON.stringify([groupId, characters?.[characterId]?.avatar, chatId]) : undefined;
+}
+
+function prefill() {
+    const chat = context();
+    const { description: card, scenario, persona } = chat.getCharacterCardFields();
+    const recent = chat.chat.filter(message => !message.is_system && typeof message.mes === 'string' && message.mes.trim());
+    const latestReply = recent.findLast(message => !message.is_user);
+    const setupBlock = latestReply?.mes.match(battleTag)?.[1];
+    const history = recent.slice(-6).map(message =>
+        (message.is_user ? '玩家' : message.name || '旁白') + '：' + message.mes.slice(-1500),
+    ).join('\n');
+    description.value = [
+        setupBlock && '开战信息\n' + setupBlock.slice(0, 5000),
+        '角色\n' + [chat.name2, card?.slice(0, 3000), scenario?.slice(0, 1200)].filter(Boolean).join('\n'),
+        persona && '玩家设定\n' + persona.slice(0, 2000),
+        history && '近期对话\n' + history,
+    ].filter(Boolean).join('\n\n');
+    status.textContent = setupBlock ? '已读取开战信息' : '请确认交战起因、参战双方和场景';
+}
+
+function render() {
+    startButton.disabled = Boolean(job);
+    resetButton.disabled = Boolean(job);
+    sendButton.hidden = battle?.session.view.phase !== 'finished' || battle.handoff === 'done';
+    sendButton.disabled = Boolean(job);
+    sendButton.textContent = battle?.handoff === 'posted' ? '重试生成战斗描述' : '确认并生成战斗描述';
+    resumeButton.hidden = !battle || setup.hidden;
+    if (battle?.frame) battle.frame.hidden = !setup.hidden;
+    board.hidden = !battle;
+}
+
+function showSetup() {
+    setup.hidden = false;
+    render();
+}
+
+function clearBattle() {
+    job?.abort();
+    job = undefined;
+    if (battle) {
+        battle.controller.abort();
+        void battle.session.close();
+        battle.frame.remove();
+    }
+    battle = undefined;
+    status.textContent = '';
+    showSetup();
+}
+
+context().eventSource.on(context().eventTypes.CHAT_CHANGED, () => {
+    const activeChat = chatKey();
+    if (activeChat === owner) return;
+    clearBattle();
+    description.value = '';
+    owner = activeChat;
+    dialog.close();
+});
+
+function open() {
+    if (chatKey() !== owner) {
+        clearBattle();
+        description.value = '';
+        owner = chatKey();
+    }
+    if (!description.value) prefill();
+    if (!apiKeyInput.value) setup.querySelector('details').open = true;
+    if (!dialog.open) dialog.showModal();
+}
+
+function mountBattle(runtime, match, controller) {
+    const frame = document.createElement('iframe');
+    frame.className = 'airp-frame';
+    frame.title = 'AIRPCombat 棋盘';
+    frame.airpBattle = {
+        openSetup: showSetup,
+        async request(path, options) {
+            const response = await runtime.boardRequest(match.session, path, options);
+            if (battle?.frame === frame) render();
+            return response;
+        },
+    };
+    frame.src = asset('board.html').href;
+    battle = { ...match, frame, controller, handoff: 'new' };
+    setup.hidden = true;
+    board.append(frame);
+    render();
+}
+
+setup.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (job) return;
+    if (!chatKey() || chatKey() !== owner) {
+        status.textContent = '请先打开一个酒馆聊天';
+        return;
+    }
+    const input = new FormData(setup);
+    if (battle && battle.handoff !== 'done' && !window.confirm('开始新的战斗会清除当前战斗记录，继续吗？')) return;
+    clearBattle();
+    const controller = new AbortController();
+    job = controller;
+    status.textContent = '开局 Agent 正在组装战斗…';
+    render();
+    try {
+        loadRuntime ??= import('./runtime.bundle.js').catch(error => {
+            loadRuntime = undefined;
+            throw error;
+        });
+        const runtime = await loadRuntime;
+        const match = await runtime.createBattle(description.value, {
+            baseUrl: String(input.get('endpoint') ?? ''),
+            apiKey: String(input.get('apiKey') ?? ''),
+            model: String(input.get('model') ?? ''),
+        }, controller.signal);
+        if (job !== controller || chatKey() !== owner) {
+            await match.session.close();
+            return;
+        }
+        status.textContent = '正在推进到玩家回合…';
+        const initialTurn = match.session.start();
+        mountBattle(runtime, match, controller);
+        await initialTurn;
+        if (job === controller) status.textContent = '';
+    } catch (error) {
+        if (job === controller) status.textContent = error instanceof Error ? error.message : '开战失败';
+    } finally {
+        if (job === controller) {
+            job = undefined;
+            render();
+        }
+    }
+});
+
+function narrationInput(record) {
+    return [
+        recordHeader,
+        '请沿用当前聊天的角色和文风，把下列已结算事实写成战斗经过，并接回剧情。以记录中的行动顺序、伤害和战果为准。',
+        JSON.stringify(record, null, 2).replaceAll('{{', '｛｛'),
+    ].join('\n\n');
+}
+
+sendButton.addEventListener('click', async () => {
+    const match = battle;
+    if (job || !match || match.session.view.phase !== 'finished' || match.handoff === 'done' || chatKey() !== owner) return;
+    const chat = context();
+    const input = document.querySelector('#send_textarea');
+    if (!input || input.value.trim() || isGenerating()) {
+        status.textContent = '请处理聊天输入框中的草稿，或等待酒馆当前这一轮生成完成';
+        return;
+    }
+    if (chat.onlineStatus === 'no_connection') {
+        status.textContent = '请先连接酒馆当前聊天的叙事模型';
+        return;
+    }
+    if (match.handoff === 'posted' && chat.chat.at(-1) !== match.postedMessage) {
+        status.textContent = '聊天已有新消息，请在聊天中继续叙事';
+        return;
+    }
+
+    const controller = new AbortController();
+    job = controller;
+    const start = chat.chat.length;
+    const message = narrationInput(match.record());
+    render();
+    dialog.close();
+    try {
+        if (match.handoff === 'new') {
+            input.value = message;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            await sendTextareaMessage();
+        } else {
+            await chat.generate('normal', { automatic_trigger: true });
+        }
+    } catch (error) {
+        console.warn('AIRPCombat 酒馆叙事生成失败', error);
+    } finally {
+        if (job !== controller || battle !== match || chatKey() !== owner) return;
+        const appended = chat.chat.slice(start);
+        const posted = appended.find(entry => entry.is_user && entry.mes?.startsWith(recordHeader));
+        if (posted) {
+            match.handoff = 'posted';
+            match.postedMessage = posted;
+        }
+        if (match.handoff === 'posted' && appended.some(entry => !entry.is_user && !entry.is_system && entry.mes?.trim())) {
+            match.handoff = 'done';
+        }
+        if (input.value === message) {
+            input.value = '';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        job = undefined;
+        status.textContent = match.handoff === 'done' ? '战斗描述已生成' : '生成未完成，可以重试';
+        render();
+        if (match.handoff !== 'done' && !dialog.open) dialog.showModal();
+    }
+});
+
+launcher.addEventListener('click', open);
+dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+setup.querySelector('[data-prefill]').addEventListener('click', prefill);
+resetButton.addEventListener('click', () => {
+    if (battle?.handoff === 'done' || window.confirm('结束这场战斗并清除记录吗？')) clearBattle();
+});
+resumeButton.addEventListener('click', () => {
+    setup.hidden = true;
+    render();
+});

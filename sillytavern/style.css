@@ -1,0 +1,88 @@
+.airp-launcher {
+    width: 100%;
+}
+
+.airp-dialog {
+    box-sizing: border-box;
+    width: min(70rem, 97vw);
+    max-width: 97vw;
+    max-height: 95dvh;
+    padding: 0;
+    color: #eee9df;
+    border: 1px solid #555149;
+    border-radius: 12px;
+    background: #1e1b18;
+    overflow: auto;
+}
+
+.airp-dialog::backdrop {
+    background: rgb(0 0 0 / 65%);
+}
+
+.airp-header,
+.airp-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem 0.9rem;
+}
+
+.airp-header {
+    padding: 0.7rem 1rem;
+    border-bottom: 1px solid #555149;
+}
+.airp-header [data-status] {
+    flex: 1 1 12rem;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+.airp-header button {
+    margin-inline-start: auto;
+}
+
+.airp-dialog button.menu_button {
+    width: max-content;
+    min-width: max-content;
+    height: auto;
+    padding: 0.35rem 0.7rem;
+    white-space: nowrap;
+}
+
+.airp-setup {
+    display: grid;
+    gap: 1rem;
+    padding: 1rem;
+}
+
+.airp-settings {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+    gap: 0.75rem;
+    margin-top: 0.55rem;
+}
+
+.airp-dialog input,
+.airp-dialog textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin-block-start: 0.3rem;
+}
+.airp-dialog textarea {
+    min-height: 8rem;
+}
+
+.airp-board > .airp-buttons {
+    padding: 0.55rem 1rem;
+    justify-content: flex-end;
+}
+.airp-frame {
+    display: block;
+    width: 100%;
+    height: min(70dvh, 50rem);
+    border: 0;
+    background: #141210;
+}
+.airp-dialog [hidden] {
+    display: none;
+}
