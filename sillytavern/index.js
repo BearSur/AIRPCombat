@@ -45,6 +45,7 @@ dialog.innerHTML = `
         <div class="airp-buttons">
             <button type="button" data-reset class="menu_button">结束本地战斗</button>
             <button type="button" data-resume class="menu_button" hidden>返回棋盘</button>
+            <button type="button" data-download-log class="menu_button">下载战斗日志</button>
             <button type="button" data-send class="menu_button interactable" hidden>确认并生成战斗描述</button>
         </div>
     </div>
@@ -333,6 +334,15 @@ windowModeButton.addEventListener('click', () => {
     render();
 });
 setup.querySelector('[data-prefill]').addEventListener('click', () => prefill());
+board.querySelector('[data-download-log]').addEventListener('click', () => {
+    const blob = new Blob([battle.logJsonl()], { type: 'application/x-ndjson;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'AIRPCombat-' + battle.session.id + '.jsonl';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 resetButton.addEventListener('click', () => {
     if (battle?.handoff === 'done' || window.confirm('结束这场战斗并清除记录吗？')) clearBattle();
 });

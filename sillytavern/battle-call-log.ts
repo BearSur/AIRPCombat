@@ -1,0 +1,92 @@
+import type { Agent, AgentToolResult } from '@earendil-works/pi-agent-core';
+import type { AssistantMessage } from '@earendil-works/pi-ai';
+
+type AgentRole = 'setup' | 'battle';
+
+export class BattleCallLog {
+    private readonly lines: string[] = [];
+    private eventId = 0;
+    private modelCallId = 0;
+
+    constructor(private readonly apiKey: string) {
+        this.write('session_start', { schemaVersion: 1 });
+    }
+
+    write(type: string, fields: Record<string, unknown>): void {
+        try {
+            this.lines.push(JSON.stringify({
+                type, eventId: ++this.eventId, timestamp: new Date().toISOString(), ...fields,
+            }, (key, value: unknown) => {
+                if (/^(?:api[_-]?key|authorization|access[_-]?token|refresh[_-]?token|password|secret)$/i.test(key)) return '[REDACTED]';
+                if (typeof value !== 'string') return value;
+                const text = this.apiKey ? value.replaceAll(this.apiKey, '[REDACTED]') : value;
+                return text.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]');
+            }) + '\n');
+        } catch {
+            console.warn('AIRPCombat 无法记录战斗日志事件', type);
+        }
+    }
+
+    trackAgent(agent: Agent, agentRole: AgentRole, battleContext?: () => { round: number; phase: string }): () => void {
+        const stream = agent.streamFunction;
+        let currentModelCallId: number | undefined;
+
+        agent.streamFunction = async (model, context, options) => {
+            const modelCallId = ++this.modelCallId;
+            currentModelCallId = modelCallId;
+            this.write('model_call_start', {
+                agentRole, modelCallId, model: model.id, provider: model.provider,
+                messageCount: context.messages.length, ...battleContext?.(),
+            });
+            const startedAt = performance.now();
+            const finish = (response?: AssistantMessage, error?: unknown) => {
+                this.write('model_call_end', {
+                    agentRole, modelCallId, durationMs: performance.now() - startedAt,
+                    stopReason: response?.stopReason ?? 'exception', usage: response?.usage,
+                    error: response?.errorMessage ?? (error === undefined ? undefined : String(error)),
+                });
+            };
+            try {
+                const response = await stream(model, context, options);
+                void response.result().then(message => finish(message), error => finish(undefined, error));
+                return response;
+            } catch (error) {
+                finish(undefined, error);
+                throw error;
+            }
+        };
+
+        return agent.subscribe(event => {
+            if (event.type === 'agent_start') {
+                currentModelCallId = undefined;
+                this.write('task_start', { agentRole, ...battleContext?.() });
+            } else if (event.type === 'agent_end') {
+                this.write('task_end', { agentRole, modelCallId: currentModelCallId, error: agent.state.errorMessage, ...battleContext?.() });
+            } else if (event.type === 'tool_execution_start') {
+                this.write('tool_call', {
+                    agentRole, modelCallId: currentModelCallId, toolCallId: event.toolCallId,
+                    toolName: event.toolName, args: event.args, ...battleContext?.(),
+                });
+            } else if (event.type === 'tool_execution_update' && event.toolName === 'execute_operations') {
+                const result: AgentToolResult = event.partialResult;
+                this.write('tool_progress', {
+                    agentRole, modelCallId: currentModelCallId, toolCallId: event.toolCallId,
+                    toolName: event.toolName, result: result.details, ...battleContext?.(),
+                });
+            } else if (event.type === 'tool_execution_end') {
+                const result: AgentToolResult = event.result;
+                this.write('tool_result', {
+                    agentRole, modelCallId: currentModelCallId, toolCallId: event.toolCallId,
+                    toolName: event.toolName, isError: event.isError, executed: event.durationMs !== undefined,
+                    durationMs: event.durationMs, result: result.details,
+                    error: event.isError ? result.content.find(block => block.type === 'text')?.text : undefined,
+                    ...battleContext?.(),
+                });
+            }
+        });
+    }
+
+    toJsonl(): string {
+        return this.lines.join('');
+    }
+}

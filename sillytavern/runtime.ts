@@ -9,6 +9,7 @@ import { createBattleTools } from '../apps/server/src/Agent/tools/createBattleTo
 import { createGetWorldStateTool } from '../apps/server/src/Agent/tools/getWorldStateTool.js';
 import { BattlePageSession, WebBattleError } from '../apps/server/src/web/battlePageSession.js';
 import type { BattleAction } from '../apps/server/src/web/battlePageSession.js';
+import { BattleCallLog } from './battle-call-log.js';
 
 export interface ModelSettings {
     baseUrl: string;
@@ -51,7 +52,15 @@ function createAgentFactory(settings: ModelSettings, signal: AbortSignal) {
 export async function createBattle(description: string, settings: ModelSettings, signal: AbortSignal) {
     signal.throwIfAborted();
     const createAgent = createAgentFactory(settings, signal);
-    const encounter = await prepareEncounter(description, { createAgent });
+    const log = new BattleCallLog(settings.apiKey.trim());
+    let stopSetupLogging: (() => void) | undefined;
+    const encounter = await prepareEncounter(description, {
+        createAgent(systemPrompt, tools) {
+            const agent = createAgent(systemPrompt, tools);
+            stopSetupLogging = log.trackAgent(agent, 'setup');
+            return agent;
+        },
+    }).finally(() => stopSetupLogging?.());
     signal.throwIfAborted();
 
     const { world } = encounter;
@@ -59,6 +68,10 @@ export async function createBattle(description: string, settings: ModelSettings,
         buildBattleSystemPrompt(encounter),
         [createGetWorldStateTool(world), ...createBattleTools(world)],
     ));
+    const stopBattleLogging = log.trackAgent(agent, 'battle', () => ({
+        round: world.battleState.round,
+        phase: world.battleState.phase,
+    }));
     const openingUnits = world.units.map(unit => ({ id: unit.id, name: unit.name, teamId: unit.teamId }));
     const events: unknown[] = [];
     const pendingEvents = new Map<string, { round: number; arguments: unknown }>();
@@ -79,9 +92,19 @@ export async function createBattle(description: string, settings: ModelSettings,
             events.push({ ...initial, dice: event.result.details });
         }
     });
-    const session = new BattlePageSession(encounter, { agent, close: async () => unsubscribe() });
+    const session = new BattlePageSession(encounter, {
+        agent,
+        recordPlayerInput: text => log.write('player_input', { text }),
+        async close() {
+            unsubscribe();
+            stopBattleLogging();
+            log.write('session_end', { phase: world.battleState.phase, reason: world.battleState.endReason });
+        },
+    });
+    log.write('battle_start', { battleId: session.id, title: encounter.title, participants: openingUnits });
     return {
         session,
+        logJsonl: () => log.toJsonl(),
         record: () => ({
             title: encounter.title,
             participants: openingUnits,
