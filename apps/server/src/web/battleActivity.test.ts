@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { Agent } from '@earendil-works/pi-agent-core';
+import { createAssistantMessageEventStream, createModels } from '@earendil-works/pi-ai';
+import type { AssistantMessage, ToolCall } from '@earendil-works/pi-ai';
+import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
+import { attachOperationScheduling } from '../Agent/attachOperationScheduling.js';
+import { createBattleTools } from '../Agent/tools/createBattleTools.js';
+import { BattleFlow } from '../Battle/BattleFlow.js';
+import { createTestEncounter } from '../test/fixtures/createTestEncounter.js';
+import {
+    deriveNarrationTone,
+    deriveOperationActorId,
+    extractClosedJsonStringField,
+} from './battleActivity.js';
+import type { BattleStreamEvent } from './battleActivity.js';
+import { BattlePageSession } from './battlePageSession.js';
+import type { BattleViewSnapshot } from './battlePageSession.js';
+
+test('增量 JSON 字段提取只在引号闭合后返回完整字符串，且忽略嵌套字段', () => {
+    assert.equal(extractClosedJsonStringField('{"name": "裂骨', 'name'), undefined);
+    assert.equal(extractClosedJsonStringField('{"name": "裂骨重斩"', 'name'), '裂骨重斩');
+    assert.equal(extractClosedJsonStringField('{"name": "含\\"引号\\"招式", "calls": []', 'name'), '含"引号"招式');
+    // calls 数组内部的同名字段不应被提前误提取为顶层 name。
+    assert.equal(
+        extractClosedJsonStringField('{"calls": [{"tool": "add_buff", "arguments": {"name": "流血"}}], "na', 'name'),
+        undefined,
+    );
+    assert.equal(
+        extractClosedJsonStringField('{"calls": [{"tool": "add_buff", "arguments": {"name": "流血"}}], "name": "最终名称"', 'name'),
+        '最终名称',
+    );
+});
+
+test('战报色调与行动者按真实世界变更确定性推导', () => {
+    assert.equal(deriveNarrationTone(
+        [{ unitId: 'unit_3', resource: 'HP', delta: -12, before: 10, current: 0, max: 20 }],
+        [],
+        [],
+    ), 'death');
+    assert.equal(deriveNarrationTone(
+        [
+            { unitId: 'unit_2', resource: 'REACTION', delta: -1, before: 1, current: 0, max: 1 },
+            { unitId: 'unit_3', resource: 'HP', delta: -5, before: 15, current: 10, max: 20 },
+        ],
+        [],
+        [],
+    ), 'react');
+    assert.equal(deriveNarrationTone(
+        [{ unitId: 'unit_1', resource: 'HP', delta: 6, before: 8, current: 14, max: 20 }],
+        [],
+        [],
+    ), 'heal');
+    assert.equal(deriveNarrationTone(
+        [{ unitId: 'unit_1', resource: 'ACTION', delta: -1, before: 1, current: 0, max: 1 }],
+        [],
+        [],
+    ), 'miss');
+    assert.equal(deriveOperationActorId(
+        'unit_1',
+        [{ unitId: 'unit_2', resource: 'REACTION', delta: -1, before: 1, current: 0, max: 1 }],
+        [],
+    ), 'unit_2');
+});
+
+test('BattlePageSession 实时发布思考流、增量操作名、结构化演出包与最终同步事件', async () => {
+    const encounter = createTestEncounter();
+    new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+    const models = createModels();
+    models.setProvider(deepseekProvider());
+    const model = models.getModel('deepseek', 'deepseek-flash');
+    assert.ok(model);
+
+    let turn = 0;
+    const agent = attachOperationScheduling(new Agent({
+        initialState: { model, systemPrompt: '实时流测试', tools: createBattleTools(encounter.world) },
+        streamFn: () => {
+            const stream = createAssistantMessageEventStream();
+            turn += 1;
+            const baseMessage: AssistantMessage = {
+                role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'offline', timestamp: 0,
+                stopReason: turn <= 2 ? 'toolUse' : 'stop', content: [],
+                usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+                    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+            };
+            if (turn === 1) {
+                const startCall: ToolCall = {
+                    type: 'toolCall',
+                    id: 'op-start',
+                    name: 'execute_operations',
+                    arguments: {
+                        name: '回合开始',
+                        calls: [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_start' } }],
+                    } as unknown as ToolCall['arguments'],
+                };
+                stream.push({ type: 'done', reason: 'toolUse', message: { ...baseMessage, content: [startCall] } });
+                return stream;
+            }
+            if (turn === 2) {
+                const args = {
+                    name: '暗影步突袭',
+                    narration: '[[unit_1]] 闪现贴近并斩伤 [[unit_3]]。',
+                    calls: [
+                        { tool: 'move_unit', arguments: { unitId: 'unit_1', x: 4, y: 4, style: 'teleport' } },
+                        { tool: 'apply_changes', arguments: { reason: '斩击', resourceChanges: [{ unitId: 'unit_3', resource: 'HP', delta: -8 }] } },
+                        { tool: 'add_buff', arguments: { unitId: 'unit_3', name: '流血', description: '持续流血', remainingRounds: 2 } },
+                    ],
+                };
+                const toolCall: ToolCall = {
+                    type: 'toolCall',
+                    id: 'op-stream-1',
+                    name: 'execute_operations',
+                    arguments: args as unknown as ToolCall['arguments'],
+                };
+                const partialThinking: AssistantMessage = { ...baseMessage, content: [{ type: 'thinking', thinking: '' }] };
+                stream.push({ type: 'start', partial: partialThinking });
+                stream.push({ type: 'thinking_start', contentIndex: 0, partial: partialThinking });
+                stream.push({ type: 'thinking_delta', contentIndex: 0, delta: '先闪现贴近目标', partial: partialThinking });
+                stream.push({ type: 'thinking_end', contentIndex: 0, content: '先闪现贴近目标', partial: partialThinking });
+
+                const partialTool: AssistantMessage = {
+                    ...baseMessage,
+                    content: [
+                        { type: 'thinking', thinking: '先闪现贴近目标' },
+                        { type: 'toolCall', id: 'op-stream-1', name: 'execute_operations', arguments: {} },
+                    ],
+                };
+                stream.push({ type: 'toolcall_start', contentIndex: 1, partial: partialTool });
+                // 分段吐出 name，第一段未闭合不应发出 tool_plan，第二段闭合立刻发出完整名称。
+                stream.push({ type: 'toolcall_delta', contentIndex: 1, delta: '{"name":"暗影', partial: partialTool });
+                stream.push({ type: 'toolcall_delta', contentIndex: 1, delta: '步突袭","calls":[]}', partial: partialTool });
+                stream.push({ type: 'toolcall_end', contentIndex: 1, toolCall, partial: partialTool });
+                stream.push({
+                    type: 'done',
+                    reason: 'toolUse',
+                    message: { ...baseMessage, content: [{ type: 'thinking', thinking: '先闪现贴近目标' }, toolCall] },
+                });
+            } else {
+                stream.push({ type: 'done', reason: 'stop', message: baseMessage });
+            }
+            return stream;
+        },
+    }));
+
+    const session = new BattlePageSession(encounter, { agent });
+    await session.start();
+    const received: BattleStreamEvent<BattleViewSnapshot>[] = [];
+    session.subscribe(event => received.push(event));
+
+    await session.act(session.view.revision, { kind: 'move', x: 4, y: 4 });
+
+    assert.equal(received[0]?.type, 'activity_start');
+    assert.deepEqual(
+        received.filter(event => event.type === 'thinking_delta').map(event => event.delta),
+        ['先闪现贴近目标'],
+    );
+    const plans = received.filter(event => event.type === 'tool_plan');
+    assert.deepEqual(plans.map(plan => plan.label), ['暗影步突袭']);
+
+    const committed = received.find(event => event.type === 'operation_committed');
+    assert.ok(committed);
+    assert.equal(committed.name, '暗影步突袭');
+    assert.equal(committed.actorId, 'unit_1');
+    assert.deepEqual(committed.movements, [
+        { unitId: 'unit_1', from: { x: 3, y: 4 }, to: { x: 4, y: 4 }, style: 'teleport' },
+    ]);
+    assert.deepEqual(committed.resourceDeltas, [
+        { unitId: 'unit_3', resource: 'HP', delta: -8, before: 20, current: 12, max: 20 },
+    ]);
+    assert.deepEqual(committed.buffChanges, [
+        { unitId: 'unit_3', kind: 'add', name: '流血' },
+    ]);
+    assert.deepEqual(committed.narration, {
+        text: '[[unit_1]] 闪现贴近并斩伤 [[unit_3]]。',
+        actorId: 'unit_1',
+        tone: 'dmg',
+    });
+    assert.equal(committed.snapshot.busy, true);
+
+    assert.equal(received.at(-2)?.type, 'activity_end');
+    assert.equal(received.at(-1)?.type, 'battle_sync');
+});

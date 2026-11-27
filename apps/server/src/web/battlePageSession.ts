@@ -6,6 +6,19 @@ import type { Encounter } from '../Battle/encounters/Encounter.js';
 import type { Unit } from '../Battle/Unit/Unit.js';
 import { BattleSession } from '../Agent/BattleSession.js';
 import type { BattleAgent } from '../Agent/BattleSession.js';
+import type { MovementRecord } from '../Agent/tools/MoveUnitTool.js';
+import {
+    createAgentActivityForwarder,
+    deriveNarrationTone,
+    deriveOperationActorId,
+} from './battleActivity.js';
+import type {
+    ActivityListener,
+    BattleNarration,
+    BattleStreamEvent,
+    BuffChangeRecord,
+    ResourceDeltaRecord,
+} from './battleActivity.js';
 import { finalReplyText } from './finalReplyText.js';
 
 export type BattleAction =
@@ -87,28 +100,134 @@ function unitView(unit: Unit, encounter: Encounter) {
     };
 }
 
+interface UnitOperationBaseline {
+    resources: Record<string, { current: number; max: number }>;
+    buffs: Map<string, string>;
+}
+
+interface OperationBaseline {
+    operationStartUnitId: string | null;
+    units: Map<string, UnitOperationBaseline>;
+}
+
+function captureOperationBaseline(units: readonly Unit[], currentUnitId: string | null): OperationBaseline {
+    const unitBaselines = new Map<string, UnitOperationBaseline>();
+    for (const unit of units) {
+        const resources: Record<string, { current: number; max: number }> = {};
+        for (const [key, resource] of Object.entries(unit.resources)) {
+            resources[key] = { current: resource.current, max: resource.max };
+        }
+        const buffs = new Map<string, string>();
+        for (const buff of unit.buffInstance) {
+            buffs.set(buff.id, buff.name);
+        }
+        unitBaselines.set(unit.id, { resources, buffs });
+    }
+    return { operationStartUnitId: currentUnitId, units: unitBaselines };
+}
+
+function diffOperationWorld(
+    baseline: OperationBaseline | undefined,
+    units: readonly Unit[],
+): { resourceDeltas: ResourceDeltaRecord[]; buffChanges: BuffChangeRecord[] } {
+    const resourceDeltas: ResourceDeltaRecord[] = [];
+    const buffChanges: BuffChangeRecord[] = [];
+    if (!baseline) return { resourceDeltas, buffChanges };
+
+    for (const unit of units) {
+        const previous = baseline.units.get(unit.id);
+        if (!previous) continue;
+        for (const [resourceKey, resource] of Object.entries(unit.resources)) {
+            const before = previous.resources[resourceKey]?.current ?? resource.current;
+            const delta = resource.current - before;
+            if (delta !== 0) {
+                resourceDeltas.push({
+                    unitId: unit.id,
+                    resource: resourceKey,
+                    delta,
+                    before,
+                    current: resource.current,
+                    max: resource.max,
+                });
+            }
+        }
+        const currentBuffIds = new Set<string>();
+        for (const buff of unit.buffInstance) {
+            currentBuffIds.add(buff.id);
+            if (!previous.buffs.has(buff.id)) {
+                buffChanges.push({ unitId: unit.id, kind: 'add', name: buff.name });
+            }
+        }
+        for (const [buffId, buffName] of previous.buffs.entries()) {
+            if (!currentBuffIds.has(buffId)) {
+                buffChanges.push({ unitId: unit.id, kind: 'remove', name: buffName });
+            }
+        }
+    }
+    return { resourceDeltas, buffChanges };
+}
+
+export type BattleViewSnapshot = ReturnType<BattlePageSession['snapshot']>;
+
 export class BattlePageSession {
     readonly id = randomUUID();
     private readonly session: BattleSession;
     private readonly flow: BattleFlow;
-    private readonly narrations: string[] = [];
+    private readonly narrations: BattleNarration[] = [];
+    private readonly listeners = new Set<ActivityListener<BattleViewSnapshot>>();
     private readonly unsubscribe: (() => void) | undefined;
     private revision = 0;
     private error: string | undefined;
-    private pendingView: ReturnType<BattlePageSession['snapshot']> | undefined;
-    private committedNarrations: string[] = [];
+    private pendingView: BattleViewSnapshot | undefined;
+    private stepCommittedNarrationCount = 0;
     private finalReply: string | undefined;
     private operationFailure: string | undefined;
+    private operationBaseline: OperationBaseline | undefined;
     private closePromise: Promise<void> | undefined;
 
     constructor(private readonly encounter: Encounter, private readonly runtime: WebBattleRuntime) {
         this.session = new BattleSession(encounter, runtime.agent);
         this.flow = new BattleFlow(encounter.world);
+        const forwardActivity = createAgentActivityForwarder<BattleViewSnapshot>('battle', event => this.emit(event), this.id);
         this.unsubscribe = runtime.agent.subscribe?.(event => {
+            if (event.type === 'tool_execution_start' && event.toolName === 'execute_operations') {
+                this.operationBaseline = captureOperationBaseline(encounter.world.units, this.flow.currentUnitId);
+            }
+            forwardActivity(event);
             if (event.type === 'tool_execution_end' && event.toolName === 'execute_operations') {
+                const baseline = this.operationBaseline;
+                this.operationBaseline = undefined;
                 const details = event.result.details;
-                if (!event.isError && details?.status === 'committed' && typeof details.narration === 'string') {
-                    this.committedNarrations.push(details.narration);
+                if (!event.isError && details?.status === 'committed') {
+                    const { resourceDeltas, buffChanges } = diffOperationWorld(baseline, encounter.world.units);
+                    const movements: MovementRecord[] = Array.isArray(details.movements) ? details.movements : [];
+                    const actorId = deriveOperationActorId(baseline?.operationStartUnitId ?? this.flow.currentUnitId, resourceDeltas, movements);
+                    const tone = deriveNarrationTone(resourceDeltas, buffChanges, movements);
+                    const rawNarration = typeof details.narration === 'string' && details.narration.trim()
+                        ? details.narration.trim()
+                        : undefined;
+                    const narration: BattleNarration | undefined = rawNarration
+                        ? { text: rawNarration, actorId: actorId ?? undefined, tone }
+                        : undefined;
+                    if (narration) {
+                        this.pushNarration(narration);
+                        this.stepCommittedNarrationCount += 1;
+                    }
+                    const operationName = typeof details.name === 'string' && details.name.trim()
+                        ? details.name.trim()
+                        : '执行战斗操作';
+                    this.emit({
+                        type: 'operation_committed',
+                        battleId: this.id,
+                        toolCallId: event.toolCallId,
+                        name: operationName,
+                        actorId,
+                        movements,
+                        resourceDeltas,
+                        buffChanges,
+                        narration,
+                        snapshot: this.snapshot(true),
+                    });
                 }
                 if (details?.status === 'rolled_back' && typeof details.error === 'string') {
                     this.operationFailure ??= '本次结算有操作失败，已提交的操作保留：' + details.error;
@@ -116,6 +235,28 @@ export class BattlePageSession {
             }
             this.finalReply = finalReplyText(event) ?? this.finalReply;
         });
+    }
+
+    subscribe(listener: ActivityListener<BattleViewSnapshot>): () => void {
+        this.listeners.add(listener);
+        return () => {
+            this.listeners.delete(listener);
+        };
+    }
+
+    private emit(event: BattleStreamEvent<BattleViewSnapshot>): void {
+        for (const listener of this.listeners) {
+            try {
+                listener(event);
+            } catch (error) {
+                console.error('分发战斗实时事件失败', error);
+            }
+        }
+    }
+
+    private pushNarration(entry: BattleNarration): void {
+        this.narrations.push(entry);
+        this.narrations.splice(0, Math.max(0, this.narrations.length - 100));
     }
 
     get busy(): boolean {
@@ -145,6 +286,7 @@ export class BattlePageSession {
     private async dispose(): Promise<void> {
         try {
             this.unsubscribe?.();
+            this.listeners.clear();
             if (this.busy) this.runtime.agent.abort();
             await this.runtime.close?.();
         } catch (error) {
@@ -152,7 +294,7 @@ export class BattlePageSession {
         }
     }
 
-    private snapshot(busy: boolean) {
+    snapshot(busy: boolean) {
         const { world, title, playerUnitIds, turnOrder, map } = this.encounter;
         const { battleMap, battleState } = world;
         return {
@@ -172,7 +314,7 @@ export class BattlePageSession {
             needsPlayerInput: this.session.needsPlayerInput,
             busy,
             endReason: battleState.endReason,
-            narrations: [...this.narrations],
+            narrations: this.narrations.map(entry => ({ ...entry })),
             error: this.error,
         };
     }
@@ -230,6 +372,12 @@ export class BattlePageSession {
     private async run(playerInput?: string): Promise<void> {
         this.error = undefined;
         this.pendingView = this.snapshot(true);
+        this.emit({
+            type: 'activity_start',
+            scope: 'battle',
+            battleId: this.id,
+            actorId: this.flow.currentUnitId,
+        });
         try {
             if (playerInput !== undefined) await this.step(playerInput);
             const maxAutomaticSteps = this.encounter.turnOrder.length * 3 + 1;
@@ -243,12 +391,20 @@ export class BattlePageSession {
         } finally {
             this.revision += 1;
             this.pendingView = undefined;
+            const settledView = this.view;
+            this.emit({
+                type: 'activity_end',
+                scope: 'battle',
+                battleId: this.id,
+                error: this.error,
+            });
+            this.emit({ type: 'battle_sync', battle: settledView });
             if (this.encounter.world.battleState.phase === 'finished') void this.close();
         }
     }
 
     private async step(playerInput?: string): Promise<boolean> {
-        this.committedNarrations = [];
+        this.stepCommittedNarrationCount = 0;
         this.finalReply = undefined;
         this.operationFailure = undefined;
         try {
@@ -256,9 +412,13 @@ export class BattlePageSession {
             if (this.operationFailure) throw new Error(this.operationFailure);
             return changed;
         } finally {
-            const narrated = this.committedNarrations.length > 0 ? this.committedNarrations : [this.finalReply];
-            for (const narration of narrated) if (narration) this.narrations.push(narration);
-            this.narrations.splice(0, Math.max(0, this.narrations.length - 100));
+            if (this.stepCommittedNarrationCount === 0 && this.finalReply) {
+                this.pushNarration({
+                    text: this.finalReply,
+                    actorId: this.flow.currentUnitId ?? undefined,
+                    tone: 'normal',
+                });
+            }
         }
     }
 }
