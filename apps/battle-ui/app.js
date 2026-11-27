@@ -104,7 +104,6 @@ const ui = {
     thinking: '',
     text: '',
     items: [], // { id, toolName, label, status: 'plan'|'running'|'playing'|'done'|'err', summary? }
-    bubble: null, // { unitId, kind, text }
     compactTitle: '',
     compactKind: '',
     lastTitleAt: 0,
@@ -371,15 +370,19 @@ function buffIcons(unit, limit) {
 function renderTokens() {
   const container = $('#tokens');
   const existing = new Map(Array.from(container.children, el => [el.dataset.unitId, el]));
-  const bubble = ui.ai.bubble;
   for (const unit of ui.battle?.units ?? []) {
     let token = existing.get(unit.id);
+    const expectedPortrait = portraitFiles.get(unit.portraitKey) ?? '';
     if (!token) {
       token = document.createElement('div');
       token.dataset.unitId = unit.id;
+      token.dataset.portraitFile = expectedPortrait;
       token.innerHTML = `<div class="halo"></div><div class="face">${portrait(unit)}</div>
         <div class="hpb"><i></i></div><div class="sts"></div>`;
       container.appendChild(token);
+    } else if (token.dataset.portraitFile !== expectedPortrait) {
+      token.dataset.portraitFile = expectedPortrait;
+      token.querySelector('.face').innerHTML = portrait(unit);
     }
     existing.delete(unit.id);
     if (!animatingUnitIds.has(unit.id)) {
@@ -392,18 +395,6 @@ function renderTokens() {
     }
     token.querySelector('.hpb i').style.setProperty('--v', fraction(resource(unit, 'HP')));
     token.querySelector('.sts').innerHTML = buffIcons(unit, 4);
-
-    let bubbleEl = token.querySelector('.ai-bubble');
-    if (bubble && bubble.unitId === unit.id && alive(unit)) {
-      if (!bubbleEl) {
-        bubbleEl = document.createElement('div');
-        bubbleEl.className = 'ai-bubble';
-        token.prepend(bubbleEl);
-      }
-      bubbleEl.innerHTML = `<i class="ai-dot ${html(bubble.kind || '')}"></i><span>${html(bubble.text)}</span>`;
-    } else if (bubbleEl) {
-      bubbleEl.remove();
-    }
   }
   for (const token of existing.values()) token.remove();
 }
@@ -1000,9 +991,6 @@ function renderAiPill() {
   if (!active) return;
 
   wrap.classList.toggle('open', ui.pillOpen);
-  const actor = findUnit(ui.ai.actorId) ?? currentUnit();
-  const whoClass = actor && !isPlayer(actor) ? 'who foe' : 'who';
-  const whoHtml = actor ? portrait(actor) : icon('spark');
   const titleText = ui.ai.compactTitle || (ui.ai.scope === 'setup' ? '正在构建战场…' : 'AI 正在结算…');
   const skipBtn = ui.playing
     ? '<button type="button" class="ai-skip-btn" data-skip-playback>跳过</button>'
@@ -1041,7 +1029,6 @@ function renderAiPill() {
   wrap.innerHTML = `<div class="ai-pill">
       <button type="button" class="ai-pill-main" data-pill-toggle aria-expanded="${ui.pillOpen}" title="点击展开/收起 AI 实时思考与操作">
         <i class="ai-dot ${html(ui.ai.compactKind || '')}"></i>
-        <span class="${whoClass}">${whoHtml}</span>
         <span class="stage">${html(titleText)}</span>
         <span class="elapsed">${ui.ai.elapsedSec.toFixed(1)}s</span>
         <span class="chev">${icon('chevR')}</span>
@@ -1531,9 +1518,7 @@ async function drainPlaybackQueue() {
       const item = ui.ai.items.find(candidate => candidate.id === op.toolCallId);
       if (item) item.status = 'playing';
       if (op.actorId) ui.ai.actorId = op.actorId;
-      ui.ai.bubble = op.actorId ? { unitId: op.actorId, kind: 'exec', text: `⚔ ${op.name.slice(0, 12)}` } : null;
       setCompactPillTitle(`执行 · ${op.name}`, 'exec', true);
-      renderTokens();
       renderDock();
 
       for (const movement of op.movements ?? []) {
@@ -1567,7 +1552,6 @@ async function drainPlaybackQueue() {
       applyBattle(finalBattle);
     }
     if (!ui.ai.active) {
-      ui.ai.bubble = null;
       stopAiClock();
     }
     renderBattle();
@@ -1593,7 +1577,6 @@ function skipPlayback() {
     applyBattle(finalBattle);
   }
   if (!ui.ai.active) {
-    ui.ai.bubble = null;
     stopAiClock();
   }
   renderBattle();
@@ -1611,10 +1594,8 @@ function handleStreamEvent(event) {
     ui.ai.thinking = '';
     ui.ai.text = '';
     ui.ai.items = [];
-    ui.ai.bubble = ui.ai.actorId ? { unitId: ui.ai.actorId, kind: '', text: '思考中…' } : null;
     startAiClock();
     setCompactPillTitle(event.label || 'AI 思考中…', '', true);
-    renderTokens();
     return;
   }
   if (event.type === 'thinking_delta') {
@@ -1625,8 +1606,6 @@ function handleStreamEvent(event) {
     }
     ui.ai.thinking += event.delta;
     if (ui.ai.items.length === 0) {
-      const actor = ui.ai.actorId ?? ui.battle?.currentUnitId ?? null;
-      ui.ai.bubble = actor ? { unitId: actor, kind: '', text: '思考中…' } : null;
       setCompactPillTitle(event.scope === 'setup' ? 'AI 构建战场中…' : 'AI 思考中…', '');
     } else {
       renderAiPill();
@@ -1659,13 +1638,6 @@ function handleStreamEvent(event) {
       : event.toolName === 'execute_operations'
         ? (event.type === 'tool_plan' ? `拟定 (${opCount}) · ${event.label}` : `执行 · ${event.label}`)
         : event.label;
-    const bubbleActor = ui.ai.actorId ?? ui.battle?.currentUnitId ?? null;
-    ui.ai.bubble = bubbleActor ? {
-      unitId: bubbleActor,
-      kind,
-      text: event.toolName === 'roll_dice' ? '🎲 掷骰判定' : `✎ ${event.label.slice(0, 10)}`,
-    } : null;
-    renderTokens();
     setCompactPillTitle(shortTitle, kind);
     return;
   }
@@ -1692,9 +1664,7 @@ function handleStreamEvent(event) {
   if (event.type === 'activity_end') {
     ui.ai.active = false;
     if (!ui.playing && playbackQueue.length === 0) {
-      ui.ai.bubble = null;
       stopAiClock();
-      renderTokens();
       renderAiPill();
     }
     return;
@@ -1792,5 +1762,7 @@ addEventListener('keydown', event => {
 
 ui.cam.scale = coverScale();
 lookAt({ x: 7.5, y: 13.2 }, false);
-connectBattleStream();
-loadPortraits().then(() => requestBattle());
+loadPortraits().then(() => {
+  connectBattleStream();
+  return requestBattle();
+});
