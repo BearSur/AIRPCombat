@@ -51,6 +51,10 @@ test('内部调用顺序执行并共享修改，成功返回整组已提交结�
     assert.equal(result.details.name, '准备并施法');
     assert.equal(result.details.narration, '法师完成了施法。');
     assert.deepEqual(result.details.results.map((entry: { index: number }) => entry.index), [1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(result.details.movements, [
+        { unitId: unit.id, from: { x: 0, y: 0 }, to: { x: 2, y: 3 }, style: 'walk' },
+    ]);
+    assert.equal('movements' in JSON.parse((result.content[0] as { text: string }).text), false);
     assert.equal(world.battleState.phase, 'acting');
     assert.equal(unit.resources.MP!.current, 3);
     assert.deepEqual(unit.gridPosition, new GridPosition(2, 3));

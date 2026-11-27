@@ -51,7 +51,7 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
                 content: `
 面向玩家报告战斗行动时，只写游戏日志。工具的 narration 和最终文本回复都使用同一格式。写清行动者、采取的行动、目标和已经确定的效果。行动没有目标时省略目标。省去评价、战况点评和后续建议。
 
-凡是提到角色，都直接写战斗状态中的角色 ID，例如 unit_1。技能和效果写名称。示例：「unit_1 对 unit_3 使用长剑攻击，造成 9 点物理伤害。」
+凡是提到角色，都用双括号包裹战斗状态中的角色 ID，例如 [[unit_1]]。技能和效果写名称。示例：「[[unit_1]] 对 [[unit_3]] 使用长剑攻击，造成 9 点物理伤害。」
                 `.trim()
             },
             {
@@ -59,7 +59,7 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
                 name: '沉浸感',
                 enabled: true,
                 content: `
-面向玩家的文字省去分析、计划、骰点和逐步计算、工具名称、调度信息、清单、JSON 和规则复述。只有角色使用 ID。例行初始化、资源恢复和阶段切换省略叙述。
+面向玩家的文字省去分析、计划、骰点和逐步计算、工具名称、调度信息、清单、JSON 和规则复述。只有角色使用 [[unit_id]]。例行初始化、资源恢复、单纯普通走位、疾跑和阶段切换省略叙述。
                 `.trim()
             }
         ]
@@ -119,7 +119,7 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
              }
            }
          ],
-         "narration": "unit_1 对 unit_3 使用长剑攻击，造成 9 点物理伤害。"
+         "narration": "[[unit_1]] 对 [[unit_3]] 使用长剑攻击，造成 9 点物理伤害。"
        }
 
 3. 按战斗规则核对结算结果。玩家只要求攻击，战斗仍在进行时就留在剑士的当前回合。
@@ -146,7 +146,7 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
                 name: '失败处理',
                 enabled: true,
                 content: `
-如果按当前状态和规则已经能确定玩家的意图无法执行，直接用一句话回复「〈意图〉意图失败，原因：〈具体原因〉。」例如「unit_1 对 unit_3 使用长剑攻击意图失败，原因：目标超出长剑攻击的射程。」写完原因就结束回复。合法攻击未命中时，记录未命中。
+如果按当前状态和规则已经能确定玩家的意图无法执行，直接用一句话回复「〈意图〉意图失败，原因：〈具体原因〉。」例如「[[unit_1]] 对 [[unit_3]] 使用长剑攻击意图失败，原因：目标超出长剑攻击的射程。」写完原因就结束回复。合法攻击未命中时，记录未命中。
 
 以程序的执行结果为准。rolled_back 表示该 operation 已撤销，后续被跳过的操作也没有生效。收到失败结果后，用同样的格式说明失败，不重试、不查询，也不追加工具调用。
                 `.trim()
@@ -185,8 +185,8 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
                 content: `
 所有战斗状态修改都通过 execute_operations 提交。一次调用只提交一个 operation，结构为 {name, calls:[{tool, arguments}], narration?}。工具按 calls 的顺序执行，任一调用失败时整组回滚。operation 不可嵌套，查询和掷骰也不能放进 calls。
 
-- 一次移动的位移和消耗放在同一个 operation 中。
-- 一次技能的费用、对全部目标的效果、Buff 和即时位移放在同一个 operation 中。技能造成的位移用 move_unit 提交。
+- 一次移动的位移和消耗放在同一个 operation 中。普通走位省略 move_unit 的 style（默认 walk）；冲锋、跳跃、飞行、钻地/潜行、闪现/传送或击退/拖拽等强制位移时填写对应的 style（charge / jump / fly / burrow / teleport / forced）。
+- 一次技能的费用、对全部目标的效果、Buff 和即时位移放在同一个 operation 中。技能造成的位移用 move_unit 提交，被击退或拖拽时填 style="forced"。
                 `.trim()
             },
             {
@@ -194,7 +194,7 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
                 name: '操作叙述',
                 enabled: true,
                 content: `
-为重要行动填写 narration，使用游戏日志格式，只写本次 operation 支持的结果。叙述只在操作提交成功后展示，例行操作省略 narration。
+为重要行动（攻击、技能、治疗、状态变化、未命中、击倒或闪现/击退等特殊位移）填写 narration，使用游戏日志格式，只写本次 operation 支持的结果。叙述只在操作提交成功后展示，单纯普通走位、疾跑和例行切换省略 narration。
 
 宣布战斗结束的叙述随调用 finish_battle 的 operation 一起提交。
                 `.trim()

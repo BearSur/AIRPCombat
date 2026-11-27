@@ -4,6 +4,24 @@ import type { World } from '../../Battle/World/World.js';
 import type { Unit } from '../../Battle/Unit/Unit.js';
 import { readObject } from './toolHelpers.js';
 
+export const MOVE_STYLES = ['walk', 'charge', 'jump', 'fly', 'burrow', 'teleport', 'forced'] as const;
+export type MoveStyle = (typeof MOVE_STYLES)[number];
+
+export type MovementRecord = {
+    unitId: string;
+    from: { x: number; y: number };
+    to: { x: number; y: number };
+    style: MoveStyle;
+};
+
+function readMoveStyle(value: unknown): MoveStyle {
+    if (value === undefined) return 'walk';
+    if (typeof value === 'string' && (MOVE_STYLES as readonly string[]).includes(value)) {
+        return value as MoveStyle;
+    }
+    throw new Error('style 必须是有效的移动表现类型：' + MOVE_STYLES.join(' / '));
+}
+
 export class MoveUnitTool implements AgentTool {
     public description: string;
     public label: string;
@@ -22,6 +40,11 @@ export class MoveUnitTool implements AgentTool {
             unitId: { type: 'string', minLength: 1, description: '要移动的单位 ID，例如 unit_1' },
             x: { type: 'integer', minimum: 0, description: '目标横坐标' },
             y: { type: 'integer', minimum: 0, description: '目标纵坐标' },
+            style: {
+                type: 'string',
+                enum: [...MOVE_STYLES],
+                description: '可选移动表现类型。普通走位省略（默认 walk）；冲锋用 charge、跳跃用 jump、飞行用 fly、钻地/潜行用 burrow、闪现/传送用 teleport、击退/拖拽等强制位移用 forced。',
+            },
         };
 
         this.parameters = {
@@ -33,7 +56,7 @@ export class MoveUnitTool implements AgentTool {
     }
 
     public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
-        readObject(params, ['unitId', 'x', 'y']);
+        readObject(params, ['unitId', 'x', 'y', 'style']);
         if (typeof params !== 'object' || params === null) {
             throw new Error('移动参数必须是对象');
         }
@@ -51,6 +74,7 @@ export class MoveUnitTool implements AgentTool {
         const unitId = params.unitId;
         const destinationX = params.x;
         const destinationY = params.y;
+        const moveStyle = readMoveStyle('style' in params ? params.style : undefined);
 
 
         if (destinationX < 0 || destinationX >= this.world.battleMap.width || destinationY < 0 || destinationY >= this.world.battleMap.height) {
@@ -68,6 +92,8 @@ export class MoveUnitTool implements AgentTool {
             throw new Error('找不到单位：' + unitId);
         }
 
+        const originX = unit.gridPosition.x;
+        const originY = unit.gridPosition.y;
         unit.gridPosition.x = destinationX;
         unit.gridPosition.y = destinationY;
 
@@ -78,9 +104,16 @@ export class MoveUnitTool implements AgentTool {
         const content: TextContent[] = [];
         content.push(textBlock);
 
+        const movement: MovementRecord = {
+            unitId: unit.id,
+            from: { x: originX, y: originY },
+            to: { x: destinationX, y: destinationY },
+            style: moveStyle,
+        };
+
         const result: AgentToolResult = {
             content: content,
-            details: {},
+            details: movement,
         };
         return result;
     }

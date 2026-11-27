@@ -8,6 +8,7 @@ import { createBattleFlowTools } from './battleFlowTools.js';
 import { createBuffTools } from './buffTools.js';
 import { createDashTool } from './dashTool.js';
 import { MoveUnitTool } from './MoveUnitTool.js';
+import type { MovementRecord } from './MoveUnitTool.js';
 import { jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
 
 interface CompletedCall {
@@ -82,6 +83,7 @@ export class ExecuteOperationsTool implements AgentTool {
                 throw new Error('calls 必须是非空数组');
             }
             const results: CompletedCall[] = [];
+            const movements: MovementRecord[] = [];
             for (let callOffset = 0; callOffset < input.calls.length; callOffset += 1) {
                 callIndex = callOffset + 1;
                 toolName = null;
@@ -116,9 +118,21 @@ export class ExecuteOperationsTool implements AgentTool {
                     const message = result.content.filter(block => block.type === 'text').map(block => block.text).join('\n');
                     throw new Error(message || '内部工具返回失败结果');
                 }
+                if (toolName === 'move_unit' && isMovementRecord(result.details)) {
+                    movements.push({
+                        unitId: result.details.unitId,
+                        from: { ...result.details.from },
+                        to: { ...result.details.to },
+                        style: result.details.style,
+                    });
+                }
                 results.push({ index: callIndex, tool: toolName, result:{content:result.content}, });
             }
-            return jsonResult({ name, narration, status: 'committed', results });
+            const committedResult = jsonResult({ name, narration, status: 'committed', results });
+            if (movements.length > 0 && committedResult.details && typeof committedResult.details === 'object' && !Array.isArray(committedResult.details)) {
+                (committedResult.details as Record<string, unknown>).movements = movements;
+            }
+            return committedResult;
         } catch (error) {
             preOperationSnapshot.restore();
             const rollbackResult = jsonResult({
@@ -131,4 +145,15 @@ export class ExecuteOperationsTool implements AgentTool {
             return rollbackResult;
         }
     }
+}
+
+function isMovementRecord(value: unknown): value is MovementRecord {
+    if (typeof value !== 'object' || value === null) return false;
+    const record = value as Record<string, unknown>;
+    const from = record.from as Record<string, unknown> | undefined;
+    const to = record.to as Record<string, unknown> | undefined;
+    return typeof record.unitId === 'string'
+        && typeof record.style === 'string'
+        && typeof from?.x === 'number' && typeof from?.y === 'number'
+        && typeof to?.x === 'number' && typeof to?.y === 'number';
 }
