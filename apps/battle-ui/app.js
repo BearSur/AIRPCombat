@@ -1485,6 +1485,162 @@ async function playMovement(movement, token) {
   }
 }
 
+function resolveActorActionCue(op) {
+  const actorId = op.actorId;
+  if (!actorId) return null;
+  const actor = findUnit(actorId);
+  if (!actor) return null;
+
+  const deltas = op.resourceDeltas ?? [];
+  const buffs = op.buffChanges ?? [];
+  const otherTargetIds = [];
+  const pushTarget = id => {
+    if (id && id !== actorId && !otherTargetIds.includes(id)) otherTargetIds.push(id);
+  };
+  for (const d of deltas) {
+    if (d.resource === 'HP') pushTarget(d.unitId);
+  }
+  for (const b of buffs) {
+    if (b.kind === 'add') pushTarget(b.unitId);
+  }
+
+  const spentMp = deltas.some(d => d.unitId === actorId && d.resource === 'MP' && d.delta < 0);
+  const spentAction = deltas.some(d => d.unitId === actorId && (d.resource === 'ACTION' || d.resource === 'BONUS_ACTION' || d.resource === 'REACTION') && d.delta < 0);
+  const selfHealed = deltas.some(d => d.unitId === actorId && d.resource === 'HP' && d.delta > 0);
+  const selfBuffed = buffs.some(b => b.unitId === actorId && b.kind === 'add');
+  const gainedMove = deltas.some(d => d.unitId === actorId && d.resource === 'MOVE' && d.delta > 0);
+
+  if (otherTargetIds.length > 0) {
+    const primaryTarget = findUnit(otherTargetIds[0]);
+    if (primaryTarget) {
+      const dist = Math.hypot(primaryTarget.position.x - actor.position.x, primaryTarget.position.y - actor.position.y);
+      const isHarm = deltas.some(d => d.unitId === primaryTarget.id && d.resource === 'HP' && d.delta < 0);
+      const isHeal = deltas.some(d => d.unitId === primaryTarget.id && d.resource === 'HP' && d.delta > 0);
+      if (isHarm && dist <= 1.6 && otherTargetIds.length === 1) {
+        return { kind: 'lunge', actorId, target: primaryTarget, aura: spentMp ? 'arcane' : 'glow' };
+      }
+      return { kind: 'cast', actorId, aura: isHeal ? 'heal' : spentMp ? 'arcane' : 'glow' };
+    }
+  }
+
+  if (op.narration?.tone === 'miss') {
+    const foes = (ui.battle?.units ?? []).filter(u => alive(u) && isPlayer(u) !== isPlayer(actor));
+    const nearest = foes
+      .map(u => ({ unit: u, dist: Math.hypot(u.position.x - actor.position.x, u.position.y - actor.position.y) }))
+      .sort((a, b) => a.dist - b.dist)[0];
+    if (nearest && nearest.dist <= 1.6) {
+      return { kind: 'lunge', actorId, target: nearest.unit, aura: 'glow' };
+    }
+    return { kind: 'cast', actorId, aura: spentMp ? 'arcane' : 'glow' };
+  }
+
+  // 自身治疗、上 Buff 或疾跑加速（排除纯回合开始自动恢复）
+  if (spentAction && (selfHealed || selfBuffed || gainedMove)) {
+    return { kind: 'self', actorId, aura: selfHealed ? 'heal' : spentMp ? 'arcane' : 'glow' };
+  }
+  return null;
+}
+
+function showCastRing(unitId, aura) {
+  if (!trailOverlay) return;
+  const unit = findUnit(unitId);
+  if (!unit) return;
+  const { cx, cy } = cellCenterPx(unit.position);
+  const ringClass = aura === 'arcane' ? 'cast-ring arcane' : aura === 'heal' ? 'cast-ring heal' : 'cast-ring';
+  trailOverlay.innerHTML = `<circle class="${ringClass}" cx="${cx}" cy="${cy}" r="28"/>`;
+}
+
+async function playActorActionAnimation(op, token, onImpact) {
+  const cue = resolveActorActionCue(op);
+  if (!cue) {
+    onImpact();
+    return;
+  }
+  const el = $(`#tokens .token[data-unit-id="${CSS.escape(cue.actorId)}"]`);
+  if (!el) {
+    onImpact();
+    return;
+  }
+
+  const auraClass = cue.aura === 'arcane' ? 'cast-arcane' : cue.aura === 'heal' ? 'cast-heal' : 'cast-glow';
+  animatingUnitIds.add(cue.actorId);
+  let impacted = false;
+  const triggerImpact = () => {
+    if (impacted) return;
+    impacted = true;
+    onImpact();
+  };
+
+  try {
+    el.classList.add('manual-anim', auraClass);
+
+    if (cue.kind === 'lunge' && cue.target) {
+      const actor = findUnit(cue.actorId);
+      const fromPt = cellCenterPx(actor.position);
+      const toPt = cellCenterPx(cue.target.position);
+      const dx = toPt.cx - fromPt.cx;
+      const dy = toPt.cy - fromPt.cy;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+
+      // 1. 蓄力微退
+      await animatePlaybackRaf(85, token, t => {
+        const pull = 7 * Math.sin(t * Math.PI * 0.5);
+        el.style.transform = `translate(${(-ux * pull).toFixed(1)}px, ${(-uy * pull).toFixed(1)}px) scale(${(1 + 0.04 * t).toFixed(3)})`;
+      });
+      // 2. 快速突刺撞击
+      await animatePlaybackRaf(95, token, t => {
+        const ease = t * t;
+        const reach = -7 + 31 * ease;
+        el.style.transform = `translate(${(ux * reach).toFixed(1)}px, ${(uy * reach).toFixed(1)}px) scale(${(1.04 + 0.08 * ease).toFixed(3)})`;
+      });
+      // 撞击瞬间同步触发目标受击与伤害飘字
+      triggerImpact();
+      // 3. 弹性回位
+      await animatePlaybackRaf(165, token, t => {
+        const ease = 1 - Math.pow(1 - t, 2.4);
+        const reach = 24 * (1 - ease);
+        el.style.transform = `translate(${(ux * reach).toFixed(1)}px, ${(uy * reach).toFixed(1)}px) scale(${(1.12 - 0.12 * ease).toFixed(3)})`;
+      });
+      return;
+    }
+
+    if (cue.kind === 'cast') {
+      showCastRing(cue.actorId, cue.aura);
+      await animatePlaybackRaf(170, token, t => {
+        const ease = Math.sin(t * Math.PI * 0.5);
+        el.style.transform = `translateY(${(-3 * ease).toFixed(1)}px) scale(${(1 + 0.13 * ease).toFixed(3)})`;
+      });
+      triggerImpact();
+      await animatePlaybackRaf(160, token, t => {
+        const ease = 1 - t;
+        el.style.transform = `translateY(${(-3 * ease).toFixed(1)}px) scale(${(1 + 0.13 * ease).toFixed(3)})`;
+      });
+      clearMoveTrail();
+      return;
+    }
+
+    // 自身强化 / 治疗 / 疾跑
+    showCastRing(cue.actorId, cue.aura);
+    await animatePlaybackRaf(140, token, t => {
+      const ease = Math.sin(t * Math.PI * 0.5);
+      el.style.transform = `translateY(${(-5 * ease).toFixed(1)}px) scale(${(1 + 0.1 * ease).toFixed(3)})`;
+    });
+    triggerImpact();
+    await animatePlaybackRaf(150, token, t => {
+      const ease = 1 - t;
+      el.style.transform = `translateY(${(-5 * ease).toFixed(1)}px) scale(${(1 + 0.1 * ease).toFixed(3)})`;
+    });
+    clearMoveTrail();
+  } finally {
+    el.classList.remove('manual-anim', 'cast-glow', 'cast-arcane', 'cast-heal');
+    el.style.transform = '';
+    animatingUnitIds.delete(cue.actorId);
+    renderTokens();
+  }
+}
+
 function playOperationFeedback(op) {
   for (const delta of op.resourceDeltas ?? []) {
     if (delta.resource === 'HP') {
@@ -1532,11 +1688,13 @@ async function drainPlaybackQueue() {
       for (const movement of op.movements ?? []) {
         await playMovement(movement, token);
       }
-      if (op.snapshot) {
-        applyBattle(op.snapshot);
-        renderBattle();
-      }
-      playOperationFeedback(op);
+      await playActorActionAnimation(op, token, () => {
+        if (op.snapshot) {
+          applyBattle(op.snapshot);
+          renderBattle();
+        }
+        playOperationFeedback(op);
+      });
       if (item) item.status = 'done';
       renderAiPill();
 

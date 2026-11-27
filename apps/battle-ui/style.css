@@ -606,6 +606,31 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .token.land-pop { animation: landPop .22s ease-out; }
 @keyframes landPop { 0% { transform: scale(1.12, .86) translateY(3px); } 100% { transform: scale(1, 1) translateY(0); } }
 
+/* 方案 A：施法/攻击方本体动画（近战突刺、远程蓄力、自身强化） */
+.token.cast-glow .face {
+  box-shadow: 0 0 0 2.5px var(--gold), 0 0 22px rgba(217, 181, 108, .85), 0 3px 10px rgba(0, 0, 0, .7);
+  filter: brightness(1.16);
+}
+.token.cast-arcane .face {
+  box-shadow: 0 0 0 2.5px #8ab8f5, 0 0 24px rgba(79, 142, 224, .88), 0 3px 10px rgba(0, 0, 0, .7);
+  filter: brightness(1.18);
+}
+.token.cast-heal .face {
+  box-shadow: 0 0 0 2.5px #8fe08a, 0 0 22px rgba(98, 177, 88, .85), 0 3px 10px rgba(0, 0, 0, .7);
+  filter: brightness(1.14);
+}
+#trail-overlay .cast-ring {
+  fill: none; stroke: var(--gold); stroke-width: 2.5;
+  transform-box: fill-box; transform-origin: center;
+  animation: castPulse .42s ease-out forwards;
+}
+#trail-overlay .cast-ring.arcane { stroke: #8ab8f5; }
+#trail-overlay .cast-ring.heal { stroke: #8fe08a; }
+@keyframes castPulse {
+  0% { opacity: .95; transform: scale(.68); stroke-width: 3.4; }
+  100% { opacity: 0; transform: scale(1.75); stroke-width: .7; }
+}
+
 /* 战报内可交互角色名徽章 */
 .le .unit-ref {
   display: inline; padding: 0 3px; border-radius: 4px; cursor: pointer;
