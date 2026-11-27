@@ -180,8 +180,21 @@ function clickCell(cell) {
   }
 }
 
+function skillAvailable(unit, skill) {
+  if (!canAct()) return false;
+  if (skill?.kind === 'dash') return resource(unit, 'BONUS_ACTION').current > 0;
+  if (skill?.kind === 'basicAttack') return resource(unit, 'ACTION').current > 0;
+  return true;
+}
+
 function selectSkill(skillId) {
-  if (skillId && !canAct()) return;
+  const unit = currentUnit();
+  const skill = unit?.skills.find(skill => skill.id === skillId);
+  if (skillId && !skillAvailable(unit, skill)) return;
+  if (skill?.kind === 'dash') {
+    sendAction({ kind: 'skill', skillId: skill.id, targetUnitId: unit.id });
+    return;
+  }
   ui.selectedSkillId = ui.selectedSkillId === skillId ? null : skillId;
   hideTip();
   renderDock();
@@ -390,12 +403,15 @@ function renderMedal(unit) {
 function renderResources(unit) {
   const hp = resource(unit, 'HP');
   const mp = resource(unit, 'MP');
+  const sp = resource(unit, 'SP');
   const action = resource(unit, 'ACTION');
+  const bonusAction = resource(unit, 'BONUS_ACTION');
   const move = resource(unit, 'MOVE');
   const meter = (kind, value) => `<div class="${kind.toLowerCase()}" data-resource="${kind}"><small>${kind}</small><b>${value.current}</b><span>/ ${value.max}</span></div>`;
   return `<div class="info"><div class="nm">${html(unit.name)}</div>
-    <div class="res">${meter('HP', hp)}${mp.max > 0 ? meter('MP', mp) : ''}</div>
+    <div class="res">${meter('HP', hp)}${meter('MP', mp)}${meter('SP', sp)}</div>
     <div class="eco"><div class="e"><span>动作</span><b data-resource="ACTION">${action.current}</b></div>
+    <div class="e"><span>附赠动作</span><b data-resource="BONUS_ACTION">${bonusAction.current}</b></div>
     <div class="mv"><span>移动 <b data-resource="MOVE">${move.current}</b> 格</span>${bar('', move)}</div></div></div>`;
 }
 
@@ -413,7 +429,7 @@ function deckSlots(unit) {
   return visible;
 }
 
-function slotHTML(entry, index) {
+function slotHTML(entry, index, unit) {
   if (!entry) return '<div class="slot empty"></div>';
   if (entry.stat) return `<div class="slot stat"><small>${entry.stat}</small><b>${entry.value}</b></div>`;
   const isSkill = ui.tab === 'skills';
@@ -427,7 +443,7 @@ function slotHTML(entry, index) {
   const attrs = `class="${classes}" data-slot="${index}" data-icon-key="${html(iconKey)}"`;
   if (isSkill) {
     return `<button type="button" ${attrs} data-skill-id="${html(entry.id)}"
-      aria-label="${html(entry.name)}" aria-pressed="${selected}" aria-disabled="${!canAct()}">${content}</button>`;
+      aria-label="${html(entry.name)}" aria-pressed="${selected}" aria-disabled="${!skillAvailable(unit, entry)}">${content}</button>`;
   }
   return `<div ${attrs} tabindex="0" aria-label="${html(entry.name)}">${content}</div>`;
 }
@@ -489,7 +505,7 @@ function renderDock() {
     <button type="button" data-page="1" class="pg-btn" aria-label="下一页"${ui.page === ui.pages - 1 ? ' disabled' : ''}>${icon('chevR')}</button></span>` : '';
   dock.innerHTML = `<div class="capsule glass">${renderMedal(unit)}${renderResources(unit)}<div class="sep"></div>
     <div class="deck"><div class="tabs">${tabs}<div class="hint">${selectedSkill ? `<span>选择目标 · <b>${html(selectedSkill.name)}</b></span>` : ''}</div>${pager}</div>
-      <div class="grid">${slots.map(slotHTML).join('')}</div></div>
+      <div class="grid">${slots.map((entry, index) => slotHTML(entry, index, unit)).join('')}</div></div>
     <div class="endwrap"><button type="button" class="endbtn${canAct() ? '' : ' wait'}" data-end-turn${canAct() ? '' : ' disabled'}>
       ${icon('hourglass')}<span>结束回合</span><kbd>SPACE</kbd></button></div></div>`;
   for (const tab of dock.querySelectorAll('[data-tab]')) {

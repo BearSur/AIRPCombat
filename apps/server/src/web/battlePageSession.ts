@@ -47,6 +47,7 @@ function unitView(unit: Unit, encounter: Encounter) {
         skills: unit.skills.map(skill => ({
             id: skill.id,
             definitionId: skill.definitionId,
+            kind: skill.kind,
             name: skill.name,
             description: skill.description,
             type: skill.type,
@@ -203,6 +204,17 @@ export class BattlePageSession {
             case 'skill': {
                 const skill = currentUnit.skills.find(candidate => candidate.id === action.skillId);
                 if (!skill) throw new WebBattleError(400, '当前角色没有这个技能');
+                if (skill.kind === 'dash') {
+                    if (action.targetUnitId !== currentUnit.id) throw new WebBattleError(400, '疾跑只能对自身使用');
+                    if ((currentUnit.resources.BONUS_ACTION?.current ?? 0) < 1) {
+                        throw new WebBattleError(400, '本回合没有可用的附赠动作');
+                    }
+                    return actor + '使用「' + skill.name + '」（' + skill.id
+                        + '，kind=dash）。仅通过 execute_operations 调用 dash，保持当前回合。';
+                }
+                if (skill.kind === 'basicAttack' && (currentUnit.resources.ACTION?.current ?? 0) < 1) {
+                    throw new WebBattleError(400, '本回合没有可用的动作');
+                }
                 const targetUnit = world.units.find(unit => unit.id === action.targetUnitId);
                 if (!targetUnit || (targetUnit.resources.HP?.current ?? 0) <= 0) {
                     throw new WebBattleError(400, '目标单位不存在或已倒下');

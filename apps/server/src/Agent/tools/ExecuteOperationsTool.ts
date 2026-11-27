@@ -6,6 +6,7 @@ import { WorldSnapshot } from '../../Battle/World/WorldSnapshot.js';
 import { createApplyChangesTool } from './applyChangesTool.js';
 import { createBattleFlowTools } from './battleFlowTools.js';
 import { createBuffTools } from './buffTools.js';
+import { createDashTool } from './dashTool.js';
 import { MoveUnitTool } from './MoveUnitTool.js';
 import { jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
 
@@ -34,6 +35,7 @@ export class ExecuteOperationsTool implements AgentTool {
         const writeTools = [
             createApplyChangesTool(world),
             new MoveUnitTool(world),
+            createDashTool(world),
             ...createBuffTools(world),
             ...createBattleFlowTools(world),
         ];

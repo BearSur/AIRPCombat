@@ -60,12 +60,13 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
 ### turn_start
 
 1. 先结算当前角色 Buff 的回合开始效果。
-2. 如果当前角色的 HP > 0，将 ACTION 恢复到 1，MOVE 恢复到该角色的基础移动速度。如果角色身上有有效减速，MOVE 的恢复目标值为 2。每种资源的 delta = 目标值 − 当前值。
-3. 推进到 acting。
+2. 调用 advance_phase 推进到 acting。存活角色的 ACTION 和 BONUS_ACTION 自动恢复到 1，MOVE 自动恢复到基础移动速度；有效减速使 MOVE 上限不超过 2。无需用 apply_changes 重复恢复。
 
 ### acting
 
-每回合最多做 1 个动作，并使用本回合的 MOVE。角色可以分多次移动，也可以先移动再攻击，或先攻击再移动。合法攻击未命中时只扣代价。NPC 完成行动后推进到 turn_end。
+每回合可用 1 ACTION 和 1 BONUS_ACTION，并使用本回合的 MOVE。角色可以分多次移动，也可以先移动再攻击，或先攻击再移动。合法攻击未命中时只扣代价。NPC 完成行动后推进到 turn_end。
+
+kind=basicAttack 的技能消耗 1 ACTION、0 MP、0 SP，按技能定义做攻击检定和伤害结算。kind=dash 的技能只对自身使用，在 execute_operations 内提交 dash（unitId 为当前单位）。dash 一次完成 BONUS_ACTION 扣费和 MOVE 扩容，无需额外提交资源变化。疾跑增加本回合原始移动额度，已花费部分照旧计算。
 
 ### turn_end
 

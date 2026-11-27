@@ -1,7 +1,11 @@
+export const basicSkillKinds = ['basicAttack', 'dash'] as const;
+export type BasicSkillKind = typeof basicSkillKinds[number];
+
 // 创建技能时的配置；规则文字交给 Agent 理解。
 export interface SkillOptions {
     id: string;
     definitionId?: string;
+    kind?: BasicSkillKind;
     name: string;
     type: string;
     description: string;
@@ -16,6 +20,7 @@ export interface SkillOptions {
 export class Skill {
     readonly id: string;
     declare readonly definitionId?: string;
+    declare readonly kind?: BasicSkillKind;
     name: string;
     type: string;
     description: string;
@@ -28,6 +33,7 @@ export class Skill {
     constructor(options: SkillOptions) {
         this.id = options.id;
         if (options.definitionId !== undefined) this.definitionId = options.definitionId;
+        if (options.kind !== undefined) this.kind = options.kind;
         this.name = options.name;
         this.type = options.type;
         this.description = options.description;
@@ -43,6 +49,7 @@ export class Skill {
         return {
             id: this.id,
             ...(this.definitionId === undefined ? {} : { definitionId: this.definitionId }),
+            ...(this.kind === undefined ? {} : { kind: this.kind }),
             name: this.name,
             type: this.type,
             description: this.description,

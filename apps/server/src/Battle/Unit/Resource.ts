@@ -6,12 +6,19 @@ export interface Resource {
   description?: string;
 }
 
-export function createBattleResources(speedCells: number, hp: ResourceValue, mp?: ResourceValue): Record<string, Resource> {
+export function createBattleResources(
+  speedCells: number,
+  hp: ResourceValue,
+  mp: ResourceValue = { max: 0 },
+  sp: ResourceValue = { max: 0 },
+): Record<string, Resource> {
   return {
     HP: { name: '生命', max: hp.max, current: hp.current ?? hp.max },
-    ...(mp === undefined ? {} : { MP: { name: '魔力', max: mp.max, current: mp.current ?? mp.max } }),
+    MP: { name: '魔力', max: mp.max, current: mp.current ?? mp.max },
+    SP: { name: '体力', max: sp.max, current: sp.current ?? sp.max },
     MOVE: { name: '本回合剩余移动', current: 0, max: speedCells },
     ACTION: { name: '本回合剩余动作', current: 0, max: 1 },
+    BONUS_ACTION: { name: '本回合剩余附赠动作', current: 0, max: 1 },
   };
 }
 

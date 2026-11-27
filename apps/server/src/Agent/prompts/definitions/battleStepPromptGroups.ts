@@ -28,7 +28,7 @@ export const battleStepPromptGroups: readonly PromptGroup[] = [
                 id: 'turn_start',
                 name: '回合开始',
                 enabled: true,
-                content: `先结算当前角色回合开始效果和行动资源；NPC 继续行动并完成回合，玩家则在 acting 停下，倒下角色跳过。`,
+                content: `先结算当前角色回合开始效果，再由 advance_phase 刷新行动资源；NPC 继续行动并完成回合，玩家则在 acting 停下，倒下角色跳过。`,
             },
             {
                 id: 'acting',

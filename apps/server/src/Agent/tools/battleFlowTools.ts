@@ -60,7 +60,7 @@ class AdvancePhaseTool implements AgentTool {
         this.flow = new BattleFlow(world);
         this.name = 'advance_phase';
         this.label = '推进战斗阶段';
-        this.description = '确认当前阶段的效果已由 Agent 结算后推进一步：turn_start → acting → turn_end → 下一角色的 turn_start。必须传入观察到的 expectedPhase，过期阶段会拒绝；不自动结算任何效果。';
+        this.description = '确认当前阶段的效果已由 Agent 结算后推进一步：turn_start → acting → turn_end → 下一角色的 turn_start。必须传入观察到的 expectedPhase，过期阶段会拒绝。完成 turn_start 后自动刷新存活单位的动作、附赠动作和移动额度；Buff 效果仍需先结算。';
         const parameterProperties = {
             expectedPhase: {
                 type: 'string',
@@ -83,7 +83,7 @@ class AdvancePhaseTool implements AgentTool {
             throw new Error('expectedPhase 必须是可推进的阶段');
         }
         const previousRound = this.world.battleState.round;
-        this.flow.advancePhase(phase);
+        const resourceChanges = this.flow.advancePhase(phase);
         if(previousRound<this.world.battleState.round){
             return jsonResult(battleSummary(this.world));
         }
@@ -93,6 +93,7 @@ class AdvancePhaseTool implements AgentTool {
             round:state.round,
             turnIndex:state.turnIndex,
             currentUnitId: this.flow.currentUnitId,
+            ...(resourceChanges?.length ? { resourceChanges } : {}),
         });
     }
 }

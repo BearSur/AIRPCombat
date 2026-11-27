@@ -48,16 +48,18 @@ export class BattleFlow {
     }
 
     // 仅在当前阶段符合预期时前进一步，每次停在新的阶段等待结算。
-    advancePhase(expectedPhase: BattlePhase): void {
+    advancePhase(expectedPhase: BattlePhase) {
         const state = this.world.battleState;
         if (state.phase !== expectedPhase) {
             throw new Error('当前阶段为 ' + state.phase + '，与预期阶段 ' + expectedPhase + ' 不符');
         }
 
         switch (state.phase) {
-            case 'turn_start':
+            case 'turn_start': {
+                const resourceChanges = this.refreshTurnResources();
                 state.phase = 'acting';
-                return;
+                return resourceChanges;
+            }
             case 'acting':
                 state.phase = 'turn_end';
                 return;
@@ -78,6 +80,25 @@ export class BattleFlow {
             default:
                 throw new Error('准备或结束阶段不能推进回合');
         }
+    }
+
+    private refreshTurnResources() {
+        const unit = this.world.units.find(unit => unit.id === this.currentUnitId);
+        if (!unit || (unit.resources.HP?.current ?? 0) <= 0) return [];
+        const speedCells = unit.stats.speedCells;
+        const slowed = unit.buffInstance.some(buff => buff.definitionId === 'slowed' && buff.remainingRounds !== 0);
+        const moveBudget = slowed ? Math.min(speedCells, 2) : speedCells;
+        const resourceChanges = [];
+        for (const [resource, max] of [['ACTION', 1], ['BONUS_ACTION', 1], ['MOVE', moveBudget]] as const) {
+            const value = unit.resources[resource];
+            if (!value || (value.current === max && value.max === max)) continue;
+            const before = value.current;
+            const previousMax = value.max;
+            value.current = max;
+            value.max = max;
+            resourceChanges.push({ unitId: unit.id, resource, before, current: max, actualDelta: max - before, previousMax, max });
+        }
+        return resourceChanges;
     }
 
     // 显式结束已开始的战斗，保留最后轮数和行动顺序供查看。

@@ -7,6 +7,7 @@ import { World } from '../../Battle/World/World.js';
 import { BattleMap } from '../../Battle/World/BattleMap.js';
 import { GridPosition } from '../../Battle/World/GridPosition.js';
 import { Unit } from '../../Battle/Unit/Unit.js';
+import { createCustomEncounter } from '../../Battle/encounters/createCustomEncounter.js';
 import { ExecuteOperationsTool } from './ExecuteOperationsTool.js';
 import { MoveUnitTool } from './MoveUnitTool.js';
 import { jsonResult } from './toolHelpers.js';
@@ -194,4 +195,65 @@ test('生成的 Schema 接受现有写入参数，拒绝嵌套、缺失参数和
     assert.throws(() => validate([call('apply_changes', { unitId: 'unit_1', x: 1, y: 1 })]));
     assert.throws(() => validate([]));
     assert.equal(tool.executionMode, 'sequential');
+});
+
+test('普攻与疾跑补齐；已走过的移动在疾跑后保留，失败回滚并在下回合重置额度', async () => {
+    const stats = { strength: 10, dexterity: 10, constitution: 10, intelligence: 10,
+        wisdom: 10, charisma: 10, armorClass: 10, speedCells: 6 };
+    const attack = {
+        kind: 'basicAttack' as const, name: '剑斩', type: '近战', description: '挥剑',
+        target: '一名敌人', range: '1 格', cost: '1 ACTION 和 2 SP', effect: '命中后造成 1d6 伤害',
+    };
+    const { world, turnOrder } = createCustomEncounter({
+        title: '测试疾跑', mapId: 'camp',
+        units: [
+            { name: '旅人', teamId: '旅人', controller: 'player', position: { x: 1, y: 1 },
+                stats, hp: { max: 10 }, mp: { max: 5, current: 3 }, sp: { max: 7 }, skills: [attack] },
+            { name: '守卫', teamId: '守卫', controller: 'agent', position: { x: 2, y: 1 },
+                stats, hp: { max: 10 }, skills: [] },
+        ],
+    });
+    const [unit, enemy] = world.units;
+    assert.ok(unit && enemy);
+    assert.deepEqual(unit.skills.map(skill => [skill.kind, skill.name]), [['basicAttack', '剑斩'], ['dash', '疾跑']]);
+    assert.equal(unit.skills[0]?.cost, '1 ACTION，0 MP，0 SP');
+    assert.equal(unit.skills[0]?.effect.get('效果'), attack.effect);
+    assert.deepEqual(enemy.skills.map(skill => skill.kind), ['basicAttack', 'dash']);
+    assert.equal(enemy.resources.MP?.current, 0);
+    assert.equal(enemy.resources.SP?.current, 0);
+    assert.equal(unit.resources.MP?.current, 3);
+    assert.equal(unit.resources.SP?.current, 7);
+
+    const tool = new ExecuteOperationsTool(world);
+    const run = (...calls: ReturnType<typeof call>[]) => tool.execute('test', { name: '疾跑测试', calls });
+    const advance = (phase: string) => call('advance_phase', { expectedPhase: phase });
+    assert.notEqual((await run(call('start_battle', { turnOrder }), advance('turn_start'), change('MOVE', -2))).isError, true);
+    assert.equal(unit.resources.ACTION?.current, 1);
+    assert.equal(unit.resources.BONUS_ACTION?.current, 1);
+    const dash = call('dash', { unitId: unit.id });
+    const failing = await run(dash, change('MP', -99));
+    assert.equal(failing.isError, true);
+    assert.equal(unit.resources.BONUS_ACTION?.current, 1);
+    assert.equal(unit.resources.MOVE?.current, 4);
+    assert.equal(unit.resources.MOVE?.max, 6);
+
+    assert.notEqual((await run(dash)).isError, true);
+    assert.equal(unit.resources.BONUS_ACTION?.current, 0);
+    assert.equal(unit.resources.MOVE?.current, 10);
+    assert.equal(unit.resources.MOVE?.max, 12);
+    assert.equal(unit.resources.ACTION?.current, 1);
+    assert.equal((await run(dash)).isError, true);
+    assert.equal((await run(call('dash', { unitId: enemy.id }))).isError, true);
+
+    const renewed = await run(
+        call('add_buff', { unitId: unit.id, name: '减速', description: '移动最多 2 格', remainingRounds: 1 }),
+        advance('acting'), advance('turn_end'), advance('turn_start'),
+        advance('acting'), advance('turn_end'), advance('turn_start'),
+    );
+    assert.notEqual(renewed.isError, true);
+    assert.equal(unit.resources.BONUS_ACTION?.current, 1);
+    assert.equal(unit.resources.MOVE?.current, 2);
+    assert.equal(unit.resources.MOVE?.max, 2);
+    assert.notEqual((await run(dash)).isError, true);
+    assert.equal(unit.resources.MOVE?.current, 4);
 });
