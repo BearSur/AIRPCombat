@@ -38,6 +38,17 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 content: '技能效果和特殊规则可使用任意清晰的自然语言，完整保留原意。把技能的特例写在该技能中，D&D 基础规则由战斗系统提供。',
             },
             {
+                id: 'initial_content',
+                name: '开局物品、装备与状态',
+                enabled: true,
+                content: `
+将角色卡或遭遇中明确持有的普通物品填入 items，装备填入 equipments，开战前已生效的状态填入 initialBuffs。未提及的内容省略。与目录规则一致的内容使用 kind=catalog 和对应的 definitionId，独有内容或规则变体使用 kind=custom，保留名称、描述、效果和特殊规则。
+
+- 物品 count 默认 1。装备只有明确在身上穿戴或手持时才填 isEquipped=true，备用装备填 false。保留装备的穿戴部位和规则。装备附加效果写入装备，普攻保留基础检定和伤害。
+- 开局状态必须填 remainingRounds。持续到指定解除条件或战斗结束时填 null，自定义状态写清触发时机和解除条件。来源是参战角色且能确定时，为来源角色填写本次提交内唯一的 unitKey，并通过 sourceUnitKey 引用。地形等来源可以写入描述。
+                `.trim(),
+            },
+            {
                 id: 'resources',
                 name: '初始资源与消耗',
                 enabled: true,

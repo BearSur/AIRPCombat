@@ -59,7 +59,7 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
 
 ### turn_start
 
-1. 先结算当前角色 Buff 的回合开始效果。
+1. 先结算当前角色 Buff 的回合开始效果。开局已有的状态从所属角色的首个回合起按其规则处理。需要规则详情时通过 get_units 的 buffInstance 分组读取。
 2. 调用 advance_phase 推进到 acting。存活角色的 ACTION 和 BONUS_ACTION 自动恢复到 1，MOVE 自动恢复到基础移动速度；有效减速使 MOVE 上限不超过 2。无需用 apply_changes 重复恢复。
 
 ### acting

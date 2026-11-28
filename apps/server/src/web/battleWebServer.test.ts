@@ -324,6 +324,7 @@ test('SSE 实时流接口同时推送开局准备进度、战斗思考与操作�
 const roleCard = `营地决斗。使用 map2，伊芙先手。
 伊芙（玩家，旅人阵营），站在 (25,29)。力量 16、敏捷 12、体质 14、智力 10、感知 11、魅力 10。HP 24、MP 6、AC 15、移动 4 格。头像标签：精灵、羽毛披肩。
 火焰斩是主动技能，消耗 1 动作和 2 MP，攻击 1 格内一名敌人。命中检定 1d20+5，命中造成 1d8+3 火焰伤害。
+伊芙带两瓶治疗药水和一份干粮，主手装备祖传银剑，银剑命中亡灵时额外造成 1d6 光耀伤害，烈焰剑备用。伊芙开局减速两轮，身上还有守卫施加的追踪印记，守卫能辨认她的脚印，战斗结束时解除。
 守卫（敌方，守卫阵营），站在 (26,29)。力量 14、敏捷 10、体质 12、智力 9、感知 10、魅力 9。HP 18、AC 13、移动 3 格。
 长矛刺击是主动技能，消耗 1 动作，攻击 1 格内一名敌人。命中检定 1d20+4，命中造成 1d6+2 穿刺伤害。`;
 
@@ -343,7 +344,7 @@ function offlineResponse(calls: ToolCall[]) {
     return stream;
 }
 
-test('角色卡开局在 map2 直接开战，保留自定义技能并允许结算', { timeout: 5000 }, async context => {
+test('角色卡开局在 map2 装配技能、物品、装备和状态并进入战斗', { timeout: 5000 }, async context => {
     context.mock.method(Math, 'random', () => 0.5);
     const portrait = portraitCatalog.find(({ id }) => id === 'garion-0032');
     assert.ok(portrait);
@@ -355,6 +356,7 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
     assert.ok(model);
     const fireSlashEffect = '命中检定 1d20+5，命中造成 1d8+3 火焰伤害。';
     let enemyX = 26;
+    let initialSlowRounds = 2;
     let setupCalls = 0;
     const { promise: setupRequested, resolve: notifySetup } = deferred();
     const { promise: setupAllowed, resolve: releaseSetup } = deferred();
@@ -375,9 +377,24 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
                         hp: { max: 24 }, mp: { max: 6 },
                         skills: [{ name: '火焰斩', type: '主动', target: '一名敌人', range: '1 格',
                             description: '用火焰斩击敌人。', cost: '1 ACTION 和 2 MP', effect: fireSlashEffect, iconKey: 'flame' }],
+                        items: [
+                            { kind: 'catalog', definitionId: 'healing-potion', count: 2 },
+                            { kind: 'custom', name: '干粮', description: '一份干粮。' },
+                        ],
+                        equipments: [
+                            { kind: 'custom', name: '祖传银剑', description: '伊芙家传的银剑。', type: '剑', slot: '主手',
+                                isEquipped: true, effect: '命中亡灵时额外造成 1d6 光耀伤害。' },
+                            { kind: 'catalog', definitionId: 'flame-sword' },
+                        ],
+                        initialBuffs: [
+                            { kind: 'catalog', definitionId: 'slowed', remainingRounds: initialSlowRounds },
+                            { kind: 'custom', name: '追踪印记', description: '守卫施加的印记。', sourceUnitKey: 'guard',
+                                remainingRounds: null, effect: '守卫能辨认伊芙的脚印。', specialRules: '战斗结束时解除。' },
+                        ],
                     },
                     {
-                        name: '守卫', teamId: '守卫', controller: 'agent', position: { x: enemyX, y: 29 }, portraitKey: 'garion-0091',
+                        name: '守卫', unitKey: 'guard', teamId: '守卫', controller: 'agent',
+                        position: { x: enemyX, y: 29 }, portraitKey: 'garion-0091',
                         stats: { strength: 14, dexterity: 10, constitution: 12, intelligence: 9, wisdom: 10, charisma: 9,
                             armorClass: 13, speedCells: 3 },
                         hp: { max: 18 },
@@ -396,6 +413,7 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
                         assert.ok(systemPrompt.includes(JSON.stringify({
                             id: portraitKey, name: portraitName, description: portraitDescription, tags,
                         })));
+                        assert.match(systemPrompt, /"healing-potion".*恢复饮用者20点HP/);
                         const playerMessage = modelContext.messages.find(message => message.role === 'user');
                         assert.ok(JSON.stringify(playerMessage?.content).includes('1d8+3'));
                         if (submitted) return offlineResponse([]);
@@ -407,8 +425,14 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
         },
         createRuntime: encounter => {
             assert.equal(encounter.world.battleState.phase, 'turn_start');
+            const [player, guard] = encounter.world.units;
+            assert.ok(player && guard);
+            assert.equal(player.items[0]?.effect.get('治疗'), '恢复饮用者20点HP。');
+            assert.equal(player.equipments[0]?.effect.get('效果'), '命中亡灵时额外造成 1d6 光耀伤害。');
+            assert.equal(player.buffInstance[1]?.sourceId, guard.id);
+            assert.equal(player.buffInstance[1]?.specialRules.get('特殊规则'), '战斗结束时解除。');
             const batches = [
-                [operation('first-turn', '伊芙准备行动', turnStart('unit_1'))],
+                [operation('first-turn', '伊芙准备行动', [phase('turn_start')])],
                 [{ type: 'toolCall', name: 'get_units', id: 'skill-rules', arguments: { ids: ['unit_1'], sections: ['skills'] } }],
                 [{ type: 'toolCall', name: 'roll_dice', id: 'dice', arguments: { groups: [
                     { id: 'hit', count: 1, sides: 20, modifier: 5 }, { id: 'damage', count: 1, sides: 8, modifier: 3 },
@@ -475,6 +499,16 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
     assert.equal(initial.units[0]?.portraitKey, portraitKey);
     assert.equal(initial.units[0]?.skills[0]?.iconKey, 'flame');
     assert.deepEqual(initial.units[0]?.skills[0]?.effect, { 效果: fireSlashEffect });
+    assert.deepEqual(initial.units[0]?.items.map(({ name, count, iconKey }) => [name, count, iconKey]), [
+        ['治疗药水', 2, 'potion'], ['干粮', 1, undefined],
+    ]);
+    assert.deepEqual(initial.units[0]?.equipments.map(({ name, slot, isEquipped }) => [name, slot, isEquipped]), [
+        ['祖传银剑', '主手', true], ['烈焰剑', '主手', false],
+    ]);
+    assert.deepEqual(initial.units[0]?.buffs.map(({ name, remainingRounds }) => [name, remainingRounds]), [
+        ['减速', 2], ['追踪印记', null],
+    ]);
+    assert.equal(initial.units[0]?.resources.MOVE?.current, 2);
     assert.equal(initial.units[1]?.teamId, '守卫');
 
     const strike = await post('/action', {
@@ -512,4 +546,12 @@ test('角色卡开局在 map2 直接开战，保留自定义技能并允许结�
     assert.equal(failedEvents.find(event => event.type === 'tool_result' && event.toolName === 'submit_encounter')?.isError, true);
     assert.equal(failedEvents.at(-1)?.type, 'session_end');
     assert.match(failedEvents.at(-1)?.battle.error, /超出地图范围/);
+
+    enemyX = 26;
+    initialSlowRounds = 0;
+    const expiredStart = await post('', { description: roleCard });
+    assert.equal(expiredStart.status, 503);
+    const expired = await expiredStart.json();
+    assert.match(expired.error, /initialBuffs\.0\.remainingRounds/);
+    assert.equal(expired.battle.battleId, initial.battleId);
 });

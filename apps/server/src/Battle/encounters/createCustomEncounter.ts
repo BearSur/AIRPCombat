@@ -1,7 +1,10 @@
-import { arr, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
+import { arr, bool, int, lit, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import type { Static } from '@earendil-works/pi-schema';
 import { contentCatalog } from '../content/catalog.js';
 import { portraitCatalog } from '../content/portraitCatalog.js';
+import { BuffInstance } from '../Unit/BuffInstance.js';
+import { Equipment } from '../Unit/equipment.js';
+import { Item } from '../Unit/item.js';
 import { createBattleResources } from '../Unit/Resource.js';
 import { basicSkillKinds, Skill } from '../Unit/skill.js';
 import { Unit } from '../Unit/Unit.js';
@@ -23,6 +26,7 @@ export const encounterOptions = {
 
 const text = str({ pattern: '\\S' });
 const nonnegative = int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
+const positive = int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
 const resource = obj({ max: nonnegative, current: opt(nonnegative) });
 const skill = obj({
     kind: opt(oneOf([...basicSkillKinds])),
@@ -37,12 +41,36 @@ const skill = obj({
     iconKey: opt(oneOf(iconKeys)),
 });
 
+const customDefinition = {
+    kind: lit('custom'),
+    name: text,
+    description: text,
+    specialRules: opt(text),
+};
+const encounterItem = union([
+    obj({ kind: lit('catalog'), definitionId: oneOf(Object.keys(contentCatalog.items)), count: opt(positive) }),
+    obj({ ...customDefinition, count: opt(positive), effect: opt(text) }),
+]);
+const encounterEquipment = union([
+    obj({ kind: lit('catalog'), definitionId: oneOf(Object.keys(contentCatalog.equipments)), isEquipped: opt(bool()) }),
+    obj({ ...customDefinition, type: text, slot: text, isEquipped: opt(bool()), effect: opt(text) }),
+]);
+const buffInstanceFields = {
+    remainingRounds: union([positive, lit(null)], { description: '剩余轮数。持续到解除条件成立或战斗结束时填 null。' }),
+    sourceUnitKey: opt(str({ pattern: '\\S', description: '来源是参战单位时，可填写该单位的 unitKey。' })),
+};
+const encounterBuff = union([
+    obj({ kind: lit('catalog'), definitionId: oneOf(Object.keys(contentCatalog.buffs)), ...buffInstanceFields }),
+    obj({ ...customDefinition, ...buffInstanceFields, effect: text }),
+]);
+
 export const customEncounterSchema = obj({
     title: text,
     scene: opt(text),
     mapId: oneOf(Object.keys(mapCatalog)),
     units: arr(obj({
         name: text,
+        unitKey: opt(str({ pattern: '\\S', description: '本次提交中唯一的角色引用键，供状态来源引用。' })),
         teamId: text,
         controller: oneOf(['player', 'agent']),
         position: obj({ x: nonnegative, y: nonnegative }),
@@ -56,6 +84,9 @@ export const customEncounterSchema = obj({
         mp: opt(resource),
         sp: opt(resource),
         skills: arr(skill),
+        items: opt(arr(encounterItem)),
+        equipments: opt(arr(encounterEquipment)),
+        initialBuffs: opt(arr(encounterBuff)),
     }), { minItems: 2, description: '按行动顺序列出所有参战单位。' }),
 });
 
@@ -106,6 +137,48 @@ function skillsWithBasics(skills: readonly EncounterSkill[]): EncounterSkill[] {
     return completedSkills;
 }
 
+function getCatalogDefinition<Definition>(catalog: Readonly<Record<string, Definition>>, definitionId: string): Definition {
+    const definition = Object.hasOwn(catalog, definitionId) ? catalog[definitionId] : undefined;
+    if (definition === undefined) throw new Error(`内容目录中找不到定义「${definitionId}」`);
+    return definition;
+}
+
+function customRules({ effect, specialRules }: { effect?: string; specialRules?: string }) {
+    return {
+        effect: effect === undefined ? undefined : new Map([['效果', effect]]),
+        specialRules: specialRules === undefined ? undefined : new Map([['特殊规则', specialRules]]),
+    };
+}
+
+function catalogRules({ effect, specialRules }: {
+    effect?: Readonly<Record<string, string>>;
+    specialRules?: Readonly<Record<string, string>>;
+}) {
+    return { effect: new Map(Object.entries(effect ?? {})), specialRules: new Map(Object.entries(specialRules ?? {})) };
+}
+
+function createInitialItem(item: Static<typeof encounterItem>, id: string): Item {
+    if (item.kind === 'custom') return new Item({ ...item, id, ...customRules(item) });
+    const definition = getCatalogDefinition(contentCatalog.items, item.definitionId);
+    return new Item({ ...definition, id, definitionId: item.definitionId, count: item.count, ...catalogRules(definition) });
+}
+
+function createInitialEquipment(equipment: Static<typeof encounterEquipment>, id: string): Equipment {
+    if (equipment.kind === 'custom') return new Equipment({ ...equipment, id, ...customRules(equipment) });
+    const definition = getCatalogDefinition(contentCatalog.equipments, equipment.definitionId);
+    return new Equipment({
+        ...definition, id, definitionId: equipment.definitionId, isEquipped: equipment.isEquipped, ...catalogRules(definition),
+    });
+}
+
+function createInitialBuff(buff: Static<typeof encounterBuff>, id: string, sourceId: string | undefined): BuffInstance {
+    if (buff.kind === 'custom') return new BuffInstance({ ...buff, id, sourceId, ...customRules(buff) });
+    const definition = getCatalogDefinition(contentCatalog.buffs, buff.definitionId);
+    return new BuffInstance({
+        ...definition, id, definitionId: buff.definitionId, sourceId, remainingRounds: buff.remainingRounds, ...catalogRules(definition),
+    });
+}
+
 // 调用方先通过开局工具的参数 schema 校验，本函数检查跨字段约束并创建运行时对象。
 export function createCustomEncounter(input: CustomEncounter): Encounter {
     const { battleMap, presentation } = loadBattleMap(input.mapId);
@@ -115,8 +188,17 @@ export function createCustomEncounter(input: CustomEncounter): Encounter {
     const skillIcons = new Map<string, string>();
     const occupiedCells = new Set<string>();
     const livingTeams = new Set<string>();
+    const unitIdsByKey = new Map<string, string>();
+    const unitsWithIds = input.units.map(definition => {
+        const id = world.idGenerator.next('unit');
+        if (definition.unitKey !== undefined) {
+            if (unitIdsByKey.has(definition.unitKey)) throw new Error(`重复的角色引用键「${definition.unitKey}」`);
+            unitIdsByKey.set(definition.unitKey, id);
+        }
+        return { definition, id };
+    });
 
-    for (const definition of input.units) {
+    for (const { definition, id: unitId } of unitsWithIds) {
         const { x, y } = definition.position;
         const cell = `${x},${y}`;
         if (!battleMap.grids[y]?.[x]) throw new Error(`「${definition.name}」站位 (${cell}) 超出地图范围`);
@@ -129,7 +211,7 @@ export function createCustomEncounter(input: CustomEncounter): Encounter {
         }
 
         const unit = new Unit({
-            id: world.idGenerator.next('unit'),
+            id: unitId,
             name: definition.name,
             gridPosition: new GridPosition(x, y),
             stats: definition.stats,
@@ -143,6 +225,16 @@ export function createCustomEncounter(input: CustomEncounter): Encounter {
                     effect: new Map([['效果', skill.effect]]),
                     specialRules: skill.specialRules ? new Map([['特殊规则', skill.specialRules]]) : undefined,
                 });
+            }),
+            items: definition.items?.map(item => createInitialItem(item, world.idGenerator.next('item'))),
+            equipments: definition.equipments?.map(equipment =>
+                createInitialEquipment(equipment, world.idGenerator.next('equipment'))),
+            buffInstance: definition.initialBuffs?.map(buff => {
+                const sourceId = buff.sourceUnitKey === undefined ? undefined : unitIdsByKey.get(buff.sourceUnitKey);
+                if (buff.sourceUnitKey !== undefined && sourceId === undefined) {
+                    throw new Error(`「${definition.name}」的开局状态引用了未知角色「${buff.sourceUnitKey}」`);
+                }
+                return createInitialBuff(buff, world.idGenerator.next('buff'), sourceId);
             }),
         });
         unit.teamId = definition.teamId;

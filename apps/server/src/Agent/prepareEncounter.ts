@@ -29,7 +29,7 @@ export async function prepareEncounter(description: string, {
     const submitEncounter: AgentTool<typeof customEncounterSchema> = {
         name: 'submit_encounter',
         label: '提交开战配置',
-        description: '提交完整的地图、角色及技能，每个单位按行动顺序出现一次。',
+        description: '提交地图、角色、技能和开局的物品、装备与状态，每个单位按行动顺序出现一次。',
         parameters: customEncounterSchema,
         async execute(_toolCallId, input, signal) {
             signal?.throwIfAborted();

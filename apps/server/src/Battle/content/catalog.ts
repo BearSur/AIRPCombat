@@ -25,7 +25,9 @@ type EquipmentDefinition = Omit<EquipmentOptions, 'id' | 'definitionId' | 'isEqu
     readonly specialRules?: RuleText;
 };
 
-type BuffDefinition = Pick<BuffInstanceOptions, 'name' | 'description'> & IconDefinition;
+type BuffDefinition = Pick<BuffInstanceOptions, 'name' | 'description'> & IconDefinition & {
+    readonly effect: RuleText;
+};
 
 const skills = {
     'longsword-attack': {
@@ -136,8 +138,14 @@ export const contentCatalog: {
     units,
     skills,
     buffs: {
-        burning: { name: '燃烧', iconKey: 'flame', description: '回合开始时受到火焰伤害。' },
-        slowed: { name: '减速', iconKey: 'snow', description: '回合开始时获得的移动力减少。' },
+        burning: {
+            name: '燃烧', iconKey: 'flame', description: '回合开始时受到火焰伤害。',
+            effect: { 回合开始: '所属角色存活时，每次 turn_start 受到固定 1 点火焰伤害。' },
+        },
+        slowed: {
+            name: '减速', iconKey: 'snow', description: '回合开始时获得的移动力减少。',
+            effect: { 移动力: 'advance_phase 从 turn_start 推进到 acting 时自动将 MOVE 上限限制为 2。' },
+        },
     },
     items,
     equipments,
