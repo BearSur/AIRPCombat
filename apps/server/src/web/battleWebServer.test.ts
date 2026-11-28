@@ -21,7 +21,12 @@ import { createBattleWebServer, createLoggedBattleRuntime } from './battleWebSer
 import type { BattleAction, BattlePageSession } from './battlePageSession.js';
 
 function operation(id: string, narration: string, calls: { tool: string; arguments: object }[]): ToolCall {
-    return { type: 'toolCall', id, name: 'execute_operations', arguments: { name: id, narration, calls } as ToolCall['arguments'] };
+    return {
+        type: 'toolCall',
+        id,
+        name: 'execute_operations',
+        arguments: { operations: [{ name: id, narration, calls }] } as ToolCall['arguments'],
+    };
 }
 
 function phase(expectedPhase: 'turn_start' | 'acting' | 'turn_end') {

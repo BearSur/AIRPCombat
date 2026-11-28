@@ -60,8 +60,8 @@ export type BattleStreamEvent<TSnapshot = unknown> =
 
 export type ActivityListener<TSnapshot = unknown> = (event: BattleStreamEvent<TSnapshot>) => void;
 
-// 从尚未结束的 JSON 字符串中提取指定字符串字段；只有当值的闭合引号出现后才返回解码结果，避免逐字闪烁。
-export function extractClosedJsonStringField(partialJson: string, fieldName: string): string | undefined {
+// 从尚未结束的 JSON 字符串中提取指定深度对象的首个已闭合字符串字段；只有当值的闭合引号出现后才返回解码结果，避免逐字闪烁。
+export function extractClosedJsonStringField(partialJson: string, fieldName: string, targetDepth = 1): string | undefined {
     const keyToken = `"${fieldName}"`;
     let cursor = 0;
     let depth = 0;
@@ -92,8 +92,8 @@ export function extractClosedJsonStringField(partialJson: string, fieldName: str
             continue;
         }
         if (char === '"') {
-            // 仅在顶层对象匹配属性键，避免误匹配 calls 数组内部的同名字段。
-            if (depth === 1 && partialJson.startsWith(keyToken, cursor)) {
+            // 仅在目标对象深度匹配属性键，避免误匹配更深层 calls 数组内部的同名字段。
+            if (depth === targetDepth && partialJson.startsWith(keyToken, cursor)) {
                 let valueStart = cursor + keyToken.length;
                 while (valueStart < partialJson.length && /\s/.test(partialJson[valueStart]!)) valueStart += 1;
                 if (partialJson[valueStart] === ':') {
@@ -139,6 +139,12 @@ function readClosedJsonString(source: string, openQuoteIndex: number): string | 
 
 export function formatToolLabel(toolName: string, args?: unknown): string {
     if (toolName === 'execute_operations') {
+        const record = readRecord(args);
+        if (Array.isArray(record?.operations) && record.operations.length > 0) {
+            const firstName = readOptionalString(record.operations[0], 'name');
+            if (record.operations.length === 1) return firstName ?? '执行战斗操作';
+            return firstName ? `${firstName} 等 ${record.operations.length} 项操作` : `执行 ${record.operations.length} 项操作`;
+        }
         const name = readOptionalString(args, 'name');
         return name ?? '执行战斗操作';
     }
@@ -187,10 +193,14 @@ export function summarizeToolResult(toolName: string, result: unknown, isError: 
         }
     }
     if (toolName === 'execute_operations' && details) {
-        if (details.status === 'committed') {
-            return typeof details.narration === 'string' && details.narration.trim() ? details.narration : '已提交';
+        if (details.status === 'committed' && Array.isArray(details.operations)) {
+            const narrations = details.operations
+                .map(entry => readOptionalString(entry, 'narration'))
+                .filter((text): text is string => Boolean(text));
+            if (narrations.length > 0) return narrations.join(' ');
+            return details.operations.length > 1 ? `已提交 ${details.operations.length} 项操作` : '已提交';
         }
-        if (details.status === 'rolled_back' && typeof details.error === 'string') {
+        if ((details.status === 'rolled_back' || details.status === 'partial') && typeof details.error === 'string') {
             return '已回滚：' + details.error;
         }
     }
@@ -308,7 +318,7 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
                 }
                 pending.argumentsBuffer += assistantEvent.delta;
                 if (pending.toolName === 'execute_operations') {
-                    const extractedName = extractClosedJsonStringField(pending.argumentsBuffer, 'name');
+                    const extractedName = extractClosedJsonStringField(pending.argumentsBuffer, 'name', 2);
                     if (extractedName) emitPlan(pending, extractedName);
                 } else if (pending.toolName === 'submit_encounter') {
                     const extractedTitle = extractClosedJsonStringField(pending.argumentsBuffer, 'title');

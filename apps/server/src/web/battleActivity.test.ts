@@ -89,8 +89,10 @@ test('BattlePageSession 实时发布思考流、增量操作名、结构化演�
                     id: 'op-start',
                     name: 'execute_operations',
                     arguments: {
-                        name: '回合开始',
-                        calls: [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_start' } }],
+                        operations: [{
+                            name: '回合开始',
+                            calls: [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_start' } }],
+                        }],
                     } as unknown as ToolCall['arguments'],
                 };
                 stream.push({ type: 'done', reason: 'toolUse', message: { ...baseMessage, content: [startCall] } });
@@ -98,13 +100,15 @@ test('BattlePageSession 实时发布思考流、增量操作名、结构化演�
             }
             if (turn === 2) {
                 const args = {
-                    name: '暗影步突袭',
-                    narration: '[[unit_1]] 闪现贴近并斩伤 [[unit_3]]。',
-                    calls: [
-                        { tool: 'move_unit', arguments: { unitId: 'unit_1', x: 4, y: 4, style: 'teleport' } },
-                        { tool: 'apply_changes', arguments: { reason: '斩击', resourceChanges: [{ unitId: 'unit_3', resource: 'HP', delta: -8 }] } },
-                        { tool: 'add_buff', arguments: { unitId: 'unit_3', name: '流血', description: '持续流血', remainingRounds: 2 } },
-                    ],
+                    operations: [{
+                        name: '暗影步突袭',
+                        narration: '[[unit_1]] 闪现贴近并斩伤 [[unit_3]]。',
+                        calls: [
+                            { tool: 'move_unit', arguments: { unitId: 'unit_1', x: 4, y: 4, style: 'teleport' } },
+                            { tool: 'apply_changes', arguments: { reason: '斩击', resourceChanges: [{ unitId: 'unit_3', resource: 'HP', delta: -8 }] } },
+                            { tool: 'add_buff', arguments: { unitId: 'unit_3', name: '流血', description: '持续流血', remainingRounds: 2 } },
+                        ],
+                    }],
                 };
                 const toolCall: ToolCall = {
                     type: 'toolCall',
@@ -126,9 +130,9 @@ test('BattlePageSession 实时发布思考流、增量操作名、结构化演�
                     ],
                 };
                 stream.push({ type: 'toolcall_start', contentIndex: 1, partial: partialTool });
-                // 分段吐出 name，第一段未闭合不应发出 tool_plan，第二段闭合立刻发出完整名称。
-                stream.push({ type: 'toolcall_delta', contentIndex: 1, delta: '{"name":"暗影', partial: partialTool });
-                stream.push({ type: 'toolcall_delta', contentIndex: 1, delta: '步突袭","calls":[]}', partial: partialTool });
+                // 分段吐出 operations[0].name，第一段未闭合不应发出 tool_plan，第二段闭合立刻发出完整名称。
+                stream.push({ type: 'toolcall_delta', contentIndex: 1, delta: '{"operations":[{"name":"暗影', partial: partialTool });
+                stream.push({ type: 'toolcall_delta', contentIndex: 1, delta: '步突袭","calls":[]}]}', partial: partialTool });
                 stream.push({ type: 'toolcall_end', contentIndex: 1, toolCall, partial: partialTool });
                 stream.push({
                     type: 'done',

@@ -384,15 +384,13 @@ export class BattlePageSession {
         this.flow = new BattleFlow(encounter.world);
         const forwardActivity = createAgentActivityForwarder<BattleViewSnapshot>('battle', event => this.emit(event), this.id);
         this.unsubscribe = runtime.agent.subscribe?.(event => {
-            if (event.type === 'tool_execution_start' && event.toolName === 'execute_operations') {
-                this.operationBaseline = captureOperationBaseline(encounter.world.units, this.flow.currentUnitId);
-            }
-            forwardActivity(event);
-            if (event.type === 'tool_execution_end' && event.toolName === 'execute_operations') {
-                const baseline = this.operationBaseline;
-                this.operationBaseline = undefined;
-                const details = event.result.details;
-                if (!event.isError && details?.status === 'committed') {
+            if (event.type === 'tool_execution_update' && event.toolName === 'execute_operations') {
+                const details = event.partialResult?.details;
+                if (details?.operationEvent === 'operation_start') {
+                    this.operationBaseline = captureOperationBaseline(encounter.world.units, this.flow.currentUnitId);
+                } else if (details?.operationEvent === 'operation_committed') {
+                    const baseline = this.operationBaseline;
+                    this.operationBaseline = undefined;
                     // 后续修正重试成功提交后，清除早先那次回滚的临时报错，避免阻塞结算。
                     this.operationFailure = undefined;
                     const { resourceDeltas, buffChanges } = diffOperationWorld(baseline, encounter.world.units);
@@ -412,10 +410,11 @@ export class BattlePageSession {
                     const operationName = typeof details.name === 'string' && details.name.trim()
                         ? details.name.trim()
                         : '执行战斗操作';
+                    const operationIndex = typeof details.operationIndex === 'number' ? details.operationIndex : 1;
                     this.emit({
                         type: 'operation_committed',
                         battleId: this.id,
-                        toolCallId: event.toolCallId,
+                        toolCallId: `${event.toolCallId}#${operationIndex}`,
                         name: operationName,
                         actorId,
                         movements,
@@ -425,8 +424,18 @@ export class BattlePageSession {
                         snapshot: this.snapshot(true),
                     });
                 }
-                if (details?.status === 'rolled_back' && typeof details.error === 'string') {
-                    this.operationFailure = '本次结算有操作失败，已提交的操作保留：' + details.error;
+            }
+            forwardActivity(event);
+            if (event.type === 'tool_execution_end' && event.toolName === 'execute_operations') {
+                this.operationBaseline = undefined;
+                const details = event.result.details;
+                const failedError = typeof details?.failedOperation?.error === 'string'
+                    ? details.failedOperation.error
+                    : typeof details?.error === 'string'
+                        ? details.error
+                        : undefined;
+                if (event.isError && failedError) {
+                    this.operationFailure = '本次结算有操作失败，已提交的操作保留：' + failedError;
                 }
             }
             this.finalReply = finalReplyText(event) ?? this.finalReply;

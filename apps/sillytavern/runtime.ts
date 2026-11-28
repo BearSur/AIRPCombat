@@ -453,19 +453,18 @@ export async function createBattle(
     }));
     const openingUnits = world.units.map(unit => ({ id: unit.id, name: unit.name, teamId: unit.teamId }));
     const battleLogs: BattleLogEntry[] = [];
-    const pendingOperationRounds = new Map<string, number>();
+    let activeOperationStartRound = world.battleState.round;
     const unsubscribe = agent.subscribe(event => {
-        if (event.type === 'tool_execution_start' && event.toolName === 'execute_operations') {
-            pendingOperationRounds.set(event.toolCallId, world.battleState.round);
+        if (event.type !== 'tool_execution_update' || event.toolName !== 'execute_operations') return;
+        const details = event.partialResult?.details;
+        if (details?.operationEvent === 'operation_start') {
+            activeOperationStartRound = world.battleState.round;
             return;
         }
-        if (event.type !== 'tool_execution_end' || event.toolName !== 'execute_operations') return;
-        const operationStartRound = pendingOperationRounds.get(event.toolCallId) ?? world.battleState.round;
-        pendingOperationRounds.delete(event.toolCallId);
-        if (event.isError || event.result.details?.status !== 'committed') return;
-        const narration = event.result.details.narration;
+        if (details?.operationEvent !== 'operation_committed') return;
+        const narration = details.narration;
         if (typeof narration === 'string' && narration.trim()) {
-            battleLogs.push({ round: operationStartRound, text: narration.trim() });
+            battleLogs.push({ round: activeOperationStartRound, text: narration.trim() });
         }
     });
     const session = new BattlePageSession(encounter, {
