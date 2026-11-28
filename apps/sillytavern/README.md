@@ -20,3 +20,11 @@ npm ci
 node apps/sillytavern/build.mjs
 node_modules/.bin/tsc -p apps/sillytavern/tsconfig.json
 ```
+
+## 更新本机酒馆里的扩展
+
+首次使用前，在仓库根目录运行 `npm ci`。之后在 macOS Finder 里双击仓库根目录的 `更新酒馆插件.command`。
+
+脚本构建成功后会把 Git 已跟踪的扩展文件同步到 `~/Tavern/SillyTavern/docker/data/default-user/extensions/AIRPCombat/`。同步会覆盖同路径的文件，目标目录里独有的文件会保留。新增资源要先用 `git add` 纳入同步范围。
+
+看到「更新完成」后，等当前战斗结束，再刷新酒馆网页。若扩展装在其他位置，可以在终端设置 `AIRPCOMBAT_TAVERN_EXTENSION_DIR` 为扩展目录的绝对路径后运行脚本。
