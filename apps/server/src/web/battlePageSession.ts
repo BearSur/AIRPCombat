@@ -385,6 +385,8 @@ export class BattlePageSession {
                 this.operationBaseline = undefined;
                 const details = event.result.details;
                 if (!event.isError && details?.status === 'committed') {
+                    // 后续修正重试成功提交后，清除早先那次回滚的临时报错，避免阻塞结算。
+                    this.operationFailure = undefined;
                     const { resourceDeltas, buffChanges } = diffOperationWorld(baseline, encounter.world.units);
                     const movements: MovementRecord[] = Array.isArray(details.movements) ? details.movements : [];
                     const actorId = deriveOperationActorId(baseline?.operationStartUnitId ?? this.flow.currentUnitId, resourceDeltas, movements);
@@ -416,7 +418,7 @@ export class BattlePageSession {
                     });
                 }
                 if (details?.status === 'rolled_back' && typeof details.error === 'string') {
-                    this.operationFailure ??= '本次结算有操作失败，已提交的操作保留：' + details.error;
+                    this.operationFailure = '本次结算有操作失败，已提交的操作保留：' + details.error;
                 }
             }
             this.finalReply = finalReplyText(event) ?? this.finalReply;

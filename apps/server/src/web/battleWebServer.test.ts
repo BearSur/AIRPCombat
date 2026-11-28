@@ -679,3 +679,61 @@ test('支持物品使用、空地跳跃与 3D 1-2-1 范围技能命中名单附�
     assert.equal(equipAxe.status, 200);
     assert.match(receivedInputs.at(-1) ?? '', /穿戴装备「备用战斧」（equip_sword，部位：主手）.*set_equipment_state/);
 });
+
+test('单步结算中操作回滚后若下一回复修正重试成功，不向前端残留报错', { timeout: 5000 }, async context => {
+    const models = createModels();
+    models.setProvider(deepseekProvider());
+    const model = models.getModel('deepseek', 'deepseek-flash');
+    assert.ok(model);
+
+    const server = createBattleWebServer({
+        prepareFromDescription: async () => {
+            const encounter = createTestEncounter();
+            new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+            return encounter;
+        },
+        createRuntime: encounter => {
+            const batches: ToolCall[][] = [
+                [operation('turn-start', '战士准备', turnStart('unit_1'))],
+                // 首次故意传越界坐标触发 rolled_back
+                [operation('bad-move', '错误移动', [move('unit_1', 99, 4)])],
+                // 下一回复修正为合法移动并成功提交
+                [operation('fixed-move', '战士前进一格', [move('unit_1', 4, 4), apply(change('unit_1', 'MOVE', -1))])],
+                [],
+            ];
+            let index = 0;
+            const agent = attachOperationScheduling(new Agent({
+                initialState: { model, systemPrompt: '重试测试', tools: createBattleTools(encounter.world) },
+                streamFn: () => offlineResponse(batches[index++] ?? []),
+            }));
+            return { agent };
+        },
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    context.after(async () => {
+        const closed = once(server, 'close');
+        server.close();
+        server.closeAllConnections();
+        await closed;
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const endpoint = `http://127.0.0.1:${address.port}/api/battle`;
+
+    const startRes = await fetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ description: '测试修正重试' }),
+    });
+    const { battle: initial }: { battle: BattleView } = await startRes.json();
+
+    const moveRes = await fetch(endpoint + '/action', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ battleId: initial.battleId, revision: initial.revision, action: { kind: 'move', x: 4, y: 4 } }),
+    });
+    assert.equal(moveRes.status, 200);
+    const { battle: afterMove }: { battle: BattleView } = await moveRes.json();
+    assert.equal(afterMove.error, undefined);
+    assert.deepEqual(afterMove.units[0]?.position, { x: 4, y: 4 });
+    assert.equal(afterMove.units[0]?.resources.MOVE?.current, 3);
+});
