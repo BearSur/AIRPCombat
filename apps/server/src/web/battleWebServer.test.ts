@@ -12,6 +12,8 @@ import { attachOperationScheduling } from '../Agent/attachOperationScheduling.js
 import { prepareEncounter } from '../Agent/prepareEncounter.js';
 import { createBattleTools } from '../Agent/tools/createBattleTools.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
+import { Item } from '../Battle/Unit/item.js';
+import { Skill } from '../Battle/Unit/skill.js';
 import { portraitCatalog } from '../Battle/content/portraitCatalog.js';
 import { createTestEncounter } from '../test/fixtures/createTestEncounter.js';
 import { createBattleWebServer, createLoggedBattleRuntime } from './battleWebServer.js';
@@ -185,7 +187,7 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
     assert.deepEqual(moved.narrations.at(-1), { text: '战士前进一格', actorId: 'unit_1', tone: 'normal' });
     assert.equal((await submit(initial, { kind: 'endTurn' })).status, 409);
 
-    const strike = await submit(moved, { kind: 'skill', skillId: 'skill_1', targetUnitId: 'unit_3' });
+    const strike = await submit(moved, { kind: 'skill', skillId: 'skill_1', target: { kind: 'unit', unitId: 'unit_3' } });
     assert.equal(strike.status, 200);
     const { battle: attacked }: { battle: BattleView } = await strike.json();
     assert.equal(attacked.units[2]?.resources.HP?.current, 13);
@@ -512,7 +514,8 @@ test('角色卡开局在 map2 装配技能、物品、装备和状态并进入�
     assert.equal(initial.units[1]?.teamId, '守卫');
 
     const strike = await post('/action', {
-        battleId: initial.battleId, revision: initial.revision, action: { kind: 'skill', skillId: 'skill_1', targetUnitId: 'unit_2' },
+        battleId: initial.battleId, revision: initial.revision,
+        action: { kind: 'skill', skillId: 'skill_1', target: { kind: 'unit', unitId: 'unit_2' } },
     });
     const { battle: attacked }: { battle: BattleView } = await strike.json();
     assert.equal(strike.status, 200);
@@ -554,4 +557,108 @@ test('角色卡开局在 map2 装配技能、物品、装备和状态并进入�
     const expired = await expiredStart.json();
     assert.match(expired.error, /initialBuffs\.0\.remainingRounds/);
     assert.equal(expired.battle.battleId, initial.battleId);
+});
+
+test('支持物品使用、空地跳跃与 3D 1-2-1 范围技能命中名单附注', { timeout: 5000 }, async context => {
+    const models = createModels();
+    models.setProvider(deepseekProvider());
+    const model = models.getModel('deepseek', 'deepseek-flash');
+    assert.ok(model);
+
+    const receivedInputs: string[] = [];
+    const server = createBattleWebServer({
+        prepareFromDescription: async () => {
+            const encounter = createTestEncounter();
+            const warrior = encounter.world.units[0]!;
+            warrior.skills.push(
+                new Skill({
+                    id: 'skill_jump', name: '奋力跳跃', type: '主动', description: '跳向空地。',
+                    target: '空地', range: '3 格', cost: '1 BONUS_ACTION', targeting: { mode: 'cell' },
+                    effect: new Map([['移动', '跳至目标空地格']]),
+                }),
+                new Skill({
+                    id: 'skill_fireball', name: '火球术', type: '主动', description: '范围爆炸。',
+                    target: '半径 2 格区域', range: '6 格', cost: '1 ACTION', targeting: { mode: 'area', radius: 2 },
+                    effect: new Map([['伤害', '2d6 火焰伤害']]),
+                }),
+            );
+            warrior.items.push(
+                new Item({
+                    id: 'item_potion', name: '治疗药水', description: '恢复生命。', count: 2,
+                    targeting: { mode: 'unit' }, effect: new Map([['治疗', '恢复 20 点 HP']]),
+                }),
+                new Item({
+                    id: 'item_empty', name: '空药瓶', description: '已用完。', count: 0,
+                    targeting: { mode: 'self' },
+                }),
+            );
+            new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+            return encounter;
+        },
+        createRuntime: encounter => {
+            let calls = 0;
+            const agent = attachOperationScheduling(new Agent({
+                initialState: { model, systemPrompt: '目标测试', tools: createBattleTools(encounter.world) },
+                streamFn: (_model, modelContext) => {
+                    calls += 1;
+                    const lastUser = modelContext.messages.findLast(message => message.role === 'user');
+                    if (lastUser) receivedInputs.push(JSON.stringify(lastUser.content));
+                    if (calls === 1) {
+                        return offlineResponse([operation('turn-start', '战士准备', turnStart('unit_1'))]);
+                    }
+                    return offlineResponse([]);
+                },
+            }));
+            return { agent };
+        },
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    context.after(async () => {
+        const closed = once(server, 'close');
+        server.close();
+        server.closeAllConnections();
+        await closed;
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const endpoint = `http://127.0.0.1:${address.port}/api/battle`;
+    const postAction = (battle: BattleView, action: BattleAction) => fetch(endpoint + '/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ battleId: battle.battleId, revision: battle.revision, action }),
+    });
+
+    const start = await fetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ description: '测试物品与选靶' }),
+    });
+    const { battle: initial }: { battle: BattleView } = await start.json();
+    assert.deepEqual(initial.units[0]?.skills.find(s => s.id === 'skill_fireball')?.targeting, { mode: 'area', radius: 2 });
+    assert.deepEqual(initial.units[0]?.items.find(i => i.id === 'item_potion')?.targeting, { mode: 'unit' });
+
+    // 1. cell 技能拒绝有人格（unit_3 在 (5, 4)）
+    const badJump = await postAction(initial, { kind: 'skill', skillId: 'skill_jump', target: { kind: 'cell', x: 5, y: 4 } });
+    assert.equal(badJump.status, 400);
+
+    // 2. cell 技能接受空地格 (4, 4)
+    const okJump = await postAction(initial, { kind: 'skill', skillId: 'skill_jump', target: { kind: 'cell', x: 4, y: 4 } });
+    assert.equal(okJump.status, 200);
+    const { battle: afterJump }: { battle: BattleView } = await okJump.json();
+    assert.match(receivedInputs.at(-1) ?? '', /向空地位置 \(4, 4\).*奋力跳跃/);
+
+    // 3. area 技能以 (4, 4) 为中心，半径 2 应包含 unit_1(3,4) 与 unit_3(5,4)
+    const fireball = await postAction(afterJump, { kind: 'skill', skillId: 'skill_fireball', target: { kind: 'cell', x: 4, y: 4 } });
+    assert.equal(fireball.status, 200);
+    const { battle: afterFireball }: { battle: BattleView } = await fireball.json();
+    assert.match(receivedInputs.at(-1) ?? '', /3D 1-2-1 半径 2 格范围内的存活单位.*unit_1.*unit_3/);
+
+    // 4. 物品数量为 0 时拒绝使用
+    const emptyItem = await postAction(afterFireball, { kind: 'item', itemId: 'item_empty', target: { kind: 'self' } });
+    assert.equal(emptyItem.status, 400);
+
+    // 5. 治疗药水可对自己使用
+    const usePotion = await postAction(afterFireball, { kind: 'item', itemId: 'item_potion', target: { kind: 'self' } });
+    assert.equal(usePotion.status, 200);
+    assert.match(receivedInputs.at(-1) ?? '', /对战士（unit_1）使用物品「治疗药水」（item_potion，剩余数量 2）/);
 });

@@ -11,7 +11,7 @@ import { getAgentStats, setAgentLog, trackAgentMetrics } from '../Agent/telemetr
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
 import type { ActivityListener, BattleStreamEvent } from './battleActivity.js';
-import { BattlePageSession, WebBattleError } from './battlePageSession.js';
+import { BattlePageSession, parseBattleAction, WebBattleError } from './battlePageSession.js';
 import type { BattleAction, BattleViewSnapshot, WebBattleRuntime } from './battlePageSession.js';
 
 const defaultPublicDirectory = fileURLToPath(new URL('../../../battle-ui/', import.meta.url));
@@ -300,22 +300,5 @@ function parseCommand(value: unknown): { battleId: string; revision: number; act
         throw new WebBattleError(400, '战斗操作需要 battleId、revision 和 action');
     }
     const { battleId, revision, action } = value;
-    return { battleId, revision, action: parseAction(action) };
-}
-
-function parseAction(action: Record<string, unknown>): BattleAction {
-    switch (action.kind) {
-        case 'move':
-            if (isInteger(action.x) && isInteger(action.y)) return { kind: 'move', x: action.x, y: action.y };
-            break;
-        case 'skill':
-            if (isId(action.skillId) && isId(action.targetUnitId)) {
-                return { kind: 'skill', skillId: action.skillId, targetUnitId: action.targetUnitId };
-            }
-            break;
-        case 'endTurn':
-        case 'continue':
-            return { kind: action.kind };
-    }
-    throw new WebBattleError(400, '战斗操作类型或参数无效');
+    return { battleId, revision, action: parseBattleAction(action) };
 }

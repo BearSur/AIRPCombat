@@ -13,7 +13,7 @@ import { buildBattleSystemPrompt } from '../server/src/Agent/prompts/battleSyste
 import { createBattleTools } from '../server/src/Agent/tools/createBattleTools.js';
 import { createGetWorldStateTool } from '../server/src/Agent/tools/getWorldStateTool.js';
 import type { ActivityListener } from '../server/src/web/battleActivity.js';
-import { BattlePageSession, WebBattleError } from '../server/src/web/battlePageSession.js';
+import { BattlePageSession, parseBattleAction, WebBattleError } from '../server/src/web/battlePageSession.js';
 import type { BattleAction } from '../server/src/web/battlePageSession.js';
 import { BattleCallLog } from './battle-call-log.js';
 import { formatBattleRecord } from './battle-record.js';
@@ -426,30 +426,6 @@ export async function createBattle(
     };
 }
 
-function readAction(value: unknown): BattleAction {
-    if (typeof value !== 'object' || value === null || !('kind' in value)) {
-        throw new WebBattleError(400, '无法识别棋盘操作');
-    }
-    switch (value.kind) {
-        case 'move':
-            if ('x' in value && 'y' in value && typeof value.x === 'number' && typeof value.y === 'number'
-                && Number.isInteger(value.x) && Number.isInteger(value.y)) {
-                return { kind: value.kind, x: value.x, y: value.y };
-            }
-            break;
-        case 'skill':
-            if ('skillId' in value && 'targetUnitId' in value
-                && typeof value.skillId === 'string' && typeof value.targetUnitId === 'string') {
-                return { kind: value.kind, skillId: value.skillId, targetUnitId: value.targetUnitId };
-            }
-            break;
-        case 'endTurn':
-        case 'continue':
-            return { kind: value.kind };
-    }
-    throw new WebBattleError(400, '无法识别棋盘操作');
-}
-
 export async function boardRequest(session: BattlePageSession | undefined, path: string, options?: RequestInit) {
     if (path === '/api/battle' && !options?.method) return Response.json({ battle: session?.view ?? null });
     if (path !== '/api/battle/action' || options?.method !== 'POST') return Response.json({}, { status: 404 });
@@ -460,7 +436,7 @@ export async function boardRequest(session: BattlePageSession | undefined, path:
             || !('action' in command)) {
             throw new WebBattleError(409, '战斗状态已更换，请查看当前棋盘');
         }
-        await session.act(command.revision, readAction(command.action));
+        await session.act(command.revision, parseBattleAction(command.action));
         return Response.json({ battle: session.view });
     } catch (error) {
         return Response.json({

@@ -3,7 +3,11 @@ import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { contentCatalog } from '../Battle/content/catalog.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
+import { resolveActionTargeting } from '../Battle/Unit/targeting.js';
+import type { ActionTargeting } from '../Battle/Unit/targeting.js';
 import type { Unit } from '../Battle/Unit/Unit.js';
+import { findUnitsInRadius, getCellHeight } from '../Battle/World/radiusHelper.js';
+import type { World } from '../Battle/World/World.js';
 import { BattleSession } from '../Agent/BattleSession.js';
 import type { BattleAgent } from '../Agent/BattleSession.js';
 import type { MovementRecord } from '../Agent/tools/MoveUnitTool.js';
@@ -21,11 +25,73 @@ import type {
 } from './battleActivity.js';
 import { finalReplyText } from './finalReplyText.js';
 
+export type ActionTarget =
+    | { kind: 'unit'; unitId: string }
+    | { kind: 'cell'; x: number; y: number }
+    | { kind: 'self' };
+
 export type BattleAction =
     | { kind: 'move'; x: number; y: number }
-    | { kind: 'skill'; skillId: string; targetUnitId: string }
+    | { kind: 'skill'; skillId: string; target: ActionTarget }
+    | { kind: 'item'; itemId: string; target: ActionTarget }
     | { kind: 'endTurn' }
     | { kind: 'continue' };
+
+function isActionRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyId(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isSafeInt(value: unknown): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value);
+}
+
+function parseActionTarget(rawTarget: unknown): ActionTarget {
+    if (!isActionRecord(rawTarget)) {
+        throw new WebBattleError(400, '缺少有效的目标参数 target');
+    }
+    switch (rawTarget.kind) {
+        case 'unit':
+            if (isNonEmptyId(rawTarget.unitId)) return { kind: 'unit', unitId: rawTarget.unitId };
+            break;
+        case 'cell':
+            if (isSafeInt(rawTarget.x) && isSafeInt(rawTarget.y)) return { kind: 'cell', x: rawTarget.x, y: rawTarget.y };
+            break;
+        case 'self':
+            return { kind: 'self' };
+    }
+    throw new WebBattleError(400, '目标参数 target 类型或字段无效');
+}
+
+export function parseBattleAction(rawAction: unknown): BattleAction {
+    if (!isActionRecord(rawAction)) {
+        throw new WebBattleError(400, '无法识别战斗操作');
+    }
+    switch (rawAction.kind) {
+        case 'move':
+            if (isSafeInt(rawAction.x) && isSafeInt(rawAction.y)) {
+                return { kind: 'move', x: rawAction.x, y: rawAction.y };
+            }
+            break;
+        case 'skill':
+            if (isNonEmptyId(rawAction.skillId)) {
+                return { kind: 'skill', skillId: rawAction.skillId, target: parseActionTarget(rawAction.target) };
+            }
+            break;
+        case 'item':
+            if (isNonEmptyId(rawAction.itemId)) {
+                return { kind: 'item', itemId: rawAction.itemId, target: parseActionTarget(rawAction.target) };
+            }
+            break;
+        case 'endTurn':
+        case 'continue':
+            return { kind: rawAction.kind };
+    }
+    throw new WebBattleError(400, '战斗操作类型或参数无效');
+}
 
 export interface WebBattleAgent extends BattleAgent {
     subscribe?(listener: (event: AgentEvent) => void): () => void;
@@ -67,6 +133,7 @@ function unitView(unit: Unit, encounter: Encounter) {
             range: skill.range,
             target: skill.target,
             cost: skill.cost,
+            targeting: skill.targeting,
             effect: Object.fromEntries(skill.effect),
             specialRules: Object.fromEntries(skill.specialRules),
             iconKey: encounter.skillIcons?.get(skill.id) ?? assetFor(contentCatalog.skills, skill.definitionId)?.iconKey,
@@ -77,6 +144,9 @@ function unitView(unit: Unit, encounter: Encounter) {
             name: item.name,
             description: item.description,
             count: item.count,
+            targeting: item.targeting,
+            effect: Object.fromEntries(item.effect),
+            specialRules: Object.fromEntries(item.specialRules),
             iconKey: assetFor(contentCatalog.items, item.definitionId)?.iconKey,
         })),
         equipments: unit.equipments.map(equipment => ({
@@ -165,6 +235,113 @@ function diffOperationWorld(
         }
     }
     return { resourceDeltas, buffChanges };
+}
+
+function formatRadiusCoverage(world: World, center: { x: number; y: number }, radius: number): string {
+    const centerHeight = getCellHeight(world.battleMap, center.x, center.y);
+    const coveredUnits = findUnitsInRadius(world, center, radius);
+    const unitSummary = coveredUnits.length > 0
+        ? coveredUnits
+            .map(({ unit, distance, height }) =>
+                `${unit.name}（${unit.id}，位置 (${unit.gridPosition.x}, ${unit.gridPosition.y})，高度 ${height}，3D 距离 ${distance}）`)
+            .join('、')
+        : '无';
+    return `中心位置 (${center.x}, ${center.y})（高度 ${centerHeight}），3D 1-2-1 半径 ${radius} 格范围内的存活单位：${unitSummary}。`;
+}
+
+function resolveActionTargetDescription(
+    world: World,
+    currentUnit: Unit,
+    rawTargeting: ActionTargeting | undefined,
+    target: ActionTarget,
+): { targetPhrase: string; radiusClause: string } {
+    const targeting = resolveActionTargeting(rawTargeting);
+
+    const assertCellInBounds = (x: number, y: number) => {
+        if (x < 0 || y < 0 || x >= world.battleMap.width || y >= world.battleMap.height) {
+            throw new WebBattleError(400, '目标坐标超出地图范围');
+        }
+    };
+    const assertLivingUnit = (unitId: string): Unit => {
+        const targetUnit = world.units.find(unit => unit.id === unitId);
+        if (!targetUnit || (targetUnit.resources.HP?.current ?? 0) <= 0) {
+            throw new WebBattleError(400, '目标单位不存在或已倒下');
+        }
+        return targetUnit;
+    };
+
+    if (targeting.mode === 'self') {
+        if (target.kind !== 'self' && !(target.kind === 'unit' && target.unitId === currentUnit.id)) {
+            throw new WebBattleError(400, '该技能或物品只能对自身使用');
+        }
+        const radiusClause = targeting.radius === undefined
+            ? ''
+            : formatRadiusCoverage(world, currentUnit.gridPosition, targeting.radius);
+        return { targetPhrase: '对自身', radiusClause };
+    }
+
+    if (targeting.mode === 'unit') {
+        const targetUnit = target.kind === 'self'
+            ? currentUnit
+            : target.kind === 'unit'
+                ? assertLivingUnit(target.unitId)
+                : (() => { throw new WebBattleError(400, '该技能或物品必须指定一名存活角色'); })();
+        return {
+            targetPhrase: `对${targetUnit.name}（${targetUnit.id}）`,
+            radiusClause: '',
+        };
+    }
+
+    if (targeting.mode === 'cell') {
+        if (target.kind !== 'cell') {
+            throw new WebBattleError(400, '该技能或物品必须指定一个空地格子');
+        }
+        assertCellInBounds(target.x, target.y);
+        if (world.units.some(unit => unit.gridPosition.x === target.x && unit.gridPosition.y === target.y
+            && (unit.resources.HP?.current ?? 0) > 0)) {
+            throw new WebBattleError(400, '目标格已有存活单位');
+        }
+        const cellHeight = getCellHeight(world.battleMap, target.x, target.y);
+        return {
+            targetPhrase: `向空地位置 (${target.x}, ${target.y})（高度 ${cellHeight}）`,
+            radiusClause: '',
+        };
+    }
+
+    if (targeting.mode === 'area') {
+        let center: { x: number; y: number };
+        if (target.kind === 'cell') {
+            assertCellInBounds(target.x, target.y);
+            center = { x: target.x, y: target.y };
+        } else if (target.kind === 'unit') {
+            const targetUnit = assertLivingUnit(target.unitId);
+            center = { x: targetUnit.gridPosition.x, y: targetUnit.gridPosition.y };
+        } else {
+            center = { x: currentUnit.gridPosition.x, y: currentUnit.gridPosition.y };
+        }
+        return {
+            targetPhrase: `以位置 (${center.x}, ${center.y}) 为中心`,
+            radiusClause: formatRadiusCoverage(world, center, targeting.radius),
+        };
+    }
+
+    // mode === 'any'
+    if (target.kind === 'self') {
+        return { targetPhrase: '对自身', radiusClause: '' };
+    }
+    if (target.kind === 'unit') {
+        const targetUnit = assertLivingUnit(target.unitId);
+        return {
+            targetPhrase: `对${targetUnit.name}（${targetUnit.id}，位置 (${targetUnit.gridPosition.x}, ${targetUnit.gridPosition.y})）`,
+            radiusClause: '',
+        };
+    }
+    assertCellInBounds(target.x, target.y);
+    const cellHeight = getCellHeight(world.battleMap, target.x, target.y);
+    return {
+        targetPhrase: `向位置 (${target.x}, ${target.y})（高度 ${cellHeight}）`,
+        radiusClause: '',
+    };
 }
 
 export type BattleViewSnapshot = ReturnType<BattlePageSession['snapshot']>;
@@ -347,7 +524,9 @@ export class BattlePageSession {
                 const skill = currentUnit.skills.find(candidate => candidate.id === action.skillId);
                 if (!skill) throw new WebBattleError(400, '当前角色没有这个技能');
                 if (skill.kind === 'dash') {
-                    if (action.targetUnitId !== currentUnit.id) throw new WebBattleError(400, '疾跑只能对自身使用');
+                    const isSelfTarget = action.target.kind === 'self'
+                        || (action.target.kind === 'unit' && action.target.unitId === currentUnit.id);
+                    if (!isSelfTarget) throw new WebBattleError(400, '疾跑只能对自身使用');
                     if ((currentUnit.resources.BONUS_ACTION?.current ?? 0) < 1) {
                         throw new WebBattleError(400, '本回合没有可用的附赠动作');
                     }
@@ -357,12 +536,19 @@ export class BattlePageSession {
                 if (skill.kind === 'basicAttack' && (currentUnit.resources.ACTION?.current ?? 0) < 1) {
                     throw new WebBattleError(400, '本回合没有可用的动作');
                 }
-                const targetUnit = world.units.find(unit => unit.id === action.targetUnitId);
-                if (!targetUnit || (targetUnit.resources.HP?.current ?? 0) <= 0) {
-                    throw new WebBattleError(400, '目标单位不存在或已倒下');
-                }
-                const target = targetUnit.name + '（' + targetUnit.id + '）';
-                return actor + '对' + target + '使用「' + skill.name + '」（' + skill.id + '）。本条只施放这个技能，保持当前回合。';
+                const { targetPhrase, radiusClause } = resolveActionTargetDescription(
+                    world, currentUnit, skill.targeting, action.target,
+                );
+                return `${actor}${targetPhrase}使用「${skill.name}」（${skill.id}）。${radiusClause}本条只施放这个技能，保持当前回合。`;
+            }
+            case 'item': {
+                const item = currentUnit.items.find(candidate => candidate.id === action.itemId);
+                if (!item) throw new WebBattleError(400, '当前角色没有这个物品');
+                if (item.count <= 0) throw new WebBattleError(400, '该物品数量不足');
+                const { targetPhrase, radiusClause } = resolveActionTargetDescription(
+                    world, currentUnit, item.targeting, action.target,
+                );
+                return `${actor}${targetPhrase}使用物品「${item.name}」（${item.id}，剩余数量 ${item.count}）。${radiusClause}本条只使用这个物品并按其规则结算效果与数量消耗，保持当前回合。`;
             }
             case 'endTurn':
                 return actor + '结束回合。';
