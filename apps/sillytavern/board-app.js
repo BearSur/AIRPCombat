@@ -1251,23 +1251,6 @@ function renderWalkTrail(path, doneIdx, foe, fading = false) {
   </g>`;
 }
 
-function buildBurrowCrack(p1, p2, progress) {
-  const steps = 10;
-  const dx = p2.cx - p1.cx;
-  const dy = p2.cy - p1.cy;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len;
-  const ny = dx / len;
-  const pts = [];
-  const maxStep = Math.max(1, Math.round(steps * progress));
-  for (let i = 0; i <= maxStep; i++) {
-    const t = Math.min(i / steps, progress);
-    const jitter = (i === 0 || i === steps) ? 0 : ((i % 2 === 0 ? 1 : -1) * 7);
-    pts.push(`${(p1.cx + dx * t + nx * jitter).toFixed(1)},${(p1.cy + dy * t + ny * jitter).toFixed(1)}`);
-  }
-  return pts.join(' ');
-}
-
 function spawnFloatAt(unitId, text, cls) {
   if (!fxLayer) return;
   const unit = findUnit(unitId);
@@ -1467,7 +1450,7 @@ async function playMovement(movement, token) {
         trailOverlay.innerHTML = `<g class="${fading ? 'trail-fade' : ''}">
           <circle class="burrow-dust" cx="${p1.cx}" cy="${p1.cy}" r="20"/>
           <circle class="burrow-dust" cx="${p2.cx}" cy="${p2.cy}" r="20" opacity="${prog > 0.85 ? 1 : 0.35}"/>
-          ${prog > 0.02 ? `<polyline class="burrow-crack" points="${buildBurrowCrack(p1, p2, prog)}"/>` : ''}
+          ${prog > 0.02 ? `<line class="burrow-tunnel" x1="${p1.cx}" y1="${p1.cy}" x2="${cx}" y2="${cy}"/><line class="burrow-crack" x1="${p1.cx}" y1="${p1.cy}" x2="${cx}" y2="${cy}"/>` : ''}
           ${!fading && prog > 0.02 && prog < 0.99 ? `<circle class="burrow-mound" cx="${cx}" cy="${cy}" r="13"/>` : ''}
         </g>`;
       };
@@ -1528,9 +1511,11 @@ async function playMovement(movement, token) {
       return;
     }
 
-    // 默认 walk：8 方向斜走寻路 + 虚线轨迹 + 逐格脚步起伏
+    // 默认 walk：8 方向斜走寻路 + 虚线轨迹 + 沉稳平移与格间微顿
     const path = findGridPath(from, to, unitId);
-    const stepMs = 165;
+    const totalSteps = path.length - 1;
+    const stepMs = totalSteps > 5 ? 115 : 145;
+    const stepPauseMs = totalSteps > 5 ? 45 : 75;
     renderWalkTrail(path, 0, foe, false);
     await sleepPlayback(160, token);
     if (startEl) {
@@ -1545,6 +1530,9 @@ async function playMovement(movement, token) {
       }
       renderWalkTrail(path, i, foe, false);
       await sleepPlayback(stepMs, token);
+      if (i < path.length - 1) {
+        await sleepPlayback(stepPauseMs, token);
+      }
     }
     startEl?.classList.remove('walking');
     await sleepPlayback(200, token);

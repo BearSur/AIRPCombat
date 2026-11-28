@@ -602,7 +602,8 @@ html[data-airp-fullscreen="true"] #inspector { top: 60px; }
 #trail-overlay .jump-arc { fill: none; stroke: var(--gold); stroke-width: 2.4; stroke-dasharray: 5 5; filter: drop-shadow(0 0 5px rgba(217, 181, 108, .55)); }
 #trail-overlay .ground-proj { fill: none; stroke: rgba(0, 0, 0, .52); stroke-width: 4; stroke-dasharray: 3 8; stroke-linecap: round; }
 #trail-overlay .fly-arc { fill: none; stroke: #99d3f7; stroke-width: 2.4; stroke-dasharray: 9 6; stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(130, 200, 245, .65)); }
-#trail-overlay .burrow-crack { fill: none; stroke: #c99a62; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 4px rgba(0, 0, 0, .85)); }
+#trail-overlay .burrow-tunnel { fill: none; stroke: rgba(48, 34, 20, .62); stroke-width: 9; stroke-linecap: round; }
+#trail-overlay .burrow-crack { fill: none; stroke: #c99a62; stroke-width: 2.8; stroke-dasharray: 6 5; stroke-linecap: round; filter: drop-shadow(0 1px 4px rgba(0, 0, 0, .85)); }
 #trail-overlay .burrow-dust { fill: rgba(186, 138, 82, .22); stroke: #c99a62; stroke-width: 1.8; stroke-dasharray: 4 3; }
 #trail-overlay .burrow-mound { fill: rgba(196, 146, 86, .48); stroke: #e6bf8c; stroke-width: 1.8; }
 #trail-overlay .forced-line { fill: none; stroke: #f08070; stroke-width: 3.2; stroke-dasharray: 8 5; stroke-linecap: round; filter: drop-shadow(0 0 5px rgba(240, 128, 112, .6)); }
@@ -613,10 +614,8 @@ html[data-airp-fullscreen="true"] #inspector { top: 60px; }
 #trail-overlay .trail-fade { transition: opacity .3s ease; opacity: 0; }
 @keyframes shockWave { 0% { opacity: .95; transform: scale(.45); stroke-width: 3.2; } 100% { opacity: 0; transform: scale(1.65); stroke-width: .8; } }
 
-.token.walking { transition: left var(--step-ms, 175ms) linear, top var(--step-ms, 175ms) linear, opacity .25s, filter .25s; }
-.token.walking .face { animation: stepBob var(--step-ms, 175ms) ease-in-out infinite; }
+.token.walking { transition: left var(--step-ms, 145ms) cubic-bezier(.22, .78, .28, 1), top var(--step-ms, 145ms) cubic-bezier(.22, .78, .28, 1), opacity .25s, filter .25s; }
 .token.manual-anim { transition: none !important; z-index: 6; }
-@keyframes stepBob { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-4px) scale(1.04); } }
 .token.blink-out { opacity: .12; transform: scale(.78); transition: opacity .2s ease, transform .2s ease; }
 .token.blink-in { animation: blinkIn .26s ease-out; }
 @keyframes blinkIn { 0% { opacity: .15; transform: scale(1.24); filter: brightness(1.8) saturate(1.4); } 100% { opacity: 1; transform: scale(1); filter: none; } }
