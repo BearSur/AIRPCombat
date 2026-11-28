@@ -2,6 +2,9 @@ import type { Agent, AgentToolResult } from '@earendil-works/pi-agent-core';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 
 type AgentRole = 'setup' | 'battle';
+type ResponseContent =
+    | { type: 'thinking'; thinking: string }
+    | { type: 'text'; text: string };
 
 export class BattleCallLog {
     private readonly lines: string[] = [];
@@ -44,6 +47,13 @@ export class BattleCallLog {
                     agentRole, modelCallId, durationMs: performance.now() - startedAt,
                     stopReason: response?.stopReason ?? 'exception', usage: response?.usage,
                     error: response?.errorMessage ?? (error === undefined ? undefined : String(error)),
+                content: response?.content.flatMap<ResponseContent>(block => {
+                    if (block.type === 'text') return [{ type: block.type, text: block.text }];
+                    if (block.type === 'thinking' && !block.redacted) {
+                        return [{ type: block.type, thinking: block.thinking }];
+                    }
+                    return [];
+                }),
                 });
             };
             try {
