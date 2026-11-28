@@ -103,15 +103,15 @@ test('调度等待玩家指令，玩家可分条行动，四个角色完成后�
     assert.equal(flow.currentUnitId, 'unit_1');
 });
 
-test('玩家闲聊或询问只读取状态，保持资源和当前回合不变', async () => {
+test('玩家输入按战棋操作指令构造，只读查询时不修改资源和当前回合', async () => {
     const encounter = createTestEncounter();
     const flow = new BattleFlow(encounter.world);
     flow.startBattle(encounter.turnOrder);
     flow.advancePhase('turn_start');
     const before = JSON.stringify(encounter.world);
     const agent = scriptedAgent(encounter, async (call, input) => {
-        assert.match(input, /聊天消息，不一定是行动指令/);
-        assert.match(input, /只回答，不修改状态或推进回合/);
+        assert.match(input, /玩家的战棋操作指令/);
+        assert.match(input, /未要求结束回合时不擅自结束/);
         await call('get_units', { ids: ['unit_1'], sections: ['skills'] });
     });
     const session = new BattleSession(encounter, agent);
@@ -140,9 +140,9 @@ test('工具超预算时停止并还原 Hook，不重复调用模型', async () 
     let prompts = 0;
     const agent = scriptedAgent(encounter, async call => {
         prompts += 1;
-        for (let index = 0; index < 41; index += 1) await call('get_battle_state', {});
+        for (let index = 0; index < 81; index += 1) await call('get_battle_state', {});
     });
-    await assert.rejects(new BattleSession(encounter, agent).step(), /超过 40/);
+    await assert.rejects(new BattleSession(encounter, agent).step(), /超过 80/);
     assert.equal(prompts, 1);
     assert.equal(agent.beforeToolCall, undefined);
     assert.equal(encounter.world.battleState.phase, 'preparing');

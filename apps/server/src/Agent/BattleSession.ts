@@ -16,6 +16,15 @@ export interface BattleAgent {
     abort(): void;
 }
 
+const MIN_REQUEST_TOOL_CALL_LIMIT = 80;
+const MAX_REQUEST_TOOL_CALL_LIMIT = 160;
+const TOOL_CALLS_PER_UNIT = 20;
+
+function resolveToolCallLimit(unitCount: number): number {
+    const unclampedLimit = unitCount * TOOL_CALLS_PER_UNIT;
+    return Math.min(MAX_REQUEST_TOOL_CALL_LIMIT, Math.max(MIN_REQUEST_TOOL_CALL_LIMIT, unclampedLimit));
+}
+
 function turnPhaseKey(encounter: Encounter): string {
     const battleState = encounter.world.battleState;
     return `${battleState.round}/${battleState.turnIndex}/${battleState.phase}`;
@@ -64,6 +73,7 @@ export class BattleSession {
             : new PlayerActionPlan(this.encounter.world, this.encounter.playerUnitIds, playerInput);
         const requestTools = playerPlan && previousTools ? [...previousTools, playerPlan] : undefined;
         let operationStartPhaseKey = turnPhaseKey(this.encounter);
+        const toolCallLimit = resolveToolCallLimit(this.encounter.world.units.length);
         let toolCallsUsed = 0;
         let stoppedReason: string | undefined;
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -85,8 +95,8 @@ export class BattleSession {
                 } else {
                     toolCallsUsed += 1;
                 }
-                if (toolCallsUsed > 40) {
-                    stoppedReason = '本次请求超过 40 次工具调用，已暂停；请查看状态，不要直接重放已执行的操作';
+                if (toolCallsUsed > toolCallLimit) {
+                    stoppedReason = `本次请求超过 ${toolCallLimit} 次工具调用，已暂停；请查看状态，不要直接重放已执行的操作`;
                     return { block: true, terminate: true, reason: stoppedReason };
                 }
                 return previousBeforeToolCall?.(context, signal);

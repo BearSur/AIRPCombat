@@ -108,7 +108,7 @@ const defaultBasicAttack = {
     type: '近战攻击',
     description: '使用手边的武器或徒手进行一次攻击。',
     target: '一名敌人',
-    range: '曼哈顿距离不超过 1',
+    range: '不超过 1 格',
     cost: '1 ACTION，0 MP，0 SP',
     targeting: { mode: 'unit' },
     effect: '命中检定 1d20+2，命中后造成 1d4 点伤害。',

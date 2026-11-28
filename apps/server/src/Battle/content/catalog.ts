@@ -31,12 +31,12 @@ type BuffDefinition = Pick<BuffInstanceOptions, 'name' | 'description'> & IconDe
 
 const skills = {
     'longsword-attack': {
-        name: '长剑攻击', iconKey: 'sword', type: '主动', description: '挥剑攻击相邻敌人。', target: '一名敌人', range: '曼哈顿距离 1',
+        name: '长剑攻击', iconKey: 'sword', type: '主动', description: '挥剑攻击相邻敌人。', target: '一名敌人', range: '1 格',
         cost: '1 ACTION', targeting: { mode: 'unit' },
         effect: { 攻击: '掷 1d20+4 对目标 AC，命中后掷 1d8+2 点物理伤害。' },
     },
     'shield-bash': {
-        name: '盾击', iconKey: 'bash', type: '主动', description: '用盾牌攻击并推开敌人。', target: '一名敌人', range: '曼哈顿距离 1',
+        name: '盾击', iconKey: 'bash', type: '主动', description: '用盾牌攻击并推开敌人。', target: '一名敌人', range: '1 格',
         cost: '1 ACTION', targeting: { mode: 'unit' },
         effect: {
             攻击: '掷 1d20+4 对目标 AC，命中后掷 1d4+2 点物理伤害。',
@@ -44,7 +44,7 @@ const skills = {
         },
     },
     'flame-spell': {
-        name: '火焰术', iconKey: 'flame', type: '主动', description: '以火焰攻击并点燃一个目标。', target: '一名敌人', range: '曼哈顿距离不超过 6',
+        name: '火焰术', iconKey: 'flame', type: '主动', description: '以火焰攻击并点燃一个目标。', target: '一名敌人', range: '不超过 6 格',
         cost: '1 ACTION 和 3 MP；未命中仍消耗', targeting: { mode: 'unit' },
         effect: {
             攻击: '掷 1d20+4 对目标 AC，命中后掷 1d6+2 点火焰伤害。',
@@ -52,7 +52,7 @@ const skills = {
         },
     },
     'slow-spell': {
-        name: '减速术', iconKey: 'snow', type: '主动', description: '限制一个目标的移动。', target: '一名敌人', range: '曼哈顿距离不超过 5',
+        name: '减速术', iconKey: 'snow', type: '主动', description: '限制一个目标的移动。', target: '一名敌人', range: '不超过 5 格',
         cost: '1 ACTION 和 2 MP；抵抗成功仍消耗', targeting: { mode: 'unit' },
         effect: {
             豁免: '目标掷 1d20+1，总值达到 12 则抵抗；否则添加减速。',
@@ -60,17 +60,17 @@ const skills = {
         },
     },
     'staff-strike': {
-        name: '法杖敲击', iconKey: 'staff', type: '主动', description: '没有魔力时也能近战。', target: '一名敌人', range: '曼哈顿距离 1',
+        name: '法杖敲击', iconKey: 'staff', type: '主动', description: '没有魔力时也能近战。', target: '一名敌人', range: '1 格',
         cost: '1 ACTION', targeting: { mode: 'unit' },
         effect: { 攻击: '掷 1d20+2 对目标 AC，命中后掷 1d4 点物理伤害。' },
     },
     'dagger-strike': {
-        name: '短刀攻击', iconKey: 'dagger', type: '主动', description: '贴近敌人后刺击。', target: '一名敌人', range: '曼哈顿距离 1',
+        name: '短刀攻击', iconKey: 'dagger', type: '主动', description: '贴近敌人后刺击。', target: '一名敌人', range: '1 格',
         cost: '1 ACTION', targeting: { mode: 'unit' },
         effect: { 攻击: '掷 1d20+3 对目标 AC，命中后掷 1d6+1 点物理伤害。' },
     },
     'shortbow-shot': {
-        name: '短弓射击', iconKey: 'bow', type: '主动', description: '从远处射击敌人。', target: '一名敌人', range: '曼哈顿距离 2～7',
+        name: '短弓射击', iconKey: 'bow', type: '主动', description: '从远处射击敌人。', target: '一名敌人', range: '2～7 格',
         cost: '1 ACTION', targeting: { mode: 'unit' },
         effect: { 攻击: '掷 1d20+3 对目标 AC，命中后掷 1d6+1 点物理伤害；贴身距离 1 时不能使用。' },
     },

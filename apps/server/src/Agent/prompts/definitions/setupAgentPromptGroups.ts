@@ -29,13 +29,19 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 id: 'input_fidelity',
                 name: '保留已知设定',
                 enabled: true,
-                content: '保留原文已提供的角色名称、数值、初始资源、技能名称、触发条件、效果和特殊规则。只为缺失项补充结算需要的信息。',
+                content: '忠实保留原文已提供的角色名称、等级、数值、初始资源、技能名称、触发条件、效果和特殊规则。只为缺失的必填字段按输入描述的实力差距合理补齐（含 level），不擅自篡改原文设定。',
             },
             {
                 id: 'skill_rules',
                 name: '技能效果与特例',
                 enabled: true,
-                content: '技能效果和特殊规则可使用任意清晰的自然语言，完整保留原意。把技能的特例写在该技能中，D&D 基础规则由战斗系统提供。为技能和可用物品填写准确的 targeting 供前端选靶：单体指向角色填 unit，空地落点（跳跃/传送）填 cell，范围中心技能/投掷物填 area 并写清半径 radius（3D 1-2-1 球体格数），自身施放填 self（战吼/自身范围可附带 radius）；多种用法或不确定时省略或填 any。',
+                content: `
+技能效果和特殊规则可使用任意清晰的自然语言，完整保留原意。把技能的特例写在该技能中，基础战斗规则由战斗系统提供。
+
+- 每个主动技能和战斗消耗品都应填写准确的 targeting 供前端选靶：单体指向角色填 unit，空地落点（跳跃/传送）填 cell，范围中心技能/投掷物填 area 并写清半径 radius（3D 1-2-1 球体格数），自身施放填 self（战吼/自身范围可附带 radius）；仅在确实支持多种目标类型时填 any，不要图省事省略。
+- 主动技能的射程写成明确格数（按 3D 1-2-1 距离判定，如「1 格」「不超过 6 格」「2～7 格」），不要只写「近距离/中距离」。
+- 若角色卡中有反击、招架、护盾术等反应类能力，写明消耗 1 REACTION 与具体触发条件。
+                `.trim(),
             },
             {
                 id: 'initial_content',
@@ -44,7 +50,8 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 content: `
 将角色卡或遭遇中明确持有的普通物品填入 items，装备填入 equipments，开战前已生效的状态填入 initialBuffs。未提及的内容省略。与目录规则一致的内容使用 kind=catalog 和对应的 definitionId，独有内容或规则变体使用 kind=custom，保留名称、描述、效果和特殊规则。
 
-- 物品 count 默认 1。装备只有明确在身上穿戴或手持时才填 isEquipped=true，备用装备填 false。保留装备的穿戴部位和规则。装备附加效果写入装备，普攻保留基础检定和伤害。
+- 物品 count 默认 1。战斗消耗品若原文未写明使用代价，在 specialRules 中默认写明「使用消耗 1 BONUS_ACTION，使用后数量减 1」（原文有说明则以原文为准）。
+- 装备只有明确在身上穿戴或手持时才填 isEquipped=true，备用装备填 false。保留装备的穿戴部位和规则；若原文未写明穿脱代价，战斗中穿戴、卸下或切换装备默认消耗 1 ACTION。装备附加效果写入装备，普攻保留基础检定和伤害。
 - 开局状态必须填 remainingRounds。持续到指定解除条件或战斗结束时填 null，自定义状态写清触发时机和解除条件。来源是参战角色且能确定时，为来源角色填写本次提交内唯一的 unitKey，并通过 sourceUnitKey 引用。地形等来源可以写入描述。
                 `.trim(),
             },
@@ -52,13 +59,13 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 id: 'resources',
                 name: '初始资源与消耗',
                 enabled: true,
-                content: '为每个角色提交 mp 和 sp，并保留输入给定的数值。资源只给出上限时，初始值等于上限。缺失数值时按角色的魔力和体能补充；不会施法的角色可以有 0 MP。技能没有消耗时写「无」。',
+                content: '为每个角色提交 mp 和 sp，并保留输入给定的数值。资源只给出上限时，初始值等于上限。缺失数值时按角色的魔力和体能补充；不会施法的角色可以有 0 MP。技能的 cost 必须写清动作类型与资源消耗（如「1 ACTION，2 MP」「1 BONUS_ACTION」「1 REACTION」）；主动技能未写明动作消耗时默认填 1 ACTION；只有真正不消耗任何动作和资源的被动或自由效果才写「无」。',
             },
             {
                 id: 'basic_skills',
                 name: '基础技能',
                 enabled: true,
-                content: '为每个角色选择已有的普攻并标记 kind=basicAttack；缺失时，按角色使用的武器或徒手方式生成一个。普攻消耗 1 ACTION、0 MP、0 SP，必须写明目标、射程、命中检定和伤害骰。已有标准疾跑可标记 kind=dash；没有时由系统补齐。疾跑消耗 1 BONUS_ACTION，针对自身，使本回合总移动额度翻倍。其他技能省略 kind。',
+                content: '为每个角色确定一个基础普攻并标记 kind=basicAttack：若角色已有不消耗 MP/SP 的常规武器或徒手攻击，直接将其标记为 kind=basicAttack，不要再额外重复生成新的普攻；仅在完全缺少常规攻击时，按其武器或徒手方式补一个。普攻消耗 1 ACTION、0 MP、0 SP，必须写明目标、射程格数、命中检定、伤害骰和 targeting。标准疾跑由系统自动补齐，无需重复提交（仅在角色卡明确定义了特定名称的标准疾跑时标记 kind=dash）。其他技能省略 kind。',
             },
         ],
     },
@@ -77,7 +84,7 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 id: 'roster_and_order',
                 name: '阵营、站位与行动顺序',
                 enabled: true,
-                content: '保留明确指定的阵营、控制方、站位和先后顺序。没有指定先后顺序时，让玩家角色先行动。坐标从零开始，存活角色各占一格。',
+                content: '保留明确指定的阵营、控制方、站位和先后顺序。teamId 统一使用简洁的英文小写标识（双方对战默认用 player 与 enemy，存在中立或第三方势力时用 neutral 或对应英文标识），同一阵营保持一致。没有指定先后顺序时，让玩家角色先行动。坐标从零开始，存活角色各占一格；未明确指定坐标时，将参战单位放在地图中腹开阔区域（避开贴边死角），按遭遇描述拉开合理距离（近身对峙约 2～4 格，远距遭遇约 5～8 格），同阵营适当分散站位。',
             },
             {
                 id: 'assets',

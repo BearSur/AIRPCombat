@@ -143,19 +143,19 @@ test('operation 内跨阶段写入整组回滚，跨 operation 可连续推进�
     assert.equal(ends[3]!.durationMs, undefined);
 });
 
-test('40 次预算覆盖 operation 内部调用，超限回滚当前操作并保留此前提交', async () => {
+test('动态工具预算覆盖 operation 内部调用，超限回滚当前操作并保留此前提交', async () => {
     const { encounter, agent, events } = fixture([[
         operation('prefix', [change('HP', -1)]),
-        operation('too-many', Array.from({ length: 40 }, () => change('HP', -0.1))),
+        operation('too-many', Array.from({ length: 80 }, () => change('HP', -0.1))),
         operation('skip', [change('HP', -10)]),
     ]]);
     const originalHook = agent.beforeToolCall;
-    await assert.rejects(new BattleSession(encounter, agent).step(), /超过 40/);
+    await assert.rejects(new BattleSession(encounter, agent).step(), /超过 80/);
     assert.equal(encounter.world.units[0]!.resources.HP!.current, 27);
     assert.equal(agent.beforeToolCall, originalHook);
     const ends = events.filter(event => event.type === 'tool_execution_end');
     assert.equal(ends[1]!.result.details.status, 'rolled_back');
-    assert.equal(ends[1]!.result.details.failedCall.index, 40);
+    assert.equal(ends[1]!.result.details.failedCall.index, 80);
     assert.equal(ends[2]!.durationMs, undefined);
 });
 
