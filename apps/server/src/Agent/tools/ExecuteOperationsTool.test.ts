@@ -36,60 +36,80 @@ function addBuff() {
     return call('add_buff', { unitId: 'unit_1', name: '燃烧', description: '持续伤害', remainingRounds: 3 });
 }
 
+function singleOp(name: string, calls: unknown[], narration?: string) {
+    return { operations: [{ name, ...(narration === undefined ? {} : { narration }), calls }] };
+}
+
 test('内部调用顺序执行并共享修改，成功返回整组已提交结果', async () => {
     const { world, unit, tool } = fixture();
-    const result = await tool.execute('op-1', { name: '准备并施法', narration: '法师完成了施法。', calls: [
+    const updates: unknown[] = [];
+    const result = await tool.execute('op-1', singleOp('准备并施法', [
         call('start_battle', { turnOrder: [unit.id] }),
         call('advance_phase', { expectedPhase: 'turn_start' }),
         change('MP', -2),
         call('move_unit', { unitId: unit.id, x: 2, y: 3 }),
         addBuff(),
         call('update_buff', { unitId: unit.id, buffId: 'buff_1', remainingRounds: null }),
-    ] });
+    ], '法师完成了施法。'), undefined, update => updates.push(update.details));
     assert.notEqual(result.isError, true);
     assert.equal(result.details.status, 'committed');
-    assert.equal(result.details.name, '准备并施法');
-    assert.equal(result.details.narration, '法师完成了施法。');
-    assert.deepEqual(result.details.results.map((entry: { index: number }) => entry.index), [1, 2, 3, 4, 5, 6]);
-    assert.deepEqual(result.details.movements, [
+    assert.equal(result.details.operations.length, 1);
+    const committedOp = result.details.operations[0];
+    assert.equal(committedOp.name, '准备并施法');
+    assert.equal(committedOp.narration, '法师完成了施法。');
+    assert.deepEqual(committedOp.results.map((entry: { index: number }) => entry.index), [1, 2, 3, 4, 5, 6]);
+    const committedEvent = updates.find((entry): entry is { operationEvent: string; movements: unknown[] } =>
+        typeof entry === 'object' && entry !== null && (entry as { operationEvent?: string }).operationEvent === 'operation_committed');
+    assert.ok(committedEvent);
+    assert.deepEqual(committedEvent.movements, [
         { unitId: unit.id, from: { x: 0, y: 0 }, to: { x: 2, y: 3 }, style: 'walk' },
     ]);
-    assert.equal('movements' in JSON.parse((result.content[0] as { text: string }).text), false);
     assert.equal(world.battleState.phase, 'acting');
     assert.equal(unit.resources.MP!.current, 3);
     assert.deepEqual(unit.gridPosition, new GridPosition(2, 3));
     assert.equal(unit.buffInstance[0]!.remainingRounds, null);
     assert.equal(world.idGenerator.toJSON().buff, 1);
     unit.buffInstance[0]!.remainingRounds = 99;
-    const buffResult = result.details.results[5].result;
+    const buffResult = committedOp.results[5].result;
     assert.deepEqual(Object.keys(buffResult), ['content']);
     assert.equal(JSON.parse(buffResult.content[0].text).buff.remainingRounds, null);
 });
 
-test('中途失败回滚资源、位置、Buff 与 ID，停止剩余调用并保留此前 operation', async context => {
+test('单次调用顺序提交多段独立 operation，中途某段失败仅回滚该段并保留此前已提交项', async context => {
     const spy = context.mock.method(MoveUnitTool.prototype, 'execute');
     const { world, unit, tool } = fixture();
-    const committed = await tool.execute('op-1', { name: '已完成的伤害', calls: [change('HP', -1)] });
-    assert.equal(committed.details.status, 'committed');
-    const before = JSON.stringify(world);
-    const hp = unit.resources.HP;
-    const result = await tool.execute('op-2', { name: '失败的施法', narration: '这段失败叙述不应展示。', calls: [
-        change('MP', -1), addBuff(),
-        call('move_unit', { unitId: unit.id, x: 1, y: 1 }),
-        change('MP', -99),
-        call('move_unit', { unitId: unit.id, x: 4, y: 4 }),
-    ] });
+    const result = await tool.execute('batch-1', {
+        operations: [
+            { name: '已完成的伤害', narration: '先扣 1 点血。', calls: [change('HP', -1)] },
+            {
+                name: '失败的施法',
+                narration: '这段失败叙述不应展示。',
+                calls: [
+                    change('MP', -1),
+                    addBuff(),
+                    call('move_unit', { unitId: unit.id, x: 1, y: 1 }),
+                    change('MP', -99),
+                    call('move_unit', { unitId: unit.id, x: 4, y: 4 }),
+                ],
+            },
+            { name: '不应执行的第三段', calls: [change('HP', -5)] },
+        ],
+    });
     assert.equal(result.isError, true);
-    assert.equal(result.details.status, 'rolled_back');
-    assert.deepEqual(result.details.failedCall, { index: 4, tool: 'apply_changes' });
+    assert.equal(result.details.status, 'partial');
+    assert.equal(result.details.committedOperations.length, 1);
+    assert.equal(result.details.committedOperations[0].name, '已完成的伤害');
+    assert.equal(result.details.failedOperation.index, 2);
+    assert.equal(result.details.failedOperation.status, 'rolled_back');
+    assert.deepEqual(result.details.failedOperation.failedCall, { index: 4, tool: 'apply_changes' });
     assert.match(result.details.error, /资源不足/);
-    assert.equal('results' in result.details, false, '不应把已回滚步骤作为成功结果返回');
-    assert.equal('narration' in result.details, false, '回滚时不应返回成功叙述');
     assert.equal(spy.mock.callCount(), 1, '失败后的移动不应执行');
-    assert.equal(JSON.stringify(world), before);
-    assert.equal(unit.resources.HP, hp);
     assert.equal(unit.resources.HP!.current, 9);
-    const retry = await tool.execute('op-3', { name: '重新添加', calls: [addBuff()] });
+    assert.equal(unit.resources.MP!.current, 5);
+    assert.equal(unit.buffInstance.length, 0);
+    assert.equal(world.idGenerator.toJSON().buff, 0);
+
+    const retry = await tool.execute('op-3', singleOp('重新添加', [addBuff()]));
     assert.equal(retry.details.status, 'committed');
     assert.equal(unit.buffInstance[0]!.id, 'buff_1');
 });
@@ -98,13 +118,14 @@ test('阶段工具失败时，先前的开始战斗和阶段推进一起恢复',
     const { world, tool } = fixture();
     const state = world.battleState;
     const before = JSON.stringify(world);
-    const result = await tool.execute('op', { name: '错误推进', calls: [
+    const result = await tool.execute('op', singleOp('错误推进', [
         call('start_battle', { turnOrder: ['unit_1'] }),
         call('advance_phase', { expectedPhase: 'turn_start' }),
         call('advance_phase', { expectedPhase: 'turn_start' }),
-    ] });
+    ]));
     assert.equal(result.isError, true);
-    assert.deepEqual(result.details.failedCall, { index: 3, tool: 'advance_phase' });
+    assert.equal(result.details.status, 'rolled_back');
+    assert.deepEqual(result.details.failedOperation.failedCall, { index: 3, tool: 'advance_phase' });
     assert.equal(world.battleState, state);
     assert.equal(JSON.stringify(world), before);
 });
@@ -112,28 +133,37 @@ test('阶段工具失败时，先前的开始战斗和阶段推进一起恢复',
 test('参数错误、未知工具、查询、骰子与嵌套 operation 均拒绝并回滚', async () => {
     const { world, tool } = fixture();
     const before = JSON.stringify(world);
-    const badInputs = [null, {}, { name: ' ', calls: [change('HP', -1)] },
-        { name: '空操作', calls: [] }, { name: '非数组', calls: {} },
-        { name: '多余字段', calls: [change('HP', -1)], extra: true }];
+    const badInputs = [
+        null,
+        {},
+        { operations: [] },
+        { operations: {} },
+        { name: '旧单条格式', calls: [change('HP', -1)] },
+        { operations: [{ name: ' ', calls: [change('HP', -1)] }] },
+        { operations: [{ name: '空操作', calls: [] }] },
+        { operations: [{ name: '非数组', calls: {} }] },
+        { operations: [{ name: '多余字段', calls: [change('HP', -1)], extra: true }] },
+        { operations: [{ name: '合法', calls: [change('HP', -1)] }], extra: true },
+    ];
     for (const input of badInputs) {
         const result = await tool.execute('bad', input);
         assert.equal(result.isError, true);
-        assert.equal(result.details.failedCall, null);
+        assert.equal(result.details.failedOperation.failedCall, null);
         assert.equal(JSON.stringify(world), before);
     }
     const badCalls = [null, {}, { tool: 'move_unit' },
         { ...change('HP', -1), extra: true },
         call('missing', {}), call('get_units', {}), call('roll_dice', { count: 1, sides: 6 }),
-        call('execute_operations', { name: '嵌套', calls: [change('HP', -1)] }),
+        call('execute_operations', singleOp('嵌套', [change('HP', -1)])),
         call('move_unit', { unitId: 'unit_1', x: '无效', y: 1 }),
         call('move_unit', { unitId: 'unit_1', x: 1, y: 1, extra: true }),
         { tool: 'move_unit', arguments: [] },
     ];
     for (const bad of badCalls) {
-        const result = await tool.execute('bad', { name: '错误调用', calls: [change('HP', -1), bad] });
+        const result = await tool.execute('bad', singleOp('错误调用', [change('HP', -1), bad]));
         assert.equal(result.isError, true);
         assert.equal(result.details.status, 'rolled_back');
-        assert.equal(result.details.failedCall.index, 2);
+        assert.equal(result.details.failedOperation.failedCall.index, 2);
         assert.equal(JSON.stringify(world), before);
     }
 });
@@ -147,12 +177,12 @@ test('内部工具返回 isError 时同样回滚，包括该工具失败前已�
         result.isError = true;
         return result;
     });
-    const result = await tool.execute('op', { name: '返回失败', calls: [
+    const result = await tool.execute('op', singleOp('返回失败', [
         addBuff(), call('move_unit', { unitId: unit.id, x: 1, y: 1 }),
-    ] });
+    ]));
     assert.equal(result.isError, true);
     assert.match(result.details.error, /模拟写入后失败/);
-    assert.deepEqual(result.details.failedCall, { index: 2, tool: 'move_unit' });
+    assert.deepEqual(result.details.failedOperation.failedCall, { index: 2, tool: 'move_unit' });
     assert.equal(JSON.stringify(world), before);
 });
 
@@ -161,40 +191,44 @@ test('请求提前取消或在最后一项执行中取消，均不提交 operati
     const before = JSON.stringify(world);
     const aborted = new AbortController();
     aborted.abort();
-    const early = await tool.execute('early', { name: '提前取消', calls: [change('HP', -1)] }, aborted.signal);
+    const early = await tool.execute('early', singleOp('提前取消', [change('HP', -1)]), aborted.signal);
     assert.equal(early.isError, true);
-    assert.equal(early.details.failedCall, null);
+    assert.equal(early.details.failedOperation.failedCall, null);
     assert.equal(JSON.stringify(world), before);
 
     const controller = new AbortController();
     context.mock.method(MoveUnitTool.prototype, 'execute', async (id: string, _params: unknown, signal?: AbortSignal) => {
-        assert.equal(id, 'during/2');
+        assert.equal(id, 'during/1/2');
         assert.equal(signal, controller.signal);
         unit.gridPosition.x = 4;
         await Promise.resolve();
         controller.abort();
         return jsonResult({ moved: true });
     });
-    const during = await tool.execute('during', { name: '中途取消', calls: [
+    const during = await tool.execute('during', singleOp('中途取消', [
         change('HP', -1), call('move_unit', { unitId: unit.id, x: 1, y: 1 }),
-    ] }, controller.signal);
+    ]), controller.signal);
     assert.equal(during.isError, true);
     assert.equal(during.details.status, 'rolled_back');
     assert.equal(JSON.stringify(world), before);
 });
 
-test('生成的 Schema 接受现有写入参数，拒绝嵌套、缺失参数和不匹配的工具参数', () => {
+test('生成的 Schema 接受 operations 数组，拒绝旧单条格式、嵌套、缺失参数和不匹配的工具参数', () => {
     const { tool } = fixture();
     function validate(calls: unknown[]) {
         const toolCall: ToolCall = {
             type: 'toolCall', id: 'schema', name: tool.name,
-            arguments: { name: '验证结构', calls: calls as ToolCall['arguments'][] },
+            arguments: singleOp('验证结构', calls) as ToolCall['arguments'],
         };
         return validateToolArguments(tool, toolCall);
     }
     const calls = [change('HP', -1), addBuff(), call('move_unit', { unitId: 'unit_1', x: 1, y: 1 })];
-    assert.deepEqual(validate(calls).calls, calls);
-    assert.throws(() => validate([call('execute_operations', { name: '嵌套', calls })]));
+    assert.deepEqual(validate(calls).operations[0].calls, calls);
+    assert.throws(() => validateToolArguments(tool, {
+        type: 'toolCall', id: 'legacy', name: tool.name,
+        arguments: { name: '旧单条', calls } as ToolCall['arguments'],
+    }));
+    assert.throws(() => validate([call('execute_operations', singleOp('嵌套', calls))]));
     assert.throws(() => validate([call('move_unit', { unitId: 'unit_1' })]));
     assert.throws(() => validate([call('apply_changes', { unitId: 'unit_1', x: 1, y: 1 })]));
     assert.throws(() => validate([]));
@@ -229,7 +263,7 @@ test('普攻与疾跑补齐；已走过的移动在疾跑后保留，失败回�
     assert.equal(unit.resources.SP?.current, 7);
 
     const tool = new ExecuteOperationsTool(world);
-    const run = (...calls: ReturnType<typeof call>[]) => tool.execute('test', { name: '疾跑测试', calls });
+    const run = (...calls: ReturnType<typeof call>[]) => tool.execute('test', singleOp('疾跑测试', calls));
     const advance = (phase: string) => call('advance_phase', { expectedPhase: phase });
     assert.notEqual((await run(call('start_battle', { turnOrder }), advance('turn_start'), change('MOVE', -2))).isError, true);
     assert.equal(unit.resources.ACTION?.current, 1);

@@ -17,17 +17,27 @@ interface CompletedCall {
     // 从 1 开始的内部调用序号。
     index: number;
     tool: string;
-    result: Pick<AgentToolResult,'content'>;
+    result: Pick<AgentToolResult, 'content'>;
 }
 
-// 一次调用就是一个 operation，内部写入按顺序执行，失败时整组回滚。
+interface CommittedOperationSummary {
+    index: number;
+    name: string;
+    narration?: string;
+    status: 'committed';
+    results: CompletedCall[];
+}
+
+// 一次调用按顺序提交一个或多个独立 operation；每项独立原子执行，失败仅回滚当前项并停止后续项。
 export class ExecuteOperationsTool implements AgentTool {
     public name = 'execute_operations';
     public label = '执行操作';
-    public description = '一次调用提交一个 operation。calls 中的写入工具按顺序执行，后项可读取前项修改；全部成功才提交，任意一项失败或请求取消则整组回滚并停止剩余项。禁止嵌套 execute_operations；查询和掷骰在操作外完成。name 仅说明操作含义，不用于去重。';
+    public description = '按顺序提交一个或多个独立 operation（统一使用 operations 数组，单条操作也放入长度为 1 的数组）。每项 operation 内的 calls 按顺序执行、全部成功才提交；任意一项失败或请求取消则回滚当前项并停止后续项，此前已提交的 operation 保留。禁止嵌套 execute_operations；查询和掷骰在操作外完成。name 仅说明操作含义，不用于去重。';
     public parameters: object;
     // 要求 Pi 将此工具与同批其他工具串行执行。
     public executionMode: 'sequential' = 'sequential';
+    // Agent 接入后在每段 operation 开始前检查阶段起点与输入边界；直接使用工具时可省略。
+    public beforeOperation?: (operationIndex: number, name: string, signal?: AbortSignal) => Promise<void>;
     // Agent 接入后在每项写入前检查阶段边界与预算；直接使用工具时可省略。
     public beforeCall?: (call: ToolCall, args: unknown, signal?: AbortSignal) => Promise<void>;
     private readonly world: World;
@@ -48,102 +58,160 @@ export class ExecuteOperationsTool implements AgentTool {
         this.parameters = {
             type: 'object',
             additionalProperties: false,
-            required: ['name', 'calls'],
+            required: ['operations'],
             properties: {
-                name: { ...stringParameter, description: '操作名称，例如施放火球术' },
-                narration: { ...stringParameter, description: '可选，成功后向玩家展示的简短结果叙述；例行恢复和阶段切换省略。失败时不展示。' },
-                calls: {
+                operations: {
                     type: 'array',
                     minItems: 1,
+                    description: '按执行顺序排列的独立 operation 数组；即使只提交 1 个操作也要放入长度为 1 的数组中。',
                     items: {
-                        oneOf: writeTools.map(tool => ({
-                            type: 'object',
-                            description: tool.description,
-                            additionalProperties: false,
-                            required: ['tool', 'arguments'],
-                            properties: {
-                                tool: { const: tool.name, type: 'string' },
-                                arguments: tool.parameters,
+                        type: 'object',
+                        additionalProperties: false,
+                        required: ['name', 'calls'],
+                        properties: {
+                            name: { ...stringParameter, description: '操作名称，例如施放火球术' },
+                            narration: { ...stringParameter, description: '可选，成功后向玩家展示的简短结果叙述；普通走位、疾跑、自动资源恢复和例行阶段切换省略。失败时不展示。' },
+                            calls: {
+                                type: 'array',
+                                minItems: 1,
+                                items: {
+                                    oneOf: writeTools.map(tool => ({
+                                        type: 'object',
+                                        description: tool.description,
+                                        additionalProperties: false,
+                                        required: ['tool', 'arguments'],
+                                        properties: {
+                                            tool: { const: tool.name, type: 'string' },
+                                            arguments: tool.parameters,
+                                        },
+                                    })),
+                                },
                             },
-                        })),
+                        },
                     },
                 },
             },
         };
     }
 
-    // 捕获快照后依次校验和执行；中途结果不作为已提交状态对外发布。
+    // 逐项捕获快照后依次校验和执行；已提交的前序 operation 保留，失败项完整回滚并停止剩余项。
     public async execute(toolCallId: string, params: unknown, signal?: AbortSignal, onUpdate?: AgentToolUpdateCallback): Promise<AgentToolResult> {
-        const preOperationSnapshot = new WorldSnapshot(this.world);
-        let name: string | null = null;
+        const committedOperations: CommittedOperationSummary[] = [];
+        let operationIndex: number | null = null;
+        let operationName: string | null = null;
         let callIndex: number | null = null;
         let toolName: string | null = null;
+        let activeOperationSnapshot: WorldSnapshot | null = null;
+
         try {
             signal?.throwIfAborted();
-            const input = readObject(params, ['name', 'calls', 'narration']);
-            name = readString(input.name, 'name');
-            const narration = input.narration === undefined ? undefined : readString(input.narration, 'narration');
-            if (!Array.isArray(input.calls) || input.calls.length === 0) {
-                throw new Error('calls 必须是非空数组');
+            const batchInput = readObject(params, ['operations']);
+            if (!Array.isArray(batchInput.operations) || batchInput.operations.length === 0) {
+                throw new Error('operations 必须是非空数组');
             }
-            const results: CompletedCall[] = [];
-            const movements: MovementRecord[] = [];
-            for (let callOffset = 0; callOffset < input.calls.length; callOffset += 1) {
-                callIndex = callOffset + 1;
+
+            for (let operationOffset = 0; operationOffset < batchInput.operations.length; operationOffset += 1) {
+                operationIndex = operationOffset + 1;
+                operationName = null;
+                callIndex = null;
                 toolName = null;
                 signal?.throwIfAborted();
-                const callInput = readObject(input.calls[callOffset], ['tool', 'arguments']);
-                toolName = readString(callInput.tool, 'tool');
-                if (toolName === this.name) {
-                    throw new Error('禁止嵌套 execute_operations');
-                }
-                const tool = this.tools.get(toolName);
-                if (!tool) {
-                    throw new Error('operation 不支持工具：' + toolName);
-                }
-                if (typeof callInput.arguments !== 'object' || callInput.arguments === null || Array.isArray(callInput.arguments)) {
-                    throw new Error('arguments 必须是对象');
-                }
-                const nestedCall: ToolCall = {
-                    type: 'toolCall',
-                    id: `${toolCallId}/${callIndex}`,
-                    name: toolName,
-                    arguments: callInput.arguments as ToolCall['arguments'],
-                };
-                const args = validateToolArguments(tool, nestedCall);
-                onUpdate?.(jsonResult({ operationEvent: 'call_start', name, index: callIndex, call: nestedCall }));
-                await this.beforeCall?.(nestedCall, args, signal);
-                signal?.throwIfAborted();
-                const result = await tool.execute(nestedCall.id, args, signal);
 
-                onUpdate?.(jsonResult({ operationEvent: 'call_end', name, index: callIndex, tool: toolName, pending: true, result }));
+                const operationInput = readObject(batchInput.operations[operationOffset], ['name', 'narration', 'calls']);
+                operationName = readString(operationInput.name, 'name');
+                const narration = operationInput.narration === undefined ? undefined : readString(operationInput.narration, 'narration');
+                if (!Array.isArray(operationInput.calls) || operationInput.calls.length === 0) {
+                    throw new Error('calls 必须是非空数组');
+                }
+
+                await this.beforeOperation?.(operationIndex, operationName, signal);
                 signal?.throwIfAborted();
-                if (result.isError) {
-                    const message = result.content.filter(block => block.type === 'text').map(block => block.text).join('\n');
-                    throw new Error(message || '内部工具返回失败结果');
+
+                activeOperationSnapshot = new WorldSnapshot(this.world);
+                onUpdate?.(jsonResult({ operationEvent: 'operation_start', operationIndex, name: operationName }));
+
+                const results: CompletedCall[] = [];
+                const movements: MovementRecord[] = [];
+                for (let callOffset = 0; callOffset < operationInput.calls.length; callOffset += 1) {
+                    callIndex = callOffset + 1;
+                    toolName = null;
+                    signal?.throwIfAborted();
+                    const callInput = readObject(operationInput.calls[callOffset], ['tool', 'arguments']);
+                    toolName = readString(callInput.tool, 'tool');
+                    if (toolName === this.name) {
+                        throw new Error('禁止嵌套 execute_operations');
+                    }
+                    const tool = this.tools.get(toolName);
+                    if (!tool) {
+                        throw new Error('operation 不支持工具：' + toolName);
+                    }
+                    if (typeof callInput.arguments !== 'object' || callInput.arguments === null || Array.isArray(callInput.arguments)) {
+                        throw new Error('arguments 必须是对象');
+                    }
+                    const nestedCall: ToolCall = {
+                        type: 'toolCall',
+                        id: `${toolCallId}/${operationIndex}/${callIndex}`,
+                        name: toolName,
+                        arguments: callInput.arguments as ToolCall['arguments'],
+                    };
+                    const args = validateToolArguments(tool, nestedCall);
+                    onUpdate?.(jsonResult({ operationEvent: 'call_start', operationIndex, name: operationName, index: callIndex, call: nestedCall }));
+                    await this.beforeCall?.(nestedCall, args, signal);
+                    signal?.throwIfAborted();
+                    const result = await tool.execute(nestedCall.id, args, signal);
+
+                    onUpdate?.(jsonResult({ operationEvent: 'call_end', operationIndex, name: operationName, index: callIndex, tool: toolName, pending: true, result }));
+                    signal?.throwIfAborted();
+                    if (result.isError) {
+                        const message = result.content.filter(block => block.type === 'text').map(block => block.text).join('\n');
+                        throw new Error(message || '内部工具返回失败结果');
+                    }
+                    if (toolName === 'move_unit' && isMovementRecord(result.details)) {
+                        movements.push({
+                            unitId: result.details.unitId,
+                            from: { ...result.details.from },
+                            to: { ...result.details.to },
+                            style: result.details.style,
+                        });
+                    }
+                    results.push({ index: callIndex, tool: toolName, result: { content: result.content } });
                 }
-                if (toolName === 'move_unit' && isMovementRecord(result.details)) {
-                    movements.push({
-                        unitId: result.details.unitId,
-                        from: { ...result.details.from },
-                        to: { ...result.details.to },
-                        style: result.details.style,
-                    });
-                }
-                results.push({ index: callIndex, tool: toolName, result:{content:result.content}, });
+
+                activeOperationSnapshot = null;
+                const summary: CommittedOperationSummary = {
+                    index: operationIndex,
+                    name: operationName,
+                    ...(narration === undefined ? {} : { narration }),
+                    status: 'committed',
+                    results,
+                };
+                committedOperations.push(summary);
+                onUpdate?.(jsonResult({
+                    operationEvent: 'operation_committed',
+                    operationIndex,
+                    name: operationName,
+                    narration,
+                    movements,
+                    results,
+                }));
             }
-            const committedResult = jsonResult({ name, narration, status: 'committed', results });
-            if (movements.length > 0 && committedResult.details && typeof committedResult.details === 'object' && !Array.isArray(committedResult.details)) {
-                (committedResult.details as Record<string, unknown>).movements = movements;
-            }
-            return committedResult;
+
+            return jsonResult({ status: 'committed', operations: committedOperations });
         } catch (error) {
-            preOperationSnapshot.restore();
-            const rollbackResult = jsonResult({
-                name,
-                status: 'rolled_back',
+            activeOperationSnapshot?.restore();
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            const failedOperation = {
+                index: operationIndex,
+                name: operationName,
+                status: 'rolled_back' as const,
                 failedCall: callIndex === null ? null : { index: callIndex, tool: toolName },
-                error: error instanceof Error ? error.message : String(error),
+                error: errorMessage,
+            };
+            const rollbackResult = jsonResult({
+                status: committedOperations.length > 0 ? 'partial' : 'rolled_back',
+                committedOperations,
+                failedOperation,
+                error: errorMessage,
             });
             rollbackResult.isError = true;
             return rollbackResult;

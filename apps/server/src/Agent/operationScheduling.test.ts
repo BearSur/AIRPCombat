@@ -22,8 +22,27 @@ function change(resource: string, delta: number) {
     return { tool: 'apply_changes', arguments: { reason: '离线验证', resourceChanges: [{ unitId: 'unit_1', resource, delta }] } };
 }
 
-function operation(operationId: string, calls: { tool: string; arguments: object }[]): ToolCall {
-    return { type: 'toolCall', id: operationId, name: 'execute_operations', arguments: { name: operationId, calls } as ToolCall['arguments'] };
+function operation(operationId: string, calls: { tool: string; arguments: object }[], narration?: string): ToolCall {
+    return {
+        type: 'toolCall',
+        id: operationId,
+        name: 'execute_operations',
+        arguments: {
+            operations: [{ name: operationId, ...(narration === undefined ? {} : { narration }), calls }],
+        } as ToolCall['arguments'],
+    };
+}
+
+function batchOperation(
+    toolCallId: string,
+    operations: { name: string; narration?: string; calls: { tool: string; arguments: object }[] }[],
+): ToolCall {
+    return {
+        type: 'toolCall',
+        id: toolCallId,
+        name: 'execute_operations',
+        arguments: { operations } as ToolCall['arguments'],
+    };
 }
 
 type ToolCallBatch = ToolCall[] | ((messages: readonly Message[]) => ToolCall[]);
@@ -137,7 +156,7 @@ test('operation 内跨阶段写入整组回滚，跨 operation 可连续推进�
     assert.equal(agent.beforeToolCall, originalHook);
     const ends = events.filter(event => event.type === 'tool_execution_end');
     assert.equal(ends[0]!.result.details.status, 'rolled_back');
-    assert.equal(ends[0]!.result.details.failedCall.index, 2);
+    assert.equal(ends[0]!.result.details.failedOperation.failedCall.index, 2);
     assert.equal(ends[1]!.result.details.status, 'committed');
     assert.equal(ends[2]!.result.details.status, 'committed');
     assert.equal(ends[3]!.durationMs, undefined);
@@ -155,27 +174,29 @@ test('动态工具预算覆盖 operation 内部调用，超限回滚当前操作
     assert.equal(agent.beforeToolCall, originalHook);
     const ends = events.filter(event => event.type === 'tool_execution_end');
     assert.equal(ends[1]!.result.details.status, 'rolled_back');
-    assert.equal(ends[1]!.result.details.failedCall.index, 80);
+    assert.equal(ends[1]!.result.details.failedOperation.failedCall.index, 80);
     assert.equal(ends[2]!.durationMs, undefined);
 });
 
-test('一次模型回复连续完成两个 NPC 的完整回合，到下一玩家前停下且不请求收尾', async () => {
-    const advance = (id: string, expectedPhase: string) => operation(id, [
-        { tool: 'advance_phase', arguments: { expectedPhase } },
-    ]);
-    const attack = operation('goblin-attack', [change('HP', -2)]);
-    attack.arguments.narration = '哥布林击中了战士，造成 2 点伤害。';
+test('一次 execute_operations 数组调用连续完成两个 NPC 的完整回合，到下一玩家前停下且不请求收尾', async () => {
+    const advanceOp = (name: string, expectedPhase: string) => ({
+        name,
+        calls: [{ tool: 'advance_phase', arguments: { expectedPhase } }],
+    });
+    const attackNarration = '哥布林击中了战士，造成 2 点伤害。';
     const { encounter, agent, events, requests } = fixture([[
-        advance('mage-end', 'turn_end'),
-        advance('bruiser-start', 'turn_start'),
-        attack,
-        advance('bruiser-acting-end', 'acting'),
-        advance('bruiser-end', 'turn_end'),
-        advance('archer-start', 'turn_start'),
-        advance('archer-acting-end', 'acting'),
-        advance('archer-end', 'turn_end'),
-        advance('warrior-start', 'turn_start'),
-        operation('forbidden-player-action', [change('HP', -10)]),
+        batchOperation('npc-round', [
+            advanceOp('mage-end', 'turn_end'),
+            advanceOp('bruiser-start', 'turn_start'),
+            { name: 'goblin-attack', narration: attackNarration, calls: [change('HP', -2)] },
+            advanceOp('bruiser-acting-end', 'acting'),
+            advanceOp('bruiser-end', 'turn_end'),
+            advanceOp('archer-start', 'turn_start'),
+            advanceOp('archer-acting-end', 'acting'),
+            advanceOp('archer-end', 'turn_end'),
+            advanceOp('warrior-start', 'turn_start'),
+            { name: 'forbidden-player-action', calls: [change('HP', -10)] },
+        ]),
     ]]);
     const world = encounter.world;
     new BattleFlow(world).startBattle(encounter.turnOrder);
@@ -193,9 +214,11 @@ test('一次模型回复连续完成两个 NPC 的完整回合，到下一玩家
     assert.equal(world.units[0]!.resources.HP!.current, 26);
     assert.equal(agent.finishTurn, previousFinish);
     const ends = events.filter(event => event.type === 'tool_execution_end');
-    assert.ok(ends.slice(0, -1).every(event => event.result.details.status === 'committed'));
-    assert.equal(ends[2]!.result.details.narration, attack.arguments.narration);
-    assert.equal(ends.at(-1)!.durationMs, undefined);
+    assert.equal(ends.length, 1);
+    assert.equal(ends[0]!.result.details.status, 'partial');
+    assert.equal(ends[0]!.result.details.committedOperations.length, 9);
+    assert.equal(ends[0]!.result.details.committedOperations[2].narration, attackNarration);
+    assert.equal(ends[0]!.result.details.failedOperation.name, 'forbidden-player-action');
 });
 
 test('自动段跳过倒下玩家，战斗结束后也不继续执行或请求收尾', async () => {
@@ -349,4 +372,54 @@ test('一次掷骰得到命中和伤害，后续回复读取结果后才提交�
     assert.equal(session.needsPlayerInput, true);
     assert.deepEqual(events.filter(event => event.type === 'tool_execution_end').map(event => event.toolCallId),
         ['attack-rolls', 'resolve-attack']);
+});
+
+test('工具参数末尾多打或漏打闭合括号、多余尾逗号可无损修复，真正截断的损坏 JSON 仍严格拒绝', async () => {
+    const extraBraceJson = JSON.stringify({
+        operations: [{
+            name: 'unit_1 行动',
+            narration: '[[unit_1]] 受伤。',
+            calls: [change('HP', -2)],
+        }],
+    }) + '}';
+    const missingBraceJson = JSON.stringify({
+        operations: [{
+            name: 'unit_1 再受伤',
+            calls: [change('HP', -3)],
+        }],
+    }).slice(0, -1);
+    const trailingCommaJson = '{"operations":[{"name":"去尾逗号","calls":[{"tool":"apply_changes","arguments":{"reason":"验证","resourceChanges":[{"unitId":"unit_1","resource":"HP","delta":-1,}],},}],},]}';
+    const brokenTruncatedJson = '{"operations":[{"name":"截断","calls":[{"tool":"apply_changes","arguments":{"reason":"未闭合';
+
+    const malformedCall = (id: string, rawJson: string): ToolCall => ({
+        type: 'toolCall',
+        id,
+        name: 'execute_operations',
+        arguments: {} as ToolCall['arguments'],
+        argumentsError: `Unexpected token\n\nReceived arguments:\n${rawJson}`,
+    });
+
+    // 1. 三类无损尾部笔误均自动修复并在同一回复中顺利连续提交
+    const { encounter, agent, events } = fixture([[
+        malformedCall('extra-brace', extraBraceJson),
+        malformedCall('missing-brace', missingBraceJson),
+        malformedCall('trailing-comma', trailingCommaJson),
+    ]]);
+    await agent.prompt('验证无损尾部修复');
+    assert.equal(encounter.world.units[0]!.resources.HP!.current, 22);
+    const repairEnds = events.filter(event => event.type === 'tool_execution_end');
+    assert.deepEqual(repairEnds.map(event => event.toolCallId), ['extra-brace', 'missing-brace', 'trailing-comma']);
+    assert.ok(repairEnds.every(event => !event.isError && event.result.details.status === 'committed'));
+
+    // 2. 真正损坏/截断的 JSON 不猜测补全，原样拒绝并跳过后续调用
+    const brokenCase = fixture([[
+        malformedCall('broken', brokenTruncatedJson),
+        operation('after-broken', [change('HP', -10)]),
+    ]]);
+    await brokenCase.agent.prompt('验证损坏 JSON 仍拒绝');
+    assert.equal(brokenCase.encounter.world.units[0]!.resources.HP!.current, 28);
+    const brokenEnds = brokenCase.events.filter(event => event.type === 'tool_execution_end');
+    assert.equal(brokenEnds[0]!.isError, true);
+    assert.equal(brokenEnds[1]!.durationMs, undefined);
+    assert.match(JSON.stringify(brokenEnds[1]!.result), /已跳过/);
 });

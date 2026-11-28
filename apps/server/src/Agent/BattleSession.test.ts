@@ -20,11 +20,19 @@ function scriptedAgent(encounter: Encounter, script: (call: (name: string, param
         const isWriteTool = !['get_battle_state', 'get_units', 'roll_dice'].includes(name);
         const tool = tools.find(candidate => candidate.name === (isWriteTool ? 'execute_operations' : name));
         assert.ok(tool, name);
-        const scheduledToolArgs = isWriteTool ? { name: '离线操作', calls: [{ tool: name, arguments: params }] } : params;
+        const scheduledToolArgs = isWriteTool
+            ? { operations: [{ name: '离线操作', calls: [{ tool: name, arguments: params }] }] }
+            : params;
         const context = { toolCall: { type: 'toolCall', id: 'offline', name: tool.name, arguments: scheduledToolArgs }, args: scheduledToolArgs } as BeforeToolCallContext;
         const decision = await agent.beforeToolCall?.(context);
         if (decision?.block) return false;
         if (tool instanceof ExecuteOperationsTool) {
+            tool.beforeOperation = async (operationIndex, opName, signal) => {
+                const boundaryCall = { type: 'toolCall' as const, id: `offline/${operationIndex}`, name: tool.name, arguments: { name: opName } };
+                const boundaryContext = { ...context, toolCall: boundaryCall, args: boundaryCall.arguments, operationBoundary: 'operation_start' as const };
+                const boundaryDecision = await agent.beforeToolCall?.(boundaryContext, signal);
+                if (boundaryDecision?.block) throw new Error(boundaryDecision.reason);
+            };
             tool.beforeCall = async (toolCall, args, signal) => {
                 const nestedContext = { ...context, toolCall, args, operationCallId: context.toolCall.id };
                 const nestedDecision = await agent.beforeToolCall?.(nestedContext, signal);

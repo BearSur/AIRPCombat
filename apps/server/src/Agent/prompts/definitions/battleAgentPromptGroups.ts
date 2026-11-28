@@ -105,20 +105,24 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
 2. 假设 hit 返回 rolls=[16]、total=20，damage 返回 rolls=[7]、total=9。检定总值 20 >= 基础 AC 13，命中造成 9 点伤害，用一次 execute_operations 提交：
 
        {
-         "name": "长剑攻击",
-         "calls": [
+         "operations": [
            {
-             "tool": "apply_changes",
-             "arguments": {
-               "reason": "长剑命中",
-               "resourceChanges": [
-                 {"unitId": "unit_1", "resource": "ACTION", "delta": -1, "allowPartial": false},
-                 {"unitId": "unit_3", "resource": "HP", "delta": -9}
-               ]
-             }
+             "name": "长剑攻击",
+             "narration": "[[unit_1]] 对 [[unit_3]] 使用长剑攻击，造成 9 点物理伤害。",
+             "calls": [
+               {
+                 "tool": "apply_changes",
+                 "arguments": {
+                   "reason": "长剑命中",
+                   "resourceChanges": [
+                     {"unitId": "unit_1", "resource": "ACTION", "delta": -1, "allowPartial": false},
+                     {"unitId": "unit_3", "resource": "HP", "delta": -9}
+                   ]
+                 }
+               }
+             ]
            }
-         ],
-         "narration": "[[unit_1]] 对 [[unit_3]] 使用长剑攻击，造成 9 点物理伤害。"
+         ]
        }
 
 3. 核对返回的实际 HP 与胜负。玩家只要求攻击且战斗未结束时，留在剑士当前回合。若未命中，仅扣 1 ACTION 并丢弃 damage 结果。
@@ -131,11 +135,11 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
                 content: `
 ### 在尽可能少的模型回复中完成行动
 
-在一次请求中，按回合顺序连续处理当前指令、连续 NPC 回合和自动结算，直到需要玩家决定或战斗结束。一次模型回复可按顺序发出多个工具调用，能在本轮确定的 operation 直接依次发出，不要每步等待下一次回复：
+在一次请求中，按回合顺序连续处理当前指令、连续 NPC 回合和自动结算，直到需要玩家决定或战斗结束。能在本轮连续确定的多个 operation，直接按顺序放进同一次 execute_operations 调用的 operations 数组中（单批建议不超过约 10 段，超长场面再分批），不要每做一步就等待下一次回复：
 
 1. 需要掷骰时，一次投出所有可预知的骰组；掷骰前已确定的 operation 也可在同一回复中先发出。
-2. 骰点返回后，按实际分支在下一回复中一次性发出所有可确定的 execute_operations 调用。
-3. 后续 operation 若只依赖前序成功且参数已确定，也放在同一回复中（前序失败时调度器会自动跳过后续调用）。仅在需要新的玩家决策，或后续行动与参数必须依赖尚未返回的骰点或结算数据时，才停下等待下一次回复。
+2. 骰点返回后，按实际分支在下一回复中用一次 execute_operations 的 operations 数组顺序提交所有可确定的 operation。
+3. 某一段失败时仅回滚该段并停止后续段，此前已提交的段全部保留。仅在需要新的玩家决策，或后续行动与参数必须依赖尚未返回的骰点或结算数据时，才停下等待下一次回复。即使个别段曾因格式或参数错误回滚，修正后后续仍应继续按批次放进 operations 数组提交，不要退化成每步单独一次模型回复。
                 `.trim()
             },
             {
@@ -146,7 +150,7 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
 区分两种失败：
 
 1. **意图违规**：按当前状态与规则已能确定玩家指令无法执行（如超出射程、资源或物品不足、目标不合法），不调用写入工具，直接用一句话回复「〈意图〉意图失败，原因：〈具体原因〉。」（例如「[[unit_1]] 对 [[unit_3]] 使用长剑攻击意图失败，原因：目标超出长剑攻击的射程。」）后结束。合法攻击未命中不属于失败，正常记录未命中。
-2. **工具报错回滚**：以程序执行结果为准，rolled_back 表示该 operation 已撤销，后续被跳过的调用未生效。若因自身参数错误、字段遗漏或阶段偏差导致回滚，允许依据报错原因修正并重试 1 次（切勿重复执行已提交的前序 operation）；若重试仍失败或属于规则不可行，立刻停止追加工具调用并说明原因。
+2. **工具报错回滚**：以程序执行结果为准，failedOperation 已回滚，其后的 operation 未执行，committedOperations 中已提交的前序 operation 全部保留。若因自身参数错误、字段遗漏或阶段偏差导致回滚，允许依据报错原因修正并重试 1 次（切勿重复提交已成功的 committedOperations）；若重试仍失败或属于规则不可行，立刻停止追加工具调用并说明原因。
                 `.trim()
             },
             {
@@ -159,7 +163,7 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
 假设守卫即将开始回合，接着轮到弓手，两名敌人的攻击目标与所需骰组均能预先确定，且互不影响。
 
 1. 第 1 次回复：用一次 roll_dice 同时投出守卫命中、守卫伤害、弓手命中和弓手伤害四组骰子。
-2. 第 2 次回复（假设均未命中）：按顺序一次性发出多个 execute_operations，依次完成守卫的 turn_start、acting（扣代价并记录未命中）、turn_end，弓手的 turn_start、acting、turn_end，以及下一位玩家角色的 turn_start 并推进到 acting，然后停下等待玩家操作。
+2. 第 2 次回复（假设均未命中）：用 1 次 execute_operations 调用，在 operations 数组中按顺序放入守卫的 turn_start、acting（扣代价、记录未命中并推进到 turn_end）、turn_end，弓手的 turn_start、acting、turn_end，以及下一位玩家角色的 turn_start 并推进到 acting，然后停下等待玩家操作。
                 `.trim()
             }
         ]
@@ -174,7 +178,7 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
                 name: '原子操作',
                 enabled: true,
                 content: `
-所有战斗状态修改都通过 execute_operations 提交。一次调用只提交一个 operation，结构为 {name, calls:[{tool, arguments}], narration?}。工具按 calls 的顺序执行，任一调用失败时整组回滚。operation 不可嵌套，查询和掷骰也不能放进 calls。
+所有战斗状态修改都通过 execute_operations 提交，参数统一为 {operations: [{name, narration?, calls: [{tool, arguments}]}]}；即使只有 1 个操作，也放入长度为 1 的 operations 数组中。数组中每项 operation 独立原子执行，calls 按顺序执行，任一调用失败时仅回滚当前 operation 并停止后续项。operation 不可嵌套，查询和掷骰也不能放进 calls。
 
 - 一次移动的位移和消耗放在同一个 operation 中。普通走位省略 move_unit 的 style（默认 walk）；冲锋、跳跃、飞行、钻地/潜行、闪现/传送或击退/拖拽等强制位移时填写对应的 style（charge / jump / fly / burrow / teleport / forced）。
 - 一次技能的费用、对全部目标的效果、Buff 和即时位移放在同一个 operation 中。技能造成的位移用 move_unit 提交，被击退或拖拽时填 style="forced"。

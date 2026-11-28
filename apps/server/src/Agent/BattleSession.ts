@@ -84,6 +84,13 @@ export class BattleSession {
             if (requestTools) agent.state.tools = requestTools;
             agent.beforeToolCall = async (context, signal) => {
                 if (stoppedReason) return { block: true, terminate: true, reason: stoppedReason };
+                if ('operationBoundary' in context && context.operationBoundary === 'operation_start') {
+                    if (reachedInputBoundary()) {
+                        return { block: true, terminate: true, reason: '已到玩家输入点或战斗结束，请停止并等待玩家' };
+                    }
+                    operationStartPhaseKey = turnPhaseKey(this.encounter);
+                    return previousBeforeToolCall?.(context, signal);
+                }
                 if ('operationCallId' in context && turnPhaseKey(this.encounter) !== operationStartPhaseKey) {
                     return { block: true, reason: '阶段切换必须是 operation 的最后一项，请将下一阶段放入新的 operation' };
                 }
