@@ -34,12 +34,85 @@ let modelPickerOpen = false;
 let modelSearchQuery = '';
 const fetchedModelsByPreset = new Map();
 
+let promptTemplates = null;
+let promptTemplatesLoading = false;
+let promptAgentTab = 'battle';
+let advancedPromptSectionOpen = false;
+const expandedPromptEntries = new Set();
+const collapsedPromptGroups = new Set();
+
 function providerMeta(providerId) {
     return PROVIDERS.find(item => item.id === providerId) ?? PROVIDERS[0];
 }
 
 function makePresetId() {
     return 'preset_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+}
+
+function makePromptPresetId() {
+    return 'prompt_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+}
+
+function makeCustomPromptEntryId() {
+    return 'custom_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+}
+
+function sanitizePromptPatch(raw) {
+    if (!raw || typeof raw !== 'object') {
+        return { groupOverrides: {}, entryOverrides: {}, customEntries: [] };
+    }
+    const groupOverrides = {};
+    if (raw.groupOverrides && typeof raw.groupOverrides === 'object') {
+        for (const [groupId, value] of Object.entries(raw.groupOverrides)) {
+            if (groupId && value && typeof value === 'object' && typeof value.enabled === 'boolean') {
+                groupOverrides[groupId] = { enabled: value.enabled };
+            }
+        }
+    }
+    const entryOverrides = {};
+    if (raw.entryOverrides && typeof raw.entryOverrides === 'object') {
+        for (const [entryKey, value] of Object.entries(raw.entryOverrides)) {
+            if (!entryKey || !value || typeof value !== 'object') continue;
+            const cleaned = {};
+            if (typeof value.enabled === 'boolean') cleaned.enabled = value.enabled;
+            if (typeof value.content === 'string') cleaned.content = value.content;
+            if (cleaned.enabled !== undefined || cleaned.content !== undefined) {
+                entryOverrides[entryKey] = cleaned;
+            }
+        }
+    }
+    const customEntries = [];
+    const seenIds = new Set();
+    if (Array.isArray(raw.customEntries)) {
+        for (const entry of raw.customEntries) {
+            if (!entry || typeof entry !== 'object') continue;
+            const rawId = typeof entry.id === 'string' && entry.id.trim()
+                ? entry.id.trim()
+                : makeCustomPromptEntryId();
+            let id = rawId;
+            while (seenIds.has(id)) id = `${rawId}_${seenIds.size + 1}`;
+            seenIds.add(id);
+            customEntries.push({
+                id,
+                groupId: typeof entry.groupId === 'string' ? entry.groupId.trim() : '',
+                name: typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim() : '自定义条目',
+                enabled: typeof entry.enabled === 'boolean' ? entry.enabled : true,
+                content: typeof entry.content === 'string' ? entry.content : '',
+            });
+        }
+    }
+    return { groupOverrides, entryOverrides, customEntries };
+}
+
+function createDefaultPromptPreset(overrides = {}) {
+    return {
+        id: overrides.id ?? makePromptPresetId(),
+        name: overrides.name ?? '官方默认',
+        author: overrides.author ?? 'AIRPCombat',
+        description: overrides.description ?? '内置默认开局与战斗提示词，未改动条目会随插件升级自动同步。',
+        setup: sanitizePromptPatch(overrides.setup),
+        battle: sanitizePromptPatch(overrides.battle),
+    };
 }
 
 function createDefaultPreset(overrides = {}) {
@@ -64,12 +137,15 @@ function ensureSettings() {
     let stored = ctx.extensionSettings[SETTINGS_KEY];
     if (!stored || typeof stored !== 'object' || !Array.isArray(stored.presets) || stored.presets.length === 0) {
         const initial = createDefaultPreset();
+        const initialPrompt = createDefaultPromptPreset();
         stored = {
-            version: 1,
+            version: 2,
             presets: [initial],
             sharedPreset: true,
             setupPresetId: initial.id,
             battlePresetId: initial.id,
+            promptPresets: [initialPrompt],
+            activePromptPresetId: initialPrompt.id,
         };
         ctx.extensionSettings[SETTINGS_KEY] = stored;
     }
@@ -90,7 +166,31 @@ function ensureSettings() {
         stored.battlePresetId = stored.setupPresetId;
     }
     if (!validIds.has(selectedPresetId)) selectedPresetId = stored.setupPresetId;
+
+    if (!Array.isArray(stored.promptPresets) || stored.promptPresets.length === 0) {
+        const initialPrompt = createDefaultPromptPreset();
+        stored.promptPresets = [initialPrompt];
+        stored.activePromptPresetId = initialPrompt.id;
+    } else {
+        stored.promptPresets = stored.promptPresets.map((raw, index) => createDefaultPromptPreset({
+            id: typeof raw?.id === 'string' && raw.id ? raw.id : makePromptPresetId(),
+            name: typeof raw?.name === 'string' && raw.name.trim() ? raw.name : `提示词预设 ${index + 1}`,
+            author: typeof raw?.author === 'string' ? raw.author : '',
+            description: typeof raw?.description === 'string' ? raw.description : '',
+            setup: raw?.setup,
+            battle: raw?.battle,
+        }));
+    }
+    const validPromptIds = new Set(stored.promptPresets.map(p => p.id));
+    if (!validPromptIds.has(stored.activePromptPresetId)) {
+        stored.activePromptPresetId = stored.promptPresets[0].id;
+    }
     return stored;
+}
+
+function getActivePromptPreset() {
+    const settings = ensureSettings();
+    return settings.promptPresets.find(p => p.id === settings.activePromptPresetId) ?? settings.promptPresets[0];
 }
 
 function saveSettings() {
@@ -328,16 +428,97 @@ settingsDialog.innerHTML = `
         <section class="airp-st-pane" data-st-pane="prompts" hidden>
             <div class="airp-st-box">
                 <div class="airp-st-box-head">
-                    <span>提示词自定义（即将支持）</span>
+                    <span>提示词预设（开局 AI + 战斗 AI）</span>
+                    <span class="airp-pr-summary-badge" data-pr-summary>与官方默认一致</span>
+                </div>
+                <div class="airp-pr-bar">
+                    <select class="text_pole" data-pr-select aria-label="选择当前生效的提示词预设"></select>
+                    <button type="button" class="menu_button" data-pr-add title="新建空白默认预设">
+                        <i class="fa-solid fa-plus"></i> 新建
+                    </button>
+                    <button type="button" class="menu_button" data-pr-duplicate title="复制当前预设">
+                        <i class="fa-solid fa-copy"></i> 复制
+                    </button>
+                    <button type="button" class="menu_button" data-pr-import title="导入社区分享的提示词预设 JSON">
+                        <i class="fa-solid fa-file-import"></i> 导入
+                    </button>
+                    <button type="button" class="menu_button" data-pr-export title="导出当前预设为 JSON 分享">
+                        <i class="fa-solid fa-file-export"></i> 导出
+                    </button>
+                    <button type="button" class="menu_button" data-pr-reset title="清空当前预设的所有修改与自定义条目">
+                        <i class="fa-solid fa-rotate-left"></i> 恢复默认
+                    </button>
+                    <button type="button" class="menu_button airp-st-danger" data-pr-delete title="删除当前预设">
+                        <i class="fa-solid fa-trash"></i> 删除
+                    </button>
+                    <input type="file" accept=".json,application/json" data-pr-import-file hidden>
+                </div>
+                <div class="airp-pr-meta-grid">
+                    <label class="airp-st-field">
+                        <span>预设名称</span>
+                        <input type="text" class="text_pole" data-pr-name placeholder="例如：严格 5e 暴击与战术增强包">
+                    </label>
+                    <label class="airp-st-field">
+                        <span>作者</span>
+                        <input type="text" class="text_pole" data-pr-author placeholder="可选，导出分享时附带">
+                    </label>
+                    <label class="airp-st-field airp-st-span2">
+                        <span>预设简介</span>
+                        <input type="text" class="text_pole" data-pr-desc placeholder="简要说明规则改动、文风特点或适用模型…">
+                    </label>
                 </div>
                 <p class="airp-st-help">
-                    此处预留用于后续自定义开局组装 AI（Setup Agent）与战斗裁判 AI（Battle Agent）的系统提示词与规则覆盖，暂未开放编辑。
+                    仅保存改动过的条目与新增自定义条目，未改条目随插件版本自动更新。开战触发（<code>&lt;battle_setup&gt;</code>）与战后叙事提示词位于酒馆「世界书」中，可直接编辑。
                 </p>
+            </div>
+
+            <div class="airp-st-box">
+                <div class="airp-pr-toolbar">
+                    <div class="airp-pr-subtabs" role="tablist">
+                        <button type="button" class="menu_button" role="tab" data-pr-agent="battle">
+                            <i class="fa-solid fa-shield-halved"></i> 战斗裁判 AI <small data-pr-count-battle></small>
+                        </button>
+                        <button type="button" class="menu_button" role="tab" data-pr-agent="setup">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i> 开局组装 AI <small data-pr-count-setup></small>
+                        </button>
+                    </div>
+                    <button type="button" class="menu_button" data-pr-preview>
+                        <i class="fa-solid fa-eye"></i> 预览最终全文
+                    </button>
+                </div>
+                <div class="airp-pr-groups" data-pr-groups></div>
             </div>
         </section>
     </div>
 `;
 document.body.append(settingsDialog);
+
+const promptPreviewDialog = document.createElement('dialog');
+promptPreviewDialog.className = 'airp-st-dialog airp-pr-preview-dialog';
+promptPreviewDialog.setAttribute('aria-label', '最终提示词预览');
+promptPreviewDialog.innerHTML = `
+    <div class="airp-st-shell">
+        <header class="airp-st-header">
+            <div class="airp-st-title">
+                <i class="fa-solid fa-file-code"></i>
+                <strong data-pr-preview-title>最终系统提示词预览</strong>
+                <span class="airp-pr-summary-badge" data-pr-preview-chars></span>
+            </div>
+            <div class="airp-st-header-actions">
+                <button type="button" class="menu_button" data-pr-preview-copy>
+                    <i class="fa-solid fa-copy"></i> 复制全文
+                </button>
+                <button type="button" class="menu_button" data-pr-preview-close aria-label="关闭预览">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+        </header>
+        <div class="airp-pr-preview-body">
+            <pre class="airp-pr-preview-code" data-pr-preview-code></pre>
+        </div>
+    </div>
+`;
+document.body.append(promptPreviewDialog);
 
 /* ==================== 2. 战斗运行弹窗（准备进度 + 全屏/窗口棋盘） ==================== */
 const battleDialog = document.createElement('dialog');
@@ -422,6 +603,26 @@ const edDeleteBtn = settingsDialog.querySelector('[data-ed-delete]');
 const edStatus = settingsDialog.querySelector('[data-ed-status]');
 const stActiveBattleBox = settingsDialog.querySelector('[data-st-active-battle]');
 const stManualInput = settingsDialog.querySelector('[data-st-manual-input]');
+const prSummary = settingsDialog.querySelector('[data-pr-summary]');
+const prSelect = settingsDialog.querySelector('[data-pr-select]');
+const prAddBtn = settingsDialog.querySelector('[data-pr-add]');
+const prDuplicateBtn = settingsDialog.querySelector('[data-pr-duplicate]');
+const prImportBtn = settingsDialog.querySelector('[data-pr-import]');
+const prExportBtn = settingsDialog.querySelector('[data-pr-export]');
+const prResetBtn = settingsDialog.querySelector('[data-pr-reset]');
+const prDeleteBtn = settingsDialog.querySelector('[data-pr-delete]');
+const prImportFile = settingsDialog.querySelector('[data-pr-import-file]');
+const prNameInput = settingsDialog.querySelector('[data-pr-name]');
+const prAuthorInput = settingsDialog.querySelector('[data-pr-author]');
+const prDescInput = settingsDialog.querySelector('[data-pr-desc]');
+const prPreviewBtn = settingsDialog.querySelector('[data-pr-preview]');
+const prGroupsEl = settingsDialog.querySelector('[data-pr-groups]');
+const prCountBattle = settingsDialog.querySelector('[data-pr-count-battle]');
+const prCountSetup = settingsDialog.querySelector('[data-pr-count-setup]');
+const prPreviewTitle = promptPreviewDialog.querySelector('[data-pr-preview-title]');
+const prPreviewChars = promptPreviewDialog.querySelector('[data-pr-preview-chars]');
+const prPreviewCopyBtn = promptPreviewDialog.querySelector('[data-pr-preview-copy]');
+const prPreviewCode = promptPreviewDialog.querySelector('[data-pr-preview-code]');
 settingsDialog.querySelector('[data-st-worldbook]').href = asset('worldbook.json').href;
 
 edProvider.innerHTML = PROVIDERS.map(p => `<option value="${p.id}">${p.label}</option>`).join('');
@@ -601,6 +802,7 @@ function renderSettings() {
     edThinking.value = current.thinkingLevel;
     edDeleteBtn.disabled = settings.presets.length <= 1;
     renderModelPicker(current);
+    renderPromptSettings();
 }
 
 function escapeHtml(text) {
@@ -826,6 +1028,807 @@ edDeleteBtn.addEventListener('click', () => {
     saveSettings();
     renderSettings();
     refreshAllBattleCards();
+});
+
+/* ==================== 4.5 提示词模块化编辑器与预设管理 ==================== */
+function makePromptEntryKey(groupId, entryId) {
+    return `${groupId}/${entryId}`;
+}
+
+function summarizeTextSnippet(text, maxLength = 68) {
+    const collapsed = String(text ?? '').replace(/\s+/g, ' ').trim();
+    if (!collapsed) return '（空内容，拼装时自动跳过）';
+    return collapsed.length > maxLength ? collapsed.slice(0, maxLength) + '…' : collapsed;
+}
+
+function countPatchStats(patch, groups) {
+    const safe = sanitizePromptPatch(patch);
+    let modified = 0;
+    if (Array.isArray(groups)) {
+        for (const group of groups) {
+            const groupOv = safe.groupOverrides[group.id];
+            if (groupOv && groupOv.enabled !== undefined && groupOv.enabled !== group.enabled) {
+                modified += 1;
+            }
+            for (const entry of group.content) {
+                const entryOv = safe.entryOverrides[makePromptEntryKey(group.id, entry.id)];
+                if (!entryOv) continue;
+                const enabledChanged = entryOv.enabled !== undefined && entryOv.enabled !== entry.enabled;
+                const contentChanged = entryOv.content !== undefined && entryOv.content !== entry.content;
+                if (enabledChanged || contentChanged) modified += 1;
+            }
+        }
+    } else {
+        modified += Object.keys(safe.groupOverrides).length + Object.keys(safe.entryOverrides).length;
+    }
+    return { modified, custom: safe.customEntries.length };
+}
+
+function formatStatsBadge(stats) {
+    const parts = [];
+    if (stats.modified > 0) parts.push(`${stats.modified}改`);
+    if (stats.custom > 0) parts.push(`${stats.custom}自定义`);
+    return parts.length > 0 ? `(${parts.join('·')})` : '';
+}
+
+function updatePromptSummaryUI() {
+    const preset = getActivePromptPreset();
+    const battleStats = countPatchStats(preset.battle, promptTemplates?.battle?.groups);
+    const setupStats = countPatchStats(preset.setup, promptTemplates?.setup?.groups);
+    const totalModified = battleStats.modified + setupStats.modified;
+    const totalCustom = battleStats.custom + setupStats.custom;
+
+    prCountBattle.textContent = formatStatsBadge(battleStats);
+    prCountSetup.textContent = formatStatsBadge(setupStats);
+
+    if (totalModified === 0 && totalCustom === 0) {
+        prSummary.textContent = '与官方默认一致';
+        prSummary.classList.remove('is-modified');
+    } else {
+        const parts = [];
+        if (totalModified > 0) parts.push(`${totalModified} 项改动`);
+        if (totalCustom > 0) parts.push(`${totalCustom} 条自定义`);
+        prSummary.textContent = `已定制：${parts.join(' · ')}`;
+        prSummary.classList.add('is-modified');
+    }
+
+    const activeOption = prSelect.querySelector(`option[value="${CSS.escape(preset.id)}"]`);
+    if (activeOption) {
+        const suffix = totalModified + totalCustom > 0 ? `（${totalModified}改/${totalCustom}自）` : '';
+        activeOption.textContent = `${preset.name || '未命名预设'}${suffix}`;
+    }
+}
+
+function setBuiltinEntryOverride(patch, groupId, defaultEntry, { enabled, content }) {
+    const key = makePromptEntryKey(groupId, defaultEntry.id);
+    const current = patch.entryOverrides[key] ?? {};
+    const nextEnabled = enabled !== undefined ? enabled : current.enabled;
+    const nextContent = content !== undefined ? content : current.content;
+    const cleaned = {};
+    if (nextEnabled !== undefined && nextEnabled !== defaultEntry.enabled) cleaned.enabled = nextEnabled;
+    if (nextContent !== undefined && nextContent !== defaultEntry.content) cleaned.content = nextContent;
+    if (Object.keys(cleaned).length === 0) {
+        delete patch.entryOverrides[key];
+    } else {
+        patch.entryOverrides[key] = cleaned;
+    }
+}
+
+function moveCustomEntryInGroup(patch, groupId, customId, direction) {
+    const indices = [];
+    patch.customEntries.forEach((entry, index) => {
+        if (entry.groupId === groupId) indices.push(index);
+    });
+    const pos = indices.findIndex(index => patch.customEntries[index].id === customId);
+    const targetPos = pos + direction;
+    if (pos < 0 || targetPos < 0 || targetPos >= indices.length) return false;
+    const fromIndex = indices[pos];
+    const toIndex = indices[targetPos];
+    [patch.customEntries[fromIndex], patch.customEntries[toIndex]] = [
+        patch.customEntries[toIndex],
+        patch.customEntries[fromIndex],
+    ];
+    return true;
+}
+
+function buildPromptGroupElement(agentRole, group, patch, isOrphanGroup = false) {
+    const groupCollapseKey = `${agentRole}:${group.id}`;
+    const isCollapsed = collapsedPromptGroups.has(groupCollapseKey);
+    const groupEnabled = isOrphanGroup ? true : (patch.groupOverrides[group.id]?.enabled ?? group.enabled);
+    const groupCustomEntries = patch.customEntries.filter(entry =>
+        isOrphanGroup ? !promptTemplates[agentRole].groups.some(g => g.id === entry.groupId) : entry.groupId === group.id,
+    );
+
+    let groupModifiedCount = (!isOrphanGroup && groupEnabled !== group.enabled) ? 1 : 0;
+    for (const entry of group.content) {
+        const ov = patch.entryOverrides[makePromptEntryKey(group.id, entry.id)];
+        if (ov && ((ov.enabled !== undefined && ov.enabled !== entry.enabled) || (ov.content !== undefined && ov.content !== entry.content))) {
+            groupModifiedCount += 1;
+        }
+    }
+
+    const card = document.createElement('div');
+    card.className = 'airp-pr-group' + (isCollapsed ? ' is-collapsed' : '') + (!groupEnabled ? ' is-disabled' : '');
+
+    const head = document.createElement('div');
+    head.className = 'airp-pr-group-head';
+
+    const collapseBtn = document.createElement('button');
+    collapseBtn.type = 'button';
+    collapseBtn.className = 'airp-pr-collapse';
+    collapseBtn.setAttribute('aria-expanded', String(!isCollapsed));
+    collapseBtn.innerHTML = isCollapsed ? '<i class="fa-solid fa-chevron-right"></i>' : '<i class="fa-solid fa-chevron-down"></i>';
+    collapseBtn.addEventListener('click', () => {
+        if (collapsedPromptGroups.has(groupCollapseKey)) {
+            collapsedPromptGroups.delete(groupCollapseKey);
+        } else {
+            collapsedPromptGroups.add(groupCollapseKey);
+        }
+        renderPromptGroups();
+    });
+    head.append(collapseBtn);
+
+    const titleLabel = document.createElement('label');
+    titleLabel.className = 'airp-pr-group-title';
+    if (!isOrphanGroup) {
+        const groupCheck = document.createElement('input');
+        groupCheck.type = 'checkbox';
+        groupCheck.checked = groupEnabled;
+        groupCheck.addEventListener('change', () => {
+            if (groupCheck.checked === group.enabled) {
+                delete patch.groupOverrides[group.id];
+            } else {
+                patch.groupOverrides[group.id] = { enabled: groupCheck.checked };
+            }
+            saveSettings();
+            updatePromptSummaryUI();
+            renderPromptGroups();
+        });
+        titleLabel.append(groupCheck);
+    }
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = group.name;
+    const idSpan = document.createElement('span');
+    idSpan.className = 'airp-pr-group-id';
+    idSpan.textContent = `<${group.id}>`;
+    titleLabel.append(nameSpan, idSpan);
+    head.append(titleLabel);
+
+    const actions = document.createElement('div');
+    actions.className = 'airp-pr-group-actions';
+    if (groupModifiedCount > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'airp-pr-badge';
+        badge.textContent = `${groupModifiedCount} 改`;
+        actions.append(badge);
+    }
+    if (groupCustomEntries.length > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'airp-pr-badge is-custom';
+        badge.textContent = `+${groupCustomEntries.length} 自`;
+        actions.append(badge);
+    }
+    if (!isOrphanGroup) {
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'menu_button';
+        addBtn.innerHTML = '<i class="fa-solid fa-plus"></i> 新增条目';
+        addBtn.addEventListener('click', () => {
+            const newEntry = {
+                id: makeCustomPromptEntryId(),
+                groupId: group.id,
+                name: '新自定义条目',
+                enabled: true,
+                content: '',
+            };
+            patch.customEntries.push(newEntry);
+            collapsedPromptGroups.delete(groupCollapseKey);
+            expandedPromptEntries.add(`${agentRole}:custom:${newEntry.id}`);
+            saveSettings();
+            updatePromptSummaryUI();
+            renderPromptGroups();
+            const createdNameInput = prGroupsEl.querySelector(`[data-custom-name-id="${CSS.escape(newEntry.id)}"]`);
+            createdNameInput?.focus();
+            createdNameInput?.select();
+        });
+        actions.append(addBtn);
+    }
+    head.append(actions);
+    card.append(head);
+
+    if (isCollapsed) return card;
+
+    const entriesWrap = document.createElement('div');
+    entriesWrap.className = 'airp-pr-entries';
+
+    // 1. 内置条目
+    for (const defaultEntry of group.content) {
+        const entryKey = makePromptEntryKey(group.id, defaultEntry.id);
+        const expandKey = `${agentRole}:builtin:${entryKey}`;
+        const ov = patch.entryOverrides[entryKey];
+        const enabled = ov?.enabled ?? defaultEntry.enabled;
+        const content = ov?.content ?? defaultEntry.content;
+        const isModified = (enabled !== defaultEntry.enabled) || (content !== defaultEntry.content);
+        const isExpanded = expandedPromptEntries.has(expandKey);
+
+        const item = document.createElement('div');
+        item.className = 'airp-pr-entry' + (!enabled ? ' is-disabled' : '');
+
+        const row = document.createElement('div');
+        row.className = 'airp-pr-entry-row';
+
+        const check = document.createElement('input');
+        check.type = 'checkbox';
+        check.checked = enabled;
+        check.addEventListener('change', () => {
+            setBuiltinEntryOverride(patch, group.id, defaultEntry, { enabled: check.checked });
+            saveSettings();
+            updatePromptSummaryUI();
+            renderPromptGroups();
+        });
+
+        const main = document.createElement('div');
+        main.className = 'airp-pr-entry-main';
+        const titleLine = document.createElement('div');
+        titleLine.className = 'airp-pr-entry-title-line';
+        const nameEl = document.createElement('span');
+        nameEl.className = 'airp-pr-entry-name';
+        nameEl.textContent = defaultEntry.name;
+        const modBadge = document.createElement('span');
+        modBadge.className = 'airp-pr-badge';
+        modBadge.textContent = '已修改';
+        modBadge.hidden = !isModified;
+        titleLine.append(nameEl, modBadge);
+
+        const snippetEl = document.createElement('div');
+        snippetEl.className = 'airp-pr-entry-snippet';
+        snippetEl.textContent = summarizeTextSnippet(content);
+        main.append(titleLine, snippetEl);
+
+        const btns = document.createElement('div');
+        btns.className = 'airp-pr-entry-btns';
+
+        const resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'menu_button';
+        resetBtn.textContent = '恢复默认';
+        resetBtn.hidden = !isModified;
+        resetBtn.addEventListener('click', () => {
+            delete patch.entryOverrides[entryKey];
+            saveSettings();
+            updatePromptSummaryUI();
+            renderPromptGroups();
+        });
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'menu_button';
+        editBtn.textContent = isExpanded ? '收起' : '编辑';
+        editBtn.addEventListener('click', () => {
+            if (expandedPromptEntries.has(expandKey)) {
+                expandedPromptEntries.delete(expandKey);
+            } else {
+                expandedPromptEntries.add(expandKey);
+            }
+            renderPromptGroups();
+        });
+
+        btns.append(resetBtn, editBtn);
+        row.append(check, main, btns);
+        item.append(row);
+
+        if (isExpanded) {
+            const editor = document.createElement('div');
+            editor.className = 'airp-pr-editor';
+            const textarea = document.createElement('textarea');
+            textarea.className = 'text_pole airp-pr-textarea';
+            textarea.rows = Math.min(14, Math.max(4, content.split('\n').length + 1));
+            textarea.value = content;
+            const foot = document.createElement('div');
+            foot.className = 'airp-pr-editor-foot';
+            const charSpan = document.createElement('span');
+            charSpan.textContent = `${content.length} 字 · 条目 ID：${defaultEntry.id}`;
+            foot.append(charSpan);
+
+            textarea.addEventListener('input', () => {
+                const nextText = textarea.value;
+                setBuiltinEntryOverride(patch, group.id, defaultEntry, { content: nextText });
+                const latestOv = patch.entryOverrides[entryKey];
+                const latestMod = Boolean(latestOv && (
+                    (latestOv.enabled !== undefined && latestOv.enabled !== defaultEntry.enabled)
+                    || (latestOv.content !== undefined && latestOv.content !== defaultEntry.content)
+                ));
+                modBadge.hidden = !latestMod;
+                resetBtn.hidden = !latestMod;
+                snippetEl.textContent = summarizeTextSnippet(nextText);
+                charSpan.textContent = `${nextText.length} 字 · 条目 ID：${defaultEntry.id}`;
+                saveSettings();
+                updatePromptSummaryUI();
+            });
+
+            editor.append(textarea, foot);
+            item.append(editor);
+        }
+
+        entriesWrap.append(item);
+    }
+
+    // 2. 该分组下的自定义条目
+    groupCustomEntries.forEach((customEntry, indexInGroup) => {
+        const expandKey = `${agentRole}:custom:${customEntry.id}`;
+        const isExpanded = expandedPromptEntries.has(expandKey);
+
+        const item = document.createElement('div');
+        item.className = 'airp-pr-entry' + (!customEntry.enabled ? ' is-disabled' : '');
+
+        const row = document.createElement('div');
+        row.className = 'airp-pr-entry-row';
+
+        const check = document.createElement('input');
+        check.type = 'checkbox';
+        check.checked = customEntry.enabled;
+        check.addEventListener('change', () => {
+            customEntry.enabled = check.checked;
+            saveSettings();
+            updatePromptSummaryUI();
+            renderPromptGroups();
+        });
+
+        const main = document.createElement('div');
+        main.className = 'airp-pr-entry-main';
+        const titleLine = document.createElement('div');
+        titleLine.className = 'airp-pr-entry-title-line';
+        const nameEl = document.createElement('span');
+        nameEl.className = 'airp-pr-entry-name';
+        nameEl.textContent = customEntry.name || '未命名自定义条目';
+        const customBadge = document.createElement('span');
+        customBadge.className = 'airp-pr-badge is-custom';
+        customBadge.textContent = '自定义';
+        titleLine.append(nameEl, customBadge);
+
+        const snippetEl = document.createElement('div');
+        snippetEl.className = 'airp-pr-entry-snippet';
+        snippetEl.textContent = summarizeTextSnippet(customEntry.content);
+        main.append(titleLine, snippetEl);
+
+        const btns = document.createElement('div');
+        btns.className = 'airp-pr-entry-btns';
+
+        if (!isOrphanGroup) {
+            const upBtn = document.createElement('button');
+            upBtn.type = 'button';
+            upBtn.className = 'menu_button';
+            upBtn.title = '上移';
+            upBtn.innerHTML = '<i class="fa-solid fa-arrow-up"></i>';
+            upBtn.disabled = indexInGroup === 0;
+            upBtn.addEventListener('click', () => {
+                if (moveCustomEntryInGroup(patch, group.id, customEntry.id, -1)) {
+                    saveSettings();
+                    renderPromptGroups();
+                }
+            });
+
+            const downBtn = document.createElement('button');
+            downBtn.type = 'button';
+            downBtn.className = 'menu_button';
+            downBtn.title = '下移';
+            downBtn.innerHTML = '<i class="fa-solid fa-arrow-down"></i>';
+            downBtn.disabled = indexInGroup === groupCustomEntries.length - 1;
+            downBtn.addEventListener('click', () => {
+                if (moveCustomEntryInGroup(patch, group.id, customEntry.id, 1)) {
+                    saveSettings();
+                    renderPromptGroups();
+                }
+            });
+            btns.append(upBtn, downBtn);
+        }
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'menu_button';
+        editBtn.textContent = isExpanded ? '收起' : '编辑';
+        editBtn.addEventListener('click', () => {
+            if (expandedPromptEntries.has(expandKey)) {
+                expandedPromptEntries.delete(expandKey);
+            } else {
+                expandedPromptEntries.add(expandKey);
+            }
+            renderPromptGroups();
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'menu_button airp-st-danger';
+        delBtn.title = '删除自定义条目';
+        delBtn.innerHTML = '<i class="fa-solid fa-trash"></i>';
+        delBtn.addEventListener('click', () => {
+            if (customEntry.content.trim() && !window.confirm(`确定删除自定义条目「${customEntry.name || '未命名'}」吗？`)) return;
+            patch.customEntries = patch.customEntries.filter(entry => entry.id !== customEntry.id);
+            expandedPromptEntries.delete(expandKey);
+            saveSettings();
+            updatePromptSummaryUI();
+            renderPromptGroups();
+        });
+
+        btns.append(editBtn, delBtn);
+        row.append(check, main, btns);
+        item.append(row);
+
+        if (isExpanded) {
+            const editor = document.createElement('div');
+            editor.className = 'airp-pr-editor';
+
+            const nameField = document.createElement('input');
+            nameField.type = 'text';
+            nameField.className = 'text_pole';
+            nameField.placeholder = '自定义条目名称（仅用于标识，不直接发送给模型）';
+            nameField.value = customEntry.name;
+            nameField.dataset.customNameId = customEntry.id;
+            nameField.addEventListener('input', () => {
+                customEntry.name = nameField.value;
+                nameEl.textContent = customEntry.name.trim() || '未命名自定义条目';
+                saveSettings();
+            });
+
+            const textarea = document.createElement('textarea');
+            textarea.className = 'text_pole airp-pr-textarea';
+            textarea.rows = Math.min(12, Math.max(4, customEntry.content.split('\n').length + 1));
+            textarea.placeholder = '输入要追加到该分组的规则或指导文本…';
+            textarea.value = customEntry.content;
+
+            const foot = document.createElement('div');
+            foot.className = 'airp-pr-editor-foot';
+            const charSpan = document.createElement('span');
+            charSpan.textContent = `${customEntry.content.length} 字 · 自定义条目`;
+            foot.append(charSpan);
+
+            textarea.addEventListener('input', () => {
+                customEntry.content = textarea.value;
+                snippetEl.textContent = summarizeTextSnippet(customEntry.content);
+                charSpan.textContent = `${customEntry.content.length} 字 · 自定义条目`;
+                saveSettings();
+            });
+
+            editor.append(nameField, textarea, foot);
+            item.append(editor);
+        }
+
+        entriesWrap.append(item);
+    });
+
+    card.append(entriesWrap);
+    return card;
+}
+
+function renderPromptGroups() {
+    if (!promptTemplates) {
+        prGroupsEl.innerHTML = '<div class="airp-st-help">正在加载内置提示词模板…</div>';
+        return;
+    }
+    const preset = getActivePromptPreset();
+    const template = promptTemplates[promptAgentTab];
+    const patch = preset[promptAgentTab];
+    const standardGroups = template.groups.filter(group => group.tier === 'standard');
+    const advancedGroups = template.groups.filter(group => group.tier === 'advanced');
+    const knownGroupIds = new Set(template.groups.map(group => group.id));
+    const orphanCustomEntries = patch.customEntries.filter(entry => !knownGroupIds.has(entry.groupId));
+
+    const nodes = [];
+    for (const group of standardGroups) {
+        nodes.push(buildPromptGroupElement(promptAgentTab, group, patch));
+    }
+
+    if (orphanCustomEntries.length > 0) {
+        nodes.push(buildPromptGroupElement(
+            promptAgentTab,
+            { id: 'custom_rules', name: '附加自定义条目（未匹配内置分组）', enabled: true, content: [] },
+            patch,
+            true,
+        ));
+    }
+
+    if (advancedGroups.length > 0) {
+        const advStats = countPatchStats(
+            {
+                groupOverrides: patch.groupOverrides,
+                entryOverrides: patch.entryOverrides,
+                customEntries: patch.customEntries.filter(entry => advancedGroups.some(g => g.id === entry.groupId)),
+            },
+            advancedGroups,
+        );
+        const advBadge = formatStatsBadge(advStats);
+        const details = document.createElement('details');
+        details.className = 'airp-pr-advanced';
+        details.open = advancedPromptSectionOpen;
+        details.addEventListener('toggle', () => {
+            advancedPromptSectionOpen = details.open;
+        });
+        const summary = document.createElement('summary');
+        summary.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i><span>高级协议与执行层（涉及工具调用规范，慎改）${escapeHtml(advBadge ? ' ' + advBadge : '')}</span>`;
+        const body = document.createElement('div');
+        body.className = 'airp-pr-advanced-body';
+        for (const group of advancedGroups) {
+            body.append(buildPromptGroupElement(promptAgentTab, group, patch));
+        }
+        details.append(summary, body);
+        nodes.push(details);
+    }
+
+    const tailHint = document.createElement('div');
+    tailHint.className = 'airp-pr-tail-hint';
+    tailHint.innerHTML = `<i class="fa-solid fa-lock"></i><span>${escapeHtml(template.dynamicTailHint)}</span>`;
+    nodes.push(tailHint);
+
+    prGroupsEl.replaceChildren(...nodes);
+}
+
+async function ensurePromptTemplatesLoaded() {
+    if (promptTemplates) return promptTemplates;
+    if (promptTemplatesLoading) return null;
+    promptTemplatesLoading = true;
+    prGroupsEl.innerHTML = '<div class="airp-st-help">正在加载内置提示词模板…</div>';
+    try {
+        const runtime = await getRuntime();
+        promptTemplates = runtime.getDefaultPromptTemplates();
+        updatePromptSummaryUI();
+        if (settingsTab === 'prompts') renderPromptGroups();
+        return promptTemplates;
+    } catch (error) {
+        const message = error instanceof Error ? error.message : '加载提示词模板失败';
+        prGroupsEl.innerHTML = `<div class="airp-st-notice is-error">${escapeHtml(message)}</div>`;
+        return null;
+    } finally {
+        promptTemplatesLoading = false;
+    }
+}
+
+function renderPromptSettings() {
+    const settings = ensureSettings();
+    const active = getActivePromptPreset();
+
+    prSelect.innerHTML = settings.promptPresets.map(p => {
+        const bStats = countPatchStats(p.battle, promptTemplates?.battle?.groups);
+        const sStats = countPatchStats(p.setup, promptTemplates?.setup?.groups);
+        const mod = bStats.modified + sStats.modified;
+        const cus = bStats.custom + sStats.custom;
+        const suffix = mod + cus > 0 ? `（${mod}改/${cus}自）` : '';
+        return `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name || '未命名预设')}${suffix}</option>`;
+    }).join('');
+    prSelect.value = active.id;
+
+    if (document.activeElement !== prNameInput) prNameInput.value = active.name;
+    if (document.activeElement !== prAuthorInput) prAuthorInput.value = active.author;
+    if (document.activeElement !== prDescInput) prDescInput.value = active.description;
+    prDeleteBtn.disabled = settings.promptPresets.length <= 1;
+
+    for (const btn of settingsDialog.querySelectorAll('[data-pr-agent]')) {
+        const isCurrent = btn.dataset.prAgent === promptAgentTab;
+        btn.classList.toggle('is-active', isCurrent);
+        btn.setAttribute('aria-selected', String(isCurrent));
+    }
+
+    updatePromptSummaryUI();
+
+    if (settingsTab === 'prompts') {
+        if (!promptTemplates) {
+            void ensurePromptTemplatesLoaded();
+        } else {
+            renderPromptGroups();
+        }
+    }
+}
+
+prSelect.addEventListener('change', () => {
+    const settings = ensureSettings();
+    settings.activePromptPresetId = prSelect.value;
+    expandedPromptEntries.clear();
+    saveSettings();
+    renderPromptSettings();
+});
+
+prNameInput.addEventListener('input', () => {
+    const preset = getActivePromptPreset();
+    preset.name = prNameInput.value;
+    saveSettings();
+    updatePromptSummaryUI();
+});
+
+prAuthorInput.addEventListener('input', () => {
+    const preset = getActivePromptPreset();
+    preset.author = prAuthorInput.value;
+    saveSettings();
+});
+
+prDescInput.addEventListener('input', () => {
+    const preset = getActivePromptPreset();
+    preset.description = prDescInput.value;
+    saveSettings();
+});
+
+for (const btn of settingsDialog.querySelectorAll('[data-pr-agent]')) {
+    btn.addEventListener('click', () => {
+        promptAgentTab = btn.dataset.prAgent === 'setup' ? 'setup' : 'battle';
+        renderPromptSettings();
+    });
+}
+
+prAddBtn.addEventListener('click', () => {
+    const settings = ensureSettings();
+    const created = createDefaultPromptPreset({
+        name: `自定义预设 ${settings.promptPresets.length + 1}`,
+        author: '',
+        description: '',
+    });
+    settings.promptPresets.push(created);
+    settings.activePromptPresetId = created.id;
+    expandedPromptEntries.clear();
+    saveSettings();
+    renderPromptSettings();
+    prNameInput.focus();
+    prNameInput.select();
+});
+
+prDuplicateBtn.addEventListener('click', () => {
+    const settings = ensureSettings();
+    const active = getActivePromptPreset();
+    const cloned = createDefaultPromptPreset({
+        id: makePromptPresetId(),
+        name: `${active.name || '未命名'} 副本`,
+        author: active.author,
+        description: active.description,
+        setup: structuredClone(active.setup),
+        battle: structuredClone(active.battle),
+    });
+    settings.promptPresets.push(cloned);
+    settings.activePromptPresetId = cloned.id;
+    expandedPromptEntries.clear();
+    saveSettings();
+    renderPromptSettings();
+    showSettingsNotice(`已复制提示词预设「${cloned.name}」`);
+});
+
+prResetBtn.addEventListener('click', () => {
+    const active = getActivePromptPreset();
+    if (!window.confirm(`确定清空预设「${active.name || '未命名'}」中的所有改动与自定义条目，恢复为官方默认吗？`)) return;
+    active.setup = sanitizePromptPatch(null);
+    active.battle = sanitizePromptPatch(null);
+    expandedPromptEntries.clear();
+    saveSettings();
+    renderPromptSettings();
+    showSettingsNotice(`预设「${active.name || '未命名'}」已恢复为官方默认`);
+});
+
+prDeleteBtn.addEventListener('click', () => {
+    const settings = ensureSettings();
+    if (settings.promptPresets.length <= 1) return;
+    const active = getActivePromptPreset();
+    if (!window.confirm(`确定删除提示词预设「${active.name || '未命名'}」吗？`)) return;
+    settings.promptPresets = settings.promptPresets.filter(p => p.id !== active.id);
+    ensureSettings();
+    expandedPromptEntries.clear();
+    saveSettings();
+    renderPromptSettings();
+    showSettingsNotice(`已删除提示词预设「${active.name || '未命名'}」`);
+});
+
+prExportBtn.addEventListener('click', async () => {
+    const active = getActivePromptPreset();
+    try {
+        const runtime = await getRuntime();
+        const compacted = runtime.compactPromptPresetOverrides({
+            setup: active.setup,
+            battle: active.battle,
+        });
+        const payload = {
+            format: 'airpcombat-prompt-preset',
+            version: 1,
+            name: (active.name || '未命名预设').trim(),
+            author: (active.author || '').trim(),
+            description: (active.description || '').trim(),
+            exportedAt: new Date().toISOString(),
+            setup: compacted.setup,
+            battle: compacted.battle,
+        };
+        const safeFileName = payload.name.replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '') || 'preset';
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `AIRPCombat-prompt-${safeFileName}.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showSettingsNotice(`已导出提示词预设「${payload.name}」（仅含差量改动与自定义条目）`);
+    } catch (error) {
+        showSettingsNotice(error instanceof Error ? error.message : '导出失败', true);
+    }
+});
+
+prImportBtn.addEventListener('click', () => {
+    prImportFile.value = '';
+    prImportFile.click();
+});
+
+prImportFile.addEventListener('change', async () => {
+    const file = prImportFile.files?.[0];
+    if (!file) return;
+    try {
+        const rawText = await file.text();
+        const parsed = JSON.parse(rawText);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('JSON 根节点必须是对象');
+        }
+        const looksValid = parsed.format === 'airpcombat-prompt-preset'
+            || typeof parsed.setup === 'object'
+            || typeof parsed.battle === 'object';
+        if (!looksValid) {
+            throw new Error('不是有效的 AIRPCombat 提示词预设文件');
+        }
+        const runtime = await getRuntime();
+        promptTemplates ??= runtime.getDefaultPromptTemplates();
+        const compacted = runtime.compactPromptPresetOverrides({
+            setup: parsed.setup,
+            battle: parsed.battle,
+        });
+        const settings = ensureSettings();
+        const baseName = typeof parsed.name === 'string' && parsed.name.trim()
+            ? parsed.name.trim()
+            : file.name.replace(/\.json$/i, '');
+        const imported = createDefaultPromptPreset({
+            id: makePromptPresetId(),
+            name: baseName,
+            author: typeof parsed.author === 'string' ? parsed.author.trim() : '',
+            description: typeof parsed.description === 'string' ? parsed.description.trim() : '',
+            setup: compacted.setup,
+            battle: compacted.battle,
+        });
+        settings.promptPresets.push(imported);
+        settings.activePromptPresetId = imported.id;
+        expandedPromptEntries.clear();
+        saveSettings();
+        renderPromptSettings();
+        const bStats = countPatchStats(imported.battle, promptTemplates.battle.groups);
+        const sStats = countPatchStats(imported.setup, promptTemplates.setup.groups);
+        showSettingsNotice(
+            `已导入并启用「${imported.name}」（共 ${bStats.modified + sStats.modified} 项改动、${bStats.custom + sStats.custom} 条自定义）`,
+        );
+    } catch (error) {
+        showSettingsNotice('导入失败：' + (error instanceof Error ? error.message : String(error)), true);
+    } finally {
+        prImportFile.value = '';
+    }
+});
+
+prPreviewBtn.addEventListener('click', async () => {
+    try {
+        const runtime = await getRuntime();
+        const active = getActivePromptPreset();
+        const fullText = runtime.previewSystemPrompt(promptAgentTab, active[promptAgentTab]);
+        const roleLabel = promptAgentTab === 'setup' ? '开局组装 AI（Setup）' : '战斗裁判 AI（Battle）';
+        prPreviewTitle.textContent = `${roleLabel} · ${active.name || '未命名预设'}`;
+        prPreviewChars.textContent = `约 ${fullText.length} 字`;
+        prPreviewCode.textContent = fullText;
+        prPreviewCopyBtn.innerHTML = '<i class="fa-solid fa-copy"></i> 复制全文';
+        if (!promptPreviewDialog.open) promptPreviewDialog.showModal();
+    } catch (error) {
+        showSettingsNotice(error instanceof Error ? error.message : '预览生成失败', true);
+    }
+});
+
+promptPreviewDialog.querySelector('[data-pr-preview-close]').addEventListener('click', () => {
+    promptPreviewDialog.close();
+});
+
+prPreviewCopyBtn.addEventListener('click', async () => {
+    const text = prPreviewCode.textContent || '';
+    try {
+        await navigator.clipboard.writeText(text);
+        prPreviewCopyBtn.innerHTML = '<i class="fa-solid fa-check"></i> 已复制';
+        setTimeout(() => {
+            prPreviewCopyBtn.innerHTML = '<i class="fa-solid fa-copy"></i> 复制全文';
+        }, 1600);
+    } catch {
+        showSettingsNotice('浏览器未授予剪贴板权限，请手动全选复制', true);
+    }
 });
 
 /* ==================== 5. 聊天气泡 <battle_setup> 极简原生卡片渲染 ==================== */
@@ -1156,6 +2159,7 @@ async function launchBattle(setupDescription) {
 
     try {
         const runtime = await getRuntime();
+        const activePromptPreset = getActivePromptPreset();
         const match = await runtime.createBattle(
             setupDescription,
             {
@@ -1176,6 +2180,10 @@ async function launchBattle(setupDescription) {
             },
             controller.signal,
             tracker.onActivity,
+            {
+                setup: activePromptPreset.setup,
+                battle: activePromptPreset.battle,
+            },
         );
         if (job !== controller || chatKey() !== owner) {
             await match.session.close();

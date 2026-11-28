@@ -9,7 +9,23 @@ import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
 import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter';
 import { attachOperationScheduling } from '../server/src/Agent/attachOperationScheduling.js';
 import { prepareEncounter } from '../server/src/Agent/prepareEncounter.js';
-import { buildBattleSystemPrompt } from '../server/src/Agent/prompts/battleSystemPrompt.js';
+import {
+    battleSystemPromptGroups,
+    buildBattleRulesPrompt,
+    buildBattleSystemPrompt,
+} from '../server/src/Agent/prompts/battleSystemPrompt.js';
+import { setupAgentPromptGroups } from '../server/src/Agent/prompts/definitions/setupAgentPromptGroups.js';
+import {
+    compactAgentPromptPatch,
+    sanitizeAgentPromptPatch,
+} from '../server/src/Agent/prompts/promptCustomization.js';
+import type {
+    AgentPromptPatch,
+    PromptAgentRole,
+    PromptGroupTemplate,
+    PromptPresetOverrides,
+} from '../server/src/Agent/prompts/promptCustomization.js';
+import { buildSetupAgentRulesPrompt } from '../server/src/Agent/prompts/setupAgentPrompt.js';
 import { createBattleTools } from '../server/src/Agent/tools/createBattleTools.js';
 import { createGetWorldStateTool } from '../server/src/Agent/tools/getWorldStateTool.js';
 import type { ActivityListener } from '../server/src/web/battleActivity.js';
@@ -346,22 +362,78 @@ export async function testModelConnection(
     };
 }
 
+export interface PromptAgentTemplate {
+    role: PromptAgentRole;
+    label: string;
+    dynamicTailHint: string;
+    groups: PromptGroupTemplate[];
+}
+
+const SETUP_ADVANCED_GROUPS = new Set(['encounter_setup']);
+const BATTLE_ADVANCED_GROUPS = new Set(['execution', 'operation']);
+
+export function getDefaultPromptTemplates(): Record<PromptAgentRole, PromptAgentTemplate> {
+    return {
+        setup: {
+            role: 'setup',
+            label: '开局组装 AI（Setup Agent）',
+            dynamicTailHint: '开战时由程序自动附加：可用地图、头像素材与物品/装备/状态目录 JSON',
+            groups: setupAgentPromptGroups.map(group => ({
+                ...group,
+                content: group.content.map(entry => ({ ...entry })),
+                tier: SETUP_ADVANCED_GROUPS.has(group.id) ? 'advanced' : 'standard',
+            })),
+        },
+        battle: {
+            role: 'battle',
+            label: '战斗裁判 AI（Battle Agent）',
+            dynamicTailHint: '开战时由程序自动附加：本场遭遇标题、场景描述、先攻顺序与参战角色 roster JSON',
+            groups: battleSystemPromptGroups.map(group => ({
+                ...group,
+                content: group.content.map(entry => ({ ...entry })),
+                tier: BATTLE_ADVANCED_GROUPS.has(group.id) ? 'advanced' : 'standard',
+            })),
+        },
+    };
+}
+
+export function compactPromptPresetOverrides(overrides?: PromptPresetOverrides): PromptPresetOverrides {
+    return {
+        setup: compactAgentPromptPatch(setupAgentPromptGroups, overrides?.setup),
+        battle: compactAgentPromptPatch(battleSystemPromptGroups, overrides?.battle),
+    };
+}
+
+export function previewSystemPrompt(agentRole: PromptAgentRole, patch?: AgentPromptPatch): string {
+    const sanitized = sanitizeAgentPromptPatch(patch);
+    if (agentRole === 'setup') {
+        const rules = buildSetupAgentRulesPrompt(sanitized);
+        return `${rules}\n\n[程序运行时自动附加：可用地图、素材与内容目录 JSON]`;
+    }
+    const rules = buildBattleRulesPrompt(sanitized);
+    return `${rules}\n\n[程序运行时自动附加：本场遭遇 { title, scene, turnOrder, roster } JSON]`;
+}
+
 export async function createBattle(
     description: string,
     settingsOrConfig: ModelSettings | BattleModelConfig,
     signal: AbortSignal,
     onActivity?: ActivityListener,
+    promptOverrides?: PromptPresetOverrides,
 ) {
     signal.throwIfAborted();
     const config: BattleModelConfig = isBattleModelConfig(settingsOrConfig)
         ? settingsOrConfig
         : { setup: settingsOrConfig, battle: settingsOrConfig };
+    const setupPromptPatch = promptOverrides?.setup ? sanitizeAgentPromptPatch(promptOverrides.setup) : undefined;
+    const battlePromptPatch = promptOverrides?.battle ? sanitizeAgentPromptPatch(promptOverrides.battle) : undefined;
     const createSetupAgent = createAgentFactory(config.setup, signal);
     const createBattleAgent = createAgentFactory(config.battle, signal);
     const log = new BattleCallLog([config.setup.apiKey, config.battle.apiKey]);
     let stopSetupLogging: (() => void) | undefined;
     const encounter = await prepareEncounter(description, {
         onActivity,
+        setupPromptPatch,
         createAgent(systemPrompt, tools) {
             const agent = createSetupAgent(systemPrompt, tools);
             stopSetupLogging = log.trackAgent(agent, 'setup');
@@ -372,7 +444,7 @@ export async function createBattle(
 
     const { world } = encounter;
     const agent = attachOperationScheduling(createBattleAgent(
-        buildBattleSystemPrompt(encounter),
+        buildBattleSystemPrompt(encounter, battlePromptPatch),
         [createGetWorldStateTool(world), ...createBattleTools(world)],
     ));
     const stopBattleLogging = log.trackAgent(agent, 'battle', () => ({

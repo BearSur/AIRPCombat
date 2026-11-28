@@ -806,3 +806,302 @@
     color: #f1a89a;
     background: rgb(216 73 61 / 14%);
 }
+
+/* ==================== 4. 提示词模块化编辑器与预设管理 ==================== */
+.airp-pr-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.airp-pr-bar select.text_pole {
+    flex: 1 1 13rem;
+    min-width: 11rem;
+    width: auto;
+}
+
+.airp-pr-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+}
+
+.airp-pr-summary-badge {
+    font-weight: 400;
+    font-size: 0.8rem;
+    padding: 0.1rem 0.5rem;
+    border-radius: 99px;
+    border: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 18%));
+    opacity: 0.86;
+}
+
+.airp-pr-summary-badge.is-modified {
+    border-color: var(--SmartThemeQuoteColor, #d9b56c);
+    color: var(--SmartThemeQuoteColor, #d9b56c);
+}
+
+.airp-pr-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.airp-pr-subtabs {
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.airp-pr-subtabs .menu_button.is-active {
+    border-color: var(--SmartThemeQuoteColor, #d9b56c);
+    box-shadow: inset 0 0 0 1px var(--SmartThemeQuoteColor, #d9b56c);
+}
+
+.airp-pr-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.airp-pr-group {
+    border-radius: 8px;
+    border: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 14%));
+    background: rgb(255 255 255 / 3%);
+    overflow: hidden;
+}
+
+.airp-pr-group.is-disabled > .airp-pr-group-head {
+    opacity: 0.68;
+}
+
+.airp-pr-group-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.68rem;
+    background: rgb(0 0 0 / 16%);
+    border-bottom: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 10%));
+    flex-wrap: wrap;
+}
+
+.airp-pr-group.is-collapsed > .airp-pr-group-head {
+    border-bottom: 0;
+}
+
+.airp-pr-collapse {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    padding: 0.1rem 0.25rem;
+    cursor: pointer;
+    opacity: 0.78;
+}
+
+.airp-pr-collapse:hover {
+    opacity: 1;
+}
+
+.airp-pr-group-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+}
+
+.airp-pr-group-id {
+    font-size: 0.76rem;
+    font-weight: 400;
+    opacity: 0.58;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.airp-pr-group-actions {
+    margin-inline-start: auto;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.airp-pr-entries {
+    display: flex;
+    flex-direction: column;
+}
+
+.airp-pr-entry {
+    border-top: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 8%));
+    padding: 0.5rem 0.68rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.airp-pr-entry:first-child {
+    border-top: 0;
+}
+
+.airp-pr-entry.is-disabled .airp-pr-entry-name,
+.airp-pr-entry.is-disabled .airp-pr-entry-snippet {
+    opacity: 0.55;
+    text-decoration: line-through;
+}
+
+.airp-pr-entry-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.airp-pr-entry-main {
+    flex: 1 1 14rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.16rem;
+}
+
+.airp-pr-entry-title-line {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.airp-pr-entry-name {
+    font-size: 0.87rem;
+    font-weight: 600;
+}
+
+.airp-pr-entry-snippet {
+    font-size: 0.78rem;
+    opacity: 0.68;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.airp-pr-entry-btns {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+}
+
+.airp-pr-entry-btns .menu_button {
+    padding: 0.22rem 0.5rem;
+    font-size: 0.78rem;
+}
+
+.airp-pr-badge {
+    padding: 0.04rem 0.4rem;
+    border-radius: 99px;
+    font-size: 0.7rem;
+    border: 1px solid var(--SmartThemeQuoteColor, #d9b56c);
+    color: var(--SmartThemeQuoteColor, #d9b56c);
+}
+
+.airp-pr-badge.is-custom {
+    border-color: rgb(125 204 152 / 65%);
+    color: #9de2b4;
+}
+
+.airp-pr-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding-top: 0.3rem;
+}
+
+.airp-pr-textarea {
+    width: 100%;
+    min-height: 7.5rem;
+    font-size: 0.84rem;
+    line-height: 1.5;
+    resize: vertical;
+}
+
+.airp-pr-editor-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.76rem;
+    opacity: 0.72;
+}
+
+.airp-pr-advanced {
+    border-radius: 8px;
+    border: 1px dashed rgb(225 178 96 / 45%);
+    background: rgb(225 178 96 / 5%);
+    padding: 0.55rem 0.7rem;
+}
+
+.airp-pr-advanced > summary {
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: #e9c985;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.airp-pr-advanced[open] > summary {
+    margin-bottom: 0.65rem;
+}
+
+.airp-pr-advanced-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.airp-pr-tail-hint {
+    padding: 0.5rem 0.7rem;
+    border-radius: 6px;
+    border: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 12%));
+    background: rgb(255 255 255 / 3%);
+    font-size: 0.8rem;
+    opacity: 0.78;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.airp-pr-preview-dialog {
+    width: min(54rem, 94vw);
+}
+
+.airp-pr-preview-body {
+    padding: 0.85rem 1rem 1rem;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.airp-pr-preview-code {
+    margin: 0;
+    padding: 0.75rem 0.85rem;
+    border-radius: 8px;
+    border: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 14%));
+    background: rgb(0 0 0 / 32%);
+    font-size: 0.82rem;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 64dvh;
+    overflow-y: auto;
+}
+
+@media (max-width: 720px) {
+    .airp-pr-meta-grid {
+        grid-template-columns: 1fr;
+    }
+}
