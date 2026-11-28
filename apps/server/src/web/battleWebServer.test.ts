@@ -737,3 +737,76 @@ test('单步结算中操作回滚后若下一回复修正重试成功，不向�
     assert.deepEqual(afterMove.units[0]?.position, { x: 4, y: 4 });
     assert.equal(afterMove.units[0]?.resources.MOVE?.current, 3);
 });
+
+test('支持战斗中途提前结算，保留当前伤势与资源状态且不强行判胜负', { timeout: 5000 }, async context => {
+    const models = createModels();
+    models.setProvider(deepseekProvider());
+    const model = models.getModel('deepseek', 'deepseek-flash');
+    assert.ok(model);
+
+    const server = createBattleWebServer({
+        prepareFromDescription: async () => {
+            const encounter = createTestEncounter();
+            new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+            return encounter;
+        },
+        createRuntime: encounter => {
+            let calls = 0;
+            const agent = attachOperationScheduling(new Agent({
+                initialState: { model, systemPrompt: '提前结算测试', tools: createBattleTools(encounter.world) },
+                streamFn: () => {
+                    calls += 1;
+                    if (calls === 1) return offlineResponse([operation('turn-start', '战士准备', turnStart('unit_1'))]);
+                    return offlineResponse([]);
+                },
+            }));
+            return { agent };
+        },
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    context.after(async () => {
+        const closed = once(server, 'close');
+        server.close();
+        server.closeAllConnections();
+        await closed;
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const endpoint = `http://127.0.0.1:${address.port}/api/battle`;
+
+    const startRes = await fetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ description: '测试中途提前结算' }),
+    });
+    const { battle: initial }: { battle: BattleView } = await startRes.json();
+    assert.equal(initial.phase, 'acting');
+
+    const settleRes = await fetch(endpoint + '/action', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            battleId: initial.battleId,
+            revision: initial.revision,
+            action: { kind: 'settle', reason: '双方停手谈判' },
+        }),
+    });
+    assert.equal(settleRes.status, 200);
+    const { battle: settled }: { battle: BattleView } = await settleRes.json();
+    assert.equal(settled.phase, 'finished');
+    assert.equal(settled.endReason, '双方停手谈判');
+    assert.equal(settled.needsPlayerInput, false);
+    assert.equal(settled.units[0]?.resources.HP?.current, 28);
+    assert.equal(settled.units[2]?.resources.HP?.current, 20);
+    assert.match(settled.narrations.at(-1)?.text ?? '', /提前结算：双方停手谈判/);
+
+    // 结束后再次提交 settle 返回 409
+    const repeatRes = await fetch(endpoint + '/action', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            battleId: settled.battleId,
+            revision: settled.revision,
+            action: { kind: 'settle' },
+        }),
+    });
+    assert.equal(repeatRes.status, 409);
+});

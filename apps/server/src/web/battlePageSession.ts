@@ -36,7 +36,8 @@ export type BattleAction =
     | { kind: 'item'; itemId: string; target: ActionTarget }
     | { kind: 'equipment'; equipmentId: string; isEquipped: boolean }
     | { kind: 'endTurn' }
-    | { kind: 'continue' };
+    | { kind: 'continue' }
+    | { kind: 'settle'; reason?: string };
 
 function isActionRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -95,6 +96,13 @@ export function parseBattleAction(rawAction: unknown): BattleAction {
         case 'endTurn':
         case 'continue':
             return { kind: rawAction.kind };
+        case 'settle': {
+            if (rawAction.reason !== undefined && typeof rawAction.reason !== 'string') {
+                throw new WebBattleError(400, '结算原因必须是字符串');
+            }
+            const trimmedReason = rawAction.reason?.trim().slice(0, 120);
+            return trimmedReason ? { kind: 'settle', reason: trimmedReason } : { kind: 'settle' };
+        }
     }
     throw new WebBattleError(400, '战斗操作类型或参数无效');
 }
@@ -462,9 +470,30 @@ export class BattlePageSession {
     async act(revision: number, action: BattleAction): Promise<void> {
         if (this.busy) throw new WebBattleError(409, '战斗正在结算，请等待当前操作完成');
         if (revision !== this.revision) throw new WebBattleError(409, '战斗状态已更新，请按最新状态操作');
+        if (action.kind === 'settle') {
+            this.settleEarly(action.reason);
+            return;
+        }
         const playerInput = this.playerInstruction(action);
         this.runtime.recordPlayerInput?.(playerInput ?? '/continue');
         await this.run(playerInput);
+    }
+
+    private settleEarly(rawReason?: string): void {
+        const phase = this.encounter.world.battleState.phase;
+        if (phase === 'finished') throw new WebBattleError(409, '战斗已结束');
+        if (phase === 'preparing') throw new WebBattleError(409, '战斗尚未开始');
+        const reason = rawReason?.trim() || '战斗中途终止';
+        this.error = undefined;
+        this.runtime.recordPlayerInput?.('/settle ' + reason);
+        this.flow.finishBattle(reason);
+        this.pushNarration({
+            text: `战斗提前结算：${reason}`,
+            tone: 'normal',
+        });
+        this.revision += 1;
+        this.emit({ type: 'battle_sync', battle: this.view });
+        void this.close();
     }
 
     close(): Promise<void> {
@@ -572,6 +601,8 @@ export class BattlePageSession {
             }
             case 'endTurn':
                 return actor + '结束回合。';
+            case 'settle':
+                throw new WebBattleError(400, '提前结算无需生成玩家指令');
         }
     }
 
