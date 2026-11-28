@@ -1356,6 +1356,16 @@ battleDialog.addEventListener('keydown', event => {
         setFsMenuOpen(false);
     }
 });
+function hasUnsavedBattle() {
+    return Boolean(job || (battle && battle.handoff !== 'done'));
+}
+
+window.addEventListener('beforeunload', event => {
+    if (!hasUnsavedBattle()) return;
+    event.preventDefault();
+    event.returnValue = '';
+});
+
 window.addEventListener('blur', () => {
     if (fsMenuOpen) setFsMenuOpen(false);
 });
