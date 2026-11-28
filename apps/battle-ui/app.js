@@ -550,93 +550,37 @@ function formatHeight(height) {
 function heightCellColors(height) {
   const t = heightIntensity(height);
   if (height > 0) {
-    // 沿用连续高度映射：由温润鎏金渐进至暖琥珀赤陶，避免刺眼霓虹色。
-    const p = Math.pow(t, 0.62);
-    const hue = 41 - 24 * p;
-    const sat = 54 + 22 * p;
-    const light = 62 - 14 * p;
-    const alpha = 0.52 + 0.34 * p;
+    const fillHue = (38 - 44 * t + 360) % 360;
+    const fillSat = 84 + 12 * t;
+    const fillLight = 57 - 12 * t;
+    const fillAlpha = 0.56 + 0.32 * t;
+    const borderHue = (fillHue + 8) % 360;
+    const borderSat = 94;
+    const borderLight = 88 - 8 * t;
+    const borderAlpha = 0.58 + 0.18 * t;
     return {
-      kind: 'high',
-      p,
-      fill: `hsla(${hue.toFixed(1)}, ${sat.toFixed(1)}%, ${light.toFixed(1)}%, ${alpha.toFixed(3)})`,
-      seam: `hsla(${(hue - 4).toFixed(1)}, ${(34 + 14 * p).toFixed(1)}%, ${(17 - 3 * p).toFixed(1)}%, ${(0.72 + 0.10 * p).toFixed(3)})`,
-      rim: `hsla(${(hue + 5).toFixed(1)}, 68%, ${(84 - 6 * p).toFixed(1)}%, ${(0.44 + 0.24 * p).toFixed(3)})`,
-      ridge: `hsla(${(hue + 6).toFixed(1)}, 78%, 85%, 1)`,
+      fill: `hsla(${fillHue.toFixed(1)}, ${fillSat.toFixed(1)}%, ${fillLight.toFixed(1)}%, ${fillAlpha.toFixed(3)})`,
+      border: `hsla(${borderHue.toFixed(1)}, ${borderSat.toFixed(1)}%, ${borderLight.toFixed(1)}%, ${borderAlpha.toFixed(3)})`,
     };
   }
   if (height < 0) {
-    // 负高度：由清透雾青蓝渐进至暮蓝靛青，与冷色调地形层次自然融合。
-    const p = Math.pow(t, 0.62);
-    const hue = 198 + 20 * p;
-    const sat = 44 + 22 * p;
-    const light = 57 - 17 * p;
-    const alpha = 0.52 + 0.34 * p;
+    const fillHue = 198 + 36 * t;
+    const fillSat = 80 + 14 * t;
+    const fillLight = 58 - 19 * t;
+    const fillAlpha = 0.56 + 0.32 * t;
+    const borderHue = fillHue - 10;
+    const borderSat = 92;
+    const borderLight = 86 - 8 * t;
+    const borderAlpha = 0.58 + 0.18 * t;
     return {
-      kind: 'low',
-      p,
-      fill: `hsla(${hue.toFixed(1)}, ${sat.toFixed(1)}%, ${light.toFixed(1)}%, ${alpha.toFixed(3)})`,
-      seam: `hsla(${(hue + 4).toFixed(1)}, ${(34 + 14 * p).toFixed(1)}%, ${(14 - 3 * p).toFixed(1)}%, ${(0.74 + 0.10 * p).toFixed(3)})`,
-      rim: `hsla(${(hue - 6).toFixed(1)}, 60%, ${(82 - 6 * p).toFixed(1)}%, ${(0.42 + 0.22 * p).toFixed(3)})`,
-      ridge: `hsla(${(hue - 5).toFixed(1)}, 70%, 84%, 1)`,
+      fill: `hsla(${fillHue.toFixed(1)}, ${fillSat.toFixed(1)}%, ${fillLight.toFixed(1)}%, ${fillAlpha.toFixed(3)})`,
+      border: `hsla(${borderHue.toFixed(1)}, ${borderSat.toFixed(1)}%, ${borderLight.toFixed(1)}%, ${borderAlpha.toFixed(3)})`,
     };
   }
   return {
-    kind: 'ground',
-    p: 0,
-    fill: 'hsla(38, 20%, 64%, 0.36)',
-    seam: 'hsla(32, 18%, 16%, 0.66)',
-    rim: 'hsla(40, 34%, 86%, 0.36)',
-    ridge: 'hsla(38, 28%, 86%, 1)',
+    fill: 'hsla(222, 12%, 58%, 0.44)',
+    border: 'hsla(222, 16%, 88%, 0.54)',
   };
-}
-
-function traceRoundedStepPath(ctx, x, y, width, height, radius, sides) {
-  const [top, right, bottom, left] = sides;
-  if (!top && !right && !bottom && !left) return false;
-  const x0 = x;
-  const x1 = x + width;
-  const y0 = y;
-  const y1 = y + height;
-  const r = Math.min(radius, width / 2, height / 2);
-
-  ctx.beginPath();
-  if (top && right && bottom && left) {
-    ctx.roundRect(x0, y0, width, height, r);
-    return true;
-  }
-
-  // 未与相邻阶边连接的端点沿圆角弧线自然收尾约 28°，避免生硬折断。
-  const tipAngle = 0.49;
-  const moveArc = (cx, cy, startAngle, endAngle) => {
-    ctx.moveTo(cx + Math.cos(startAngle) * r, cy + Math.sin(startAngle) * r);
-    ctx.arc(cx, cy, r, startAngle, endAngle);
-  };
-  const start = sides.findIndex((active, index) => active && !sides[(index + 3) % 4]);
-  for (let offset = 0; offset < 4; offset++) {
-    const side = (start + offset) % 4;
-    if (!sides[side]) continue;
-    const prev = sides[(side + 3) % 4];
-    const next = sides[(side + 1) % 4];
-    if (side === 0) {
-      if (!prev) moveArc(x0 + r, y0 + r, -Math.PI / 2 - tipAngle, -Math.PI / 2);
-      ctx.lineTo(x1 - r, y0);
-      ctx.arc(x1 - r, y0 + r, r, -Math.PI / 2, next ? 0 : -Math.PI / 2 + tipAngle);
-    } else if (side === 1) {
-      if (!prev) moveArc(x1 - r, y0 + r, -tipAngle, 0);
-      ctx.lineTo(x1, y1 - r);
-      ctx.arc(x1 - r, y1 - r, r, 0, next ? Math.PI / 2 : tipAngle);
-    } else if (side === 2) {
-      if (!prev) moveArc(x1 - r, y1 - r, Math.PI / 2 - tipAngle, Math.PI / 2);
-      ctx.lineTo(x0 + r, y1);
-      ctx.arc(x0 + r, y1 - r, r, Math.PI / 2, next ? Math.PI : Math.PI / 2 + tipAngle);
-    } else {
-      if (!prev) moveArc(x0 + r, y1 - r, Math.PI - tipAngle, Math.PI);
-      ctx.lineTo(x0, y0 + r);
-      ctx.arc(x0 + r, y0 + r, r, Math.PI, next ? Math.PI * 1.5 : Math.PI + tipAngle);
-    }
-  }
-  return true;
 }
 
 function heightMapSignature(battle) {
@@ -668,6 +612,7 @@ function renderHeightMap() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvasW, canvasH);
 
+  // 使用整数像素边界，保证格子紧贴无缝、接缝锐利工整
   const colX = Array.from({ length: battle.width + 1 }, (_, x) => Math.round(x * CELL_WIDTH * scale));
   const rowY = Array.from({ length: battle.height + 1 }, (_, y) => Math.round(y * cellHeight * scale));
   const styles = new Map();
@@ -680,110 +625,33 @@ function renderHeightMap() {
     return cached;
   };
 
-  const cellMinPx = Math.min(CELL_WIDTH, cellHeight) * scale;
-  const insetPx = Math.max(1.5, Math.round(cellMinPx * 0.036 * 2) / 2);
-  const rimWidth = Math.max(1, 0.95 * scale);
-  const rimHalf = rimWidth / 2;
-  const ridgeShadowWidth = Math.max(2.4, 2.6 * scale);
-  const ridgeWidth = Math.max(1.4, 1.55 * scale);
-
-  // 构建整张地图的格隙遮罩路径（仅包含格子之间的填充区域，不与格子本体叠色）。
-  const seamPath = new Path2D();
-  seamPath.rect(0, 0, canvasW, canvasH);
-  const cells = [];
+  // Pass 1：无缝铺满色块
   for (let y = 0; y < battle.height; y++) {
     const y0 = rowY[y];
     const hPx = rowY[y + 1] - y0;
     for (let x = 0; x < battle.width; x++) {
       const x0 = colX[x];
       const wPx = colX[x + 1] - x0;
-      const tx = x0 + insetPx;
-      const ty = y0 + insetPx;
-      const tw = Math.max(2, wPx - insetPx * 2);
-      const th = Math.max(2, hPx - insetPx * 2);
-      const r = Math.min(tw, th) * 0.21;
-      const h = cellHeightAt(x, y);
-      const style = styleFor(h);
-      // 镂空略微内缩 0.5px，避免高分屏缩放时在圆角边缘出现透明抗锯齿细缝。
-      seamPath.roundRect(tx + 0.5, ty + 0.5, Math.max(1, tw - 1), Math.max(1, th - 1), Math.max(1, r - 0.5));
-      cells.push({ x, y, x0, y0, wPx, hPx, tx, ty, tw, th, r, h, style });
+      ctx.fillStyle = styleFor(cellHeightAt(x, y)).fill;
+      ctx.fillRect(x0, y0, wPx, hPx);
     }
   }
 
-  // Pass 1：按各格色调填充格间圆润缝隙，保证格子之间为柔和实体填充而非透明镂空。
-  ctx.save();
-  ctx.clip(seamPath, 'evenodd');
-  for (const cell of cells) {
-    ctx.fillStyle = cell.style.seam;
-    ctx.fillRect(cell.x0, cell.y0, cell.wPx, cell.hPx);
-  }
-  ctx.restore();
+  // Pass 2：紧贴格边的直角细边框（相邻格直接衔接为干净利落的网格线）
+  const lineW = Math.max(1, Math.round(0.85 * scale));
+  const half = lineW / 2;
+  ctx.lineWidth = lineW;
+  ctx.lineJoin = 'miter';
 
-  // Pass 2：绘制圆角格子本体色块、柔和立体微渐变与细腻内高光边。
-  ctx.lineWidth = rimWidth;
-  ctx.lineJoin = 'round';
-  for (const cell of cells) {
-    const { tx, ty, tw, th, r, style } = cell;
-    ctx.beginPath();
-    ctx.roundRect(tx, ty, tw, th, r);
-    ctx.fillStyle = style.fill;
-    ctx.fill();
-
-    const grad = ctx.createLinearGradient(tx, ty, tx, ty + th);
-    if (style.kind === 'high') {
-      grad.addColorStop(0, 'rgba(255, 248, 228, 0.24)');
-      grad.addColorStop(0.46, 'rgba(255, 248, 228, 0)');
-      grad.addColorStop(1, 'rgba(24, 14, 6, 0.18)');
-    } else if (style.kind === 'low') {
-      grad.addColorStop(0, 'rgba(6, 12, 22, 0.28)');
-      grad.addColorStop(0.52, 'rgba(6, 12, 22, 0)');
-      grad.addColorStop(1, 'rgba(196, 232, 255, 0.14)');
-    } else {
-      grad.addColorStop(0, 'rgba(252, 244, 226, 0.11)');
-      grad.addColorStop(0.55, 'rgba(252, 244, 226, 0)');
-      grad.addColorStop(1, 'rgba(18, 14, 10, 0.09)');
+  for (let y = 0; y < battle.height; y++) {
+    const y0 = rowY[y];
+    const hPx = rowY[y + 1] - y0;
+    for (let x = 0; x < battle.width; x++) {
+      const x0 = colX[x];
+      const wPx = colX[x + 1] - x0;
+      ctx.strokeStyle = styleFor(cellHeightAt(x, y)).border;
+      ctx.strokeRect(x0 + half, y0 + half, wPx - lineW, hPx - lineW);
     }
-    ctx.fillStyle = grad;
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.roundRect(tx + rimHalf, ty + rimHalf, Math.max(1, tw - rimWidth), Math.max(1, th - rimWidth), Math.max(1, r - rimHalf));
-    ctx.strokeStyle = style.rim;
-    ctx.stroke();
-  }
-
-  // Pass 3：在存在高度落的相邻格边缘勾勒圆润等高阶线，增强地形起伏层次。
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (const cell of cells) {
-    const { x, y, tx, ty, tw, th, r, h, style } = cell;
-    const neighbors = [
-      y > 0 ? cellHeightAt(x, y - 1) : h,
-      x + 1 < battle.width ? cellHeightAt(x + 1, y) : h,
-      y + 1 < battle.height ? cellHeightAt(x, y + 1) : h,
-      x > 0 ? cellHeightAt(x - 1, y) : h,
-    ];
-    const steps = neighbors.map(neighbor => h > neighbor);
-    if (!steps.some(Boolean)) continue;
-
-    const maxDrop = Math.max(...neighbors.map(neighbor => Math.max(0, h - neighbor)));
-    const dropFactor = Math.pow(maxDrop / (maxDrop + 2.5), 0.55);
-    const pad = rimWidth * 0.7;
-    if (!traceRoundedStepPath(ctx, tx + pad, ty + pad, Math.max(2, tw - pad * 2), Math.max(2, th - pad * 2), Math.max(1, r - pad), steps)) {
-      continue;
-    }
-
-    ctx.save();
-    ctx.globalAlpha = 0.28 + 0.24 * dropFactor;
-    ctx.lineWidth = ridgeShadowWidth;
-    ctx.strokeStyle = '#120c06';
-    ctx.stroke();
-
-    ctx.globalAlpha = 0.56 + 0.34 * dropFactor;
-    ctx.lineWidth = ridgeWidth;
-    ctx.strokeStyle = style.ridge;
-    ctx.stroke();
-    ctx.restore();
   }
 }
 
