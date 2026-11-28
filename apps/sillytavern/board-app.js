@@ -781,22 +781,43 @@ function renderInitiative() {
 
 function renderParty() {
   const element = $('#party');
-  element.innerHTML = (ui.battle?.units ?? []).filter(isPlayer).map(unit => {
+  const players = (ui.battle?.units ?? []).filter(isPlayer);
+  element.innerHTML = players.map((unit, unitIndex) => {
     const hp = resource(unit, 'HP');
-    const mp = resource(unit, 'MP');
-    const sp = resource(unit, 'SP');
-    const hasMp = mp.max > 0;
-    const hasSp = sp.max > 0;
-    const secondary = (hasMp ? bar(hasSp ? 'mp' : 'mp solo', mp) : '')
-      + (hasSp ? bar(hasMp ? 'sp' : 'sp solo', sp) : '');
-    return `<button type="button" class="pm glass${unit === currentUnit() ? ' now' : ''}${alive(unit) ? '' : ' down'}"
-      data-inspect="${html(unit.id)}">${portrait(unit)}<div class="body">
-        <div class="row1"><span class="nm">${html(unit.name)}</span><span class="hpn"><b>${hp.current}</b>/${hp.max}</span></div>
-        <div class="bars">${bar('hp', hp)}${secondary}</div>
-        <div class="sts">${buffIcons(unit, 7)}</div>
-      </div></button>`;
+    const hpRatio = fraction(hp);
+    const lostPct = Number(((1 - hpRatio) * 100).toFixed(2));
+    const isNow = unit === currentUnit();
+    const isAlive = alive(unit);
+    const visibleBuffs = unit.buffs.slice(0, 8);
+    const extraBuffs = unit.buffs.length - visibleBuffs.length;
+    const buffsHtml = unit.buffs.length
+      ? `<div class="party-buffs">${visibleBuffs.map((buff, buffIndex) => {
+        const rounds = buff.remainingRounds !== null && buff.remainingRounds !== undefined
+          ? `<sup>${html(buff.remainingRounds)}</sup>` : '';
+        return `<span class="party-buff" data-party-unit="${unitIndex}" data-party-buff="${buffIndex}" title="${html(buff.name)}">${icon(buff.iconKey, DEFAULT_ICONS.buffs)}${rounds}</span>`;
+      }).join('')}${extraBuffs > 0 ? `<span class="party-buff more">+${extraBuffs}</span>` : ''}</div>`
+      : '';
+    return `<div class="party-row${isNow ? ' now' : ''}${isAlive ? '' : ' down'}">
+      <button type="button" class="party-card${isNow ? ' now' : ''}${isAlive ? '' : ' down'}" data-inspect="${html(unit.id)}" aria-label="${html(unit.name)}">
+        <div class="party-frame" style="--lost-pct:${lostPct}">
+          ${portrait(unit)}
+          ${lostPct > 0 && isAlive ? '<div class="dmg-wash" aria-hidden="true"></div>' : ''}
+        </div>
+      </button>
+      <div class="party-aside">
+        <span class="party-nm">${html(unit.name)}</span>
+        ${buffsHtml}
+      </div>
+    </div>`;
   }).join('');
   bindUnitControls(element);
+  for (const badge of element.querySelectorAll('[data-party-buff]')) {
+    const unit = players[Number(badge.dataset.partyUnit)];
+    const buff = unit?.buffs[Number(badge.dataset.partyBuff)];
+    if (!buff) continue;
+    badge.onmouseenter = () => showTip(badge, buff);
+    badge.onmouseleave = hideTip;
+  }
 }
 
 function renderInspector() {
@@ -817,15 +838,13 @@ function renderInspector() {
 
 function renderMedal(unit) {
   const hp = resource(unit, 'HP');
-  const hpPct = Number((fraction(hp) * 100).toFixed(2));
-  const showWaterline = hpPct > 0 && hpPct < 100;
-  const lowClass = hpPct <= 30 ? ' low' : '';
-  const portraitBlock = portrait(unit);
+  const hpRatio = fraction(hp);
+  const lostPct = Number(((1 - hpRatio) * 100).toFixed(2));
+  const isAlive = alive(unit);
   return `<div class="medal">
-    <div class="medal-frame${hpPct <= 0 ? ' down' : ''}" style="--hp-pct:${hpPct}">
-      ${portraitBlock}
-      <div class="por-lost" aria-hidden="true">${portraitBlock}</div>
-      ${showWaterline ? `<div class="hp-waterline${lowClass}" aria-hidden="true"></div>` : ''}
+    <div class="medal-frame${isAlive ? '' : ' down'}" style="--lost-pct:${lostPct}">
+      ${portrait(unit)}
+      ${lostPct > 0 && isAlive ? '<div class="dmg-wash" aria-hidden="true"></div>' : ''}
     </div></div>`;
 }
 
