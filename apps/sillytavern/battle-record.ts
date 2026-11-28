@@ -35,7 +35,7 @@ export interface BattleRecordInput {
     endReason: string | null | undefined;
 }
 
-const TURN_RESOURCE_KEYS = new Set(['ACTION', 'BONUS_ACTION', 'MOVE', 'MOVEMENT']);
+const TURN_RESOURCE_KEYS = new Set(['ACTION', 'BONUS_ACTION', 'REACTION', 'MOVE', 'MOVEMENT']);
 
 const FRIENDLY_TEAM_LABELS: Readonly<Record<string, string>> = {
     player: '己方',

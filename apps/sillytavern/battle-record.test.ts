@@ -21,6 +21,7 @@ test('formats round logs, resolves unit references, and summarizes final status'
                     HP: { current: 24, max: 30 },
                     ACTION: { current: 0, max: 1 },
                     BONUS_ACTION: { current: 1, max: 1 },
+                    REACTION: { current: 1, max: 1 },
                     MOVE: { current: 2, max: 6 },
                 },
                 buffs: [{ name: '护盾', remainingRounds: 1 }, { name: '已过期', remainingRounds: 0 }],
@@ -62,7 +63,7 @@ test('formats round logs, resolves unit references, and summarizes final status'
     assert.match(output, /- 艾琳：轻伤（HP 24\/30，状态：护盾）/);
     assert.match(output, /- 莱昂：完好（HP 20\/20，MP 4\/10）/);
     assert.match(output, /- 哥布林斥候、哥布林弓手：已倒下/);
-    assert.doesNotMatch(output, /ACTION|BONUS_ACTION|MOVE|已过期|\[\[unit_/);
+    assert.doesNotMatch(output, /ACTION|BONUS_ACTION|REACTION|MOVE|已过期|\[\[unit_/);
 });
 
 test('escapes SillyTavern macros and handles custom teams, injury tiers, and empty logs', () => {

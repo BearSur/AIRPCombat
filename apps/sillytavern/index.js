@@ -241,6 +241,12 @@ function readBattleSetup(message) {
     return message.mes.match(battleTag)?.[1].trim();
 }
 
+function readBattleRecord(message) {
+    if (!message || message.is_system || typeof message.mes !== 'string') return undefined;
+    const trimmed = message.mes.trim();
+    return trimmed.startsWith(recordHeader) ? trimmed : undefined;
+}
+
 function summarizeBattleSetup(setupText) {
     const lines = setupText.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     const pick = prefix => {
@@ -249,10 +255,28 @@ function summarizeBattleSetup(setupText) {
     };
     const title = pick('战斗标题');
     const cause = pick('交战起因与目标') || pick('交战起因');
-    const scene = pick('场景与地形') || pick('场景');
+    const scene = pick('场景环境') || pick('场景与地形') || pick('场景');
     const parts = [title, cause || scene].filter(Boolean);
     if (parts.length > 0) return parts.join(' · ').slice(0, 72);
     return (lines[0] ?? '已就绪').slice(0, 72);
+}
+
+function summarizeBattleRecord(recordText) {
+    const lines = recordText.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const firstLine = lines[0] ?? '';
+    const title = firstLine.startsWith(recordHeader)
+        ? firstLine.slice(recordHeader.length).trim()
+        : '';
+    const pick = prefix => {
+        const found = lines.find(line => line.startsWith(prefix));
+        return found ? found.slice(prefix.length).replace(/^[：:]\s*/, '').trim() : '';
+    };
+    const result = pick('战斗结果');
+    const participants = pick('参战方');
+    return {
+        title: title || '战棋战斗记录',
+        summary: (result || participants || '点击展开查看完整战报').slice(0, 80),
+    };
 }
 
 /* ==================== 1. 酒馆原生风格设置弹窗（挂载于魔法棒菜单） ==================== */
@@ -395,20 +419,6 @@ settingsDialog.innerHTML = `
                     <button type="button" class="menu_button airp-st-danger" data-st-reset-battle>
                         <i class="fa-solid fa-flag"></i> 结束本地战斗
                     </button>
-                </div>
-            </div>
-
-            <div class="airp-st-box">
-                <div class="airp-st-box-head">
-                    <span>全局开战世界书（蓝灯常驻）</span>
-                </div>
-                <p class="airp-st-help">
-                    下载后在酒馆「世界书」导入并设为全局生效。内含蓝灯常驻的开战触发协议（让 AI 自动输出 <code>&lt;battle_setup&gt;</code>，含装备/物品/状态要素）与绿灯触发的战后叙事协议。
-                </p>
-                <div class="airp-st-btn-row">
-                    <a class="menu_button" data-st-worldbook download="AIRPCombat-worldbook.json">
-                        <i class="fa-solid fa-book"></i> 下载全局世界书 JSON
-                    </a>
                 </div>
             </div>
 
@@ -623,7 +633,6 @@ const prPreviewTitle = promptPreviewDialog.querySelector('[data-pr-preview-title
 const prPreviewChars = promptPreviewDialog.querySelector('[data-pr-preview-chars]');
 const prPreviewCopyBtn = promptPreviewDialog.querySelector('[data-pr-preview-copy]');
 const prPreviewCode = promptPreviewDialog.querySelector('[data-pr-preview-code]');
-settingsDialog.querySelector('[data-st-worldbook]').href = asset('worldbook.json').href;
 
 edProvider.innerHTML = PROVIDERS.map(p => `<option value="${p.id}">${p.label}</option>`).join('');
 edThinking.innerHTML = THINKING_LEVELS.map(t => `<option value="${t.id}">${t.label}</option>`).join('');
@@ -1831,9 +1840,30 @@ prPreviewCopyBtn.addEventListener('click', async () => {
     }
 });
 
-/* ==================== 5. 聊天气泡 <battle_setup> 极简原生卡片渲染 ==================== */
-function hideRawBattleSetupBlock(mesTextEl) {
+/* ==================== 5. 聊天气泡 <battle_setup> 与战报极简折叠卡片渲染 ==================== */
+function normalizeMatchText(text) {
+    return String(text || '')
+        .replace(/<[^>]+>/g, '')
+        .replace(/[\s*_`~>•·\-–—「」『』“”"'()（）【】\[\]：:，,。.;；!！?？]+/g, '')
+        .toLowerCase();
+}
+
+function restoreHiddenNodes(mesTextEl, attrName) {
+    if (!mesTextEl) return;
+    mesTextEl.querySelectorAll(`[data-${attrName}]`).forEach(el => {
+        if (el.dataset.airpWrappedText === 'true') {
+            el.replaceWith(document.createTextNode(el.textContent || ''));
+        } else {
+            el.hidden = false;
+            delete el.dataset[attrName.replace(/-([a-z])/g, (_, ch) => ch.toUpperCase())];
+        }
+    });
+}
+
+function hideRawBattleSetupBlock(mesTextEl, setupText, rawMes) {
     if (!mesTextEl) return null;
+    restoreHiddenNodes(mesTextEl, 'airp-hidden-setup');
+
     // 情况 1：包裹在代码块 <pre><code>...</code></pre> 中
     for (const pre of mesTextEl.querySelectorAll('pre')) {
         if (battleTag.test(pre.textContent || '')) {
@@ -1849,13 +1879,17 @@ function hideRawBattleSetupBlock(mesTextEl) {
         customTag.dataset.airpHiddenSetup = 'true';
         return customTag;
     }
-    // 情况 3：裸露在普通段落/文本节点中（按正则清理渲染层文本，不动底层 chat 数据）
+
+    const contentChildren = [...mesTextEl.children].filter(
+        el => !el.hasAttribute('data-airp-battle-card') && !el.hasAttribute('data-airp-record-card'),
+    );
+
+    // 情况 3：纯文本中仍保留 <battle_setup> / </battle_setup> 标记
     const openMatch = /<battle_setup>/i;
     const closeMatch = /<\/battle_setup>/i;
-    const children = [...mesTextEl.children];
     let inside = false;
     let anchor = null;
-    for (const child of children) {
+    for (const child of contentChildren) {
         const text = child.textContent || '';
         if (!inside && openMatch.test(text)) {
             if (closeMatch.test(text)) {
@@ -1874,7 +1908,117 @@ function hideRawBattleSetupBlock(mesTextEl) {
             if (closeMatch.test(text)) break;
         }
     }
+    if (anchor) return anchor;
+
+    // 情况 4：SillyTavern 的 Markdown/DOMPurify 剥离了未知的 <battle_setup> 标签，仅保留内部段落和列表
+    if (!setupText || contentChildren.length === 0) return null;
+    const setupLines = setupText.split(/\r?\n/).map(line => normalizeMatchText(line)).filter(Boolean);
+    const setupNormalized = normalizeMatchText(setupText);
+    if (setupLines.length === 0 || !setupNormalized) return null;
+
+    const firstNeedle = setupLines[0].slice(0, 24);
+    const lastNeedle = setupLines.at(-1).slice(-24);
+    const tagMatch = typeof rawMes === 'string' ? rawMes.match(battleTag) : null;
+    const trailingAfterTag = tagMatch && tagMatch.index !== undefined
+        ? rawMes.slice(tagMatch.index + tagMatch[0].length).trim()
+        : '';
+
+    const normalizedChildren = contentChildren.map(child => normalizeMatchText(child.textContent || ''));
+    let startIdx = -1;
+    // 从后往前寻找起点，避免正文中偶发同词误匹配
+    for (let index = normalizedChildren.length - 1; index >= 0; index -= 1) {
+        if (firstNeedle && normalizedChildren[index].includes(firstNeedle)) {
+            startIdx = index;
+            break;
+        }
+    }
+    if (startIdx === -1) {
+        for (let index = normalizedChildren.length - 1; index >= 0; index -= 1) {
+            if (normalizedChildren[index].startsWith('战斗标题')) {
+                startIdx = index;
+                break;
+            }
+        }
+    }
+    if (startIdx === -1) return null;
+
+    let endIdx = trailingAfterTag ? startIdx : contentChildren.length - 1;
+    if (trailingAfterTag) {
+        let acc = '';
+        for (let index = startIdx; index < normalizedChildren.length; index += 1) {
+            acc += normalizedChildren[index];
+            endIdx = index;
+            if (lastNeedle && acc.includes(lastNeedle)) break;
+        }
+    }
+
+    const combined = normalizedChildren.slice(startIdx, endIdx + 1).join('');
+    const hasEndMatch = !lastNeedle || combined.includes(lastNeedle);
+    const hasCoverage = combined.length >= Math.min(setupNormalized.length * 0.5, 24);
+    if (!hasEndMatch && !hasCoverage) return null;
+
+    for (let index = startIdx; index <= endIdx; index += 1) {
+        const child = contentChildren[index];
+        child.hidden = true;
+        child.dataset.airpHiddenSetup = 'true';
+        anchor = child;
+    }
     return anchor;
+}
+
+function hideRawBattleRecordBlock(mesTextEl) {
+    if (!mesTextEl) return;
+    restoreHiddenNodes(mesTextEl, 'airp-hidden-record');
+    for (const node of [...mesTextEl.childNodes]) {
+        if (node.nodeType === Node.ELEMENT_NODE) {
+            if (node.hasAttribute('data-airp-record-card') || node.hasAttribute('data-airp-battle-card')) continue;
+            node.hidden = true;
+            node.dataset.airpHiddenRecord = 'true';
+        } else if (node.nodeType === Node.TEXT_NODE && node.textContent && node.textContent.trim()) {
+            const wrapper = document.createElement('span');
+            wrapper.hidden = true;
+            wrapper.dataset.airpHiddenRecord = 'true';
+            wrapper.dataset.airpWrappedText = 'true';
+            wrapper.textContent = node.textContent;
+            node.replaceWith(wrapper);
+        }
+    }
+}
+
+function syncBattleRecordCard(messageElement, block, mesText, recordText) {
+    const existingRecordCard = block.querySelector('[data-airp-record-card]');
+    if (!recordText) {
+        existingRecordCard?.remove();
+        restoreHiddenNodes(mesText, 'airp-hidden-record');
+        return;
+    }
+
+    hideRawBattleRecordBlock(mesText);
+    if (existingRecordCard && existingRecordCard.dataset.recordRaw === recordText) return;
+
+    existingRecordCard?.remove();
+    const { title, summary } = summarizeBattleRecord(recordText);
+    const card = document.createElement('details');
+    card.className = 'airp-record-card';
+    card.dataset.airpRecordCard = '';
+    card.dataset.recordRaw = recordText;
+    card.innerHTML = `
+        <summary class="airp-record-card-summary">
+            <span class="airp-record-card-left">
+                <i class="fa-solid fa-scroll"></i>
+                <strong>战斗已结算 · ${escapeHtml(title)}</strong>
+                <span class="airp-record-card-meta">${escapeHtml(summary)}</span>
+            </span>
+            <span class="airp-record-card-toggle">查看战报</span>
+        </summary>
+        <div class="airp-record-card-body"></div>
+    `;
+    card.querySelector('.airp-record-card-body').textContent = recordText;
+    if (mesText) {
+        mesText.prepend(card);
+    } else {
+        block.prepend(card);
+    }
 }
 
 function syncBattleCard(messageElement) {
@@ -1882,18 +2026,20 @@ function syncBattleCard(messageElement) {
     const mesText = messageElement.querySelector('.mes_text');
     if (!block) return;
     const messageIndex = Number(messageElement.getAttribute('mesid'));
-    const setupText = readBattleSetup(context().chat[messageIndex]);
+    const message = context().chat[messageIndex];
+
+    const recordText = readBattleRecord(message);
+    syncBattleRecordCard(messageElement, block, mesText, recordText);
+
+    const setupText = readBattleSetup(message);
     const existingCard = block.querySelector('[data-airp-battle-card]');
     if (!setupText) {
         existingCard?.remove();
-        mesText?.querySelectorAll('[data-airp-hidden-setup]').forEach(el => {
-            el.hidden = false;
-            delete el.dataset.airpHiddenSetup;
-        });
+        restoreHiddenNodes(mesText, 'airp-hidden-setup');
         return;
     }
 
-    const anchor = hideRawBattleSetupBlock(mesText);
+    const anchor = hideRawBattleSetupBlock(mesText, setupText, message?.mes);
     const summary = summarizeBattleSetup(setupText);
     const presetLabel = activePresetsLabel();
 
@@ -1952,10 +2098,21 @@ if (chatElement) {
         }
     }).observe(chatElement, { childList: true });
 
-    for (const type of [eventTypes.CHARACTER_MESSAGE_RENDERED, eventTypes.MESSAGE_UPDATED, eventTypes.MESSAGE_SWIPED]) {
+    const messageRenderEvents = [
+        eventTypes.CHARACTER_MESSAGE_RENDERED,
+        eventTypes.USER_MESSAGE_RENDERED,
+        eventTypes.MESSAGE_UPDATED,
+        eventTypes.MESSAGE_SWIPED,
+    ].filter(Boolean);
+    for (const type of messageRenderEvents) {
         eventSource.on(type, messageIndex => {
             const messageElement = chatElement.querySelector(`.mes[mesid="${Number(messageIndex)}"]`);
             if (messageElement) syncBattleCard(messageElement);
+        });
+    }
+    if (eventTypes.CHAT_CHANGED) {
+        eventSource.on(eventTypes.CHAT_CHANGED, () => {
+            setTimeout(refreshAllBattleCards, 50);
         });
     }
 
