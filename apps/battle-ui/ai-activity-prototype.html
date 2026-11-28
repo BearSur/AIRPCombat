@@ -1,0 +1,2830 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 实时活动展示 · 四方案交互原型</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  /* ============ 原型专用样式（沿用暗金羊皮纸 & 玻璃拟态体系） ============ */
+  :root {
+    --ok: #8fd189;
+    --warn: #f0a462;
+    --err: #f08070;
+    --think: rgba(235, 225, 203, .54);
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  }
+
+  /* 通用脉冲与流式光标 */
+  @keyframes aiPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: .45; transform: scale(.82); }
+  }
+  @keyframes aiSpin { to { transform: rotate(360deg); } }
+  @keyframes aiCaret { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+  @keyframes aiSlideIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  .ai-dot {
+    width: 7px; height: 7px; border-radius: 50%; flex: none;
+    background: var(--gold); box-shadow: 0 0 10px rgba(217, 181, 108, .85);
+    animation: aiPulse 1.4s ease-in-out infinite;
+  }
+  .ai-dot.dice { background: var(--react); box-shadow: 0 0 10px rgba(171, 134, 232, .85); }
+  .ai-dot.exec { background: var(--bonus); box-shadow: 0 0 10px rgba(228, 129, 63, .85); }
+  .ai-dot.text { background: var(--ok); box-shadow: 0 0 10px rgba(143, 209, 137, .85); }
+  .ai-dot.err { background: var(--err); box-shadow: 0 0 10px rgba(240, 128, 112, .85); }
+  .ai-dot.idle { background: var(--bone-3); box-shadow: none; animation: none; }
+
+  .ai-caret {
+    display: inline-block; width: 5px; height: 12px; margin-left: 3px;
+    vertical-align: -2px; border-radius: 1px; background: var(--gold);
+    animation: aiCaret .85s infinite;
+  }
+
+  .ai-tag {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 1px 6px; border-radius: 5px; font-size: 10px; line-height: 1.5;
+    border: 1px solid var(--line); color: var(--bone-2); background: rgba(255, 245, 225, .04);
+    white-space: nowrap;
+  }
+  .ai-tag.think { color: var(--gold); border-color: rgba(217, 181, 108, .3); background: rgba(217, 181, 108, .08); }
+  .ai-tag.dice { color: #cbb2f6; border-color: rgba(171, 134, 232, .35); background: rgba(171, 134, 232, .12); }
+  .ai-tag.exec { color: #f6b37d; border-color: rgba(228, 129, 63, .38); background: rgba(228, 129, 63, .12); }
+  .ai-tag.tool { color: #8fc8f5; border-color: rgba(79, 142, 224, .35); background: rgba(79, 142, 224, .1); }
+  .ai-tag.text { color: #a7e3a2; border-color: rgba(98, 177, 88, .35); background: rgba(98, 177, 88, .12); }
+  .ai-tag.err { color: #ff9a85; border-color: rgba(216, 73, 61, .45); background: rgba(216, 73, 61, .16); }
+
+  /* ============ 移动轨迹 & 逐格走位 / 闪现特效 ============ */
+  #overlay .move-trail-bg {
+    fill: none; stroke: rgba(235, 225, 203, .22); stroke-width: 6;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  #overlay .move-trail-rem {
+    fill: none; stroke: var(--gold); stroke-width: 2.6;
+    stroke-dasharray: 5 7; stroke-linecap: round; stroke-linejoin: round;
+    filter: drop-shadow(0 0 4px rgba(217, 181, 108, .55));
+  }
+  #overlay .move-trail-done {
+    fill: none; stroke: rgba(235, 225, 203, .42); stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  #overlay .move-trail-foe .move-trail-rem {
+    stroke: #f09582; filter: drop-shadow(0 0 4px rgba(240, 128, 112, .55));
+  }
+  #overlay .move-node { fill: rgba(235, 225, 203, .55); }
+  #overlay .move-node.done { fill: rgba(235, 225, 203, .22); }
+  #overlay .move-origin {
+    fill: rgba(235, 225, 203, .1); stroke: rgba(235, 225, 203, .45); stroke-width: 1.5;
+  }
+  #overlay .move-dest {
+    fill: rgba(217, 181, 108, .12); stroke: var(--gold); stroke-width: 1.8; rx: 8;
+  }
+  #overlay .move-trail-foe .move-dest {
+    fill: rgba(240, 128, 112, .12); stroke: #f09582;
+  }
+  #overlay .move-dist {
+    font: 600 13px var(--num); fill: var(--bone);
+    paint-order: stroke; stroke: rgba(0, 0, 0, .82); stroke-width: 4px;
+    text-anchor: middle;
+  }
+  #overlay .tp-arc {
+    fill: none; stroke: #c5a3f5; stroke-width: 2.6; stroke-dasharray: 6 6;
+    stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(171, 134, 232, .75));
+  }
+  #overlay .tp-ring {
+    fill: rgba(171, 134, 232, .14); stroke: #c5a3f5; stroke-width: 1.8;
+  }
+  #overlay .charge-line {
+    fill: none; stroke: #f5b963; stroke-width: 4; stroke-linecap: round;
+    filter: drop-shadow(0 0 8px rgba(245, 185, 99, .7));
+  }
+  #overlay .charge-wake {
+    fill: none; stroke: rgba(255, 224, 160, .42); stroke-width: 1.8; stroke-dasharray: 10 8;
+  }
+  #overlay .jump-arc {
+    fill: none; stroke: var(--gold); stroke-width: 2.4; stroke-dasharray: 5 5;
+    filter: drop-shadow(0 0 5px rgba(217, 181, 108, .55));
+  }
+  #overlay .ground-proj {
+    fill: none; stroke: rgba(0, 0, 0, .52); stroke-width: 4; stroke-dasharray: 3 8;
+    stroke-linecap: round;
+  }
+  #overlay .fly-arc {
+    fill: none; stroke: #99d3f7; stroke-width: 2.4; stroke-dasharray: 9 6;
+    stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(130, 200, 245, .65));
+  }
+  #overlay .burrow-tunnel {
+    fill: none; stroke: rgba(48, 34, 20, .62); stroke-width: 9; stroke-linecap: round;
+  }
+  #overlay .burrow-crack {
+    fill: none; stroke: #c99a62; stroke-width: 2.8; stroke-dasharray: 6 5; stroke-linecap: round;
+    filter: drop-shadow(0 1px 4px rgba(0, 0, 0, .85));
+  }
+  #overlay .burrow-dust {
+    fill: rgba(186, 138, 82, .22); stroke: #c99a62; stroke-width: 1.8; stroke-dasharray: 4 3;
+  }
+  #overlay .burrow-mound {
+    fill: rgba(196, 146, 86, .48); stroke: #e6bf8c; stroke-width: 1.8;
+  }
+  #overlay .forced-line {
+    fill: none; stroke: #f08070; stroke-width: 3.2; stroke-dasharray: 8 5;
+    stroke-linecap: round; filter: drop-shadow(0 0 5px rgba(240, 128, 112, .6));
+  }
+  #overlay .shock-ring {
+    fill: none; stroke: var(--gold); stroke-width: 2.4;
+    transform-box: fill-box; transform-origin: center;
+    animation: shockWave .42s ease-out forwards;
+  }
+  #overlay .shock-ring.earth { stroke: #d7a872; }
+  #overlay .shock-ring.foe { stroke: #f08070; }
+  @keyframes shockWave {
+    0% { opacity: .95; transform: scale(.45); stroke-width: 3.2; }
+    100% { opacity: 0; transform: scale(1.65); stroke-width: .8; }
+  }
+  #overlay .air-shadow {
+    fill: rgba(0, 0, 0, .52); filter: blur(3px);
+  }
+  #overlay .trail-fade { transition: opacity .32s ease; opacity: 0; }
+
+  .token.walking {
+    transition: left var(--step-ms, 145ms) cubic-bezier(.22, .78, .28, 1), top var(--step-ms, 145ms) cubic-bezier(.22, .78, .28, 1), opacity .25s, filter .25s;
+  }
+  .token.walking .face { animation: none; }
+  .token.manual-anim { transition: none !important; z-index: 6; }
+  .token.blink-out { opacity: .12; transform: scale(.78); transition: opacity .2s ease, transform .2s ease; }
+  .token.blink-in { animation: blinkIn .26s ease-out; }
+  @keyframes blinkIn {
+    0% { opacity: .15; transform: scale(1.24); filter: brightness(1.8) saturate(1.4); }
+    100% { opacity: 1; transform: scale(1); filter: none; }
+  }
+  .token.dig-in { animation: digIn .26s ease-in forwards; }
+  @keyframes digIn {
+    0% { opacity: 1; transform: translateY(0) scale(1); }
+    100% { opacity: 0; transform: translateY(14px) scale(.55); filter: sepia(.6) brightness(.7); }
+  }
+  .token.dig-out { animation: digOut .28s cubic-bezier(.2, .9, .3, 1.15); }
+  @keyframes digOut {
+    0% { opacity: 0; transform: translateY(14px) scale(.6); filter: sepia(.6) brightness(.7); }
+    65% { opacity: 1; transform: translateY(-5px) scale(1.08); }
+    100% { opacity: 1; transform: translateY(0) scale(1); filter: none; }
+  }
+  .token.land-pop { animation: landPop .22s ease-out; }
+  @keyframes landPop {
+    0% { transform: scale(1.12, .86) translateY(3px); }
+    100% { transform: scale(1, 1) translateY(0); }
+  }
+
+  /* ============ 棋子头顶实时气泡（附加体验开关） ============ */
+  .token .ai-bubble {
+    position: absolute; left: 50%; bottom: calc(100% + 14px); transform: translateX(-50%);
+    padding: 3px 9px; border-radius: 99px; white-space: nowrap;
+    background: var(--glass-2); border: 1px solid rgba(217, 181, 108, .45);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .6);
+    color: var(--bone); font-size: 11px; display: flex; align-items: center; gap: 5px;
+    pointer-events: none; z-index: 4;
+  }
+  .token .ai-bubble::after {
+    content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%);
+    border: 5px solid transparent; border-top-color: rgba(217, 181, 108, .55);
+  }
+
+  /* ============ 原型控制台（放在左上队伍栏下方，避开全部四个方案区域） ============ */
+  #proto-panel {
+    left: 16px; top: 236px; width: 222px; border-radius: 14px;
+    pointer-events: auto; overflow: hidden; z-index: 20;
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .28), 0 10px 28px rgba(0, 0, 0, .5);
+  }
+  .pp-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 8px 10px; border-bottom: 1px solid var(--line);
+    background: rgba(217, 181, 108, .08);
+  }
+  .pp-head strong { font: 12px var(--serif); letter-spacing: .1em; color: var(--gold); }
+  .pp-head button {
+    font-size: 10px; padding: 2px 6px; border-radius: 5px; cursor: pointer;
+    background: rgba(255, 245, 225, .07); color: var(--bone-2);
+  }
+  .pp-head button:hover { color: var(--bone); background: rgba(217, 181, 108, .18); }
+  .pp-body {
+    padding: 8px 9px 10px; display: flex; flex-direction: column; gap: 9px;
+    max-height: calc(100vh - 330px); overflow-y: auto;
+  }
+  .pp-body::-webkit-scrollbar { width: 4px; }
+  .pp-body::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
+  .pp-mv-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .pp-mv-grid .span-2 { grid-column: span 2; }
+  #proto-panel.collapsed .pp-body { display: none; }
+  .pp-sec-title {
+    font-size: 10px; color: var(--bone-3); letter-spacing: .12em;
+    margin-bottom: 4px; display: flex; justify-content: space-between;
+  }
+  .pp-modes { display: flex; flex-direction: column; gap: 4px; }
+  .pp-mode {
+    display: flex; align-items: center; gap: 7px; width: 100%;
+    padding: 6px 8px; border-radius: 8px; text-align: left; cursor: pointer;
+    background: rgba(255, 245, 225, .03); box-shadow: inset 0 0 0 1px var(--line);
+    transition: background .15s, box-shadow .15s, color .15s;
+  }
+  .pp-mode:hover { background: rgba(255, 245, 225, .08); }
+  .pp-mode.on {
+    background: linear-gradient(90deg, rgba(217, 181, 108, .22), rgba(217, 181, 108, .06));
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .65);
+  }
+  .pp-mode .num {
+    width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; flex: none;
+    font: 600 11px var(--num); background: rgba(0, 0, 0, .35); color: var(--gold);
+  }
+  .pp-mode .meta { min-width: 0; }
+  .pp-mode .meta b { display: block; font-size: 11.5px; font-weight: 500; color: var(--bone); }
+  .pp-mode .meta small { display: block; font-size: 10px; color: var(--bone-3); }
+
+  .pp-row { display: flex; gap: 4px; flex-wrap: wrap; }
+  .pp-btn {
+    flex: 1; min-width: 0; padding: 5px 6px; border-radius: 7px; font-size: 11px;
+    background: rgba(255, 245, 225, .06); box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--bone-2); cursor: pointer; transition: all .14s; white-space: nowrap;
+  }
+  .pp-btn:hover { background: rgba(217, 181, 108, .15); color: var(--bone); }
+  .pp-btn.primary {
+    background: rgba(217, 181, 108, .22); color: var(--gold);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .55);
+  }
+  .pp-btn.on {
+    background: rgba(217, 181, 108, .18); color: var(--bone);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .5);
+  }
+  .pp-jumps { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .pp-toggle {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: var(--bone-2); cursor: pointer; padding: 2px 2px;
+  }
+  .pp-toggle input { accent-color: var(--gold); cursor: pointer; }
+
+  /* ============ 方案一：底部操作坞 #dock 回合态翻面（AI 实况仪） ============ */
+  .dock-ai {
+    width: 500px; height: 116px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .dock-ai-top {
+    display: flex; align-items: center; gap: 6px; height: 22px; min-width: 0;
+  }
+  .dock-ai-steps {
+    display: flex; align-items: center; gap: 4px; overflow-x: auto; flex: 1; min-width: 0;
+    scrollbar-width: none;
+  }
+  .dock-ai-steps::-webkit-scrollbar { display: none; }
+  .dock-step {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 99px;
+    font-size: 10.5px; white-space: nowrap; flex: none;
+    background: rgba(255, 245, 225, .05); border: 1px solid var(--line); color: var(--bone-3);
+  }
+  .dock-step.done { color: var(--bone-2); border-color: rgba(143, 209, 137, .3); }
+  .dock-step.done::before { content: "✓"; color: var(--ok); font-weight: 700; }
+  .dock-step.err { color: #ff9a85; border-color: rgba(216, 73, 61, .45); background: rgba(216, 73, 61, .14); }
+  .dock-step.err::before { content: "✕"; color: var(--err); font-weight: 700; }
+  .dock-step.active {
+    color: var(--gold); border-color: rgba(217, 181, 108, .55);
+    background: rgba(217, 181, 108, .12);
+  }
+  .dock-peek-btn {
+    flex: none; padding: 2px 8px; border-radius: 6px; font-size: 10.5px; cursor: pointer;
+    background: rgba(255, 245, 225, .07); box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--bone-2); transition: all .15s;
+  }
+  .dock-peek-btn:hover { color: var(--gold); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .5); }
+
+  .dock-ai-stream {
+    flex: 1; min-height: 0; padding: 7px 10px; border-radius: 10px;
+    background: rgba(0, 0, 0, .34); box-shadow: inset 0 0 0 1px var(--line);
+    overflow-y: auto; font-size: 12px; line-height: 1.5;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .dock-ai-stream::-webkit-scrollbar { width: 4px; }
+  .dock-ai-stream::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
+  .dock-ai-line { display: flex; align-items: baseline; gap: 7px; }
+  .dock-ai-line.think { color: var(--think); font-size: 11.5px; }
+  .dock-ai-line.text { color: var(--bone); }
+  .dock-ai-line.exec { color: #f6c08f; font-size: 11.5px; }
+  .dock-ai-line.dice { color: #d4bff9; font-size: 11.5px; }
+  .dock-ai-line.err { color: #ff9a85; font-size: 11.5px; }
+
+  .endbtn.ai-running {
+    opacity: 1; pointer-events: auto; cursor: pointer;
+    background: radial-gradient(circle at 50% 35%, rgba(217, 181, 108, .22), rgba(16, 14, 12, .94) 72%);
+    box-shadow: inset 0 0 0 1.5px rgba(217, 181, 108, .6), 0 0 18px rgba(217, 181, 108, .2);
+  }
+  .endbtn.ai-running .ai-timer { font: 600 16px var(--num); color: var(--gold); }
+  .endbtn.ai-running span { font-size: 11px; letter-spacing: .08em; color: var(--bone-2); }
+
+  /* 方案一：头像下方微标 */
+  .medal .ai-badge {
+    position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%);
+    padding: 1px 8px; border-radius: 99px; font-size: 10px; white-space: nowrap;
+    background: #17130f; border: 1px solid rgba(217, 181, 108, .65); color: var(--gold);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .6);
+  }
+
+  /* ============ 方案二：右下角 #log 融合流 / 双 Tab ============ */
+  .log-tabs {
+    display: flex; align-items: center; gap: 4px; margin-left: 4px;
+  }
+  .log-tab {
+    padding: 2px 7px; border-radius: 6px; font-size: 11px; cursor: pointer;
+    color: var(--bone-3); background: transparent; transition: all .15s;
+  }
+  .log-tab.on {
+    color: var(--gold); background: rgba(217, 181, 108, .15);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .35);
+  }
+  .log-submode {
+    display: inline-flex; gap: 2px; padding: 1px; border-radius: 6px;
+    background: rgba(0, 0, 0, .35); border: 1px solid var(--line); margin-left: auto;
+  }
+  .log-submode button {
+    padding: 1px 5px; border-radius: 4px; font-size: 9.5px; cursor: pointer;
+    color: var(--bone-3); background: transparent;
+  }
+  .log-submode button.on { background: rgba(217, 181, 108, .2); color: var(--gold); }
+
+  .le-think-card {
+    margin: 4px 0; border-radius: 10px; padding: 7px 9px;
+    background: rgba(217, 181, 108, .06); border: 1px solid rgba(217, 181, 108, .25);
+    display: flex; flex-direction: column; gap: 5px; flex: none;
+  }
+  .le-think-card.done {
+    background: rgba(255, 245, 225, .025); border-color: var(--line);
+    padding: 5px 8px;
+  }
+  .le-think-head {
+    display: flex; align-items: center; gap: 6px; cursor: pointer;
+    font-size: 11px; color: var(--gold); width: 100%; text-align: left; background: transparent;
+  }
+  .le-think-card.done .le-think-head { color: var(--bone-3); }
+  .le-think-head small { margin-left: auto; font: 10px var(--num); color: var(--bone-3); }
+  .le-think-body {
+    font-size: 11px; line-height: 1.5; color: var(--think);
+    display: flex; flex-direction: column; gap: 4px;
+    border-top: 1px dashed var(--line); padding-top: 5px;
+    max-height: 150px; overflow-y: auto;
+  }
+  .le-think-card.collapsed .le-think-body { display: none; }
+  .le-step-row { display: flex; align-items: baseline; gap: 5px; font-size: 11px; color: var(--bone-2); }
+
+  /* ============ 方案三：顶部行动条下方「紧凑灵动胶囊 + 下拉透视卡」 ============ */
+  .ai-pill .who .por,
+  .le .who .por {
+    width: 100%; height: 100%; border-radius: inherit;
+  }
+  #ai-pill-wrap {
+    top: 122px; left: 50%; transform: translateX(-50%);
+    width: auto; max-width: min(500px, calc(100vw - 48px));
+    pointer-events: auto; z-index: 12; display: flex; flex-direction: column; align-items: center;
+  }
+  #ai-pill-wrap.open {
+    width: min(500px, calc(100vw - 48px));
+  }
+  #ai-pill-wrap[hidden] { display: none; }
+  .ai-pill {
+    width: auto; max-width: 100%; border-radius: 99px; padding: 5px 11px 5px 10px;
+    display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+    background: rgba(16, 14, 12, .84); backdrop-filter: blur(10px);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .42), 0 8px 24px rgba(0, 0, 0, .48);
+    transition: border-radius .2s, box-shadow .2s, padding .2s;
+  }
+  .ai-pill:hover { box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .75), 0 10px 28px rgba(0, 0, 0, .55); }
+  .ai-pill .who {
+    width: 22px; height: 22px; border-radius: 50%; flex: none;
+    box-shadow: 0 0 0 1.5px var(--foe); overflow: hidden;
+  }
+  .ai-pill .stage {
+    font: 12.5px var(--serif); color: var(--gold); white-space: nowrap;
+    max-width: 200px; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ai-pill .elapsed {
+    font: 600 11px var(--num); color: var(--bone-3); flex: none;
+    margin-left: 2px;
+  }
+  .ai-pill .chev {
+    width: 14px; height: 14px; color: var(--bone-2); flex: none;
+    transition: transform .2s; transform: rotate(90deg);
+  }
+  #ai-pill-wrap.open .ai-pill {
+    width: 100%; border-radius: 14px 14px 4px 4px; padding: 7px 12px 7px 12px;
+  }
+  #ai-pill-wrap.open .ai-pill .stage { max-width: none; flex: 1; min-width: 0; }
+  #ai-pill-wrap.open .ai-pill .chev { transform: rotate(-90deg); }
+
+  .ai-pill-drawer {
+    width: 100%; margin-top: 4px; border-radius: 10px 10px 16px 16px;
+    background: var(--glass-2); backdrop-filter: blur(12px);
+    box-shadow: inset 0 0 0 1px var(--line), 0 16px 40px rgba(0, 0, 0, .6);
+    padding: 11px 13px; display: none; flex-direction: column; gap: 9px;
+    max-height: 310px; overflow-y: auto;
+  }
+  #ai-pill-wrap.open .ai-pill-drawer { display: flex; }
+  .ai-pill-drawer::-webkit-scrollbar { width: 4px; }
+  .ai-pill-drawer::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
+  .pill-timeline { display: flex; flex-direction: column; gap: 5px; }
+  .pill-ev {
+    display: flex; align-items: flex-start; gap: 8px; font-size: 11.5px; line-height: 1.5;
+    padding: 4px 7px; border-radius: 8px; background: rgba(255, 245, 225, .025);
+  }
+  .pill-ev.cur { background: rgba(217, 181, 108, .09); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .25); }
+  .pill-ev.err { background: rgba(216, 73, 61, .12); box-shadow: inset 0 0 0 1px rgba(216, 73, 61, .35); }
+  .pill-ev .ev-tx { flex: 1; min-width: 0; color: var(--bone-2); }
+  .pill-ev.think .ev-tx { color: var(--think); }
+  .pill-ev.text .ev-tx { color: var(--bone); }
+  .pill-ev .ev-ms { font: 10px var(--num); color: var(--bone-3); flex: none; }
+
+  /* ============ 方案四：右侧「可抽拉 DM 帷幕 / 实时终端」 ============ */
+  #ai-drawer-tab {
+    right: 0; top: 50%; transform: translateY(-50%);
+    pointer-events: auto; z-index: 14;
+    display: flex; align-items: center; gap: 7px; padding: 9px 11px 9px 13px;
+    border-radius: 12px 0 0 12px; cursor: pointer;
+    background: var(--glass-2); backdrop-filter: blur(10px);
+    box-shadow: inset 1px 0 0 rgba(217, 181, 108, .45), inset 0 1px 0 rgba(217, 181, 108, .3), inset 0 -1px 0 rgba(217, 181, 108, .3), -6px 0 24px rgba(0, 0, 0, .45);
+    color: var(--bone); transition: right .25s ease, background .15s;
+  }
+  #ai-drawer-tab:hover { background: rgba(28, 24, 19, .94); }
+  #ai-drawer-tab[hidden] { display: none; }
+  #ai-drawer-tab .tab-col { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; max-width: 140px; }
+  #ai-drawer-tab b { font: 12px var(--serif); color: var(--gold); letter-spacing: .08em; }
+  #ai-drawer-tab small { font-size: 10px; color: var(--bone-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+  #ai-drawer {
+    right: 16px; top: 16px; bottom: 16px; width: 376px; border-radius: 16px;
+    pointer-events: auto; z-index: 16; display: flex; flex-direction: column; overflow: hidden;
+    background: rgba(14, 12, 10, .9); backdrop-filter: blur(14px) saturate(1.15);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .3), -12px 0 40px rgba(0, 0, 0, .6);
+    transform: translateX(calc(100% + 28px)); transition: transform .26s cubic-bezier(.22, .8, .32, 1);
+  }
+  #ai-drawer[hidden] { display: none; }
+  #ai-drawer.open { transform: translateX(0); }
+
+  .dr-head {
+    padding: 12px 14px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 9px; flex: none;
+    background: linear-gradient(180deg, rgba(217, 181, 108, .09), transparent);
+  }
+  .dr-head .ttl { font: 15px var(--serif); color: var(--gold); letter-spacing: .1em; }
+  .dr-head .sub { font-size: 11px; color: var(--bone-2); margin-top: 2px; }
+  .dr-close {
+    margin-left: auto; padding: 4px 9px; border-radius: 7px; font-size: 11px; cursor: pointer;
+    background: rgba(255, 245, 225, .07); color: var(--bone-2);
+  }
+  .dr-close:hover { color: var(--bone); background: rgba(217, 181, 108, .2); }
+
+  .dr-metrics {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    padding: 8px 12px; border-bottom: 1px solid var(--line); flex: none;
+    background: rgba(0, 0, 0, .24);
+  }
+  .dr-metric {
+    padding: 5px 8px; border-radius: 8px; background: rgba(255, 245, 225, .03);
+    border: 1px solid var(--line);
+  }
+  .dr-metric small { display: block; font-size: 9.5px; color: var(--bone-3); letter-spacing: .06em; }
+  .dr-metric b { font: 600 14px var(--num); color: var(--bone); }
+
+  .dr-filters {
+    display: flex; align-items: center; gap: 5px; padding: 7px 12px;
+    border-bottom: 1px solid var(--line); flex: none; font-size: 10.5px;
+  }
+  .dr-filter {
+    padding: 2px 8px; border-radius: 99px; cursor: pointer;
+    background: rgba(255, 245, 225, .04); border: 1px solid var(--line); color: var(--bone-3);
+  }
+  .dr-filter.on { background: rgba(217, 181, 108, .18); border-color: rgba(217, 181, 108, .48); color: var(--gold); }
+
+  .dr-body {
+    flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 14px;
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .dr-body::-webkit-scrollbar { width: 5px; }
+  .dr-body::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+
+  .dr-turn-sep {
+    display: flex; align-items: center; gap: 8px; font: 11px var(--serif);
+    color: var(--gold); letter-spacing: .08em; margin-top: 2px;
+  }
+  .dr-turn-sep::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+  .dr-block {
+    border-radius: 10px; padding: 8px 10px; border: 1px solid var(--line);
+    background: rgba(255, 245, 225, .025); display: flex; flex-direction: column; gap: 5px;
+  }
+  .dr-block.active { border-color: rgba(217, 181, 108, .45); background: rgba(217, 181, 108, .07); }
+  .dr-block.err { border-color: rgba(216, 73, 61, .5); background: rgba(216, 73, 61, .12); }
+  .dr-block-h { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+  .dr-block-h .dur { margin-left: auto; font: 10.5px var(--num); color: var(--bone-3); }
+  .dr-block-text { font-size: 12px; line-height: 1.55; color: var(--bone); white-space: pre-wrap; }
+  .dr-block.think .dr-block-text { color: var(--think); font-size: 11.5px; }
+  .dr-code {
+    font: 10.5px/1.45 var(--mono); color: #b7c8dd; padding: 6px 8px; border-radius: 7px;
+    background: rgba(0, 0, 0, .38); border: 1px solid rgba(255, 255, 255, .07);
+    overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+  }
+
+  /* 当方案四侧栏打开时，右下角日志与右上检视卡自然避让 */
+  body.drawer-open #log,
+  body.drawer-open #inspector {
+    right: 406px;
+    transition: right .26s cubic-bezier(.22, .8, .32, 1);
+  }
+  #log, #inspector { transition: right .26s cubic-bezier(.22, .8, .32, 1), opacity .15s, transform .15s; }
+
+  /* ============ BG3 风格：外硬直角古铜框 + 内大圆角肖像 + 自下而上血染红罩 ============ */
+  #party {
+    left: 16px; top: 16px; display: flex; flex-direction: column; gap: 0;
+    pointer-events: none;
+  }
+  .bg3-row { display: flex; align-items: flex-start; gap: 9px; position: relative; }
+  .bg3-row + .bg3-row { margin-top: -1px; }
+  .bg3-card {
+    position: relative; width: 68px; height: 88px; padding: 3px; flex: none;
+    border-radius: 1px; cursor: pointer; pointer-events: auto;
+    background: linear-gradient(180deg, #866f4a, #54432a 52%, #392d1b);
+    box-shadow: inset 0 1px 0 rgba(244, 218, 160, .48), inset 0 0 0 1px rgba(217, 181, 108, .38), 0 6px 18px rgba(0, 0, 0, .62);
+    transition: box-shadow .16s, filter .16s;
+  }
+  .bg3-card:hover {
+    z-index: 1;
+    background: linear-gradient(180deg, #a2885c, #685334 52%, #473822);
+    box-shadow: inset 0 1px 0 rgba(255, 232, 180, .68), inset 0 0 0 1px rgba(235, 202, 134, .75), 0 8px 22px rgba(0, 0, 0, .68);
+  }
+  .bg3-card.now {
+    z-index: 2;
+    background: linear-gradient(180deg, #cfb072, #8a6e3c 55%, #5b4725);
+    box-shadow: inset 0 1px 0 rgba(255, 241, 204, .85), inset 0 0 0 1px rgba(235, 202, 134, .92), 0 0 16px rgba(217, 181, 108, .42), 0 8px 22px rgba(0, 0, 0, .68);
+  }
+  .bg3-card.now::before {
+    content: ""; position: absolute; left: -5px; top: 12px; bottom: 12px; width: 3px;
+    border-radius: 1px; background: var(--gold); box-shadow: 0 0 8px rgba(217, 181, 108, .85);
+  }
+  .bg3-frame {
+    position: relative; width: 100%; height: 100%; border-radius: 9px; overflow: hidden;
+    isolation: isolate;
+    background: #171310;
+    border: 1.5px solid #090807;
+    box-shadow: inset 0 0 6px rgba(0, 0, 0, .42);
+  }
+  .bg3-frame .por { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; }
+  .bg3-card.down .bg3-frame .por { filter: grayscale(1) brightness(.44); }
+  /* BG3 还原：双层光学酒红滤色（multiply 保留人物暗部与质感 + 半透宝石红匀染，平切无发光线） */
+  .dmg-wash {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    height: calc(var(--lost-pct, 0) * 1%);
+    pointer-events: none;
+    transition: height .32s cubic-bezier(.22, .8, .32, 1);
+  }
+  .dmg-wash::before {
+    content: ""; position: absolute; inset: 0;
+    background: rgba(168, 36, 48, .54);
+    mix-blend-mode: multiply;
+  }
+  .dmg-wash::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(156, 22, 38, .20), rgba(124, 14, 28, .28));
+  }
+  .bg3-aside { display: flex; flex-direction: column; gap: 5px; padding-top: 5px; pointer-events: none; }
+  .bg3-nm {
+    font: 13.5px/1.15 var(--serif); letter-spacing: .05em; color: var(--bone);
+    text-shadow: 0 1px 4px #000, 0 0 10px rgba(0, 0, 0, .92); white-space: nowrap;
+  }
+  .bg3-row.now .bg3-nm { color: #f3d89c; }
+  .bg3-buffs { display: flex; flex-wrap: wrap; gap: 4px; max-width: 180px; pointer-events: auto; }
+  .bg3-buff {
+    position: relative; width: 24px; height: 24px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: rgba(16, 14, 12, .86);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .48), 0 2px 6px rgba(0, 0, 0, .7);
+    color: var(--bone);
+  }
+  .bg3-buff.bad { box-shadow: inset 0 0 0 1px rgba(240, 128, 112, .7), 0 2px 6px rgba(0, 0, 0, .7); color: #ff9a85; }
+  .bg3-buff .ic { width: 13px; height: 13px; stroke-width: 1.9; }
+  .bg3-buff sup {
+    position: absolute; right: -2px; bottom: -2px; min-width: 12px; height: 12px; padding: 0 2px;
+    border-radius: 6px; background: #14110e; box-shadow: 0 0 0 1px rgba(217, 181, 108, .5);
+    font: 700 9px/12px var(--num); color: var(--bone); text-align: center;
+  }
+
+  /* 原型底栏大肖像圆章同步使用 BG3 光学酒红滤色 */
+  .proto-medal-frame {
+    position: absolute; left: 9px; top: 9px; width: 132px; height: 132px;
+    border-radius: 50%; overflow: hidden; isolation: isolate;
+    box-shadow: 0 0 0 1.5px rgba(217, 181, 108, .44), 0 0 0 4px rgba(10, 9, 8, .55), inset 0 0 12px rgba(0, 0, 0, .45);
+  }
+  .proto-medal-frame .por { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; }
+  .proto-medal-frame.down .por { filter: grayscale(1) brightness(.44); }
+
+  /* ============ 方案 D：底栏只读检视态（区分可控友军 / AI 不可控友军 / 敌方） ============ */
+  .capsule.inspecting.inspect-foe {
+    box-shadow: inset 0 0 0 1px rgba(212, 82, 70, .62), 0 0 28px rgba(176, 36, 36, .22), 0 14px 40px rgba(0, 0, 0, .65);
+  }
+  .capsule.inspecting.inspect-player {
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .62), 0 0 24px rgba(217, 181, 108, .18), 0 14px 40px rgba(0, 0, 0, .65);
+  }
+  .capsule.inspecting.inspect-ally-ai {
+    box-shadow: inset 0 0 0 1px rgba(108, 194, 152, .62), 0 0 24px rgba(84, 174, 130, .20), 0 14px 40px rgba(0, 0, 0, .65);
+  }
+  .capsule.inspecting.inspect-foe .proto-medal-frame {
+    box-shadow: 0 0 0 1.5px rgba(224, 96, 84, .72), 0 0 0 4px rgba(16, 9, 9, .62), inset 0 0 12px rgba(0, 0, 0, .45);
+  }
+  .capsule.inspecting.inspect-player .proto-medal-frame {
+    box-shadow: 0 0 0 1.5px rgba(232, 198, 128, .72), 0 0 0 4px rgba(15, 13, 9, .62), inset 0 0 12px rgba(0, 0, 0, .45);
+  }
+  .capsule.inspecting.inspect-ally-ai .proto-medal-frame {
+    box-shadow: 0 0 0 1.5px rgba(118, 206, 162, .72), 0 0 0 4px rgba(9, 16, 13, .62), inset 0 0 12px rgba(0, 0, 0, .45);
+  }
+  .inspect-badge {
+    position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%);
+    padding: 2px 9px; border-radius: 99px; white-space: nowrap; z-index: 3;
+    font: 600 10px/1.3 var(--sans); letter-spacing: .05em;
+    background: rgba(24, 20, 14, .94); color: #f1d89c;
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .62), 0 3px 10px rgba(0, 0, 0, .75);
+  }
+  .inspect-badge.ally-ai {
+    color: #9ee8c2; background: rgba(11, 26, 20, .94);
+    box-shadow: inset 0 0 0 1px rgba(108, 194, 152, .68), 0 3px 10px rgba(0, 0, 0, .75);
+  }
+  .inspect-badge.foe {
+    color: #ffb2a6; background: rgba(34, 13, 12, .94);
+    box-shadow: inset 0 0 0 1px rgba(224, 96, 84, .7), 0 3px 10px rgba(0, 0, 0, .75);
+  }
+  .slot.readonly { cursor: default; background: rgba(255, 245, 225, .04); }
+  .slot.readonly:active { transform: none; }
+  .slot.readonly:hover { background: rgba(255, 245, 225, .09); box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .34); }
+  .slot.stat { cursor: default; background: rgba(217, 181, 108, .06); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .22); }
+  .slot.stat small { font-size: 10px; color: var(--bone-3); line-height: 1; }
+  .slot.stat b { font: 600 17px/1.1 var(--num); color: var(--bone); }
+  .slot .cnt {
+    position: absolute; right: 3px; top: 3px; padding: 0 4px; border-radius: 4px;
+    background: rgba(12, 10, 9, .82); font: 600 10px/1.35 var(--num); color: var(--gold);
+  }
+  .endbtn.return-btn {
+    background: radial-gradient(circle at 35% 28%, rgba(217, 181, 108, .22), rgba(22, 19, 15, .94));
+    box-shadow: inset 0 0 0 1.5px rgba(217, 181, 108, .66), 0 6px 20px rgba(0, 0, 0, .55);
+    color: var(--bone);
+  }
+  .endbtn.return-btn:hover {
+    background: radial-gradient(circle at 35% 28%, rgba(235, 200, 128, .32), rgba(28, 24, 18, .96));
+    box-shadow: inset 0 0 0 1.5px rgba(238, 206, 140, .92), 0 0 18px rgba(217, 181, 108, .32);
+  }
+  .endbtn.return-btn .ret-sub { font: 10px/1.1 var(--sans); color: var(--bone-2); max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .token { pointer-events: auto; cursor: pointer; }
+  .token.ally-ai .face { box-shadow: 0 0 0 2px rgba(108, 194, 152, .85), 0 3px 10px rgba(0, 0, 0, .7); }
+  .token.ally-ai .hpb i { background: #6cc298; }
+  .chip.ally-ai::after { box-shadow: inset 0 0 0 1px rgba(108, 194, 152, .75); }
+  .chip.ally-ai .bar i { background: #6cc298; }
+  .token.inspected .face {
+    box-shadow: 0 0 0 2.5px #f0d494, 0 0 18px rgba(217, 181, 108, .65), 0 4px 12px rgba(0, 0, 0, .75);
+  }
+  .token.ally-ai.inspected .face {
+    box-shadow: 0 0 0 2.5px #9ee8c2, 0 0 18px rgba(108, 194, 152, .72), 0 4px 12px rgba(0, 0, 0, .75);
+  }
+  .token.foe.inspected .face {
+    box-shadow: 0 0 0 2.5px #f29486, 0 0 18px rgba(224, 92, 78, .7), 0 4px 12px rgba(0, 0, 0, .75);
+  }
+  .bg3-card.inspected {
+    z-index: 3;
+    box-shadow: inset 0 0 0 1.5px #f3d89c, 0 0 16px rgba(217, 181, 108, .55), 0 8px 22px rgba(0, 0, 0, .72);
+  }
+  .chip.inspected::after { box-shadow: inset 0 0 0 2px #f3d89c; }
+  .chip.ally-ai.inspected::after { box-shadow: inset 0 0 0 2px #9ee8c2; }
+  .chip.foe.inspected::after { box-shadow: inset 0 0 0 2px #f29486; }
+  .bg3-buff { cursor: pointer; }
+  .bg3-buff:hover { box-shadow: inset 0 0 0 1px var(--gold), 0 2px 8px rgba(0, 0, 0, .85); }
+  #inspector { display: none !important; }
+
+  /* 调整原型控制台位置避开 3 张竖排肖像列 */
+  #proto-panel { top: 294px; }
+  .pp-body { max-height: calc(100vh - 386px); }
+
+  /* 整屏硬边风格联动（保留外硬内圆伙伴栏） */
+  body.all-sharp .glass {
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .24), 0 10px 28px rgba(0, 0, 0, .48);
+  }
+  body.all-sharp .ribbon { border-radius: 3px; padding: 5px 7px 5px 5px; }
+  body.all-sharp .chip, body.all-sharp .chip.now, body.all-sharp .turn-cap { border-radius: 2px; }
+  body.all-sharp #inspector, body.all-sharp #log, body.all-sharp .hm-card, body.all-sharp #proto-panel { border-radius: 3px; }
+  body.all-sharp .capsule { border-radius: 4px; padding-left: 8px; }
+  body.all-sharp .slot, body.all-sharp .tab, body.all-sharp .le { border-radius: 2px; }
+  body.all-sharp .endbtn { border-radius: 4px; width: 96px; height: 96px; }
+  body.all-sharp .ai-pill { border-radius: 3px; }
+  body.all-sharp #ai-pill-wrap.open .ai-pill { border-radius: 3px 3px 0 0; }
+  body.all-sharp .ai-pill-drawer { border-radius: 0 0 3px 3px; margin-top: 2px; }
+</style>
+</head>
+<body>
+  <div id="view">
+    <div id="backdrop"></div>
+    <div id="world">
+      <img id="map" src="assets/maps/map_forestPath.png" alt="" draggable="false">
+      <svg id="overlay" viewBox="0 0 1080 1620" aria-hidden="true"></svg>
+      <div id="tokens"></div>
+      <div id="fx"></div>
+    </div>
+  </div>
+
+  <div id="hud">
+    <div class="shade shade-top"></div>
+    <div class="shade shade-bottom"></div>
+    <div class="shade shade-left"></div>
+
+    <div id="initiative"></div>
+    <div id="party"></div>
+    <div id="inspector" class="glass"></div>
+    <div id="map-tools"></div>
+    <div id="log"></div>
+    <div id="dock"></div>
+    <div id="tip"></div>
+
+    <!-- 方案三：顶部灵动胶囊 + 下拉透视卡 -->
+    <div id="ai-pill-wrap" hidden></div>
+
+    <!-- 方案四：右侧可抽拉 DM 帷幕 -->
+    <button type="button" id="ai-drawer-tab" hidden></button>
+    <aside id="ai-drawer" hidden aria-label="AI 实时裁判台"></aside>
+
+    <!-- 原型方案切换与回放控制台 -->
+    <section id="proto-panel" class="glass" aria-label="原型方案切换">
+      <div class="pp-head">
+        <strong>✦ 原型控制台</strong>
+        <button type="button" id="pp-collapse">收起</button>
+      </div>
+      <div class="pp-body">
+        <div>
+          <div class="pp-sec-title"><span>受伤红位试滑（加里昂）</span><span id="pp-hp-lbl">30/44</span></div>
+          <input type="range" id="pp-hp-slider" min="0" max="44" value="30" style="width:100%;accent-color:#c44a3f;cursor:pointer">
+        </div>
+
+        <div>
+          <div class="pp-sec-title"><span>其余 HUD 边角</span></div>
+          <div class="pp-row">
+            <button type="button" class="pp-btn" data-ui-style="all-sharp">整屏硬边</button>
+            <button type="button" class="pp-btn on" data-ui-style="round">原圆角配BG3列</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="pp-sec-title"><span>切换方案</span><span>快捷键 1-4</span></div>
+          <div class="pp-modes" id="pp-modes"></div>
+        </div>
+
+        <div>
+          <div class="pp-sec-title"><span>模拟播放</span><span id="pp-progress">准备就绪</span></div>
+          <div class="pp-row">
+            <button type="button" class="pp-btn primary" id="pp-play">▶ 重播演练</button>
+            <button type="button" class="pp-btn" id="pp-pause">⏸ 暂停</button>
+            <button type="button" class="pp-btn" id="pp-speed">1.0x</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="pp-sec-title"><span>场景剧本</span></div>
+          <div class="pp-row">
+            <button type="button" class="pp-btn on" data-scenario="normal">正常多步连动</button>
+            <button type="button" class="pp-btn" data-scenario="rollback">含回滚重试</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="pp-sec-title"><span>跳至任意阶段细看</span></div>
+          <div class="pp-jumps">
+            <button type="button" class="pp-btn" data-jump="thinking">AI 思考中</button>
+            <button type="button" class="pp-btn" data-jump="dice">掷骰判定</button>
+            <button type="button" class="pp-btn" data-jump="exec">执行操作</button>
+            <button type="button" class="pp-btn" data-jump="player">玩家回合</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="pp-sec-title"><span>7 种移动特效试看</span><span>点击即演</span></div>
+          <div class="pp-mv-grid">
+            <button type="button" class="pp-btn" data-mv-demo="walk">走位</button>
+            <button type="button" class="pp-btn" data-mv-demo="charge">冲锋</button>
+            <button type="button" class="pp-btn" data-mv-demo="jump">跳跃</button>
+            <button type="button" class="pp-btn" data-mv-demo="fly">飞行</button>
+            <button type="button" class="pp-btn" data-mv-demo="burrow">钻地</button>
+            <button type="button" class="pp-btn" data-mv-demo="teleport">闪现</button>
+            <button type="button" class="pp-btn" data-mv-demo="forced">击退</button>
+            <button type="button" class="pp-btn primary span-2" id="pp-mv-all">▶ 依次连播 7 种</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="pp-toggle">
+            <span>棋子头顶状态气泡</span>
+            <input type="checkbox" id="pp-bubbles" checked>
+          </label>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="data.js"></script>
+  <script>
+  'use strict';
+
+  /* ==================== 基础工具 ==================== */
+  const CELL = 60;
+  const MAP_W = 1080;
+  const MAP_H = 1620;
+  const $ = sel => document.querySelector(sel);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+  const icon = (key, fallback = 'spark') =>
+    `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[key] ?? ICONS[fallback]}</svg>`;
+
+  const PORTRAITS = {
+    garion: 'assets/portraits/garion-0069.png',
+    elena: 'assets/portraits/garion-0076.png',
+    freya: 'assets/portraits/garion-0032.png',
+    roland: 'assets/portraits/garion-0058.png',
+    boneguard: 'assets/portraits/garion-0046.png',
+    warlord: 'assets/portraits/garion-0091.png',
+    assassin: 'assets/portraits/garion-0047.png',
+  };
+
+  function portraitHtml(unit) {
+    const url = PORTRAITS[unit.portraitKey] || '';
+    const style = url ? ` style="background-image:url('${url}')"` : '';
+    return `<div class="por"${style}>${url ? '' : icon('helm')}</div>`;
+  }
+
+  /* ==================== 初始战场数据 ==================== */
+  function createInitialBattle() {
+    return {
+      round: 2,
+      turnOrder: ['garion', 'boneguard', 'roland', 'assassin', 'elena', 'warlord', 'freya'],
+      currentUnitId: 'boneguard',
+      playerUnitIds: ['garion', 'elena', 'freya'],
+      units: [
+        {
+          id: 'garion', name: '加里昂', team: 'ally', portraitKey: 'garion',
+          x: 7, y: 12, hp: 30, maxHp: 44, mp: 8, maxMp: 12, sp: 16, maxSp: 20,
+          ac: 17, speed: 6, act: 1, bonus: 1, move: 6,
+          stats: { strength: 17, dexterity: 12, constitution: 16, intelligence: 10, wisdom: 13, charisma: 12 },
+          buffs: [{ name: '举盾', icon: 'shield', rounds: 1, desc: '沉肩举起铁盾进入防御架势：护甲 AC +2，受到正面近战斩击伤害减免 2 点。' }],
+          items: [
+            { name: '生命药水', icon: 'potion', count: 2, desc: '附赠动作饮用，立即恢复 2d4+2 点生命值。' },
+            { name: '磨刀石', icon: 'spark', count: 1, desc: '涂抹武器，下 2 回合武器伤害 +2。' },
+          ],
+          equipments: [
+            { name: '精钢长剑', icon: 'sword', slot: '主手', desc: '单手 1d8 斩击伤害，命中检定 +1。' },
+            { name: '鸢尾铁盾', icon: 'shield', slot: '副手', desc: '护甲 AC +2，允许触发「格挡反击」。' },
+            { name: '半身板甲', icon: 'armor', slot: '胸甲', desc: '基础护甲 15，受暴击伤害降低 25%。' },
+          ],
+          skills: [
+            { id: 's1', name: '重盾挥击', icon: 'sword', kind: 'act', cost: '1 动作', range: '近战 1 格', desc: '对近战目标造成 1d8+4 钝击伤害。' },
+            { id: 's2', name: '盾击震退', icon: 'bash', kind: 'act', cost: '1 动作 · 4 SP', range: '近战 1 格', desc: '命中后迫使目标力量豁免，否则击退 1 格。' },
+            { id: 's3', name: '战吼嘲讽', icon: 'horn', kind: 'bonus', cost: '1 附赠 · 3 SP', range: '自身 3 格', desc: '附赠动作，迫使周围 3 格敌军优先攻击自己。' },
+            { id: 's4', name: '铁壁坚守', icon: 'shield', kind: 'bonus', cost: '1 附赠', range: '自身', desc: '直到下回合开始前护甲 +2。' },
+            { id: 's5', name: '疾跑冲锋', icon: 'boots', kind: 'bonus', cost: '1 附赠', range: '自身', desc: '本回合额外获得 4 格移动力。' },
+            { id: 's6', name: '格挡反击', icon: 'parry', kind: 'react', cost: '1 反应', range: '近战 1 格', desc: '反应：被近战命中时减伤 1d6+2。' },
+          ],
+        },
+        {
+          id: 'elena', name: '伊琳娜', team: 'ally', portraitKey: 'elena',
+          x: 6, y: 13, hp: 31, maxHp: 34, mp: 18, maxMp: 24, sp: 12, maxSp: 12,
+          ac: 15, speed: 6, act: 1, bonus: 1, move: 6,
+          stats: { strength: 13, dexterity: 12, constitution: 14, intelligence: 14, wisdom: 17, charisma: 15 },
+          buffs: [{ name: '圣光庇护', icon: 'heal', rounds: 3, desc: '受到暗影或亡灵类伤害降低 3 点，每回合开始恢复 2 点生命。' }],
+          items: [
+            { name: '蓝晶法药', icon: 'potion', count: 2, desc: '饮用后恢复 10 点法力值（MP）。' },
+          ],
+          equipments: [
+            { name: '银纹战戟', icon: 'axe', slot: '双手', desc: '攻击距离 2 格，造成 1d10 挥砍伤害。' },
+            { name: '晨曦圣徽', icon: 'spark', slot: '饰品', desc: '治疗法术效果额外 +2。' },
+          ],
+          skills: [
+            { id: 'e1', name: '长戟横扫', icon: 'axe', kind: 'act', cost: '1 动作', range: '2 格', desc: '攻击 2 格内敌人，造成 1d10+2 伤害。' },
+            { id: 'e2', name: '圣辉疗愈', icon: 'heal', kind: 'act', cost: '1 动作 · 6 MP', range: '6 格', desc: '为友军恢复 2d6+3 生命值，并清除 1 层流血。' },
+            { id: 'e3', name: '净化圣印', icon: 'spark', kind: 'bonus', cost: '1 附赠 · 4 MP', range: '6 格', desc: '为友军施加 2 回合「圣光庇护」。' },
+          ],
+        },
+        {
+          id: 'freya', name: '芙蕾雅', team: 'ally', portraitKey: 'freya',
+          x: 9, y: 13, hp: 22, maxHp: 28, mp: 10, maxMp: 14, sp: 14, maxSp: 16,
+          ac: 14, speed: 7, act: 1, bonus: 1, move: 7,
+          stats: { strength: 10, dexterity: 18, constitution: 12, intelligence: 13, wisdom: 15, charisma: 11 },
+          buffs: [{ name: '猎手印记', icon: 'bow', rounds: 2, desc: '远程攻击命中检定 +2，对标记目标额外造成 1d4 穿刺伤害。' }],
+          items: [
+            { name: '火箭矢', icon: 'flame', count: 4, desc: '附加 1d4 火焰伤害，可引燃地表油渍。' },
+          ],
+          equipments: [
+            { name: '白桦长弓', icon: 'bow', slot: '双手', desc: '射程 8 格，造成 1d8+4 穿刺伤害。' },
+            { name: '林地轻甲', icon: 'armor', slot: '胸甲', desc: '不阻碍敏捷加值，移动力 +1。' },
+          ],
+          skills: [
+            { id: 'f1', name: '精准长弓', icon: 'bow', kind: 'act', cost: '1 动作', range: '8 格', desc: '远程攻击 8 格内目标，高地额外命中 +2。' },
+            { id: 'f2', name: '风行后撤', icon: 'wind', kind: 'bonus', cost: '1 附赠 · 4 SP', range: '自身', desc: '脱离近战而不触发借机攻击，并后跃 2 格。' },
+          ],
+        },
+        {
+          id: 'roland', name: '护卫·罗兰', team: 'ally', teamId: 'ally', portraitKey: 'roland',
+          x: 5, y: 12, hp: 29, maxHp: 38, mp: 6, maxMp: 6, sp: 14, maxSp: 16,
+          ac: 16, speed: 6, act: 1, bonus: 1, move: 6,
+          stats: { strength: 16, dexterity: 13, constitution: 15, intelligence: 11, wisdom: 12, charisma: 13 },
+          buffs: [
+            { name: '誓言护卫', icon: 'shield', rounds: null, desc: 'AI 友军常驻：同阵营的不可控协战 NPC，主动拦截靠近后排的敌方单位。' },
+            { name: '战旗鼓舞', icon: 'horn', rounds: 2, desc: '下次近战攻击伤害 +3。' },
+          ],
+          items: [
+            { name: '军用绷带', icon: 'heal', count: 1, desc: '包扎止血并恢复 1d6+2 点生命。' },
+          ],
+          equipments: [
+            { name: '城防长枪', icon: 'sword', slot: '双手', desc: '攻击范围 2 格，擅长阻止敌人冲锋。' },
+          ],
+          skills: [
+            { id: 'r1', name: '枪阵拦截', icon: 'sword', kind: 'act', cost: '1 动作', range: '2 格', desc: '刺击 2 格内敌人，命中后使其本回合移动力减半。' },
+            { id: 'r2', name: '援护挡刀', icon: 'shield', kind: 'react', cost: '1 反应', range: '相邻 1 格', desc: '替相邻友军承伤并减免 4 点伤害。' },
+          ],
+        },
+        {
+          id: 'boneguard', name: '兽骨重甲兵', team: 'foe', portraitKey: 'boneguard',
+          x: 6, y: 10, hp: 42, maxHp: 48, mp: 0, maxMp: 0, sp: 14, maxSp: 18,
+          ac: 16, speed: 5, act: 1, bonus: 1, move: 5,
+          stats: { strength: 18, dexterity: 10, constitution: 17, intelligence: 8, wisdom: 10, charisma: 9 },
+          buffs: [
+            { name: '骨甲坚壁', icon: 'shield', rounds: 3, desc: '厚重兽骨板甲使所有非魔法物理伤害固定减免 2 点。' },
+            { name: '嗜血战意', icon: 'flame', rounds: 2, bad: true, desc: '本回合近战伤害 +2，但自身护甲 AC 降低 1 点。' },
+          ],
+          items: [],
+          equipments: [
+            { name: '双刃骨斧', icon: 'axe', slot: '双手', desc: '沉重的巨兽骸骨战斧，命中附加撕裂创口。' },
+            { name: '巨兽骨甲', icon: 'armor', slot: '胸甲', desc: '提供 16 点护甲，对穿刺伤害有抗性。' },
+          ],
+          skills: [
+            { id: 'bg1', name: '裂骨重斩', icon: 'axe', kind: 'act', cost: '1 动作', range: '近战 1 格', desc: '命中 +5，造成 2d6+3 斩击伤害，命中目标陷入 2 回合「流血」。' },
+            { id: 'bg2', name: '骨盾冲撞', icon: 'bash', kind: 'bonus', cost: '1 附赠 · 4 SP', range: '近战 1 格', desc: '向前冲撞，尝试将目标击退 1 格并打断架势。' },
+          ],
+        },
+        {
+          id: 'assassin', name: '影刃刺客', team: 'foe', portraitKey: 'assassin',
+          x: 11, y: 10, hp: 24, maxHp: 26, mp: 8, maxMp: 10, sp: 16, maxSp: 16,
+          ac: 15, speed: 7, act: 1, bonus: 1, move: 7,
+          stats: { strength: 11, dexterity: 19, constitution: 12, intelligence: 14, wisdom: 13, charisma: 12 },
+          buffs: [
+            { name: '潜影', icon: 'eyeoff', rounds: 2, desc: '身形隐匿于暗影中：下一次近战攻击获得优势，且远程攻击对其劣势。' },
+            { name: '淬毒匕首', icon: 'drop', rounds: 3, bad: true, desc: '武器附带神经毒素，命中后额外造成 1d4 毒素伤害。' },
+          ],
+          items: [
+            { name: '烟雾弹', icon: 'wind', count: 1, desc: '投掷制造 2 格浓烟遮蔽视线。' },
+          ],
+          equipments: [
+            { name: '黑曜短刃', icon: 'sword', slot: '主手', desc: '轻型灵巧武器，重击范围扩大至 19-20。' },
+          ],
+          skills: [
+            { id: 'as1', name: '暗影步', icon: 'wind', kind: 'bonus', cost: '1 附赠 · 3 MP', range: '6 格', desc: '瞬间传送至 6 格内处于「流血」或阴影中的目标身后。' },
+            { id: 'as2', name: '影刃背刺', icon: 'sword', kind: 'act', cost: '1 动作', range: '近战 1 格', desc: '命中 +6，造成 1d6+4 穿刺伤害；若处于潜影或夹击状态，额外 +2d6 偷袭伤害。' },
+          ],
+        },
+        {
+          id: 'warlord', name: '铁颚督军', team: 'foe', portraitKey: 'warlord',
+          x: 6, y: 8, hp: 64, maxHp: 64, mp: 6, maxMp: 6, sp: 20, maxSp: 20,
+          ac: 17, speed: 5, act: 1, bonus: 1, move: 5,
+          stats: { strength: 20, dexterity: 11, constitution: 18, intelligence: 12, wisdom: 13, charisma: 16 },
+          buffs: [
+            { name: '督军光环', icon: 'horn', rounds: null, desc: '常驻光环：周围 4 格内所有敌方单位命中检定 +1，豁免检定 +1。' },
+          ],
+          items: [],
+          equipments: [
+            { name: '铁颚重锤', icon: 'bash', slot: '双手', desc: '重击时震晕目标 1 回合。' },
+          ],
+          skills: [
+            { id: 'wl1', name: '铁颚粉碎', icon: 'bash', kind: 'act', cost: '1 动作', range: '近战 1 格', desc: '毁灭性的重锤砸击，造成 2d8+5 钝击伤害并削减目标护甲 2 点。' },
+            { id: 'wl2', name: '铁血号令', icon: 'horn', kind: 'bonus', cost: '1 附赠 · 3 MP', range: '4 格', desc: '激励一名友军立即获得 3 格额外移动力。' },
+          ],
+        },
+      ],
+      narrations: [
+        { type: 'round', text: '第 2 轮' },
+        { type: 'normal', actorId: 'garion', text: '加里昂迈步至高台石阶口 (7, 12)，沉肩举起铁盾进入「举盾」架势，结束了本回合。' },
+      ],
+    };
+  }
+
+  /* ==================== 预制 AI 实时事件剧本 ==================== */
+  const SCENARIOS = {
+    normal: [
+      {
+        actorId: 'boneguard', label: '兽骨重甲兵 · 回合演算',
+        steps: [
+          {
+            kind: 'think', tag: '思考', title: '评估战场与路线',
+            text: '当前轮到兽骨重甲兵（位置 6,10，移动力 5 格，生命 42/48）。前方石阶口被加里昂（7,12，AC 17 且有举盾 +2）死守，正面对拼收益很低。观察右翼：精灵游侠芙蕾雅位于 (9,13)，生命 22/28、AC 14，且没有前排贴身保护。先查询一次完整世界状态确认沿 (8,10)→(8,12) 侧翼绕行路线是否畅通。',
+            msPerChar: 16,
+          },
+          {
+            kind: 'tool', tag: '查询', title: 'get_world_state',
+            detail: '{"includeMap": true, "actorId": "boneguard"}',
+            result: '返回 6 名存活单位坐标；经 (8,10) 绕行至 (8,12) 共 4 格，避开加里昂借机区。',
+            duration: 620,
+          },
+          {
+            kind: 'exec', tag: 'Execution', title: '兽骨重甲兵侧翼突进至 (8, 12)',
+            detail: 'execute_operations → [move_unit(boneguard → 8,12)]',
+            duration: 360,
+            async onCommit(state, token, fast) {
+              await moveUnit(state, 'boneguard', 8, 12, { style: 'walk', via: { x: 8, y: 11 }, token, fast });
+            },
+          },
+          {
+            kind: 'think', tag: '思考', title: '选择技能与判定检定',
+            text: '已贴近芙蕾雅 (9,13)，处于近战 1 格范围。消耗 1 动作施放「裂骨重斩」（命中 +5，伤害 2d6+3，命中附加 2 回合「流血」）。先调用 roll_dice 同时掷命中检定与伤害骰。',
+            msPerChar: 16,
+          },
+          {
+            kind: 'dice', tag: '掷骰', title: 'roll_dice · 裂骨重斩判定',
+            detail: 'hit: 1d20+5 → [14]+5 = 19 (vs AC 14 命中)  |  dmg: 2d6+3 → [5,3]+3 = 11',
+            duration: 900,
+          },
+          {
+            kind: 'exec', tag: 'Execution', title: '裂骨重斩命中芙蕾雅并施加流血',
+            detail: 'execute_operations → [apply_changes(freya HP -11), add_buff(流血, 2回合)]',
+            duration: 920,
+            onCommit(state) {
+              damageUnit(state, 'freya', 11, { name: '流血', icon: 'drop', rounds: 2, bad: true });
+            },
+          },
+          {
+            kind: 'text', tag: '战报输出', title: '生成战斗叙述',
+            text: '兽骨重甲兵踏碎砾石沿右侧急进至 (8, 12)，双刃骨斧自高处沉重劈落！芙蕾雅闪避不及，肩甲迸裂，受到 11 点斩击伤害并陷入「流血」。',
+            msPerChar: 20,
+            onCommit(state, text) {
+              state.narrations.push({ type: 'dmg', actorId: 'boneguard', text });
+            },
+          },
+          {
+            kind: 'exec', tag: 'Execution', title: '结束兽骨重甲兵回合',
+            detail: 'execute_operations → [advance_phase(next: assassin)]',
+            duration: 580,
+            onCommit(state) {
+              state.currentUnitId = 'assassin';
+            },
+          },
+        ],
+      },
+      {
+        actorId: 'assassin', label: '影刃刺客 · 回合演算',
+        steps: [
+          {
+            kind: 'think', tag: '思考', title: '追击流血目标',
+            text: '轮到影刃刺客（11,10，当前处于「潜影」状态）。芙蕾雅刚刚承受 11 点伤害且仅剩 11 HP，已挂上「流血」标记，正好满足附赠动作「暗影步」的瞬移条件！闪现到 (9,12) 形成夹击，随后接「影刃背刺」尝试收割。',
+            msPerChar: 16,
+          },
+          {
+            kind: 'exec', tag: 'Execution', title: '暗影步闪现至 (9, 12)',
+            detail: 'execute_operations → [apply_changes(BONUS_ACTION -1), move_unit(assassin → 9,12, teleport)]',
+            duration: 320,
+            async onCommit(state, token, fast) {
+              await moveUnit(state, 'assassin', 9, 12, { style: 'teleport', token, fast });
+            },
+          },
+          {
+            kind: 'dice', tag: '掷骰', title: 'roll_dice · 影刃背刺命中检定',
+            detail: 'hit: 1d20+6 → [6]+6 = 12 (vs AC 14 未命中)',
+            duration: 860,
+          },
+          {
+            kind: 'exec', tag: 'Execution', title: '影刃背刺落空并结束回合',
+            detail: 'execute_operations → [apply_changes(ACTION -1), remove_buff(潜影), advance_phase(next: garion)]',
+            duration: 760,
+            onCommit(state) {
+              const a = state.units.find(u => u.id === 'assassin');
+              if (a) a.buffs = [];
+              floatAt(state, 'freya', '未命中', 'miss');
+              state.currentUnitId = 'garion';
+            },
+          },
+          {
+            kind: 'text', tag: '战报输出', title: '生成战斗叙述',
+            text: '影刃刺客化作一缕黑雾骤然闪现至芙蕾雅身侧 (9, 12)，短匕直刺后心，却被芙蕾雅仓促间以铁弓横架格开，锋刃擦出一串冷冽火星。',
+            msPerChar: 20,
+            onCommit(state, text) {
+              state.narrations.push({ type: 'miss', actorId: 'assassin', text });
+            },
+          },
+        ],
+      },
+    ],
+
+    rollback: [
+      {
+        actorId: 'boneguard', label: '兽骨重甲兵 · 异常回滚与修正演示',
+        steps: [
+          {
+            kind: 'think', tag: '思考', title: '规划直冲路线',
+            text: '兽骨重甲兵试图直接压进高台核心点 (7, 12) 压缩我方阵型，准备提交移动与横扫操作。',
+            msPerChar: 16,
+          },
+          {
+            kind: 'exec', tag: 'Execution', title: '冲锋踏入 (7, 12) 压制前排',
+            detail: 'execute_operations → [move_unit(boneguard → 7,12)]',
+            error: 'rolled_back：目标格 (7, 12) 已有存活单位「加里昂」，整组操作已回滚。',
+            duration: 950,
+          },
+          {
+            kind: 'think', tag: '思考', title: '读取回滚原因并重新规划',
+            text: '刚才的 operation 被规则校验拦截并回滚：(7, 12) 已被加里昂占据。改为停在相邻格 (8, 12) 并对侧翼的芙蕾雅发起「裂骨重斩」，同时保留已消耗之外的全部状态。',
+            msPerChar: 16,
+          },
+          {
+            kind: 'exec', tag: 'Execution', title: '修正路线：侧翼移动至 (8, 12)',
+            detail: 'execute_operations → [move_unit(boneguard → 8,12)]',
+            duration: 340,
+            async onCommit(state, token, fast) {
+              await moveUnit(state, 'boneguard', 8, 12, { style: 'walk', via: { x: 8, y: 11 }, token, fast });
+            },
+          },
+          {
+            kind: 'dice', tag: '掷骰', title: 'roll_dice · 裂骨重斩检定',
+            detail: 'hit: 1d20+5 → [16]+5 = 21 (命中)  |  dmg: 2d6+3 → [4,5]+3 = 12',
+            duration: 850,
+          },
+          {
+            kind: 'exec', tag: 'Execution', title: '裂骨重斩命中芙蕾雅并结束回合',
+            detail: 'execute_operations → [apply_changes(freya HP -12), advance_phase(next: garion)]',
+            duration: 820,
+            onCommit(state) {
+              damageUnit(state, 'freya', 12, { name: '流血', icon: 'drop', rounds: 2, bad: true });
+              state.currentUnitId = 'garion';
+            },
+          },
+          {
+            kind: 'text', tag: '战报输出', title: '生成战斗叙述',
+            text: '兽骨重甲兵受阻于加里昂的铁盾，旋即变向切入右翼 (8, 12)，重斧斜劈命中芙蕾雅造成 12 点伤害。轮到加里昂行动。',
+            msPerChar: 18,
+            onCommit(state, text) {
+              state.narrations.push({ type: 'dmg', actorId: 'boneguard', text });
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  /* ==================== 全局运行状态 ==================== */
+  const MODES = [
+    { id: 'dock', num: '1', name: '底部操作坞翻面', sub: '复用 #dock 500px 技能区' },
+    { id: 'log', num: '2', name: '右下日志区融合', sub: '流式思考块 / 双 Tab' },
+    { id: 'pill', num: '3', name: '顶部灵动胶囊', sub: '升级 #battle-status 透视卡' },
+    { id: 'drawer', num: '4', name: '右侧 DM 帷幕', sub: '可抽拉完整裁判侧栏' },
+  ];
+
+  const app = {
+    mode: 'pill',           // 'dock' | 'log' | 'pill' | 'drawer'
+    uiStyle: 'round',       // 'all-sharp' | 'round'
+    scenarioKey: 'normal',  // 'normal' | 'rollback'
+    speed: 1.0,
+    paused: false,
+    showBubbles: true,
+    battle: createInitialBattle(),
+    inspectedId: null,
+    // 方案一状态 + 方案 D 底栏只读检视状态
+    dockPeekPlayer: false,
+    dockInspectId: null,
+    dockTab: 'skills',        // 'skills' | 'items' | 'equipments' | 'buffs'
+    prevPlayerTab: 'skills',
+    // 方案二状态
+    logOpen: true,
+    logSubMode: 'merged',   // 'merged' | 'tabs'
+    logActiveTab: 'live',   // 'battle' | 'live'
+    collapsedBlocks: new Set(),
+    // 方案三状态
+    pillOpen: false,
+    // 方案四状态
+    drawerOpen: true,
+    drawerFilter: 'all',    // 'all' | 'think' | 'ops'
+    // 相机
+    cam: { x: 0, y: 0, scale: 1 },
+    // 实时 AI 事件流状态
+    ai: {
+      busy: false,
+      startedAt: 0,
+      elapsedSec: 0,
+      currentActorId: 'boneguard',
+      runs: [], // { id, actorId, label, done, durationSec, events: [...] }
+      totalTokens: 0,
+      totalOps: 0,
+      activeBubble: null, // { unitId, tag, text, kind }
+    },
+  };
+
+  let playToken = 0;
+  let elapsedTimer = null;
+
+  const findUnit = id => app.battle.units.find(u => u.id === id);
+  const isPlayer = u => app.battle.playerUnitIds.includes(u.id);
+  const unitRelation = u => {
+    if (!u) return 'foe';
+    if (isPlayer(u)) return 'player';
+    const playerTeams = new Set(app.battle.units.filter(isPlayer).map(p => p.teamId || p.team));
+    return playerTeams.has(u.teamId || u.team) ? 'ally-ai' : 'foe';
+  };
+  const currentUnit = () => findUnit(app.battle.currentUnitId);
+
+  /* ==================== 网格寻路与棋盘动效辅助 ==================== */
+  const GRID_W = MAP_W / CELL;
+  const GRID_H = MAP_H / CELL;
+  const overlaySvg = $('#overlay');
+
+  function bfsSegment(from, to, blocked) {
+    if (from.x === to.x && from.y === to.y) return [from];
+    const key = (x, y) => `${x},${y}`;
+    const startKey = key(from.x, from.y);
+    const targetKey = key(to.x, to.y);
+    // 8 方向寻路（允许斜走；斜走不穿两个正交障碍夹缝，按欧氏步长走最自然路线）
+    const dirs = [
+      [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+      [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414],
+    ];
+    const h = (x, y) => Math.hypot(to.x - x, to.y - y);
+    const open = [{ x: from.x, y: from.y, g: 0, f: h(from.x, from.y) }];
+    const gScore = new Map([[startKey, 0]]);
+    const prev = new Map([[startKey, null]]);
+    const closed = new Set();
+
+    while (open.length) {
+      open.sort((a, b) => a.f - b.f);
+      const cur = open.shift();
+      const ck = key(cur.x, cur.y);
+      if (closed.has(ck)) continue;
+      closed.add(ck);
+      if (ck === targetKey) break;
+
+      for (const [dx, dy, cost] of dirs) {
+        const nx = cur.x + dx, ny = cur.y + dy;
+        const nk = key(nx, ny);
+        if (nx < 0 || ny < 0 || nx >= GRID_W || ny >= GRID_H || closed.has(nk)) continue;
+        if (blocked.has(nk) && nk !== targetKey) continue;
+        // 斜走时若相邻两个正交格均被占，不强行穿夹缝
+        if (dx !== 0 && dy !== 0 && blocked.has(key(cur.x + dx, cur.y)) && blocked.has(key(cur.x, cur.y + dy))) continue;
+        const ng = cur.g + cost;
+        if (ng < (gScore.get(nk) ?? Infinity)) {
+          gScore.set(nk, ng);
+          prev.set(nk, { x: cur.x, y: cur.y });
+          open.push({ x: nx, y: ny, g: ng, f: ng + h(nx, ny) });
+        }
+      }
+    }
+    if (!prev.has(targetKey)) return [from, to];
+    const path = [];
+    let cur = to;
+    while (cur) {
+      path.push(cur);
+      cur = prev.get(key(cur.x, cur.y));
+    }
+    return path.reverse();
+  }
+
+  function findGridPath(state, unitId, toX, toY, via) {
+    const unit = state.units.find(u => u.id === unitId);
+    const start = { x: unit.x, y: unit.y };
+    const end = { x: toX, y: toY };
+    const blocked = new Set(
+      state.units
+        .filter(u => u.id !== unitId && u.hp > 0)
+        .map(u => `${u.x},${u.y}`)
+    );
+    if (via && (via.x !== start.x || via.y !== start.y) && (via.x !== end.x || via.y !== end.y)) {
+      const first = bfsSegment(start, via, blocked);
+      const second = bfsSegment(via, end, blocked);
+      return [...first, ...second.slice(1)];
+    }
+    return bfsSegment(start, end, blocked);
+  }
+
+  const cellCenter = ({ x, y }) => ({ cx: (x + 0.5) * CELL, cy: (y + 0.5) * CELL });
+
+  function renderWalkTrail(path, doneIdx, team, fading = false) {
+    if (!path || path.length < 2) {
+      overlaySvg.innerHTML = '';
+      return;
+    }
+    const pts = path.map(cellCenter);
+    const toPoints = arr => arr.map(p => `${p.cx},${p.cy}`).join(' ');
+    const donePts = pts.slice(0, Math.min(pts.length, doneIdx + 1));
+    const remPts = pts.slice(Math.max(0, doneIdx));
+    const start = pts[0];
+    const dest = path[path.length - 1];
+    const destPt = pts[pts.length - 1];
+    const steps = path.length - 1;
+    const nodes = pts.slice(1, -1).map((p, i) =>
+      `<circle class="move-node${i + 1 <= doneIdx ? ' done' : ''}" cx="${p.cx}" cy="${p.cy}" r="3.2"/>`
+    ).join('');
+
+    overlaySvg.innerHTML = `<g class="${team === 'foe' ? 'move-trail-foe' : ''}${fading ? ' trail-fade' : ''}">
+      <rect class="move-dest" x="${dest.x * CELL + 5}" y="${dest.y * CELL + 5}" width="${CELL - 10}" height="${CELL - 10}"/>
+      <polyline class="move-trail-bg" points="${toPoints(pts)}"/>
+      ${donePts.length >= 2 ? `<polyline class="move-trail-done" points="${toPoints(donePts)}"/>` : ''}
+      ${remPts.length >= 2 ? `<polyline class="move-trail-rem" points="${toPoints(remPts)}"/>` : ''}
+      <circle class="move-origin" cx="${start.cx}" cy="${start.cy}" r="7"/>
+      ${nodes}
+      <text class="move-dist" x="${destPt.cx}" y="${dest.y * CELL - 6}">${steps} 格</text>
+    </g>`;
+  }
+
+  const MOVE_STYLE_LABELS = {
+    walk: '地面走位 · walk',
+    charge: '冲锋突进 · charge',
+    jump: '腾跃扑击 · jump',
+    fly: '浮空飞行 · fly',
+    burrow: '钻地潜行 · burrow',
+    teleport: '暗影闪现 · teleport',
+    forced: '强制击退 · forced',
+  };
+
+  function animateRaf(durationMs, token, onFrame) {
+    return new Promise((resolve, reject) => {
+      let elapsed = 0;
+      let last = performance.now();
+      function tick(now) {
+        if (token !== playToken) { reject('cancelled'); return; }
+        if (!app.paused) elapsed += (now - last) * app.speed;
+        last = now;
+        const t = clamp(elapsed / Math.max(1, durationMs), 0, 1);
+        onFrame(t);
+        if (t >= 1) resolve();
+        else requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    });
+  }
+
+  function renderTeleportTrail(from, to, fading = false, label = '闪现') {
+    const p1 = cellCenter(from);
+    const p2 = cellCenter(to);
+    const mx = (p1.cx + p2.cx) / 2;
+    const my = Math.min(p1.cy, p2.cy) - 56;
+    overlaySvg.innerHTML = `<g class="${fading ? 'trail-fade' : ''}">
+      <circle class="tp-ring" cx="${p1.cx}" cy="${p1.cy}" r="18"/>
+      <circle class="tp-ring" cx="${p1.cx}" cy="${p1.cy}" r="11" opacity=".55"/>
+      <circle class="tp-ring" cx="${p2.cx}" cy="${p2.cy}" r="22"/>
+      <circle class="tp-ring" cx="${p2.cx}" cy="${p2.cy}" r="13" opacity=".55"/>
+      <path class="tp-arc" d="M ${p1.cx} ${p1.cy} Q ${mx} ${my} ${p2.cx} ${p2.cy}"/>
+      <text class="move-dist" x="${mx}" y="${my + 18}">${esc(label)}</text>
+    </g>`;
+  }
+
+  function buildJaggedPolyline(p1, p2, progress) {
+    const steps = 10;
+    const dx = p2.cx - p1.cx, dy = p2.cy - p1.cy;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+    const pts = [];
+    const maxStep = Math.max(1, Math.round(steps * progress));
+    for (let i = 0; i <= maxStep; i++) {
+      const f = (i / steps);
+      const t = Math.min(f, progress);
+      const jitter = (i === 0 || i === steps) ? 0 : ((i % 2 === 0 ? 1 : -1) * 7);
+      pts.push(`${(p1.cx + dx * t + nx * jitter).toFixed(1)},${(p1.cy + dy * t + ny * jitter).toFixed(1)}`);
+    }
+    return pts.join(' ');
+  }
+
+  function clearTrail() {
+    overlaySvg.innerHTML = '';
+  }
+
+  async function moveUnit(state, unitId, x, y, opts = {}) {
+    const { style = 'walk', via = null, token = playToken, fast = false } = opts;
+    const unit = state.units.find(u => u.id === unitId);
+    if (!unit) return;
+    if (fast) {
+      unit.x = x;
+      unit.y = y;
+      clearTrail();
+      renderTokens();
+      return;
+    }
+
+    const from = { x: unit.x, y: unit.y };
+    const to = { x, y };
+    const p1 = cellCenter(from);
+    const p2 = cellCenter(to);
+    lookAt((from.x + to.x) / 2, (from.y + to.y) / 2, true);
+
+    /* ---------- 1. 闪现 / 瞬移 ---------- */
+    if (style === 'teleport') {
+      renderTeleportTrail(from, to, false, '暗影步 / 闪现');
+      const tokenEl = document.querySelector(`.token[data-id="${unitId}"]`);
+      tokenEl?.classList.add('blink-out');
+      await waitMs(250, token);
+      unit.x = x; unit.y = y;
+      renderTokens();
+      document.querySelector(`.token[data-id="${unitId}"]`)?.classList.add('blink-in');
+      await waitMs(280, token);
+      renderTeleportTrail(from, to, true, '暗影步 / 闪现');
+      await waitMs(300, token);
+      clearTrail();
+      return;
+    }
+
+    /* ---------- 2. 冲锋 / 突进 ---------- */
+    if (style === 'charge') {
+      const dx = p2.cx - p1.cx, dy = p2.cy - p1.cy;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len, ny = dx / len;
+      const drawCharge = (t, fading = false) => {
+        const cx = p1.cx + dx * t, cy = p1.cy + dy * t;
+        overlaySvg.innerHTML = `<g class="${fading ? 'trail-fade' : ''}">
+          <line class="charge-wake" x1="${p1.cx + nx * 10}" y1="${p1.cy + ny * 10}" x2="${cx + nx * 6}" y2="${cy + ny * 6}"/>
+          <line class="charge-wake" x1="${p1.cx - nx * 10}" y1="${p1.cy - ny * 10}" x2="${cx - nx * 6}" y2="${cy - ny * 6}"/>
+          <line class="charge-line" x1="${p1.cx}" y1="${p1.cy}" x2="${cx}" y2="${cy}"/>
+          <rect class="move-dest" x="${to.x * CELL + 5}" y="${to.y * CELL + 5}" width="${CELL - 10}" height="${CELL - 10}"/>
+          <text class="move-dist" x="${(p1.cx + p2.cx) / 2}" y="${(p1.cy + p2.cy) / 2 - 14}">冲锋突进</text>
+        </g>`;
+      };
+      drawCharge(0);
+      await waitMs(140, token);
+      const el = document.querySelector(`.token[data-id="${unitId}"]`);
+      el?.classList.add('manual-anim');
+      await animateRaf(340, token, t => {
+        // 先猛加速后微过冲再刹稳
+        const ease = t < 0.82 ? Math.pow(t / 0.82, 0.55) * 1.04 : 1.04 - ((t - 0.82) / 0.18) * 0.04;
+        const cx = p1.cx + dx * ease, cy = p1.cy + dy * ease;
+        if (el) {
+          el.style.left = `${cx}px`;
+          el.style.top = `${cy}px`;
+          el.style.transform = `scale(${t < 0.85 ? 1.08 : 1}, ${t < 0.85 ? 0.94 : 1})`;
+        }
+        drawCharge(clamp(ease, 0, 1));
+      });
+      unit.x = x; unit.y = y;
+      if (el) { el.classList.remove('manual-anim'); el.style.transform = ''; }
+      renderTokens();
+      overlaySvg.innerHTML += `<circle class="shock-ring" cx="${p2.cx}" cy="${p2.cy}" r="24"/>`;
+      await waitMs(260, token);
+      drawCharge(1, true);
+      await waitMs(300, token);
+      clearTrail();
+      return;
+    }
+
+    /* ---------- 3. 跳跃 / 腾跃 ---------- */
+    if (style === 'jump') {
+      const mx = (p1.cx + p2.cx) / 2;
+      const peakLift = 92;
+      const my = Math.min(p1.cy, p2.cy) - peakLift;
+      const drawJump = (t, groundX, groundY, lift, fading = false) => {
+        const shadowScale = clamp(1 - lift / 180, 0.55, 1);
+        overlaySvg.innerHTML = `<g class="${fading ? 'trail-fade' : ''}">
+          <line class="ground-proj" x1="${p1.cx}" y1="${p1.cy}" x2="${p2.cx}" y2="${p2.cy}"/>
+          <path class="jump-arc" d="M ${p1.cx} ${p1.cy} Q ${mx} ${my} ${p2.cx} ${p2.cy}"/>
+          <rect class="move-dest" x="${to.x * CELL + 5}" y="${to.y * CELL + 5}" width="${CELL - 10}" height="${CELL - 10}"/>
+          ${!fading ? `<ellipse class="air-shadow" cx="${groundX}" cy="${groundY + 18}" rx="${20 * shadowScale}" ry="${9 * shadowScale}"/>` : ''}
+          <text class="move-dist" x="${mx}" y="${my + 16}">腾跃</text>
+        </g>`;
+      };
+      drawJump(0, p1.cx, p1.cy, 0);
+      await waitMs(150, token);
+      const el = document.querySelector(`.token[data-id="${unitId}"]`);
+      el?.classList.add('manual-anim');
+      await animateRaf(560, token, t => {
+        const inv = 1 - t;
+        const gx = p1.cx + (p2.cx - p1.cx) * t;
+        const gy = p1.cy + (p2.cy - p1.cy) * t;
+        const arcX = inv * inv * p1.cx + 2 * inv * t * mx + t * t * p2.cx;
+        const arcY = inv * inv * p1.cy + 2 * inv * t * my + t * t * p2.cy;
+        const lift = Math.max(0, gy - arcY);
+        const sc = 1 + (lift / peakLift) * 0.28;
+        if (el) {
+          el.style.left = `${arcX}px`;
+          el.style.top = `${arcY}px`;
+          el.style.transform = `scale(${sc.toFixed(3)})`;
+        }
+        drawJump(t, gx, gy, lift);
+      });
+      unit.x = x; unit.y = y;
+      if (el) { el.classList.remove('manual-anim'); el.style.transform = ''; }
+      renderTokens();
+      document.querySelector(`.token[data-id="${unitId}"]`)?.classList.add('land-pop');
+      overlaySvg.innerHTML += `<circle class="shock-ring" cx="${p2.cx}" cy="${p2.cy}" r="28"/>`;
+      await waitMs(280, token);
+      drawJump(1, p2.cx, p2.cy, 0, true);
+      await waitMs(300, token);
+      clearTrail();
+      return;
+    }
+
+    /* ---------- 4. 飞行 / 浮空 ---------- */
+    if (style === 'fly') {
+      const mx = (p1.cx + p2.cx) / 2;
+      const my = (p1.cy + p2.cy) / 2 - 42;
+      const drawFly = (gx, gy, alt, fading = false) => {
+        const sc = clamp(1 - alt / 160, 0.62, 1);
+        overlaySvg.innerHTML = `<g class="${fading ? 'trail-fade' : ''}">
+          <line class="ground-proj" x1="${p1.cx}" y1="${p1.cy + 16}" x2="${p2.cx}" y2="${p2.cy + 16}"/>
+          <path class="fly-arc" d="M ${p1.cx} ${p1.cy - 18} Q ${mx} ${my - 18} ${p2.cx} ${p2.cy - 18}"/>
+          <rect class="move-dest" x="${to.x * CELL + 5}" y="${to.y * CELL + 5}" width="${CELL - 10}" height="${CELL - 10}" style="stroke:#99d3f7;fill:rgba(153,211,247,.1)"/>
+          ${!fading ? `<ellipse class="air-shadow" cx="${gx}" cy="${gy + 22}" rx="${21 * sc}" ry="${9 * sc}"/>` : ''}
+          <text class="move-dist" x="${mx}" y="${my - 28}">飞行滑翔</text>
+        </g>`;
+      };
+      drawFly(p1.cx, p1.cy, 10);
+      await waitMs(150, token);
+      const el = document.querySelector(`.token[data-id="${unitId}"]`);
+      el?.classList.add('manual-anim');
+      await animateRaf(780, token, t => {
+        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        const gx = p1.cx + (p2.cx - p1.cx) * ease;
+        const gy = p1.cy + (p2.cy - p1.cy) * ease;
+        const env = Math.sin(Math.PI * ease);
+        const hover = Math.sin(t * Math.PI * 4) * 4 * env;
+        const alt = 30 * Math.pow(env, 0.55) + hover;
+        const sc = 1 + 0.16 * Math.pow(env, 0.55);
+        if (el) {
+          el.style.left = `${gx}px`;
+          el.style.top = `${gy - alt}px`;
+          el.style.transform = `scale(${sc.toFixed(3)})`;
+        }
+        drawFly(gx, gy, alt);
+      });
+      unit.x = x; unit.y = y;
+      if (el) { el.classList.remove('manual-anim'); el.style.transform = ''; }
+      renderTokens();
+      await waitMs(220, token);
+      drawFly(p2.cx, p2.cy, 0, true);
+      await waitMs(300, token);
+      clearTrail();
+      return;
+    }
+
+    /* ---------- 5. 钻地 / 土遁（直线潜行通道） ---------- */
+    if (style === 'burrow') {
+      const drawBurrow = (prog, fading = false) => {
+        const cx = p1.cx + (p2.cx - p1.cx) * prog;
+        const cy = p1.cy + (p2.cy - p1.cy) * prog;
+        overlaySvg.innerHTML = `<g class="${fading ? 'trail-fade' : ''}">
+          <circle class="burrow-dust" cx="${p1.cx}" cy="${p1.cy}" r="20"/>
+          <circle class="burrow-dust" cx="${p2.cx}" cy="${p2.cy}" r="20" opacity="${prog > 0.85 ? 1 : 0.35}"/>
+          ${prog > 0.02 ? `<line class="burrow-tunnel" x1="${p1.cx}" y1="${p1.cy}" x2="${cx}" y2="${cy}"/><line class="burrow-crack" x1="${p1.cx}" y1="${p1.cy}" x2="${cx}" y2="${cy}"/>` : ''}
+          ${!fading && prog > 0.02 && prog < 0.99 ? `<circle class="burrow-mound" cx="${cx}" cy="${cy}" r="13"/>` : ''}
+          <text class="move-dist" x="${(p1.cx + p2.cx) / 2}" y="${(p1.cy + p2.cy) / 2 - 18}">钻地潜行</text>
+        </g>`;
+      };
+      drawBurrow(0);
+      const tokenEl = document.querySelector(`.token[data-id="${unitId}"]`);
+      tokenEl?.classList.add('dig-in');
+      overlaySvg.innerHTML += `<circle class="shock-ring earth" cx="${p1.cx}" cy="${p1.cy}" r="22"/>`;
+      await waitMs(280, token);
+      await animateRaf(640, token, t => {
+        drawBurrow(t);
+      });
+      unit.x = x; unit.y = y;
+      renderTokens();
+      document.querySelector(`.token[data-id="${unitId}"]`)?.classList.add('dig-out');
+      drawBurrow(1);
+      overlaySvg.innerHTML += `<circle class="shock-ring earth" cx="${p2.cx}" cy="${p2.cy}" r="28"/>`;
+      await waitMs(320, token);
+      drawBurrow(1, true);
+      await waitMs(320, token);
+      clearTrail();
+      return;
+    }
+
+    /* ---------- 6. 强制位移（击退 / 拖拽） ---------- */
+    if (style === 'forced') {
+      const dx = p2.cx - p1.cx, dy = p2.cy - p1.cy;
+      const drawForced = (t, fading = false) => {
+        const cx = p1.cx + dx * t, cy = p1.cy + dy * t;
+        overlaySvg.innerHTML = `<g class="${fading ? 'trail-fade' : ''}">
+          <circle class="shock-ring foe" cx="${p1.cx}" cy="${p1.cy}" r="22"/>
+          <line class="forced-line" x1="${p1.cx}" y1="${p1.cy}" x2="${cx}" y2="${cy}"/>
+          <text class="move-dist" x="${(p1.cx + p2.cx) / 2}" y="${(p1.cy + p2.cy) / 2 - 14}">击退位移</text>
+        </g>`;
+      };
+      const el = document.querySelector(`.token[data-id="${unitId}"]`);
+      el?.classList.add('hit');
+      drawForced(0.05);
+      await waitMs(130, token);
+      el?.classList.remove('hit');
+      el?.classList.add('manual-anim');
+      await animateRaf(360, token, t => {
+        // 强初速度 + 快速摩擦阻尼刹停 + 轻微震颤
+        const ease = 1 - Math.pow(1 - t, 3.2);
+        const shake = (1 - t) * Math.sin(t * 28) * 3.5;
+        const cx = p1.cx + dx * ease;
+        const cy = p1.cy + dy * ease + shake;
+        if (el) {
+          el.style.left = `${cx}px`;
+          el.style.top = `${cy}px`;
+        }
+        drawForced(ease);
+      });
+      unit.x = x; unit.y = y;
+      if (el) el.classList.remove('manual-anim');
+      renderTokens();
+      floatAt(state, unitId, '击退!', 'info');
+      await waitMs(260, token);
+      drawForced(1, true);
+      await waitMs(300, token);
+      clearTrail();
+      return;
+    }
+
+    /* ---------- 7. 默认：8 方向地面走位（沉稳平移 + 格间微顿） ---------- */
+    const path = findGridPath(state, unitId, x, y, via);
+    const totalSteps = path.length - 1;
+    const baseStepMs = totalSteps > 5 ? 115 : 145;
+    const stepPauseMs = totalSteps > 5 ? 45 : 75;
+    renderWalkTrail(path, 0, unit.team, false);
+    await waitMs(180, token);
+
+    const tokenEl = document.querySelector(`.token[data-id="${unitId}"]`);
+    if (tokenEl) {
+      tokenEl.classList.add('walking');
+      tokenEl.style.setProperty('--step-ms', `${Math.round(baseStepMs / app.speed)}ms`);
+    }
+
+    for (let i = 1; i < path.length; i++) {
+      const stepCell = path[i];
+      unit.x = stepCell.x;
+      unit.y = stepCell.y;
+      const el = document.querySelector(`.token[data-id="${unitId}"]`);
+      if (el) {
+        el.style.setProperty('--step-ms', `${Math.round(baseStepMs / app.speed)}ms`);
+        el.style.left = `${(stepCell.x + 0.5) * CELL}px`;
+        el.style.top = `${(stepCell.y + 0.5) * CELL}px`;
+      }
+      renderWalkTrail(path, i, unit.team, false);
+      await waitMs(baseStepMs, token);
+      if (i < path.length - 1) {
+        await waitMs(stepPauseMs, token);
+      }
+    }
+
+    const endEl = document.querySelector(`.token[data-id="${unitId}"]`);
+    endEl?.classList.remove('walking');
+    await waitMs(260, token);
+    renderWalkTrail(path, path.length - 1, unit.team, true);
+    await waitMs(320, token);
+    clearTrail();
+  }
+
+  /* ==================== 7 种移动特效独立试看逻辑 ==================== */
+  let demoAtB = false;
+  async function playMoveDemo(styles) {
+    const token = ++playToken;
+    clearInterval(elapsedTimer);
+    clearTrail();
+    app.paused = false;
+    app.battle = createInitialBattle();
+    app.battle.currentUnitId = 'boneguard';
+    const bg = findUnit('boneguard');
+    // 在 (5, 10) 与 (10, 12) 之间往返，中间有加里昂 (7,12)，方便对比避障 vs 越障
+    const ptA = { x: 5, y: 10 };
+    const ptB = { x: 10, y: 12 };
+    const startPt = demoAtB ? ptB : ptA;
+    bg.x = startPt.x;
+    bg.y = startPt.y;
+
+    app.ai = {
+      busy: true,
+      startedAt: performance.now(),
+      elapsedSec: 0,
+      currentActorId: 'boneguard',
+      runs: [{ id: 'mv-demo', actorId: 'boneguard', label: '移动特效试看', done: false, durationSec: 0, events: [] }],
+      totalTokens: 0,
+      totalOps: 0,
+      activeBubble: null,
+    };
+    renderAll();
+
+    try {
+      for (const style of styles) {
+        const target = demoAtB ? ptA : ptB;
+        demoAtB = !demoAtB;
+        const label = MOVE_STYLE_LABELS[style] || style;
+        const ev = {
+          kind: 'exec', tag: 'move_unit', title: label,
+          detail: `move_unit({ unitId: "boneguard", x: ${target.x}, y: ${target.y}, style: "${style}" })`,
+          shownText: '', done: false, durationSec: 0,
+        };
+        app.ai.runs[0].events.push(ev);
+        app.ai.totalOps += 1;
+        app.ai.activeBubble = { unitId: 'boneguard', kind: style === 'teleport' ? 'dice' : 'exec', text: label.split(' · ')[0] };
+        renderTokens();
+        renderDock();
+        renderLog();
+        renderPill();
+        renderDrawer();
+        renderControls();
+
+        await moveUnit(app.battle, 'boneguard', target.x, target.y, { style, token, fast: false });
+        ev.done = true;
+        ev.durationSec = 0.6;
+        renderDock();
+        renderLog();
+        renderPill();
+        renderDrawer();
+        if (styles.length > 1) await waitMs(380, token);
+      }
+      app.ai.activeBubble = null;
+      app.ai.busy = false;
+      renderAll();
+    } catch (err) {
+      if (err !== 'cancelled') console.error(err);
+    }
+  }
+
+  function damageUnit(state, unitId, dmg, buff) {
+    const unit = state.units.find(u => u.id === unitId);
+    if (!unit) return;
+    unit.hp = Math.max(0, unit.hp - dmg);
+    if (buff && !unit.buffs.some(b => b.name === buff.name)) unit.buffs.push(buff);
+    renderTokens();
+    renderParty();
+    renderInitiative();
+    const tokenEl = document.querySelector(`.token[data-id="${unitId}"]`);
+    if (tokenEl) {
+      tokenEl.classList.remove('hit');
+      void tokenEl.offsetWidth;
+      tokenEl.classList.add('hit');
+    }
+    floatAt(state, unitId, `-${dmg}`, 'dmg');
+  }
+
+  function floatAt(state, unitId, text, cls) {
+    const unit = state.units.find(u => u.id === unitId);
+    if (!unit) return;
+    const el = document.createElement('div');
+    el.className = `float ${cls}`;
+    el.textContent = text;
+    el.style.left = `${(unit.x + 0.5) * CELL}px`;
+    el.style.top = `${(unit.y + 0.25) * CELL}px`;
+    $('#fx').appendChild(el);
+    setTimeout(() => el.remove(), 1400);
+  }
+
+  /* ==================== 相机拖拽与缩放 ==================== */
+  const view = $('#view');
+  const world = $('#world');
+  let drag = null;
+
+  function minScale() { return Math.min(innerWidth / MAP_W, innerHeight / MAP_H) * 0.88; }
+  function maxScale() { return Math.max(innerWidth / MAP_W, innerHeight / MAP_H) * 2.1; }
+  function clampAxis(off, vLen, mLen) {
+    return mLen <= vLen ? (vLen - mLen) / 2 : clamp(off, vLen - mLen, 0);
+  }
+  function applyCam() {
+    app.cam.x = clampAxis(app.cam.x, innerWidth, MAP_W * app.cam.scale);
+    app.cam.y = clampAxis(app.cam.y, innerHeight, MAP_H * app.cam.scale);
+    world.style.transform = `translate(${app.cam.x}px, ${app.cam.y}px) scale(${app.cam.scale})`;
+  }
+  function lookAt(x, y, glide = true) {
+    app.cam.x = innerWidth / 2 - (x + 0.5) * CELL * app.cam.scale;
+    app.cam.y = innerHeight * 0.45 - (y + 0.5) * CELL * app.cam.scale;
+    world.classList.toggle('glide', glide);
+    applyCam();
+    if (glide) setTimeout(() => world.classList.remove('glide'), 560);
+  }
+
+  view.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    world.classList.remove('glide');
+    drag = { x: e.clientX, y: e.clientY, cx: app.cam.x, cy: app.cam.y, moved: false };
+  });
+  addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 4) {
+      drag.moved = true;
+      view.classList.add('drag');
+    }
+    if (drag.moved) {
+      app.cam.x = drag.cx + dx;
+      app.cam.y = drag.cy + dy;
+      applyCam();
+    }
+  });
+  view.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    if (app.dockInspectId) exitDockInspect();
+  });
+  addEventListener('pointerup', e => {
+    const wasMoved = drag?.moved;
+    drag = null;
+    view.classList.remove('drag');
+    if (!wasMoved) {
+      const tokenEl = e.target.closest?.('.token[data-id]');
+      if (tokenEl) inspectUnitInDock(tokenEl.dataset.id);
+    }
+  });
+  view.addEventListener('wheel', e => {
+    e.preventDefault();
+    const s = clamp(app.cam.scale * Math.exp(-e.deltaY * 0.0014), minScale(), maxScale());
+    const x = (e.clientX - app.cam.x) / app.cam.scale;
+    const y = (e.clientY - app.cam.y) / app.cam.scale;
+    world.classList.remove('glide');
+    app.cam.scale = s;
+    app.cam.x = e.clientX - x * s;
+    app.cam.y = e.clientY - y * s;
+    applyCam();
+  }, { passive: false });
+  addEventListener('resize', () => {
+    app.cam.scale = clamp(app.cam.scale, minScale(), maxScale());
+    applyCam();
+  });
+
+  /* ==================== 方案 D：底栏只读检视 + 详情 Tooltip ==================== */
+  const tipEl = $('#tip');
+  const PROTO_TABS = [
+    ['skills', '技能'], ['items', '物品'], ['equipments', '装备'], ['buffs', '状态'],
+  ];
+  const PROTO_STATS = [
+    ['strength', '力量'], ['dexterity', '敏捷'], ['constitution', '体质'],
+    ['intelligence', '智力'], ['wisdom', '感知'], ['charisma', '魅力'],
+  ];
+
+  function activeControlUnit() {
+    const now = currentUnit();
+    return (now && isPlayer(now)) ? now : (findUnit('garion') || app.battle.units.find(isPlayer));
+  }
+
+  function showTip(anchorEl, entry) {
+    if (!tipEl || !entry) return;
+    const meta = [
+      entry.slot,
+      entry.cost,
+      entry.range,
+      entry.count !== undefined ? `持有 ${entry.count}` : null,
+      entry.rounds === undefined ? null : (entry.rounds === null ? '常驻光环' : `剩余 ${entry.rounds} 回合`),
+    ].filter(Boolean);
+    tipEl.innerHTML = `<div class="tt-h"><b>${esc(entry.name)}</b></div>
+      ${meta.length ? `<div class="tt-m">${esc(meta.join(' · '))}</div>` : ''}
+      <div class="tt-d">${esc(entry.desc || '暂无额外说明。')}</div>`;
+    const rect = anchorEl.getBoundingClientRect();
+    tipEl.classList.add('on');
+    tipEl.style.left = `${clamp(rect.left + (rect.width - tipEl.offsetWidth) / 2, 8, innerWidth - tipEl.offsetWidth - 8)}px`;
+    const preferTop = rect.top - tipEl.offsetHeight - 10;
+    tipEl.style.top = `${preferTop >= 8 ? preferTop : Math.min(innerHeight - tipEl.offsetHeight - 8, rect.bottom + 10)}px`;
+  }
+
+  function hideTip() {
+    tipEl?.classList.remove('on');
+  }
+
+  function inspectUnitInDock(unitId, { tab } = {}) {
+    const unit = findUnit(unitId);
+    if (!unit) return;
+    hideTip();
+    lookAt(unit.x, unit.y, true);
+    const active = activeControlUnit();
+    if (active && unit.id === active.id) {
+      app.dockInspectId = null;
+      app.dockTab = tab || app.prevPlayerTab || 'skills';
+    } else {
+      if (!app.dockInspectId) app.prevPlayerTab = app.dockTab;
+      app.dockInspectId = unit.id;
+      app.dockTab = tab || 'buffs';
+    }
+    renderDock();
+    renderParty();
+    renderInitiative();
+    renderTokens();
+  }
+
+  function exitDockInspect() {
+    if (!app.dockInspectId) return;
+    hideTip();
+    app.dockInspectId = null;
+    app.dockTab = app.prevPlayerTab || 'skills';
+    renderDock();
+    renderParty();
+    renderInitiative();
+    renderTokens();
+  }
+
+  /* ==================== 基础战棋 HUD 渲染 ==================== */
+  function renderTokens() {
+    const container = $('#tokens');
+    const nowId = app.battle.currentUnitId;
+    const bubble = app.showBubbles ? app.ai.activeBubble : null;
+    container.innerHTML = app.battle.units.map(u => {
+      const inspected = app.dockInspectId === u.id;
+      const rel = unitRelation(u);
+      const relCls = rel === 'foe' ? ' foe' : rel === 'ally-ai' ? ' ally-ai' : '';
+      const cls = `token${relCls}${u.id === nowId ? ' now' : ''}${inspected ? ' inspected' : ''}${u.hp <= 0 ? ' dead' : ''}`;
+      const buffs = u.buffs.map(b => `<span class="${b.bad ? 'bad' : ''}">${icon(b.icon)}</span>`).join('');
+      const bHtml = bubble && bubble.unitId === u.id
+        ? `<div class="ai-bubble"><i class="ai-dot ${bubble.kind}"></i><span>${esc(bubble.text)}</span></div>`
+        : '';
+      return `<div class="${cls}" data-id="${u.id}" title="${esc(u.name)}" style="left:${(u.x + 0.5) * CELL}px;top:${(u.y + 0.5) * CELL}px">
+        ${bHtml}
+        <div class="halo"></div>
+        <div class="face">${portraitHtml(u)}</div>
+        <div class="sts">${buffs}</div>
+        <div class="hpb"><i style="--v:${clamp(u.hp / u.maxHp, 0, 1)}"></i></div>
+      </div>`;
+    }).join('');
+  }
+
+  function renderInitiative() {
+    const now = currentUnit();
+    const order = app.battle.turnOrder.map(findUnit).filter(Boolean);
+    const start = Math.max(0, order.indexOf(now));
+    const arranged = [...order.slice(start), ...order.slice(0, start)];
+    const chips = arranged.map(u => {
+      const rel = unitRelation(u);
+      const relCls = rel === 'foe' ? 'foe' : rel === 'ally-ai' ? 'ally-ai' : 'ally';
+      return `<button type="button" class="chip ${relCls}${u === now ? ' now' : ''}${app.dockInspectId === u.id ? ' inspected' : ''}" data-inspect="${u.id}" title="${esc(u.name)}">
+        ${portraitHtml(u)}
+        <div class="bar"><i style="--v:${clamp(u.hp / u.maxHp, 0, 1)}"></i></div>
+      </button>`;
+    }).join('');
+    const capSub = app.ai.busy ? 'AI 结算中' : '你的回合';
+    $('#initiative').innerHTML = `
+      <div class="ribbon glass">
+        <div class="round"><span>第</span><b>${app.battle.round}</b><span>轮</span></div>
+        ${chips}
+      </div>
+      <div class="turn-cap${unitRelation(now) === 'foe' ? ' foe' : ''}">${esc(now?.name ?? '')}<small>${capSub}</small></div>`;
+    bindInspect($('#initiative'));
+  }
+
+  function renderParty() {
+    const players = app.battle.units.filter(isPlayer);
+    $('#party').innerHTML = players.map(u => {
+      const hpRatio = clamp(u.hp / u.maxHp, 0, 1);
+      const lostPct = Number(((1 - hpRatio) * 100).toFixed(2));
+      const isNow = u.id === app.battle.currentUnitId;
+      const isDown = u.hp <= 0;
+      const isInspected = app.dockInspectId === u.id;
+      const buffsHtml = u.buffs.length
+        ? `<div class="bg3-buffs">${u.buffs.map((b, bi) =>
+          `<span class="bg3-buff${b.bad ? ' bad' : ''}" data-party-uid="${u.id}" data-party-bi="${bi}" title="${esc(b.name)}">${icon(b.icon)}${b.rounds ? `<sup>${b.rounds}</sup>` : ''}</span>`
+        ).join('')}</div>`
+        : '';
+      return `<div class="bg3-row${isNow ? ' now' : ''}${isDown ? ' down' : ''}">
+        <button type="button" class="bg3-card${isNow ? ' now' : ''}${isInspected ? ' inspected' : ''}${isDown ? ' down' : ''}" data-inspect="${u.id}">
+          <div class="bg3-frame" style="--lost-pct:${lostPct}">
+            ${portraitHtml(u)}
+            ${lostPct > 0 && !isDown ? '<div class="dmg-wash" aria-hidden="true"></div>' : ''}
+          </div>
+        </button>
+        <div class="bg3-aside">
+          <span class="bg3-nm">${esc(u.name)}</span>
+          ${buffsHtml}
+        </div>
+      </div>`;
+    }).join('');
+    bindInspect($('#party'));
+    for (const chip of $('#party').querySelectorAll('[data-party-uid]')) {
+      const u = findUnit(chip.dataset.partyUid);
+      const b = u?.buffs[Number(chip.dataset.partyBi)];
+      if (!b) continue;
+      chip.onmouseenter = () => showTip(chip, b);
+      chip.onmouseleave = hideTip;
+      chip.onclick = e => {
+        e.stopPropagation();
+        inspectUnitInDock(u.id, { tab: 'buffs' });
+      };
+    }
+  }
+
+  function bindInspect(el) {
+    for (const node of el.querySelectorAll('[data-inspect]')) {
+      const u = findUnit(node.dataset.inspect);
+      node.onclick = () => inspectUnitInDock(u.id);
+    }
+  }
+
+  function renderInspector() {
+    // 右上角悬停检视卡已移除，统一使用底栏只读检视态。
+  }
+
+  function renderMapTools() {
+    $('#map-tools').innerHTML = `
+      <div class="hm-card glass">
+        <button type="button" class="hm-toggle" title="原型占位按钮">
+          ${icon('terrain')}<span class="ttl">高度图</span><span class="hm-dot"></span><kbd>H</kbd>
+        </button>
+      </div>`;
+  }
+
+  /* ==================== 公共事件摘要提取 ==================== */
+  function latestRun() {
+    return app.ai.runs[app.ai.runs.length - 1] ?? null;
+  }
+  function latestEvent() {
+    const run = latestRun();
+    return run?.events[run.events.length - 1] ?? null;
+  }
+  function eventDotClass(ev) {
+    if (!ev) return 'idle';
+    if (ev.error) return 'err';
+    if (ev.kind === 'dice') return 'dice';
+    if (ev.kind === 'exec') return 'exec';
+    if (ev.kind === 'text') return 'text';
+    return '';
+  }
+  function stageHeadline(ev) {
+    if (!app.ai.busy) return '等待玩家行动';
+    if (!ev) return '连接模型中…';
+    if (ev.error) return `回滚重试：${ev.title}`;
+    if (ev.kind === 'think') return `思考中 · ${ev.title}`;
+    if (ev.kind === 'tool') return `读取状态 · ${ev.title}`;
+    if (ev.kind === 'dice') return `掷骰判定 · ${ev.title.replace('roll_dice · ', '')}`;
+    if (ev.kind === 'exec') return `执行 · ${ev.title}`;
+    if (ev.kind === 'text') return '撰写战报中…';
+    return '正在结算…';
+  }
+  function stagePreview(ev) {
+    if (!ev) return '';
+    if (ev.error) return ev.error;
+    if (ev.kind === 'think' || ev.kind === 'text') {
+      const s = ev.shownText || '';
+      return s.length > 64 ? '…' + s.slice(-64) : s;
+    }
+    return ev.detail || ev.result || '';
+  }
+
+  /* ==================== 方案一：底部操作坞 #dock ==================== */
+  function arcSvg(r, w, val, color) {
+    const c = 2 * Math.PI * r;
+    const lim = c * 0.75;
+    const g = `cx="80" cy="80" r="${r}" stroke-width="${w}" transform="rotate(135 80 80)"`;
+    return `<circle class="trk" ${g} stroke-dasharray="${lim} ${c}"/>
+      <circle class="arc" ${g} stroke="${color}" stroke-linecap="round" stroke-dasharray="${lim * val} ${c}"/>`;
+  }
+
+  function renderDock() {
+    const dock = $('#dock');
+    const inspectedUnit = app.dockInspectId ? findUnit(app.dockInspectId) : null;
+    const isInspecting = Boolean(inspectedUnit);
+    const showAiDock = !isInspecting && app.mode === 'dock' && app.ai.busy && !app.dockPeekPlayer;
+    const activeUnit = activeControlUnit();
+    const actor = isInspecting
+      ? inspectedUnit
+      : (showAiDock ? (findUnit(app.ai.currentActorId) || findUnit('boneguard')) : activeUnit);
+    const hpRatio = clamp(actor.hp / actor.maxHp, 0, 1);
+
+    const lostPct = Number(((1 - hpRatio) * 100).toFixed(2));
+    const rel = unitRelation(actor);
+    const badgeLabel = rel === 'foe' ? '查看中 · 敌方' : rel === 'ally-ai' ? '查看中 · AI 友军' : '查看中 · 可控友军';
+    const badgeCls = rel === 'foe' ? ' foe' : rel === 'ally-ai' ? ' ally-ai' : '';
+    const badgeHtml = isInspecting
+      ? `<span class="inspect-badge${badgeCls}">${badgeLabel}</span>`
+      : (showAiDock ? '<span class="ai-badge">AI 行动中</span>' : '');
+    const medal = `
+      <div class="medal">
+        <div class="proto-medal-frame${actor.hp <= 0 ? ' down' : ''}" style="--lost-pct:${lostPct}">
+          ${portraitHtml(actor)}
+          ${lostPct > 0 && actor.hp > 0 ? '<div class="dmg-wash" aria-hidden="true"></div>' : ''}
+        </div>
+        ${badgeHtml}
+      </div>`;
+
+    const info = `
+      <div class="info">
+        <div class="nm">${esc(actor.name)}</div>
+        <div class="res">
+          <div class="hp"><small>HP</small><b>${actor.hp}</b><span>/ ${actor.maxHp}</span></div>
+          <div class="mp"><small>MP</small><b>${actor.mp}</b><span>/ ${actor.maxMp}</span></div>
+          <div class="sp"><small>SP</small><b>${actor.sp}</b><span>/ ${actor.maxSp}</span></div>
+        </div>
+        <div class="eco">
+          <div class="e"><span>动作</span><b>${actor.act}</b></div>
+          <div class="e"><span>附赠</span><b>${actor.bonus}</b></div>
+          <div class="mv"><span>移动 <b>${actor.move}</b> 格</span><div class="bar"><i style="--v:1"></i></div></div>
+        </div>
+      </div>`;
+
+    let centerHtml = '';
+    let endHtml = '';
+    let slotEntries = [];
+
+    if (showAiDock) {
+      const run = latestRun();
+      const evs = run ? run.events : [];
+      const pills = evs
+        .filter(e => e.kind === 'tool' || e.kind === 'dice' || e.kind === 'exec')
+        .map(e => {
+          const cls = e.error ? 'err' : e.done ? 'done' : 'active';
+          const shortTitle = e.title.length > 15 ? e.title.slice(0, 15) + '…' : e.title;
+          return `<span class="dock-step ${cls}" title="${esc(e.title)}">${esc(shortTitle)}</span>`;
+        }).join('') || `<span class="dock-step active">思考决策中…</span>`;
+
+      const lines = evs.slice(-4).map(e => {
+        const cls = e.error ? 'err' : e.kind;
+        const body = e.error
+          ? `${e.title} — ${e.error}`
+          : (e.kind === 'think' || e.kind === 'text')
+            ? `${esc(e.shownText)}${!e.done ? '<span class="ai-caret"></span>' : ''}`
+            : `<b>${esc(e.title)}</b> <span style="opacity:.78">${esc(e.detail || '')}</span>`;
+        return `<div class="dock-ai-line ${cls}"><span class="ai-tag ${cls}">${esc(e.tag)}</span><span>${body}</span></div>`;
+      }).join('');
+
+      centerHtml = `
+        <div class="dock-ai">
+          <div class="dock-ai-top">
+            <i class="ai-dot ${eventDotClass(latestEvent())}"></i>
+            <div class="dock-ai-steps">${pills}</div>
+            <button type="button" class="dock-peek-btn" id="dock-toggle-peek">偷看我方技能</button>
+          </div>
+          <div class="dock-ai-stream" id="dock-ai-stream">${lines || '<div class="dock-ai-line think">等待模型输出…</div>'}</div>
+        </div>`;
+
+      endHtml = `
+        <div class="endwrap">
+          <button type="button" class="endbtn ai-running" id="dock-end-pause" title="点击暂停/继续模拟">
+            <span class="ai-timer">${app.ai.elapsedSec.toFixed(1)}s</span>
+            <span>${app.paused ? '已暂停' : 'AI 演算中'}</span>
+          </button>
+        </div>`;
+    } else {
+      const tab = app.dockTab;
+      const entries = actor[tab] || [];
+      if (tab === 'buffs') {
+        const statEntries = [
+          ...PROTO_STATS.map(([k, lbl]) => ({ stat: lbl, value: actor.stats?.[k] ?? 10 })),
+          { stat: '护甲', value: actor.ac },
+          { stat: '速度', value: actor.speed },
+          null,
+        ];
+        slotEntries = [...statEntries, ...entries].slice(0, 18);
+      } else {
+        slotEntries = entries.slice(0, 18);
+      }
+      while (slotEntries.length < 18) slotEntries.push(null);
+
+      const slotsHtml = slotEntries.map((entry, i) => {
+        if (!entry) return '<div class="slot empty"></div>';
+        if (entry.stat) return `<div class="slot stat"><small>${entry.stat}</small><b>${entry.value}</b></div>`;
+        const badge = entry.count !== undefined
+          ? `<span class="cnt">${entry.count}</span>`
+          : entry.rounds !== undefined
+            ? `<span class="cnt">${entry.rounds === null ? '∞' : entry.rounds}</span>`
+            : '';
+        const kindDot = entry.kind ? `<i class="sh ${entry.kind} at"></i>` : '';
+        const isReadonly = isInspecting || tab !== 'skills';
+        if (isReadonly) {
+          return `<div class="slot readonly${tab === 'buffs' ? ' st' : ''}" data-proto-slot="${i}" tabindex="0">
+            ${kindDot}${icon(entry.icon || 'spark')}<span class="nm">${esc(entry.name)}</span>${badge}
+          </div>`;
+        }
+        return `<button type="button" class="slot" data-proto-slot="${i}"${app.ai.busy ? ' aria-disabled="true"' : ''}>
+          ${kindDot}${icon(entry.icon || 'spark')}<span class="nm">${esc(entry.name)}</span>${badge}
+        </button>`;
+      }).join('');
+
+      const tabsHtml = PROTO_TABS.map(([k, label]) => {
+        const count = (actor[k] || []).length;
+        return `<button type="button" class="tab${tab === k ? ' on' : ''}" data-proto-tab="${k}">${label}<sup>${count}</sup></button>`;
+      }).join('');
+
+      const rightHint = isInspecting
+        ? `<div class="hint"><span>只读查看 · 悬停格子看详情 · <b>右键 / ESC</b> 返回</span></div>`
+        : (app.mode === 'dock' && app.ai.busy
+          ? `<button type="button" class="dock-peek-btn" id="dock-toggle-peek" style="margin-left:auto">✦ 返回 AI 实况</button>`
+          : `<div class="hint">${app.ai.busy ? '<span>等待 AI 回合结束…</span>' : '<span>点击任意角色可在底栏查看状态</span>'}</div>`);
+
+      centerHtml = `
+        <div class="deck">
+          <div class="tabs">
+            ${tabsHtml}
+            ${rightHint}
+          </div>
+          <div class="grid">${slotsHtml}</div>
+        </div>`;
+
+      endHtml = isInspecting
+        ? `<div class="endwrap">
+            <button type="button" class="endbtn return-btn" id="dock-exit-inspect" title="返回当前行动角色（ESC / 右键）">
+              ${icon('chevL')}<span>返回操控</span><span class="ret-sub">${esc(activeUnit?.name ?? '')}</span><kbd>ESC</kbd>
+            </button>
+          </div>`
+        : `<div class="endwrap">
+            <button type="button" class="endbtn${app.ai.busy ? ' wait' : ' ready'}"${app.ai.busy ? ' disabled' : ''} id="dock-player-end">
+              ${icon('hourglass')}<span>结束回合</span><kbd>SPACE</kbd>
+            </button>
+          </div>`;
+    }
+
+    const inspectCls = isInspecting
+      ? ` inspecting inspect-${rel}`
+      : (app.ai.busy && !showAiDock ? ' foe-turn' : '');
+    dock.innerHTML = `<div class="capsule glass${inspectCls}">${medal}${info}<div class="sep"></div>${centerHtml}${endHtml}</div>`;
+
+    const stream = $('#dock-ai-stream');
+    if (stream) stream.scrollTop = stream.scrollHeight;
+    $('#dock-toggle-peek')?.addEventListener('click', () => {
+      app.dockPeekPlayer = !app.dockPeekPlayer;
+      renderDock();
+    });
+    $('#dock-end-pause')?.addEventListener('click', togglePause);
+    $('#dock-player-end')?.addEventListener('click', () => startPlayback());
+    $('#dock-exit-inspect')?.addEventListener('click', exitDockInspect);
+    for (const tabBtn of dock.querySelectorAll('[data-proto-tab]')) {
+      tabBtn.onclick = () => {
+        app.dockTab = tabBtn.dataset.protoTab;
+        if (!isInspecting) app.prevPlayerTab = app.dockTab;
+        hideTip();
+        renderDock();
+      };
+    }
+    for (const slotEl of dock.querySelectorAll('[data-proto-slot]')) {
+      const entry = slotEntries[Number(slotEl.dataset.protoSlot)];
+      if (!entry) continue;
+      slotEl.onmouseenter = slotEl.onfocus = () => showTip(slotEl, entry);
+      slotEl.onmouseleave = slotEl.onblur = hideTip;
+    }
+  }
+
+  /* ==================== 方案二：右下角 #log ==================== */
+  function renderLog() {
+    const log = $('#log');
+    const isLogMode = app.mode === 'log';
+    const showTabs = isLogMode && app.logSubMode === 'tabs';
+    const open = isLogMode ? app.logOpen : false;
+
+    const narrRows = app.battle.narrations.map(n => {
+      if (n.type === 'round') return `<div class="le round"><span>${esc(n.text)}</span></div>`;
+      const actor = findUnit(n.actorId);
+      const cls = n.type === 'dmg' ? ' t-dmg' : n.type === 'miss' ? ' t-miss' : '';
+      return `<div class="le${cls}">
+        <span class="who${actor?.team === 'foe' ? ' foe' : ''}">${actor ? portraitHtml(actor) : icon('spark')}</span>
+        <span class="tx">${esc(n.text)}</span>
+      </div>`;
+    }).join('');
+
+    const runCards = app.ai.runs.map(run => {
+      const collapsed = run.done && !app.collapsedBlocks.has('open:' + run.id);
+      const opCount = run.events.filter(e => e.kind === 'exec' || e.kind === 'dice').length;
+      const evRows = run.events.map(e => {
+        const cls = e.error ? 'err' : e.kind;
+        const txt = e.error
+          ? `${e.title}（${e.error}）`
+          : (e.kind === 'think' || e.kind === 'text')
+            ? `${esc(e.shownText)}${!e.done ? '<span class="ai-caret"></span>' : ''}`
+            : `<b>${esc(e.title)}</b>${e.detail ? `<br><span style="opacity:.75">${esc(e.detail)}</span>` : ''}`;
+        return `<div class="le-step-row"><span class="ai-tag ${cls}">${esc(e.tag)}</span><span style="flex:1;min-width:0">${txt}</span></div>`;
+      }).join('');
+
+      return `<div class="le-think-card${run.done ? ' done' : ''}${collapsed ? ' collapsed' : ''}">
+        <button type="button" class="le-think-head" data-toggle-run="${run.id}">
+          <i class="ai-dot ${run.done ? 'idle' : eventDotClass(run.events[run.events.length - 1])}"></i>
+          <span>${run.done ? `▸ ${esc(run.label)} · 已折叠` : esc(run.label)}</span>
+          <small>${run.done ? `${run.durationSec.toFixed(1)}s · ${opCount} 步` : `${app.ai.elapsedSec.toFixed(1)}s`}</small>
+        </button>
+        <div class="le-think-body">${evRows}</div>
+      </div>`;
+    }).join('');
+
+    let bodyHtml = narrRows;
+    if (isLogMode) {
+      if (showTabs) {
+        bodyHtml = app.logActiveTab === 'live'
+          ? (runCards || '<div class="le t-miss"><span class="tx">当前暂无 AI 演算记录，点击左侧“重播演练”查看实时流。</span></div>')
+          : narrRows;
+      } else {
+        bodyHtml = narrRows + runCards;
+      }
+    }
+
+    const headRight = isLogMode
+      ? `<span class="log-submode" onclick="event.stopPropagation()">
+          <button type="button" class="${app.logSubMode === 'merged' ? 'on' : ''}" data-log-sub="merged">融合流</button>
+          <button type="button" class="${app.logSubMode === 'tabs' ? 'on' : ''}" data-log-sub="tabs">双Tab</button>
+        </span>`
+      : `<small>${app.battle.narrations.length} 条</small>`;
+
+    const tabStrip = showTabs
+      ? `<div style="display:flex;gap:4px;padding:5px 8px;border-bottom:1px solid var(--line);background:rgba(0,0,0,.2)">
+          <button type="button" class="log-tab${app.logActiveTab === 'battle' ? ' on' : ''}" data-log-tab="battle">战报 (${app.battle.narrations.length})</button>
+          <button type="button" class="log-tab${app.logActiveTab === 'live' ? ' on' : ''}" data-log-tab="live">✦ AI 实况 ${app.ai.busy ? '⟳' : ''}</button>
+        </div>`
+      : '';
+
+    log.className = `glass${open ? ' open' : ''}`;
+    log.innerHTML = `
+      <div class="log-h" id="log-toggle" role="button" tabindex="0">
+        <span class="ttl">${icon('scroll')}战斗记录</span>
+        ${headRight}
+        ${icon('chevR')}
+      </div>
+      ${tabStrip}
+      <div class="log-b" id="log-body">${bodyHtml}</div>`;
+
+    const body = $('#log-body');
+    if (body) body.scrollTop = body.scrollHeight;
+
+    $('#log-toggle')?.addEventListener('click', () => {
+      app.logOpen = !app.logOpen;
+      renderLog();
+    });
+    for (const btn of log.querySelectorAll('[data-log-sub]')) {
+      btn.onclick = () => {
+        app.logSubMode = btn.dataset.logSub;
+        if (app.logSubMode === 'tabs') app.logActiveTab = 'live';
+        renderLog();
+      };
+    }
+    for (const btn of log.querySelectorAll('[data-log-tab]')) {
+      btn.onclick = () => { app.logActiveTab = btn.dataset.logTab; renderLog(); };
+    }
+    for (const btn of log.querySelectorAll('[data-toggle-run]')) {
+      btn.onclick = () => {
+        const key = 'open:' + btn.dataset.toggleRun;
+        if (app.collapsedBlocks.has(key)) app.collapsedBlocks.delete(key);
+        else app.collapsedBlocks.add(key);
+        renderLog();
+      };
+    }
+  }
+
+  /* ==================== 方案三：顶部灵动胶囊 + 下拉透视卡 ==================== */
+  function compactStageLabel(ev) {
+    if (!app.ai.busy) return '结算完成';
+    if (!ev) return '连接模型…';
+    if (ev.error) return '规则回滚 · 重试中';
+    if (ev.kind === 'think') return 'AI 思考中…';
+    if (ev.kind === 'tool') return '检视战场…';
+    if (ev.kind === 'dice') return '🎲 掷骰判定';
+    if (ev.kind === 'exec') return `执行 · ${ev.title}`;
+    if (ev.kind === 'text') return '撰写战报…';
+    return '正在结算…';
+  }
+
+  function renderPill() {
+    const wrap = $('#ai-pill-wrap');
+    const visible = app.mode === 'pill' && (app.ai.busy || app.pillOpen);
+    wrap.hidden = !visible;
+    if (!visible) return;
+    wrap.classList.toggle('open', app.pillOpen);
+
+    const actor = findUnit(app.ai.currentActorId) || findUnit('boneguard');
+    const ev = latestEvent();
+    const run = latestRun();
+    const allEvs = app.ai.runs.flatMap(r => r.events.map(e => ({ ...e, actorName: findUnit(r.actorId)?.name || '' })));
+
+    const listHtml = allEvs.map((e, idx) => {
+      const isCur = idx === allEvs.length - 1 && !e.done;
+      const cls = `${e.kind}${isCur ? ' cur' : ''}${e.error ? ' err' : ''}`;
+      const content = e.error
+        ? `<b>${esc(e.title)}</b><div style="color:#ff9a85;margin-top:2px">${esc(e.error)}</div>`
+        : (e.kind === 'think' || e.kind === 'text')
+          ? `${esc(e.shownText)}${!e.done ? '<span class="ai-caret"></span>' : ''}`
+          : `<b>${esc(e.title)}</b>${e.detail ? `<div style="opacity:.76;font-size:10.5px;margin-top:2px">${esc(e.detail)}</div>` : ''}`;
+      return `<div class="pill-ev ${cls}">
+        <span class="ai-tag ${e.error ? 'err' : e.kind}">${esc(e.tag)}</span>
+        <div class="ev-tx">${content}</div>
+        <span class="ev-ms">${e.done ? (e.durationSec ? e.durationSec.toFixed(1) + 's' : '✓') : '…'}</span>
+      </div>`;
+    }).join('');
+
+    const titleText = app.pillOpen ? stageHeadline(ev) : compactStageLabel(ev);
+
+    wrap.innerHTML = `
+      <div class="ai-pill" id="ai-pill-toggle" role="button" tabindex="0" title="点击展开/收起 AI 思考与执行详情">
+        <i class="ai-dot ${app.ai.busy ? eventDotClass(ev) : 'idle'}"></i>
+        <div class="who">${portraitHtml(actor)}</div>
+        <span class="stage">${esc(titleText)}</span>
+        <span class="elapsed">${app.ai.elapsedSec.toFixed(1)}s</span>
+        <span class="chev">${icon('chevR')}</span>
+      </div>
+      <div class="ai-pill-drawer" id="ai-pill-drawer">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--bone-3)">
+          <span>本次 AI 结算实况 · ${esc(run?.label ?? '已完成')}</span>
+          <span>点击顶部胶囊收起</span>
+        </div>
+        <div class="pill-timeline">${listHtml || '<div class="pill-ev"><div class="ev-tx">暂无事件</div></div>'}</div>
+      </div>`;
+
+    const drawer = $('#ai-pill-drawer');
+    if (drawer && app.pillOpen) drawer.scrollTop = drawer.scrollHeight;
+    $('#ai-pill-toggle')?.addEventListener('click', () => {
+      app.pillOpen = !app.pillOpen;
+      renderPill();
+    });
+  }
+
+  /* ==================== 方案四：右侧可抽拉 DM 帷幕 ==================== */
+  function renderDrawer() {
+    const tab = $('#ai-drawer-tab');
+    const drawer = $('#ai-drawer');
+    const active = app.mode === 'drawer';
+    tab.hidden = !active || app.drawerOpen;
+    drawer.hidden = !active;
+    document.body.classList.toggle('drawer-open', active && app.drawerOpen);
+    if (!active) return;
+
+    const ev = latestEvent();
+    tab.innerHTML = `
+      <i class="ai-dot ${app.ai.busy ? eventDotClass(ev) : 'idle'}"></i>
+      <div class="tab-col">
+        <b>DM 实时帷幕</b>
+        <small>${esc(stageHeadline(ev))}</small>
+      </div>`;
+    tab.onclick = () => { app.drawerOpen = true; renderDrawer(); };
+
+    drawer.classList.toggle('open', app.drawerOpen);
+
+    const blocks = app.ai.runs.map(run => {
+      const filtered = run.events.filter(e => {
+        if (app.drawerFilter === 'think') return e.kind === 'think' || e.kind === 'text';
+        if (app.drawerFilter === 'ops') return e.kind === 'exec' || e.kind === 'dice' || e.kind === 'tool';
+        return true;
+      });
+      const items = filtered.map(e => {
+        const cls = `${e.kind}${!e.done ? ' active' : ''}${e.error ? ' err' : ''}`;
+        const body = (e.kind === 'think' || e.kind === 'text')
+          ? `<div class="dr-block-text">${esc(e.shownText)}${!e.done ? '<span class="ai-caret"></span>' : ''}</div>`
+          : `<div class="dr-block-text" style="font-weight:500">${esc(e.title)}</div>
+             ${e.detail ? `<div class="dr-code">${esc(e.detail)}</div>` : ''}
+             ${e.result ? `<div class="dr-block-text" style="font-size:11px;color:var(--ok)">→ ${esc(e.result)}</div>` : ''}
+             ${e.error ? `<div class="dr-block-text" style="font-size:11px;color:#ff9a85">✕ ${esc(e.error)}</div>` : ''}`;
+        return `<div class="dr-block ${cls}">
+          <div class="dr-block-h">
+            <span class="ai-tag ${e.error ? 'err' : e.kind}">${esc(e.tag)}</span>
+            <span style="color:var(--bone-2)">${esc(e.kind === 'think' || e.kind === 'text' ? e.title : e.kind === 'exec' ? 'execute_operations' : e.kind)}</span>
+            <span class="dur">${e.done ? `${(e.durationSec || 0.6).toFixed(2)}s` : '进行中…'}</span>
+          </div>
+          ${body}
+        </div>`;
+      }).join('');
+      return `<div class="dr-turn-sep">${esc(run.label)}</div>${items}`;
+    }).join('');
+
+    drawer.innerHTML = `
+      <div class="dr-head">
+        <i class="ai-dot ${app.ai.busy ? eventDotClass(ev) : 'idle'}"></i>
+        <div>
+          <div class="ttl">DM 实时裁判帷幕</div>
+          <div class="sub">${esc(stageHeadline(ev))}</div>
+        </div>
+        <button type="button" class="dr-close" id="dr-close-btn">收起 ▸</button>
+      </div>
+      <div class="dr-metrics">
+        <div class="dr-metric"><small>本次耗时</small><b>${app.ai.elapsedSec.toFixed(1)}s</b></div>
+        <div class="dr-metric"><small>已执行操作</small><b>${app.ai.totalOps} 次</b></div>
+        <div class="dr-metric"><small>流式输出字数</small><b>${app.ai.totalTokens}</b></div>
+      </div>
+      <div class="dr-filters">
+        <button type="button" class="dr-filter${app.drawerFilter === 'all' ? ' on' : ''}" data-dr-f="all">全部事件</button>
+        <button type="button" class="dr-filter${app.drawerFilter === 'think' ? ' on' : ''}" data-dr-f="think">仅思考 / 文本</button>
+        <button type="button" class="dr-filter${app.drawerFilter === 'ops' ? ' on' : ''}" data-dr-f="ops">仅工具 / Execution</button>
+      </div>
+      <div class="dr-body" id="dr-body">
+        ${blocks || '<div style="color:var(--bone-3);text-align:center;margin-top:32px">点击左侧“重播演练”开始实时流</div>'}
+      </div>`;
+
+    const body = $('#dr-body');
+    if (body) body.scrollTop = body.scrollHeight;
+    $('#dr-close-btn')?.addEventListener('click', () => { app.drawerOpen = false; renderDrawer(); });
+    for (const btn of drawer.querySelectorAll('[data-dr-f]')) {
+      btn.onclick = () => { app.drawerFilter = btn.dataset.drF; renderDrawer(); };
+    }
+  }
+
+  /* ==================== 控制台与全量渲染 ==================== */
+  function renderControls() {
+    $('#pp-modes').innerHTML = MODES.map(m => `
+      <button type="button" class="pp-mode${app.mode === m.id ? ' on' : ''}" data-mode="${m.id}">
+        <span class="num">${m.num}</span>
+        <span class="meta"><b>${m.name}</b><small>${m.sub}</small></span>
+      </button>`).join('');
+    for (const btn of document.querySelectorAll('[data-mode]')) {
+      btn.onclick = () => setMode(btn.dataset.mode);
+    }
+    $('#pp-pause').textContent = app.paused ? '▶ 继续' : '⏸ 暂停';
+    $('#pp-speed').textContent = `${app.speed.toFixed(1)}x`;
+    $('#pp-progress').textContent = app.ai.busy
+      ? (app.paused ? '已暂停' : `演算中 ${app.ai.elapsedSec.toFixed(1)}s`)
+      : '玩家回合';
+    for (const btn of document.querySelectorAll('[data-scenario]')) {
+      btn.classList.toggle('on', btn.dataset.scenario === app.scenarioKey);
+    }
+    const g = findUnit('garion');
+    if (g) {
+      $('#pp-hp-slider').max = String(g.maxHp);
+      $('#pp-hp-slider').value = String(g.hp);
+      $('#pp-hp-lbl').textContent = `${g.hp}/${g.maxHp}`;
+    }
+    for (const btn of document.querySelectorAll('[data-ui-style]')) {
+      btn.classList.toggle('on', btn.dataset.uiStyle === app.uiStyle);
+    }
+    document.body.classList.toggle('all-sharp', app.uiStyle === 'all-sharp');
+    document.body.classList.toggle('party-sharp', app.uiStyle === 'party-sharp');
+  }
+
+  function renderAll() {
+    renderTokens();
+    renderInitiative();
+    renderParty();
+    renderInspector();
+    renderMapTools();
+    renderDock();
+    renderLog();
+    renderPill();
+    renderDrawer();
+    renderControls();
+  }
+
+  function setMode(mode) {
+    app.mode = mode;
+    app.dockPeekPlayer = false;
+    if (mode === 'drawer') app.drawerOpen = true;
+    if (mode === 'log') app.logOpen = true;
+    renderAll();
+  }
+
+  function togglePause() {
+    if (!app.ai.busy) return;
+    app.paused = !app.paused;
+    renderDock();
+    renderControls();
+  }
+
+  /* ==================== 流式剧本播放器 ==================== */
+  async function waitMs(ms, token) {
+    let remaining = ms;
+    const slice = 40;
+    while (remaining > 0) {
+      if (token !== playToken) throw 'cancelled';
+      if (!app.paused) remaining -= slice * app.speed;
+      await new Promise(r => setTimeout(r, slice));
+    }
+  }
+
+  function resetBattleForPlay() {
+    clearTrail();
+    app.battle = createInitialBattle();
+    app.dockPeekPlayer = false;
+    app.paused = false;
+    app.collapsedBlocks.clear();
+    app.ai = {
+      busy: true,
+      startedAt: performance.now(),
+      elapsedSec: 0,
+      currentActorId: 'boneguard',
+      runs: [],
+      totalTokens: 0,
+      totalOps: 0,
+      activeBubble: null,
+    };
+  }
+
+  function startElapsedTicker(token) {
+    clearInterval(elapsedTimer);
+    let lastTick = performance.now();
+    elapsedTimer = setInterval(() => {
+      if (token !== playToken || !app.ai.busy) {
+        clearInterval(elapsedTimer);
+        return;
+      }
+      const now = performance.now();
+      if (!app.paused) {
+        app.ai.elapsedSec += ((now - lastTick) / 1000) * app.speed;
+      }
+      lastTick = now;
+      $('#pp-progress').textContent = app.paused ? '已暂停' : `演算中 ${app.ai.elapsedSec.toFixed(1)}s`;
+      const timerEl = document.querySelector('.ai-timer');
+      if (timerEl) timerEl.textContent = app.ai.elapsedSec.toFixed(1) + 's';
+      const pillEl = document.querySelector('.ai-pill .elapsed');
+      if (pillEl) pillEl.textContent = app.ai.elapsedSec.toFixed(1) + 's';
+    }, 100);
+  }
+
+  async function startPlayback(stopAtKind = null) {
+    const token = ++playToken;
+    resetBattleForPlay();
+    startElapsedTicker(token);
+    renderAll();
+    lookAt(8, 11, true);
+
+    const script = SCENARIOS[app.scenarioKey];
+    let runIdx = 0;
+
+    try {
+      for (const runDef of script) {
+        const runStart = app.ai.elapsedSec;
+        app.ai.currentActorId = runDef.actorId;
+        app.battle.currentUnitId = runDef.actorId;
+        const runState = {
+          id: `run-${++runIdx}`,
+          actorId: runDef.actorId,
+          label: runDef.label,
+          done: false,
+          durationSec: 0,
+          events: [],
+        };
+        app.ai.runs.push(runState);
+        renderInitiative();
+        renderDock();
+        renderLog();
+        renderPill();
+        renderDrawer();
+
+        for (const step of runDef.steps) {
+          const evStart = app.ai.elapsedSec;
+          const ev = {
+            kind: step.kind,
+            tag: step.tag,
+            title: step.title,
+            detail: step.detail,
+            result: step.result,
+            error: null,
+            shownText: '',
+            done: false,
+            durationSec: 0,
+          };
+          runState.events.push(ev);
+
+          if (step.kind === 'exec' || step.kind === 'dice' || step.kind === 'tool') {
+            app.ai.totalOps += 1;
+          }
+
+          app.ai.activeBubble = {
+            unitId: runDef.actorId,
+            kind: step.kind === 'dice' ? 'dice' : step.kind === 'exec' ? 'exec' : step.kind === 'text' ? 'text' : '',
+            text: step.kind === 'think' ? '思考中…'
+              : step.kind === 'dice' ? '🎲 掷骰判定'
+              : step.kind === 'tool' ? '🔍 检视战场'
+              : step.kind === 'text' ? '✍ 撰写战报'
+              : `⚔ ${step.title.slice(0, 10)}`,
+          };
+          renderTokens();
+          renderDock();
+          renderLog();
+          renderPill();
+          renderDrawer();
+
+          if (step.kind === 'think' || step.kind === 'text') {
+            const full = step.text;
+            const fastForward = Boolean(stopAtKind && !(stopAtKind === 'thinking' && step.kind === 'think'));
+            if (fastForward) {
+              ev.shownText = full;
+              ev.done = true;
+              ev.durationSec = 1.6;
+              app.ai.elapsedSec += ev.durationSec;
+              app.ai.totalTokens += full.length;
+              if (step.onCommit) step.onCommit(app.battle, full);
+            } else {
+              const chunk = 3;
+              for (let i = chunk; i <= full.length + chunk; i += chunk) {
+                ev.shownText = full.slice(0, i);
+                app.ai.totalTokens += Math.min(chunk, Math.max(0, full.length - (i - chunk)));
+                renderDock();
+                renderLog();
+                renderPill();
+                renderDrawer();
+                if (stopAtKind === 'thinking' && step.kind === 'think' && i >= Math.floor(full.length * 0.55)) {
+                  app.paused = true;
+                  renderControls();
+                  renderDock();
+                  return;
+                }
+                await waitMs(step.msPerChar * chunk, token);
+              }
+              ev.shownText = full;
+              ev.done = true;
+              ev.durationSec = Math.max(0.4, app.ai.elapsedSec - evStart);
+              if (step.onCommit) step.onCommit(app.battle, full);
+            }
+          } else {
+            const hitStop = (stopAtKind === 'dice' && step.kind === 'dice') || (stopAtKind === 'exec' && step.kind === 'exec');
+            if (hitStop) {
+              app.paused = true;
+              renderAll();
+              return;
+            }
+            if (stopAtKind) {
+              ev.done = true;
+              ev.durationSec = (step.duration || 800) / 1000;
+              app.ai.elapsedSec += ev.durationSec;
+              if (step.error) ev.error = step.error;
+              if (step.onCommit) await step.onCommit(app.battle, token, true);
+            } else {
+              await waitMs(step.duration || 800, token);
+              if (step.error) {
+                ev.error = step.error;
+                app.ai.activeBubble = { unitId: runDef.actorId, kind: 'err', text: '✕ 规则回滚，重试中' };
+                renderTokens();
+              }
+              if (step.onCommit) await step.onCommit(app.battle, token, false);
+              ev.done = true;
+              ev.durationSec = Math.max(0.2, app.ai.elapsedSec - evStart);
+            }
+          }
+
+          renderDock();
+          renderLog();
+          renderPill();
+          renderDrawer();
+          if (!stopAtKind) await waitMs(220, token);
+        }
+
+        runState.done = true;
+        runState.durationSec = Math.max(0.8, app.ai.elapsedSec - runStart);
+        renderLog();
+      }
+
+      // 整段 AI 行动完毕，回到玩家回合
+      app.ai.busy = false;
+      app.ai.activeBubble = null;
+      app.battle.currentUnitId = 'garion';
+      app.pillOpen = false;
+      clearInterval(elapsedTimer);
+      renderAll();
+      lookAt(7, 12, true);
+    } catch (err) {
+      if (err !== 'cancelled') console.error(err);
+    }
+  }
+
+  function jumpToPlayerTurn() {
+    ++playToken;
+    clearInterval(elapsedTimer);
+    clearTrail();
+    app.battle = createInitialBattle();
+    app.battle.currentUnitId = 'garion';
+    app.ai.busy = false;
+    app.ai.activeBubble = null;
+    app.ai.elapsedSec = 0;
+    app.pillOpen = false;
+    app.dockPeekPlayer = false;
+    renderAll();
+    lookAt(7, 12, true);
+  }
+
+  /* ==================== 绑定控制台与快捷键 ==================== */
+  $('#pp-collapse').onclick = () => {
+    const p = $('#proto-panel');
+    p.classList.toggle('collapsed');
+    $('#pp-collapse').textContent = p.classList.contains('collapsed') ? '展开' : '收起';
+  };
+  $('#pp-play').onclick = () => startPlayback();
+  $('#pp-pause').onclick = togglePause;
+  $('#pp-speed').onclick = () => {
+    app.speed = app.speed >= 1.8 ? 0.8 : app.speed < 1.0 ? 1.0 : 1.8;
+    renderControls();
+  };
+  $('#pp-bubbles').onchange = e => {
+    app.showBubbles = e.target.checked;
+    renderTokens();
+  };
+  $('#pp-hp-slider').oninput = e => {
+    const g = findUnit('garion');
+    if (!g) return;
+    g.hp = Number(e.target.value);
+    $('#pp-hp-lbl').textContent = `${g.hp}/${g.maxHp}`;
+    renderParty();
+    renderDock();
+    renderTokens();
+    renderInitiative();
+  };
+  for (const btn of document.querySelectorAll('[data-ui-style]')) {
+    btn.onclick = () => {
+      app.uiStyle = btn.dataset.uiStyle;
+      renderControls();
+    };
+  }
+  for (const btn of document.querySelectorAll('[data-scenario]')) {
+    btn.onclick = () => {
+      app.scenarioKey = btn.dataset.scenario;
+      startPlayback();
+    };
+  }
+  for (const btn of document.querySelectorAll('[data-jump]')) {
+    btn.onclick = () => {
+      const target = btn.dataset.jump;
+      if (target === 'player') jumpToPlayerTurn();
+      else startPlayback(target);
+    };
+  }
+  for (const btn of document.querySelectorAll('[data-mv-demo]')) {
+    btn.onclick = () => playMoveDemo([btn.dataset.mvDemo]);
+  }
+  $('#pp-mv-all').onclick = () => playMoveDemo(['walk', 'charge', 'jump', 'fly', 'burrow', 'teleport', 'forced']);
+
+  addEventListener('keydown', e => {
+    if (e.target.closest?.('input, textarea')) return;
+    if (e.key === 'Escape' && app.dockInspectId) exitDockInspect();
+    else if (e.key === '1') setMode('dock');
+    else if (e.key === '2') setMode('log');
+    else if (e.key === '3') setMode('pill');
+    else if (e.key === '4') setMode('drawer');
+    else if (e.code === 'Space') {
+      e.preventDefault();
+      if (app.ai.busy) togglePause();
+      else startPlayback();
+    }
+  });
+
+  /* ==================== 启动 ==================== */
+  app.cam.scale = Math.max(innerWidth / MAP_W, innerHeight / MAP_H);
+  lookAt(8, 11, false);
+  renderAll();
+  startPlayback();
+  </script>
+</body>
+</html>
