@@ -156,7 +156,7 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
     const { battle: initial }: { battle: BattleView } = await start.json();
     assert.equal(initial.width, 18);
     assert.equal(initial.height, 27);
-    assert.equal(initial.map.image, 'map.png');
+    assert.equal(initial.map.image, 'assets/maps/map_forestPath.png');
     assert.equal(initial.heights.length, 27);
     assert.equal(initial.heights[0]?.length, 18);
     assert.equal(initial.currentUnitId, 'unit_1');
@@ -324,7 +324,7 @@ test('SSE 实时流接口同时推送开局准备进度、战斗思考与操作�
     assert.ok(events.some(event => event.type === 'battle_sync'));
 });
 
-const roleCard = `营地决斗。使用 map2，伊芙先手。
+const roleCard = `山谷决斗。使用 valley，伊芙先手。
 伊芙（玩家，旅人阵营），站在 (25,29)。力量 16、敏捷 12、体质 14、智力 10、感知 11、魅力 10。HP 24、MP 6、AC 15、移动 4 格。头像标签：精灵、羽毛披肩。
 火焰斩是主动技能，消耗 1 动作和 2 MP，攻击 1 格内一名敌人。命中检定 1d20+5，命中造成 1d8+3 火焰伤害。
 伊芙带两瓶治疗药水和一份干粮，主手装备祖传银剑，银剑命中亡灵时额外造成 1d6 光耀伤害，烈焰剑备用。伊芙开局减速两轮，身上还有守卫施加的追踪印记，守卫能辨认她的脚印，战斗结束时解除。
@@ -347,7 +347,7 @@ function offlineResponse(calls: ToolCall[]) {
     return stream;
 }
 
-test('角色卡开局在 map2 装配技能、物品、装备和状态并进入战斗', { timeout: 5000 }, async context => {
+test('角色卡开局在 valley 装配技能、物品、装备和状态并进入战斗', { timeout: 5000 }, async context => {
     context.mock.method(Math, 'random', () => 0.5);
     const portrait = portraitCatalog.find(({ id }) => id === 'garion-0032');
     assert.ok(portrait);
@@ -371,7 +371,7 @@ test('角色卡开局在 map2 装配技能、物品、装备和状态并进入�
                 await setupAllowed;
             }
             const draft: JsonObject = {
-                title: '营地决斗', mapId: 'map2',
+                title: '山谷决斗', mapId: 'valley',
                 units: [
                     {
                         name: '伊芙', teamId: '旅人', controller: 'player', position: { x: 25, y: 29 }, portraitKey,
@@ -487,8 +487,8 @@ test('角色卡开局在 map2 装配技能、物品、装备和状态并进入�
     const response = await pendingStart;
     assert.equal(response.status, 200);
     const { battle: initial }: { battle: BattleView } = await response.json();
-    assert.equal(initial.title, '营地决斗');
-    assert.equal(initial.map.id, 'map2');
+    assert.equal(initial.title, '山谷决斗');
+    assert.equal(initial.map.id, 'valley');
     assert.equal(initial.width, 30);
     assert.equal(initial.height, 40);
     assert.equal((await fetch(url + '/' + initial.map.image, { method: 'HEAD' })).headers.get('content-type'), 'image/webp');
