@@ -67,6 +67,10 @@ test('世界 JSON 和两版 Agent 工具完整保留资源数据及说明', asyn
     const block = result.content[0];
     assert.equal(block?.type, 'text');
     if (block?.type !== 'text') throw new Error('工具未返回文本');
-    assert.deepEqual(JSON.parse(block.text), snapshot);
+    const parsed = JSON.parse(block.text);
+    assert.deepEqual(parsed.battleState, snapshot.battleState);
+    assert.deepEqual(parsed.units, [{ ...snapshot.units[0], groundHeight: 0 }]);
+    assert.equal(parsed.battleMap.width, 2);
+    assert.equal(parsed.battleMap.height, 2);
   }
 });

@@ -135,7 +135,7 @@ test('模型不能直接调用写入工具，公开列表只包含查询、骰�
     const direct: ToolCall = { type: 'toolCall', id: 'direct', name: 'apply_changes', arguments: change('HP', -10).arguments };
     const { encounter, agent } = fixture([[direct, operation('skip', [change('HP', -10)])]]);
     assert.deepEqual(agent.state.tools.map(tool => tool.name).sort(),
-        ['execute_operations', 'get_battle_state', 'get_units', 'get_world_state', 'roll_dice']);
+        ['execute_operations', 'get_battle_state', 'get_map_region', 'get_units', 'get_world_state', 'roll_dice']);
     await agent.prompt('验证写入入口');
     assert.equal(encounter.world.units[0]!.resources.HP!.current, 28);
 });

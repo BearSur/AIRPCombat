@@ -103,7 +103,9 @@ test('嵌套世界 JSON 和两版工具保留物品、全部装备、效果、�
         const result = await createTool(world).execute('inventory-test', {});
         const block = result.content[0];
         if (block?.type !== 'text') throw new Error('工具未返回文本');
-        assert.deepEqual(JSON.parse(block.text), snapshot);
+        const parsed = JSON.parse(block.text);
+        assert.deepEqual(parsed.battleState, snapshot.battleState);
+        assert.deepEqual(parsed.units, [{ ...snapshot.units[0], groundHeight: 0 }]);
     }
     for (const entity of [item, equipped, spare]) {
         assert.ok(entity.effect instanceof Map);

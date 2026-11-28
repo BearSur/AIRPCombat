@@ -2,6 +2,7 @@ import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../../Battle/BattleFlow.js';
 import type { Unit } from '../../Battle/Unit/Unit.js';
 import type { World } from '../../Battle/World/World.js';
+import { MapRegionTool } from './MapRegionTool.js';
 import { findUnit, jsonResult, readObject, readString, readStrings, stringParameter } from './toolHelpers.js';
 
 // 可按组读取的数据；基础身份与位置始终返回。
@@ -83,7 +84,7 @@ class UnitsTool implements AgentTool {
         this.world = world;
         this.name = 'get_units';
         this.label = '查询角色';
-        this.description = '按 ids 或精确名称 name 查询角色，二者同时提供时取交集；不提供则查询全部。重名返回全部匹配，修改时使用 ID。sections 省略时返回全部详情，可按固定分组缩减；地图格子详情用 get_world_state。';
+        this.description = '按 ids 或精确名称 name 查询角色，二者同时提供时取交集；不提供则查询全部。重名返回全部匹配，修改时使用 ID。sections 省略时返回全部详情，可按固定分组缩减；地图局部高度用 get_map_region。';
         const parameterProperties = {
             ids: {
                 type: 'array',
@@ -170,6 +171,7 @@ export function createQueryTools(world: World): AgentTool[] {
     const tools: AgentTool[] = [
         new BattleStateTool(world),
         new UnitsTool(world),
+        new MapRegionTool(world),
     ];
     return tools;
 }

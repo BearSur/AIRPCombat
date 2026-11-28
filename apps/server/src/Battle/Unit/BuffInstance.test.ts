@@ -75,7 +75,9 @@ test('世界 JSON 和两版工具完整输出 Buff 规则，保留所属集合�
         const result = await createTool(world).execute('buff-test', {});
         const block = result.content[0];
         if (block?.type !== 'text') throw new Error('工具未返回文本');
-        assert.deepEqual(JSON.parse(block.text), snapshot);
+        const parsed = JSON.parse(block.text);
+        assert.deepEqual(parsed.battleState, snapshot.battleState);
+        assert.deepEqual(parsed.units, [{ ...snapshot.units[0], groundHeight: 0 }]);
     }
     assert.deepEqual(unit.buffInstance, [buff, expired, special]);
     assert.deepEqual(unit.buffInstance.map(instance => instance.remainingRounds), [3, 0, null]);

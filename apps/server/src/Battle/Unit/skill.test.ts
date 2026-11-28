@@ -78,7 +78,9 @@ test('世界 JSON 和两版工具完整保留技能字段、多个效果与特�
     const result = await createTool(world).execute('skill-test', {});
     const block = result.content[0];
     if (block?.type !== 'text') throw new Error('工具未返回文本');
-    assert.deepEqual(JSON.parse(block.text), snapshot);
+    const parsed = JSON.parse(block.text);
+    assert.deepEqual(parsed.battleState, snapshot.battleState);
+    assert.deepEqual(parsed.units, [{ ...snapshot.units[0], groundHeight: 0 }]);
   }
   assert.ok(skill.effect instanceof Map);
   assert.ok(skill.specialRules instanceof Map);

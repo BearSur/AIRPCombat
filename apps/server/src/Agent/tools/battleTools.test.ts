@@ -179,9 +179,9 @@ test('流程工具拒绝过期阶段，逐阶段轮转并保留最终结束原�
 
 test('工具列表唯一且包含已完成的掷骰工具，移动保留基础边界检查', async () => {
     const { world, tools, call } = fixture();
-    assert.equal(new Set(tools.map(tool => tool.name)).size, 13);
+    assert.equal(new Set(tools.map(tool => tool.name)).size, 14);
     assert.deepEqual(createBattleTools(world).map(tool => tool.name).sort(),
-        ['execute_operations', 'get_battle_state', 'get_units', 'roll_dice']);
+        ['execute_operations', 'get_battle_state', 'get_map_region', 'get_units', 'roll_dice']);
     assert.equal(tools.some(tool => tool.name === 'roll_dice'), true);
     const move = tools.find(tool => tool.name === 'move_unit')!;
     await assert.rejects(move.execute('test', { unitId: 'unit_1', x: 5, y: 1 }));
