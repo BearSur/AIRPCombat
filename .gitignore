@@ -6,3 +6,6 @@ dist/
 .env
 .env.*
 !.env.example
+/docs/任务表.md
+.cursor
+.agents
