@@ -424,17 +424,12 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 #view { touch-action: none; }
 #map, #overlay, #height-labels { width: 100%; height: 100%; }
 
-/* ============ 地图覆盖层控制（高度图、提前结算与音效开关） ============ */
+/* ============ 地图覆盖层控制（高度图与提前结算） ============ */
 #map-tools { left: 16px; bottom: 16px; pointer-events: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.map-tool-row { display: flex; align-items: center; gap: 6px; }
 .settle-trigger { height: 34px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border-radius: 14px; cursor: pointer; color: var(--bone-2); font: 13px var(--serif); letter-spacing: .08em; transition: color .15s, background .15s, box-shadow .15s; }
 .settle-trigger:hover:not(:disabled) { color: var(--gold); background: rgba(217, 181, 108, .12); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .35); }
 .settle-trigger:disabled { opacity: .45; cursor: not-allowed; }
 .settle-trigger .ic { width: 15px; height: 15px; }
-.intro-mute-btn { width: 34px; height: 34px; border-radius: 14px; display: inline-grid; place-items: center; cursor: pointer; color: var(--bone-2); transition: color .15s, background .15s, box-shadow .15s; }
-.intro-mute-btn:hover { color: var(--gold); background: rgba(217, 181, 108, .12); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .35); }
-.intro-mute-btn.muted { color: var(--bone-3); }
-.intro-mute-btn .ic { width: 15px; height: 15px; }
 
 /* ============ 开局大字演出（方案 B：魂系史诗横幅） ============ */
 .battle-intro {

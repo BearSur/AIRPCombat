@@ -8,8 +8,8 @@ const HEIGHT_MAP_DEFAULT_OPACITY = 0.65;
 const HEIGHT_MAP_MIN_OPACITY = 0.1;
 const HEIGHT_MAP_OPACITY_KEY = 'airpcombat.heightMap.opacity';
 const AI_PILL_OPEN_KEY = 'airpcombat.aiPill.open';
-const INTRO_SOUND_MUTED_KEY = 'airpcombat.introSound.muted';
 const INTRO_LAST_BATTLE_KEY = 'airpcombat.intro.lastBattleId';
+const BATTLE_INTRO_DELAY_MS = 500;
 const BATTLE_INTRO_DURATION_MS = 2550;
 const PILL_TITLE_THROTTLE_MS = 400;
 const PILL_COMPACT_LINGER_MS = 1200;
@@ -53,22 +53,6 @@ function loadAiPillOpen() {
   }
 }
 
-function loadIntroMuted() {
-  try {
-    return localStorage.getItem(INTRO_SOUND_MUTED_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-function saveIntroMuted(muted) {
-  try {
-    localStorage.setItem(INTRO_SOUND_MUTED_KEY, String(Boolean(muted)));
-  } catch {
-    // 忽略受限环境。
-  }
-}
-
 function hasPlayedBattleIntro(battleId) {
   if (!battleId) return true;
   if (ui.introPlayedBattleId === battleId) return true;
@@ -88,128 +72,15 @@ function markBattleIntroPlayed(battleId) {
   }
 }
 
-let introAudioCtx = null;
-let introReverbBuffer = null;
+let introDelayTimer = null;
 let introHideTimer = null;
-
-function ensureIntroAudioContext() {
-  if (!introAudioCtx) {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (AudioCtx) introAudioCtx = new AudioCtx();
-  }
-  if (introAudioCtx && introAudioCtx.state === 'suspended') {
-    introAudioCtx.resume().catch(() => {});
-  }
-  return introAudioCtx;
-}
-
-function getIntroReverbBuffer(ctx) {
-  if (introReverbBuffer && introReverbBuffer.sampleRate === ctx.sampleRate) return introReverbBuffer;
-  const duration = 2.2;
-  const length = Math.floor(ctx.sampleRate * duration);
-  const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
-  for (let ch = 0; ch < 2; ch++) {
-    const channelData = buffer.getChannelData(ch);
-    let lp = 0;
-    for (let i = 0; i < length; i++) {
-      const env = Math.pow(1 - i / length, 2.6);
-      lp = lp * 0.92 + (Math.random() * 2 - 1) * 0.08;
-      channelData[i] = lp * env;
-    }
-  }
-  introReverbBuffer = buffer;
-  return buffer;
-}
-
-// 魂系低沉闷鼓 + 暗金铜鸣泛音（零音频文件依赖）
-function scheduleIntroGongNodes(ctx, volume) {
-  const now = ctx.currentTime;
-
-  const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.setValueAtTime(-12, now);
-  compressor.ratio.setValueAtTime(5, now);
-
-  const master = ctx.createGain();
-  master.gain.setValueAtTime(volume * 0.82, now);
-  master.connect(compressor).connect(ctx.destination);
-
-  const dryBus = ctx.createGain();
-  dryBus.gain.setValueAtTime(0.95, now);
-  dryBus.connect(master);
-
-  const convolver = ctx.createConvolver();
-  convolver.buffer = getIntroReverbBuffer(ctx);
-  const wetFilter = ctx.createBiquadFilter();
-  wetFilter.type = 'lowpass';
-  wetFilter.frequency.setValueAtTime(620, now);
-  const wetBus = ctx.createGain();
-  wetBus.gain.setValueAtTime(0.45, now);
-  convolver.connect(wetFilter).connect(wetBus).connect(master);
-
-  const send = node => {
-    node.connect(dryBus);
-    node.connect(convolver);
-  };
-
-  // 低音战鼓闷击
-  const drum = ctx.createOscillator();
-  const drumGain = ctx.createGain();
-  drum.type = 'sine';
-  drum.frequency.setValueAtTime(78, now);
-  drum.frequency.exponentialRampToValueAtTime(38, now + 0.3);
-  drum.frequency.exponentialRampToValueAtTime(30, now + 1.6);
-  drumGain.gain.setValueAtTime(0.001, now);
-  drumGain.gain.linearRampToValueAtTime(0.88, now + 0.018);
-  drumGain.gain.exponentialRampToValueAtTime(0.001, now + 1.85);
-  drum.connect(drumGain);
-  send(drumGain);
-  drum.start(now);
-  drum.stop(now + 1.9);
-
-  // 暗铜钟/铜锣非谐波泛音
-  const partials = [
-    { freq: 146.8, amp: 0.24, decay: 2.35 },
-    { freq: 221.5, amp: 0.14, decay: 2.05 },
-    { freq: 311.1, amp: 0.09, decay: 1.75 },
-    { freq: 446.0, amp: 0.05, decay: 1.25 },
-  ];
-  for (const part of partials) {
-    const osc = ctx.createOscillator();
-    const filter = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(part.freq, now);
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(900, now);
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(part.amp, now + 0.04);
-    gain.gain.exponentialRampToValueAtTime(0.0008, now + part.decay);
-    osc.connect(filter).connect(gain);
-    send(gain);
-    osc.start(now);
-    osc.stop(now + part.decay + 0.06);
-  }
-}
-
-function playIntroGongSfx(volume = 0.72) {
-  if (ui.introMuted || volume <= 0) return;
-  try {
-    const ctx = ensureIntroAudioContext();
-    if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      ctx.resume().then(() => {
-        if (ctx.state === 'running' && !ui.introMuted) scheduleIntroGongNodes(ctx, volume);
-      }).catch(() => {});
-      return;
-    }
-    scheduleIntroGongNodes(ctx, volume);
-  } catch {
-    // 忽略浏览器音频受限异常。
-  }
-}
+let introScheduleToken = 0;
 
 function stopBattleTitleIntro() {
+  introScheduleToken += 1;
+  clearTimeout(introDelayTimer);
   clearTimeout(introHideTimer);
+  introDelayTimer = null;
   introHideTimer = null;
   const layer = $('#battle-intro');
   if (!layer) return;
@@ -218,10 +89,10 @@ function stopBattleTitleIntro() {
   layer.replaceChildren();
 }
 
-function playBattleTitleIntro(battle) {
+function showBattleTitleIntro(battle) {
   const layer = $('#battle-intro');
   if (!layer || !battle?.title) return;
-  stopBattleTitleIntro();
+  if (ui.battle?.battleId !== battle.battleId || ui.battle?.phase === 'finished') return;
   const title = String(battle.title).trim();
   if (!title) return;
   const mapTitle = battle.map?.title ? `${battle.map.title} · 遭遇战` : '遭遇战';
@@ -236,14 +107,30 @@ function playBattleTitleIntro(battle) {
   layer.hidden = false;
   void layer.offsetWidth;
   layer.classList.add('show');
-  playIntroGongSfx();
   introHideTimer = setTimeout(stopBattleTitleIntro, BATTLE_INTRO_DURATION_MS);
 }
 
-function toggleIntroMute() {
-  ui.introMuted = !ui.introMuted;
-  saveIntroMuted(ui.introMuted);
-  renderMapTools();
+// 等地图画面就绪后再缓冲 500ms，给玩家一眼看清战场的反应时间，随后平滑浮现标题横幅。
+function playBattleTitleIntro(battle) {
+  if (!battle?.title) return;
+  stopBattleTitleIntro();
+  const token = introScheduleToken;
+  let started = false;
+  const startCountdown = () => {
+    if (started || token !== introScheduleToken) return;
+    started = true;
+    introDelayTimer = setTimeout(() => {
+      if (token !== introScheduleToken) return;
+      showBattleTitleIntro(battle);
+    }, BATTLE_INTRO_DELAY_MS);
+  };
+  if (mapImage.complete && mapImage.naturalWidth > 0) {
+    startCountdown();
+  } else {
+    mapImage.addEventListener('load', startCountdown, { once: true });
+    mapImage.addEventListener('error', startCountdown, { once: true });
+    setTimeout(startCountdown, 800);
+  }
 }
 
 function saveAiPillOpen(open) {
@@ -291,7 +178,6 @@ const ui = {
   pillOpen: loadAiPillOpen(),
   settleOpen: false,
   settleReason: '',
-  introMuted: loadIntroMuted(),
   introPlayedBattleId: null,
   heightMap: {
     enabled: false,
@@ -1036,21 +922,12 @@ function renderMapTools() {
         <span>提前结算</span>
       </button>`
     : '';
-  const soundIcon = ui.introMuted
-    ? '<path d="M11 5L6 9H3v6h3l5 4V5zM22 9l-6 6M16 9l6 6"/>'
-    : '<path d="M11 5L6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.8 5.8a9 9 0 0 1 0 12.4"/>';
-  const muteBtn = `<button type="button" class="intro-mute-btn glass${ui.introMuted ? ' muted' : ''}" data-intro-mute
-    aria-pressed="${ui.introMuted}" title="${ui.introMuted ? '开场音效已静音（点击开启）' : '开场音效已开启（点击静音）'}">
-    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${soundIcon}</svg>
-  </button>`;
-  container.innerHTML = `<div class="map-tool-row">${settleBtn}${muteBtn}</div><div class="hm-card glass${enabled ? ' on' : ''}">
+  container.innerHTML = `${settleBtn}<div class="hm-card glass${enabled ? ' on' : ''}">
     <button type="button" class="hm-toggle" data-hm-toggle aria-pressed="${enabled}">
       ${icon('terrain')}<span class="ttl">高度图</span><span class="hm-dot" aria-hidden="true"></span><kbd>H</kbd>
     </button>${body}</div>`;
   const settleOpenBtn = container.querySelector('[data-settle-open]');
   if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
-  const muteToggleBtn = container.querySelector('[data-intro-mute]');
-  if (muteToggleBtn) muteToggleBtn.onclick = toggleIntroMute;
   container.querySelector('[data-hm-toggle]').onclick = toggleHeightMap;
   const slider = container.querySelector('[data-hm-opacity]');
   if (slider) {
