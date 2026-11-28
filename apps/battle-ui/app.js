@@ -313,10 +313,14 @@ function exitDockInspect() {
 function resolveSelectedAction(unit = currentUnit()) {
   if (!ui.selectedAction || !unit) return null;
   const { kind, id } = ui.selectedAction;
-  const list = kind === 'item' ? unit.items : unit.skills;
+  const list = kind === 'item' ? unit.items : kind === 'equipment' ? unit.equipments : unit.skills;
   const entry = list?.find(candidate => candidate.id === id);
   if (!entry) return null;
-  return { kind, entry, targeting: entry.targeting ?? { mode: 'any' } };
+  return {
+    kind,
+    entry,
+    targeting: kind === 'equipment' ? { mode: 'self' } : (entry.targeting ?? { mode: 'any' }),
+  };
 }
 
 function submitSelectedAction(target) {
@@ -324,8 +328,10 @@ function submitSelectedAction(target) {
   if (!selected || !canAct()) return;
   if (selected.kind === 'skill') {
     sendAction({ kind: 'skill', skillId: selected.entry.id, target });
-  } else {
+  } else if (selected.kind === 'item') {
     sendAction({ kind: 'item', itemId: selected.entry.id, target });
+  } else if (selected.kind === 'equipment') {
+    sendAction({ kind: 'equipment', equipmentId: selected.entry.id, isEquipped: !selected.entry.isEquipped });
   }
 }
 
@@ -368,6 +374,7 @@ function clickCell(cell) {
 function actionAvailable(unit, kind, entry) {
   if (!canAct() || !entry) return false;
   if (kind === 'item') return (entry.count ?? 0) > 0;
+  if (kind === 'equipment') return true;
   if (entry.kind === 'dash') return resource(unit, 'BONUS_ACTION').current > 0;
   if (entry.kind === 'basicAttack') return resource(unit, 'ACTION').current > 0;
   return true;
@@ -387,7 +394,7 @@ function selectAction(kind, id) {
     return;
   }
   const unit = currentUnit();
-  const list = kind === 'item' ? unit?.items : unit?.skills;
+  const list = kind === 'item' ? unit?.items : kind === 'equipment' ? unit?.equipments : unit?.skills;
   const entry = list?.find(candidate => candidate.id === id);
   if (!actionAvailable(unit, kind, entry)) return;
   if (kind === 'skill' && entry.kind === 'dash') {
@@ -1130,13 +1137,13 @@ function slotHTML(entry, index, unit, isInspecting = false) {
   if (!entry) return '<div class="slot empty"></div>';
   if (entry.stat) return `<div class="slot stat"><small>${entry.stat}</small><b>${entry.value}</b></div>`;
   const isEquipment = ui.tab === 'equipments';
-  const actionKind = ui.tab === 'skills' ? 'skill' : ui.tab === 'items' ? 'item' : null;
+  const actionKind = ui.tab === 'skills' ? 'skill' : ui.tab === 'items' ? 'item' : isEquipment ? 'equipment' : null;
   const duration = entry.remainingRounds === null ? '—' : entry.remainingRounds;
   const badge = isEquipment ? (entry.isEquipped ? '穿' : undefined) : (entry.count ?? duration);
   const iconKey = own(ICONS, entry.iconKey) ? entry.iconKey : DEFAULT_ICONS[ui.tab];
   const selected = !isInspecting && Boolean(actionKind)
     && ui.selectedAction?.kind === actionKind && ui.selectedAction?.id === entry.id;
-  const readonly = isInspecting || (!actionKind && !isEquipment);
+  const readonly = isInspecting || !actionKind;
   const equipCls = isEquipment ? (entry.isEquipped ? ' equipped' : ' unequipped') : '';
   const classes = `slot${readonly ? ' readonly' : ''}${equipCls}${ui.tab === 'buffs' ? ' st' : ''}${selected ? ' sel' : ''}`;
   const content = `${icon(iconKey)}<span class="nm">${html(entry.name)}</span>
@@ -1146,14 +1153,10 @@ function slotHTML(entry, index, unit, isInspecting = false) {
     return `<button type="button" ${attrs} data-action-kind="${actionKind}" data-action-id="${html(entry.id)}"
       aria-label="${html(entry.name)}" aria-pressed="${selected}" aria-disabled="${!actionAvailable(unit, actionKind, entry)}">${content}</button>`;
   }
-  if (isEquipment && !isInspecting) {
-    return `<button type="button" ${attrs} data-equip-id="${html(entry.id)}" data-equip-next="${!entry.isEquipped}"
-      aria-label="${html(entry.name)}" aria-pressed="${Boolean(entry.isEquipped)}" aria-disabled="${!canAct()}">${content}</button>`;
-  }
   return `<div ${attrs} tabindex="0" aria-label="${html(entry.name)}">${content}</div>`;
 }
 
-function slotTip(entry) {
+function slotTip(entry, { canToggleEquip = false } = {}) {
   const detail = [
     entry.type, entry.target, entry.range, entry.cost, entry.slot,
     targetingLabel(entry.targeting),
@@ -1163,14 +1166,17 @@ function slotTip(entry) {
       : entry.remainingRounds === null ? '持续时间依效果决定' : `剩余 ${entry.remainingRounds} 回合`,
   ].filter(Boolean);
   const rules = [...Object.values(entry.effect ?? {}), ...Object.values(entry.specialRules ?? {})];
+  const equipHint = canToggleEquip && entry.isEquipped !== undefined
+    ? `<p class="tt-d" style="color:var(--gold)">点击选中后可${entry.isEquipped ? '卸下' : '穿戴'}</p>`
+    : '';
   return `<div class="tt-h"><b>${html(entry.name)}</b></div>
     <div class="tt-m">${html(detail.join(' · '))}</div><div class="tt-d">${html(entry.description)}</div>
-    ${rules.map(rule => `<p class="tt-d">${html(rule)}</p>`).join('')}`;
+    ${rules.map(rule => `<p class="tt-d">${html(rule)}</p>`).join('')}${equipHint}`;
 }
 
 const tip = $('#tip');
-function showTip(element, entry) {
-  tip.innerHTML = slotTip(entry);
+function showTip(element, entry, options) {
+  tip.innerHTML = slotTip(entry, options);
   const bounds = element.getBoundingClientRect();
   tip.classList.add('on');
   tip.style.left = `${clamp(bounds.left + (bounds.width - tip.offsetWidth) / 2, 8, innerWidth - tip.offsetWidth - 8)}px`;
@@ -1205,6 +1211,10 @@ function flipPage(direction) {
 function renderSelectedHint(selected) {
   if (!selected) return '';
   const name = html(selected.entry.name);
+  if (selected.kind === 'equipment') {
+    const verb = selected.entry.isEquipped ? '卸下' : '穿戴';
+    return `<span><b>${name}</b></span><button type="button" class="hint-cast-btn" data-cast-self>${verb}</button>`;
+  }
   const { mode, radius } = selected.targeting;
   if (mode === 'unit') return `<span>选择目标角色 · <b>${name}</b></span>`;
   if (mode === 'cell') return `<span>选择空地落点 · <b>${name}</b></span>`;
@@ -1260,20 +1270,11 @@ function renderDock() {
   }, { passive: false });
   for (const slot of dock.querySelectorAll('[data-slot]')) {
     const entry = slots[slot.dataset.slot];
-    slot.onmouseenter = slot.onfocus = () => showTip(slot, entry);
+    const canToggleEquip = !isInspecting && canAct() && ui.tab === 'equipments';
+    slot.onmouseenter = slot.onfocus = () => showTip(slot, entry, { canToggleEquip });
     slot.onmouseleave = slot.onblur = hideTip;
     if (!isInspecting && slot.dataset.actionKind && slot.dataset.actionId) {
       slot.onclick = () => selectAction(slot.dataset.actionKind, slot.dataset.actionId);
-    } else if (!isInspecting && slot.dataset.equipId) {
-      slot.onclick = () => {
-        if (!canAct()) return;
-        hideTip();
-        sendAction({
-          kind: 'equipment',
-          equipmentId: slot.dataset.equipId,
-          isEquipped: slot.dataset.equipNext === 'true',
-        });
-      };
     }
   }
   const castSelfBtn = dock.querySelector('[data-cast-self]');
@@ -2436,7 +2437,7 @@ addEventListener('keydown', event => {
     toggleHeightMap();
   } else if (event.key === '[' || event.key === ']') {
     flipPage(event.key === ']' ? 1 : -1);
-  } else if (/^[1-9]$/.test(event.key) && !ui.dockInspectId && (ui.tab === 'skills' || ui.tab === 'items') && canAct()) {
+  } else if (/^[1-9]$/.test(event.key) && !ui.dockInspectId && (ui.tab === 'skills' || ui.tab === 'items' || ui.tab === 'equipments') && canAct()) {
     const slot = $('#dock .grid').children[Number(event.key) - 1];
     if (slot?.dataset.actionKind && slot?.dataset.actionId) {
       selectAction(slot.dataset.actionKind, slot.dataset.actionId);
