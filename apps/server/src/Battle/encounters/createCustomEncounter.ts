@@ -28,6 +28,13 @@ const text = str({ pattern: '\\S' });
 const nonnegative = int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const positive = int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
 const resource = obj({ max: nonnegative, current: opt(nonnegative) });
+const actionTargeting = union([
+    obj({ mode: lit('unit') }),
+    obj({ mode: lit('cell') }),
+    obj({ mode: lit('area'), radius: positive }),
+    obj({ mode: lit('self'), radius: opt(positive) }),
+    obj({ mode: lit('any') }),
+], { description: '交互选靶模式：unit 选存活角色；cell 选空地落点（如跳跃/传送）；area 选范围中心格并填 radius（如火球/烟雾弹）；self 对自身施放（战吼/光环可填 radius）；不明确时省略或填 any。' });
 const skill = obj({
     kind: opt(oneOf([...basicSkillKinds])),
     name: text,
@@ -36,6 +43,7 @@ const skill = obj({
     target: text,
     range: text,
     cost: text,
+    targeting: opt(actionTargeting),
     effect: text,
     specialRules: opt(text),
     iconKey: opt(oneOf(iconKeys)),
@@ -49,7 +57,7 @@ const customDefinition = {
 };
 const encounterItem = union([
     obj({ kind: lit('catalog'), definitionId: oneOf(Object.keys(contentCatalog.items)), count: opt(positive) }),
-    obj({ ...customDefinition, count: opt(positive), effect: opt(text) }),
+    obj({ ...customDefinition, count: opt(positive), targeting: opt(actionTargeting), effect: opt(text) }),
 ]);
 const encounterEquipment = union([
     obj({ kind: lit('catalog'), definitionId: oneOf(Object.keys(contentCatalog.equipments)), isEquipped: opt(bool()) }),
@@ -101,6 +109,7 @@ const defaultBasicAttack = {
     target: '一名敌人',
     range: '曼哈顿距离不超过 1',
     cost: '1 ACTION，0 MP，0 SP',
+    targeting: { mode: 'unit' },
     effect: '命中检定 1d20+2，命中后造成 1d4 点伤害。',
     iconKey: 'sword',
 } satisfies EncounterSkill;
@@ -113,19 +122,21 @@ const defaultDash = {
     target: '自身',
     range: '自身',
     cost: '1 BONUS_ACTION，0 MP，0 SP',
+    targeting: { mode: 'self' },
     effect: '使本回合总移动额度翻倍，保留已经花费的移动。',
     iconKey: 'boots',
 } satisfies EncounterSkill;
 
 function skillsWithBasics(skills: readonly EncounterSkill[]): EncounterSkill[] {
     const completedSkills = skills.map(skill => {
-        if (skill.kind === 'basicAttack') return { ...skill, cost: defaultBasicAttack.cost };
+        if (skill.kind === 'basicAttack') return { ...skill, cost: defaultBasicAttack.cost, targeting: skill.targeting ?? { mode: 'unit' } };
         if (skill.kind === 'dash') {
             return {
                 ...skill,
                 target: defaultDash.target,
                 range: defaultDash.range,
                 cost: defaultDash.cost,
+                targeting: { mode: 'self' as const },
                 effect: defaultDash.effect,
                 specialRules: undefined,
             };
@@ -221,7 +232,7 @@ export function createCustomEncounter(input: CustomEncounter): Encounter {
                 if (skill.iconKey) skillIcons.set(id, skill.iconKey);
                 return new Skill({
                     id, kind: skill.kind, name: skill.name, type: skill.type, description: skill.description,
-                    target: skill.target, range: skill.range, cost: skill.cost,
+                    target: skill.target, range: skill.range, cost: skill.cost, targeting: skill.targeting,
                     effect: new Map([['效果', skill.effect]]),
                     specialRules: skill.specialRules ? new Map([['特殊规则', skill.specialRules]]) : undefined,
                 });

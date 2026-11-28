@@ -1,3 +1,5 @@
+import type { ActionTargeting } from './targeting.js';
+
 export const basicSkillKinds = ['basicAttack', 'dash'] as const;
 export type BasicSkillKind = typeof basicSkillKinds[number];
 
@@ -13,6 +15,7 @@ export interface SkillOptions {
     target: string;
     range: string;
     cost: string;
+    targeting?: ActionTargeting;
     effect: Map<string, string>;
     specialRules?: Map<string, string>;
 }
@@ -27,6 +30,7 @@ export class Skill {
     target: string;
     range: string;
     cost: string;
+    declare targeting?: ActionTargeting;
     effect: Map<string, string>;
     specialRules: Map<string, string>;
 
@@ -40,6 +44,7 @@ export class Skill {
         this.target = options.target;
         this.range = options.range;
         this.cost = options.cost;
+        if (options.targeting !== undefined) this.targeting = options.targeting;
         this.effect = options.effect;
         this.specialRules = options.specialRules ?? new Map();
     }
@@ -56,6 +61,7 @@ export class Skill {
             target: this.target,
             range: this.range,
             cost: this.cost,
+            ...(this.targeting === undefined ? {} : { targeting: this.targeting }),
             effect: Object.fromEntries(this.effect),
             specialRules: Object.fromEntries(this.specialRules),
         };

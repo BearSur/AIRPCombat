@@ -35,7 +35,7 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 id: 'skill_rules',
                 name: '技能效果与特例',
                 enabled: true,
-                content: '技能效果和特殊规则可使用任意清晰的自然语言，完整保留原意。把技能的特例写在该技能中，D&D 基础规则由战斗系统提供。',
+                content: '技能效果和特殊规则可使用任意清晰的自然语言，完整保留原意。把技能的特例写在该技能中，D&D 基础规则由战斗系统提供。为技能和可用物品填写准确的 targeting 供前端选靶：单体指向角色填 unit，空地落点（跳跃/传送）填 cell，范围中心技能/投掷物填 area 并写清半径 radius（3D 1-2-1 球体格数），自身施放填 self（战吼/自身范围可附带 radius）；多种用法或不确定时省略或填 any。',
             },
             {
                 id: 'initial_content',

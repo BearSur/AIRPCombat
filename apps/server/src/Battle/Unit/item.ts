@@ -1,3 +1,5 @@
+import type { ActionTargeting } from './targeting.js';
+
 export interface ItemOptions {
     id: string;
     definitionId?: string;
@@ -5,6 +7,7 @@ export interface ItemOptions {
     description: string;
     // 堆叠数量，默认 1。
     count?: number;
+    targeting?: ActionTargeting;
     // 按类别记录具体效果，持续时间写在对应效果中。
     effect?: Map<string, string>;
     // 使用方式、目标、距离、代价和物品消耗等额外规则。
@@ -17,6 +20,7 @@ export class Item {
     name: string;
     description: string;
     count: number;
+    declare targeting?: ActionTargeting;
     effect: Map<string, string>;
     specialRules: Map<string, string>;
 
@@ -26,6 +30,7 @@ export class Item {
         this.name = options.name;
         this.description = options.description;
         this.count = options.count ?? 1;
+        if (options.targeting !== undefined) this.targeting = options.targeting;
         this.effect = options.effect ?? new Map();
         this.specialRules = options.specialRules ?? new Map();
     }
@@ -38,6 +43,7 @@ export class Item {
             name: this.name,
             description: this.description,
             count: this.count,
+            ...(this.targeting === undefined ? {} : { targeting: this.targeting }),
             effect: Object.fromEntries(this.effect),
             specialRules: Object.fromEntries(this.specialRules),
         };
