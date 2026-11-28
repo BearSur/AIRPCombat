@@ -90,6 +90,9 @@ const HEIGHT_MAP_DEFAULT_OPACITY = 0.65;
 const HEIGHT_MAP_MIN_OPACITY = 0.1;
 const HEIGHT_MAP_OPACITY_KEY = 'airpcombat.heightMap.opacity';
 const AI_PILL_OPEN_KEY = 'airpcombat.aiPill.open';
+const INTRO_SOUND_MUTED_KEY = 'airpcombat.introSound.muted';
+const INTRO_LAST_BATTLE_KEY = 'airpcombat.intro.lastBattleId';
+const BATTLE_INTRO_DURATION_MS = 2550;
 const PILL_TITLE_THROTTLE_MS = 400;
 const PILL_COMPACT_LINGER_MS = 1200;
 const PILL_FADE_OUT_MS = 240;
@@ -130,6 +133,199 @@ function loadAiPillOpen() {
   } catch {
     return false;
   }
+}
+
+function loadIntroMuted() {
+  try {
+    return localStorage.getItem(INTRO_SOUND_MUTED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveIntroMuted(muted) {
+  try {
+    localStorage.setItem(INTRO_SOUND_MUTED_KEY, String(Boolean(muted)));
+  } catch {
+    // 忽略受限环境。
+  }
+}
+
+function hasPlayedBattleIntro(battleId) {
+  if (!battleId) return true;
+  if (ui.introPlayedBattleId === battleId) return true;
+  try {
+    return sessionStorage.getItem(INTRO_LAST_BATTLE_KEY) === battleId;
+  } catch {
+    return false;
+  }
+}
+
+function markBattleIntroPlayed(battleId) {
+  ui.introPlayedBattleId = battleId;
+  try {
+    if (battleId) sessionStorage.setItem(INTRO_LAST_BATTLE_KEY, battleId);
+  } catch {
+    // 忽略受限环境。
+  }
+}
+
+let introAudioCtx = null;
+let introReverbBuffer = null;
+let introHideTimer = null;
+
+function ensureIntroAudioContext() {
+  if (!introAudioCtx) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) introAudioCtx = new AudioCtx();
+  }
+  if (introAudioCtx && introAudioCtx.state === 'suspended') {
+    introAudioCtx.resume().catch(() => {});
+  }
+  return introAudioCtx;
+}
+
+function getIntroReverbBuffer(ctx) {
+  if (introReverbBuffer && introReverbBuffer.sampleRate === ctx.sampleRate) return introReverbBuffer;
+  const duration = 2.2;
+  const length = Math.floor(ctx.sampleRate * duration);
+  const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const channelData = buffer.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < length; i++) {
+      const env = Math.pow(1 - i / length, 2.6);
+      lp = lp * 0.92 + (Math.random() * 2 - 1) * 0.08;
+      channelData[i] = lp * env;
+    }
+  }
+  introReverbBuffer = buffer;
+  return buffer;
+}
+
+// 魂系低沉闷鼓 + 暗金铜鸣泛音（零音频文件依赖）
+function scheduleIntroGongNodes(ctx, volume) {
+  const now = ctx.currentTime;
+
+  const compressor = ctx.createDynamicsCompressor();
+  compressor.threshold.setValueAtTime(-12, now);
+  compressor.ratio.setValueAtTime(5, now);
+
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(volume * 0.82, now);
+  master.connect(compressor).connect(ctx.destination);
+
+  const dryBus = ctx.createGain();
+  dryBus.gain.setValueAtTime(0.95, now);
+  dryBus.connect(master);
+
+  const convolver = ctx.createConvolver();
+  convolver.buffer = getIntroReverbBuffer(ctx);
+  const wetFilter = ctx.createBiquadFilter();
+  wetFilter.type = 'lowpass';
+  wetFilter.frequency.setValueAtTime(620, now);
+  const wetBus = ctx.createGain();
+  wetBus.gain.setValueAtTime(0.45, now);
+  convolver.connect(wetFilter).connect(wetBus).connect(master);
+
+  const send = node => {
+    node.connect(dryBus);
+    node.connect(convolver);
+  };
+
+  // 低音战鼓闷击
+  const drum = ctx.createOscillator();
+  const drumGain = ctx.createGain();
+  drum.type = 'sine';
+  drum.frequency.setValueAtTime(78, now);
+  drum.frequency.exponentialRampToValueAtTime(38, now + 0.3);
+  drum.frequency.exponentialRampToValueAtTime(30, now + 1.6);
+  drumGain.gain.setValueAtTime(0.001, now);
+  drumGain.gain.linearRampToValueAtTime(0.88, now + 0.018);
+  drumGain.gain.exponentialRampToValueAtTime(0.001, now + 1.85);
+  drum.connect(drumGain);
+  send(drumGain);
+  drum.start(now);
+  drum.stop(now + 1.9);
+
+  // 暗铜钟/铜锣非谐波泛音
+  const partials = [
+    { freq: 146.8, amp: 0.24, decay: 2.35 },
+    { freq: 221.5, amp: 0.14, decay: 2.05 },
+    { freq: 311.1, amp: 0.09, decay: 1.75 },
+    { freq: 446.0, amp: 0.05, decay: 1.25 },
+  ];
+  for (const part of partials) {
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(part.freq, now);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(900, now);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(part.amp, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + part.decay);
+    osc.connect(filter).connect(gain);
+    send(gain);
+    osc.start(now);
+    osc.stop(now + part.decay + 0.06);
+  }
+}
+
+function playIntroGongSfx(volume = 0.72) {
+  if (ui.introMuted || volume <= 0) return;
+  try {
+    const ctx = ensureIntroAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(() => {
+        if (ctx.state === 'running' && !ui.introMuted) scheduleIntroGongNodes(ctx, volume);
+      }).catch(() => {});
+      return;
+    }
+    scheduleIntroGongNodes(ctx, volume);
+  } catch {
+    // 忽略浏览器音频受限异常。
+  }
+}
+
+function stopBattleTitleIntro() {
+  clearTimeout(introHideTimer);
+  introHideTimer = null;
+  const layer = $('#battle-intro');
+  if (!layer) return;
+  layer.hidden = true;
+  layer.classList.remove('show');
+  layer.replaceChildren();
+}
+
+function playBattleTitleIntro(battle) {
+  const layer = $('#battle-intro');
+  if (!layer || !battle?.title) return;
+  stopBattleTitleIntro();
+  const title = String(battle.title).trim();
+  if (!title) return;
+  const mapTitle = battle.map?.title ? `${battle.map.title} · 遭遇战` : '遭遇战';
+  layer.innerHTML = `<div class="battle-intro-scrim"></div>
+    <div class="battle-intro-box">
+      <div class="battle-intro-rule"></div>
+      <div class="battle-intro-kicker">${html(mapTitle)}</div>
+      <div class="battle-intro-title">${html(title)}</div>
+      <div class="battle-intro-rule"></div>
+    </div>`;
+  layer.onclick = stopBattleTitleIntro;
+  layer.hidden = false;
+  void layer.offsetWidth;
+  layer.classList.add('show');
+  playIntroGongSfx();
+  introHideTimer = setTimeout(stopBattleTitleIntro, BATTLE_INTRO_DURATION_MS);
+}
+
+function toggleIntroMute() {
+  ui.introMuted = !ui.introMuted;
+  saveIntroMuted(ui.introMuted);
+  renderMapTools();
 }
 
 function saveAiPillOpen(open) {
@@ -175,6 +371,10 @@ const ui = {
   dockInspectId: null,
   logOpen: false,
   pillOpen: loadAiPillOpen(),
+  settleOpen: false,
+  settleReason: '',
+  introMuted: loadIntroMuted(),
+  introPlayedBattleId: null,
   heightMap: {
     enabled: false,
     opacity: loadHeightMapOpacity(),
@@ -518,6 +718,10 @@ function applyBattle(battle) {
     ui.playing = false;
     dismissAiPill();
     ui.cam.scale = coverScale();
+    if (battle.phase !== 'finished' && !hasPlayedBattleIntro(battle.battleId)) {
+      markBattleIntroPlayed(battle.battleId);
+      playBattleTitleIntro(battle);
+    }
   }
   if (isNewBattle || changedTurn) {
     ui.page = 0;
@@ -804,6 +1008,86 @@ function setHeightMapOpacity(opacity) {
   saveHeightMapOpacity(ui.heightMap.opacity);
 }
 
+const SETTLE_REASON_PRESETS = ['双方停手', '战术撤退', '剧情转折'];
+
+function openSettleModal() {
+  const { battle } = ui;
+  if (!battle || battle.phase === 'finished' || battle.phase === 'preparing' || battle.busy || ui.loading) return;
+  ui.settleOpen = true;
+  renderSettleModal();
+  $('#settle-modal .settle-input')?.focus();
+}
+
+function closeSettleModal() {
+  if (!ui.settleOpen) return;
+  ui.settleOpen = false;
+  renderSettleModal();
+}
+
+function confirmEarlySettle() {
+  const { battle } = ui;
+  if (!battle || battle.phase === 'finished' || battle.phase === 'preparing' || battle.busy || ui.loading) return;
+  const reason = ui.settleReason.trim();
+  ui.settleOpen = false;
+  ui.settleReason = '';
+  renderSettleModal();
+  sendAction(reason ? { kind: 'settle', reason } : { kind: 'settle' });
+}
+
+function renderSettleModal() {
+  const modal = $('#settle-modal');
+  if (!modal) return;
+  const { battle } = ui;
+  if (!ui.settleOpen || !battle || battle.phase === 'finished' || battle.phase === 'preparing') {
+    ui.settleOpen = false;
+    modal.hidden = true;
+    modal.replaceChildren();
+    return;
+  }
+  modal.hidden = false;
+  const chips = SETTLE_REASON_PRESETS.map(preset =>
+    `<button type="button" class="settle-chip${ui.settleReason.trim() === preset ? ' on' : ''}" data-settle-preset="${html(preset)}">${html(preset)}</button>`,
+  ).join('');
+  modal.innerHTML = `<div class="settle-dialog glass" role="dialog" aria-modal="true" aria-label="提前结算战斗">
+    <h2>提前结算战斗</h2>
+    <p class="settle-desc">将按当前回合经过、各方伤势与剩余资源直接结束本场战斗并生成结算记录，不强行判胜负。</p>
+    <div class="settle-presets">${chips}</div>
+    <input type="text" class="settle-input" maxlength="120" placeholder="可选：补充终止原因（留空默认为「战斗中途终止」）" value="${html(ui.settleReason)}">
+    <div class="settle-actions">
+      <button type="button" class="settle-btn" data-settle-cancel>取消</button>
+      <button type="button" class="settle-btn primary" data-settle-confirm>确认结算</button>
+    </div>
+  </div>`;
+  modal.onclick = event => {
+    if (event.target === modal) closeSettleModal();
+  };
+  const input = modal.querySelector('.settle-input');
+  input.oninput = () => {
+    ui.settleReason = input.value;
+    for (const chip of modal.querySelectorAll('[data-settle-preset]')) {
+      chip.classList.toggle('on', chip.dataset.settlePreset === ui.settleReason.trim());
+    }
+  };
+  input.onkeydown = event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      confirmEarlySettle();
+    }
+  };
+  for (const chip of modal.querySelectorAll('[data-settle-preset]')) {
+    chip.onclick = () => {
+      ui.settleReason = chip.dataset.settlePreset || '';
+      input.value = ui.settleReason;
+      for (const other of modal.querySelectorAll('[data-settle-preset]')) {
+        other.classList.toggle('on', other === chip);
+      }
+      input.focus();
+    };
+  }
+  modal.querySelector('[data-settle-cancel]').onclick = closeSettleModal;
+  modal.querySelector('[data-settle-confirm]').onclick = confirmEarlySettle;
+}
+
 function renderMapTools() {
   const container = $('#map-tools');
   if (!ui.battle) {
@@ -826,10 +1110,29 @@ function renderMapTools() {
         </div>
       </div>`
     : '';
-  container.innerHTML = `<div class="hm-card glass${enabled ? ' on' : ''}">
+  const canSettle = ui.battle.phase !== 'finished' && ui.battle.phase !== 'preparing';
+  const settleDisabled = ui.battle.busy || ui.loading || ui.playing;
+  const settleBtn = canSettle
+    ? `<button type="button" class="settle-trigger glass" data-settle-open${settleDisabled ? ' disabled' : ''} title="打到一半直接按当前状态进入战斗结算">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M5 5h11l-2.2 4L16 13H5"/></svg>
+        <span>提前结算</span>
+      </button>`
+    : '';
+  const soundIcon = ui.introMuted
+    ? '<path d="M11 5L6 9H3v6h3l5 4V5zM22 9l-6 6M16 9l6 6"/>'
+    : '<path d="M11 5L6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.8 5.8a9 9 0 0 1 0 12.4"/>';
+  const muteBtn = `<button type="button" class="intro-mute-btn glass${ui.introMuted ? ' muted' : ''}" data-intro-mute
+    aria-pressed="${ui.introMuted}" title="${ui.introMuted ? '开场音效已静音（点击开启）' : '开场音效已开启（点击静音）'}">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${soundIcon}</svg>
+  </button>`;
+  container.innerHTML = `<div class="map-tool-row">${settleBtn}${muteBtn}</div><div class="hm-card glass${enabled ? ' on' : ''}">
     <button type="button" class="hm-toggle" data-hm-toggle aria-pressed="${enabled}">
       ${icon('terrain')}<span class="ttl">高度图</span><span class="hm-dot" aria-hidden="true"></span><kbd>H</kbd>
     </button>${body}</div>`;
+  const settleOpenBtn = container.querySelector('[data-settle-open]');
+  if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
+  const muteToggleBtn = container.querySelector('[data-intro-mute]');
+  if (muteToggleBtn) muteToggleBtn.onclick = toggleIntroMute;
   container.querySelector('[data-hm-toggle]').onclick = toggleHeightMap;
   const slider = container.querySelector('[data-hm-opacity]');
   if (slider) {
@@ -2370,11 +2673,15 @@ function renderBattle() {
   renderLog();
   renderAiPill();
   renderBattleStatus();
+  renderSettleModal();
 }
 
 addEventListener('keydown', event => {
   if (event.key === 'Escape') {
-    if (ui.selectedAction) clearSelectedAction();
+    const introLayer = $('#battle-intro');
+    if (introLayer && !introLayer.hidden) stopBattleTitleIntro();
+    else if (ui.settleOpen) closeSettleModal();
+    else if (ui.selectedAction) clearSelectedAction();
     else if (ui.dockInspectId) exitDockInspect();
     return;
   }

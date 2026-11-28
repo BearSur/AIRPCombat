@@ -424,8 +424,129 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 #view { touch-action: none; }
 #map, #overlay, #height-labels { width: 100%; height: 100%; }
 
-/* ============ 地图覆盖层控制（高度图） ============ */
-#map-tools { left: 16px; bottom: 16px; pointer-events: auto; display: flex; flex-direction: column; align-items: flex-start; }
+/* ============ 地图覆盖层控制（高度图、提前结算与音效开关） ============ */
+#map-tools { left: 16px; bottom: 16px; pointer-events: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.map-tool-row { display: flex; align-items: center; gap: 6px; }
+.settle-trigger { height: 34px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border-radius: 14px; cursor: pointer; color: var(--bone-2); font: 13px var(--serif); letter-spacing: .08em; transition: color .15s, background .15s, box-shadow .15s; }
+.settle-trigger:hover:not(:disabled) { color: var(--gold); background: rgba(217, 181, 108, .12); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .35); }
+.settle-trigger:disabled { opacity: .45; cursor: not-allowed; }
+.settle-trigger .ic { width: 15px; height: 15px; }
+.intro-mute-btn { width: 34px; height: 34px; border-radius: 14px; display: inline-grid; place-items: center; cursor: pointer; color: var(--bone-2); transition: color .15s, background .15s, box-shadow .15s; }
+.intro-mute-btn:hover { color: var(--gold); background: rgba(217, 181, 108, .12); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .35); }
+.intro-mute-btn.muted { color: var(--bone-3); }
+.intro-mute-btn .ic { width: 15px; height: 15px; }
+
+/* ============ 开局大字演出（方案 B：魂系史诗横幅） ============ */
+.battle-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 36;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  cursor: pointer;
+  pointer-events: auto;
+  user-select: none;
+}
+.battle-intro[hidden] { display: none; }
+.battle-intro-scrim {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    transparent 28%,
+    rgba(6, 5, 4, .78) 44%,
+    rgba(6, 5, 4, .82) 56%,
+    transparent 72%,
+    transparent 100%
+  );
+  transition: opacity .35s ease;
+}
+.battle-intro.show .battle-intro-scrim {
+  animation: battleIntroScrim 2.55s ease forwards;
+}
+.battle-intro-box {
+  position: relative;
+  z-index: 2;
+  width: min(86vw, 960px);
+  text-align: center;
+  padding: 26px 24px 28px;
+}
+.battle-intro-rule {
+  height: 1px;
+  width: 100%;
+  background: linear-gradient(90deg, transparent, rgba(217, 181, 108, .72) 25%, rgba(235, 225, 203, .9) 50%, rgba(217, 181, 108, .72) 75%, transparent);
+  transform: scaleX(.15);
+  opacity: 0;
+}
+.battle-intro-kicker {
+  font: 600 12px/1 var(--serif);
+  letter-spacing: .42em;
+  text-indent: .42em;
+  color: rgba(217, 181, 108, .84);
+  margin: 14px 0 8px;
+  opacity: 0;
+}
+.battle-intro-title {
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: clamp(38px, 7.2vw, 104px);
+  line-height: 1.15;
+  letter-spacing: .24em;
+  text-indent: .24em;
+  color: #efe3c8;
+  text-shadow: 0 0 28px rgba(217, 181, 108, .35), 0 6px 26px rgba(0, 0, 0, .92);
+  margin-bottom: 14px;
+  opacity: 0;
+  word-break: keep-all;
+}
+.battle-intro.show .battle-intro-rule { animation: battleIntroRule 2.55s cubic-bezier(.22, 1, .36, 1) forwards; }
+.battle-intro.show .battle-intro-kicker { animation: battleIntroKicker 2.55s cubic-bezier(.22, 1, .36, 1) forwards; }
+.battle-intro.show .battle-intro-title { animation: battleIntroTitle 2.55s cubic-bezier(.22, 1, .36, 1) forwards; }
+@keyframes battleIntroScrim {
+  0% { opacity: 0; }
+  14% { opacity: 1; }
+  74% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes battleIntroRule {
+  0% { opacity: 0; transform: scaleX(.15); }
+  18% { opacity: .92; transform: scaleX(1); }
+  72% { opacity: .92; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(1.06); }
+}
+@keyframes battleIntroKicker {
+  0% { opacity: 0; transform: translateY(4px); }
+  16% { opacity: .9; transform: translateY(0); }
+  74% { opacity: .9; transform: translateY(0); }
+  100% { opacity: 0; }
+}
+@keyframes battleIntroTitle {
+  0% { opacity: 0; letter-spacing: .16em; text-indent: .16em; filter: blur(4px); }
+  18% { opacity: 1; letter-spacing: .25em; text-indent: .25em; filter: blur(0); }
+  74% { opacity: 1; letter-spacing: .30em; text-indent: .30em; filter: blur(0); }
+  100% { opacity: 0; letter-spacing: .35em; text-indent: .35em; filter: blur(2px); }
+}
+
+.settle-backdrop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 16px; background: rgba(8, 7, 6, .66); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); pointer-events: auto; }
+.settle-backdrop[hidden] { display: none; }
+.settle-dialog { width: min(410px, 100%); padding: 18px 20px 16px; border-radius: 14px; display: flex; flex-direction: column; gap: 12px; box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .28), 0 18px 44px rgba(0, 0, 0, .72); }
+.settle-dialog h2 { font: 600 18px var(--serif); letter-spacing: .08em; color: var(--gold); }
+.settle-desc { font-size: 12.5px; line-height: 1.55; color: var(--bone-2); }
+.settle-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.settle-chip { padding: 4px 10px; border-radius: 99px; font-size: 12px; cursor: pointer; background: rgba(255, 245, 225, .05); color: var(--bone-2); box-shadow: inset 0 0 0 1px var(--line); transition: color .15s, background .15s, box-shadow .15s; }
+.settle-chip:hover { color: var(--bone); background: rgba(217, 181, 108, .14); }
+.settle-chip.on { color: var(--gold); background: rgba(217, 181, 108, .2); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .55); }
+.settle-input { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: rgba(8, 7, 6, .65); color: var(--bone); font: 13px var(--sans); outline: none; }
+.settle-input:focus { border-color: rgba(217, 181, 108, .6); }
+.settle-input::placeholder { color: var(--bone-3); }
+.settle-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.settle-btn { padding: 7px 14px; border-radius: 8px; font: 13px var(--serif); letter-spacing: .06em; cursor: pointer; background: rgba(255, 245, 225, .07); color: var(--bone-2); transition: background .15s, color .15s; }
+.settle-btn:hover { background: rgba(255, 245, 225, .14); color: var(--bone); }
+.settle-btn.primary { background: rgba(217, 181, 108, .24); color: var(--gold); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .48); }
+.settle-btn.primary:hover { background: rgba(217, 181, 108, .36); color: var(--bone); }
 .hm-card { border-radius: 14px; overflow: hidden; transition: box-shadow .18s ease; }
 .hm-card.on { width: 222px; box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .34), 0 8px 24px rgba(0, 0, 0, .42); }
 .hm-toggle { width: 100%; height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 11px; background: transparent; cursor: pointer; color: var(--bone-2); transition: color .15s, background .15s; }
