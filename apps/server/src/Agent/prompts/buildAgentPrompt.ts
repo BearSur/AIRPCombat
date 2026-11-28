@@ -19,8 +19,8 @@ export function buildAgentPrompt(promptGroups: readonly PromptGroup[]): string {
         if (!group.enabled) continue;
 
         const content = group.content
-            .filter(entry => entry.enabled)
-            .map(entry => entry.content)
+            .filter(entry => entry.enabled && entry.content.trim().length > 0)
+            .map(entry => entry.content.trim())
             .join('\n\n');
 
         if (!content) continue;

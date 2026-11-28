@@ -2,9 +2,15 @@ import { contentCatalog } from '../../Battle/content/catalog.js';
 import { encounterOptions } from '../../Battle/encounters/createCustomEncounter.js';
 import { buildAgentPrompt } from './buildAgentPrompt.js';
 import { setupAgentPromptGroups } from './definitions/setupAgentPromptGroups.js';
+import { applyPromptPatch } from './promptCustomization.js';
+import type { AgentPromptPatch } from './promptCustomization.js';
 
-export function buildSetupAgentPrompt(): string {
-    const rules = buildAgentPrompt(setupAgentPromptGroups);
+export function buildSetupAgentRulesPrompt(promptPatch?: AgentPromptPatch): string {
+    return buildAgentPrompt(applyPromptPatch(setupAgentPromptGroups, promptPatch));
+}
+
+export function buildSetupAgentPrompt(promptPatch?: AgentPromptPatch): string {
+    const rules = buildSetupAgentRulesPrompt(promptPatch);
     const { items, equipments, buffs } = contentCatalog;
     return `${rules}\n\n可用地图、素材与内容目录：\n${JSON.stringify({ ...encounterOptions, content: { items, equipments, buffs } })}`;
 }

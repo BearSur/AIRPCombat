@@ -1,0 +1,198 @@
+import type { PromptEntry, PromptGroup } from './buildAgentPrompt.js';
+
+export type PromptAgentRole = 'setup' | 'battle';
+export type PromptGroupTier = 'standard' | 'advanced';
+
+export interface PromptEntryOverride {
+    enabled?: boolean;
+    content?: string;
+}
+
+export interface PromptGroupOverride {
+    enabled?: boolean;
+}
+
+export interface CustomPromptEntry {
+    id: string;
+    groupId: string;
+    name: string;
+    enabled: boolean;
+    content: string;
+}
+
+export interface AgentPromptPatch {
+    groupOverrides?: Record<string, PromptGroupOverride>;
+    entryOverrides?: Record<string, PromptEntryOverride>;
+    customEntries?: CustomPromptEntry[];
+}
+
+export interface PromptPresetOverrides {
+    setup?: AgentPromptPatch;
+    battle?: AgentPromptPatch;
+}
+
+export interface PromptGroupTemplate extends PromptGroup {
+    tier: PromptGroupTier;
+}
+
+export function makePromptEntryKey(groupId: string, entryId: string): string {
+    return `${groupId}/${entryId}`;
+}
+
+export function sanitizeAgentPromptPatch(rawPatch: unknown): AgentPromptPatch {
+    if (typeof rawPatch !== 'object' || rawPatch === null) {
+        return { groupOverrides: {}, entryOverrides: {}, customEntries: [] };
+    }
+    const candidate = rawPatch as Record<string, unknown>;
+
+    const groupOverrides: Record<string, PromptGroupOverride> = {};
+    if (typeof candidate.groupOverrides === 'object' && candidate.groupOverrides !== null) {
+        for (const [groupId, value] of Object.entries(candidate.groupOverrides as Record<string, unknown>)) {
+            if (!groupId || typeof value !== 'object' || value === null) continue;
+            const enabled = (value as Record<string, unknown>).enabled;
+            if (typeof enabled === 'boolean') {
+                groupOverrides[groupId] = { enabled };
+            }
+        }
+    }
+
+    const entryOverrides: Record<string, PromptEntryOverride> = {};
+    if (typeof candidate.entryOverrides === 'object' && candidate.entryOverrides !== null) {
+        for (const [entryKey, value] of Object.entries(candidate.entryOverrides as Record<string, unknown>)) {
+            if (!entryKey || typeof value !== 'object' || value === null) continue;
+            const rawOverride = value as Record<string, unknown>;
+            const sanitizedOverride: PromptEntryOverride = {};
+            if (typeof rawOverride.enabled === 'boolean') sanitizedOverride.enabled = rawOverride.enabled;
+            if (typeof rawOverride.content === 'string') sanitizedOverride.content = rawOverride.content;
+            if (sanitizedOverride.enabled !== undefined || sanitizedOverride.content !== undefined) {
+                entryOverrides[entryKey] = sanitizedOverride;
+            }
+        }
+    }
+
+    const customEntries: CustomPromptEntry[] = [];
+    const seenIds = new Set<string>();
+    if (Array.isArray(candidate.customEntries)) {
+        for (const rawEntry of candidate.customEntries) {
+            if (typeof rawEntry !== 'object' || rawEntry === null) continue;
+            const record = rawEntry as Record<string, unknown>;
+            const rawId = typeof record.id === 'string' && record.id.trim()
+                ? record.id.trim()
+                : `custom_${customEntries.length + 1}`;
+            let entryId = rawId;
+            while (seenIds.has(entryId)) entryId = `${rawId}_${seenIds.size + 1}`;
+            seenIds.add(entryId);
+            const groupId = typeof record.groupId === 'string' ? record.groupId.trim() : '';
+            const name = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : '自定义条目';
+            const enabled = typeof record.enabled === 'boolean' ? record.enabled : true;
+            const content = typeof record.content === 'string' ? record.content : '';
+            customEntries.push({ id: entryId, groupId, name, enabled, content });
+        }
+    }
+
+    return { groupOverrides, entryOverrides, customEntries };
+}
+
+export function applyPromptPatch(
+    defaultGroups: readonly PromptGroup[],
+    patch?: AgentPromptPatch,
+): PromptGroup[] {
+    if (!patch) {
+        return defaultGroups.map(group => ({
+            ...group,
+            content: group.content.map(entry => ({ ...entry })),
+        }));
+    }
+
+    const groupOverrides = patch.groupOverrides ?? {};
+    const entryOverrides = patch.entryOverrides ?? {};
+    const customEntries = patch.customEntries ?? [];
+    const knownGroupIds = new Set(defaultGroups.map(group => group.id));
+
+    const resolvedGroups: PromptGroup[] = defaultGroups.map(group => {
+        const groupOverride = groupOverrides[group.id];
+        const resolvedEntries: PromptEntry[] = group.content.map(entry => {
+            const entryOverride = entryOverrides[makePromptEntryKey(group.id, entry.id)];
+            return {
+                id: entry.id,
+                name: entry.name,
+                enabled: entryOverride?.enabled ?? entry.enabled,
+                content: entryOverride?.content ?? entry.content,
+            };
+        });
+
+        for (const customEntry of customEntries) {
+            if (customEntry.groupId !== group.id) continue;
+            resolvedEntries.push({
+                id: customEntry.id,
+                name: customEntry.name,
+                enabled: customEntry.enabled,
+                content: customEntry.content,
+            });
+        }
+
+        return {
+            id: group.id,
+            name: group.name,
+            enabled: groupOverride?.enabled ?? group.enabled,
+            content: resolvedEntries,
+        };
+    });
+
+    const orphanCustomEntries = customEntries
+        .filter(customEntry => !knownGroupIds.has(customEntry.groupId))
+        .map<PromptEntry>(customEntry => ({
+            id: customEntry.id,
+            name: customEntry.name,
+            enabled: customEntry.enabled,
+            content: customEntry.content,
+        }));
+
+    if (orphanCustomEntries.length > 0) {
+        resolvedGroups.push({
+            id: 'custom_rules',
+            name: '附加自定义条目',
+            enabled: true,
+            content: orphanCustomEntries,
+        });
+    }
+
+    return resolvedGroups;
+}
+
+export function compactAgentPromptPatch(
+    defaultGroups: readonly PromptGroup[],
+    patch?: AgentPromptPatch,
+): AgentPromptPatch {
+    const sanitized = sanitizeAgentPromptPatch(patch);
+    const compactedGroupOverrides: Record<string, PromptGroupOverride> = {};
+    const compactedEntryOverrides: Record<string, PromptEntryOverride> = {};
+
+    for (const group of defaultGroups) {
+        const groupOverride = sanitized.groupOverrides?.[group.id];
+        if (groupOverride && groupOverride.enabled !== undefined && groupOverride.enabled !== group.enabled) {
+            compactedGroupOverrides[group.id] = { enabled: groupOverride.enabled };
+        }
+        for (const entry of group.content) {
+            const entryKey = makePromptEntryKey(group.id, entry.id);
+            const entryOverride = sanitized.entryOverrides?.[entryKey];
+            if (!entryOverride) continue;
+            const nextOverride: PromptEntryOverride = {};
+            if (entryOverride.enabled !== undefined && entryOverride.enabled !== entry.enabled) {
+                nextOverride.enabled = entryOverride.enabled;
+            }
+            if (entryOverride.content !== undefined && entryOverride.content !== entry.content) {
+                nextOverride.content = entryOverride.content;
+            }
+            if (nextOverride.enabled !== undefined || nextOverride.content !== undefined) {
+                compactedEntryOverrides[entryKey] = nextOverride;
+            }
+        }
+    }
+
+    return {
+        groupOverrides: compactedGroupOverrides,
+        entryOverrides: compactedEntryOverrides,
+        customEntries: sanitized.customEntries ?? [],
+    };
+}

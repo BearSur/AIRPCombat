@@ -6,6 +6,7 @@ import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { createAgentActivityForwarder } from '../web/battleActivity.js';
 import type { ActivityListener } from '../web/battleActivity.js';
 import { createDeepSeekAgent } from './createDeepSeekAgent.js';
+import type { AgentPromptPatch } from './prompts/promptCustomization.js';
 import { buildSetupAgentPrompt } from './prompts/setupAgentPrompt.js';
 import { AiCallLog } from './telemetry/aiCallLog.js';
 import { getAgentStats, setAgentLog, trackAgentMetrics } from './telemetry/aiMetrics.js';
@@ -16,11 +17,13 @@ export async function prepareEncounter(description: string, {
     logDirectory,
     onActivity,
     onAgentEvent,
+    setupPromptPatch,
 }: {
     createAgent?: typeof createDeepSeekAgent;
     logDirectory?: string;
     onActivity?: ActivityListener;
     onAgentEvent?: (event: AgentEvent) => void;
+    setupPromptPatch?: AgentPromptPatch;
 } = {}): Promise<Encounter> {
     if (!description.trim()) throw new Error('战斗描述不能为空');
     let encounter: Encounter | undefined;
@@ -37,7 +40,7 @@ export async function prepareEncounter(description: string, {
             return jsonResult({ accepted: true });
         },
     };
-    const agent = trackAgentMetrics(createAgent(buildSetupAgentPrompt(), [submitEncounter]));
+    const agent = trackAgentMetrics(createAgent(buildSetupAgentPrompt(setupPromptPatch), [submitEncounter]));
     let setupError: string | null = null;
     const log = new AiCallLog(logDirectory, () => ({
         agentRole: 'setup',

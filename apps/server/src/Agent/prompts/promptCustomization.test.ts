@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildAgentPrompt } from './buildAgentPrompt.js';
+import type { PromptGroup } from './buildAgentPrompt.js';
+import { buildBattleRulesPrompt } from './battleSystemPrompt.js';
+import {
+    applyPromptPatch,
+    compactAgentPromptPatch,
+    makePromptEntryKey,
+    sanitizeAgentPromptPatch,
+} from './promptCustomization.js';
+import { buildSetupAgentRulesPrompt } from './setupAgentPrompt.js';
+
+const sampleGroups: readonly PromptGroup[] = [
+    {
+        id: 'style',
+        name: '叙述风格',
+        enabled: true,
+        content: [
+            { id: 'narration', name: '基础叙述', enabled: true, content: '默认叙述规则' },
+            { id: 'immersion', name: '沉浸感', enabled: true, content: '默认沉浸规则' },
+        ],
+    },
+    {
+        id: 'combat_rules',
+        name: '战斗规则',
+        enabled: true,
+        content: [
+            { id: 'attack_check', name: '攻击检定', enabled: true, content: '天然 20 命中，伤害不翻倍。' },
+        ],
+    },
+];
+
+test('applyPromptPatch 无补丁时与原版拼装完全一致', () => {
+    assert.equal(
+        buildAgentPrompt(applyPromptPatch(sampleGroups)),
+        buildAgentPrompt(sampleGroups),
+    );
+});
+
+test('applyPromptPatch 支持关闭分组、覆写条目与新增自定义条目且未改动条目保持默认', () => {
+    const resolved = applyPromptPatch(sampleGroups, {
+        groupOverrides: { style: { enabled: false } },
+        entryOverrides: {
+            [makePromptEntryKey('combat_rules', 'attack_check')]: {
+                content: '天然 20 暴击，伤害骰翻倍。',
+            },
+        },
+        customEntries: [
+            {
+                id: 'crit_table',
+                groupId: 'combat_rules',
+                name: '暴击表',
+                enabled: true,
+                content: '暴击时附加击退 1 格。',
+            },
+            {
+                id: 'disabled_note',
+                groupId: 'combat_rules',
+                name: '禁用草稿',
+                enabled: false,
+                content: '不应出现',
+            },
+            {
+                id: 'orphan_rule',
+                groupId: 'unknown_group',
+                name: '全局补充',
+                enabled: true,
+                content: '孤立自定义条目应落入兜底分组。',
+            },
+        ],
+    });
+
+    const rendered = buildAgentPrompt(resolved);
+    assert.ok(!rendered.includes('<style>'));
+    assert.ok(rendered.includes('<combat_rules>'));
+    assert.ok(rendered.includes('天然 20 暴击，伤害骰翻倍。'));
+    assert.ok(rendered.includes('暴击时附加击退 1 格。'));
+    assert.ok(!rendered.includes('不应出现'));
+    assert.ok(rendered.includes('<custom_rules>\n孤立自定义条目应落入兜底分组。\n</custom_rules>'));
+});
+
+test('compactAgentPromptPatch 会剔除与默认值相同的无效覆盖以保证版本升级兼容', () => {
+    const compacted = compactAgentPromptPatch(sampleGroups, {
+        groupOverrides: {
+            style: { enabled: true },
+            combat_rules: { enabled: false },
+        },
+        entryOverrides: {
+            [makePromptEntryKey('style', 'narration')]: { enabled: true, content: '默认叙述规则' },
+            [makePromptEntryKey('style', 'immersion')]: { enabled: false, content: '默认沉浸规则' },
+        },
+        customEntries: [
+            { id: 'c1', groupId: 'style', name: '文风', enabled: true, content: '偏黑暗奇幻' },
+        ],
+    });
+
+    assert.deepEqual(compacted.groupOverrides, { combat_rules: { enabled: false } });
+    assert.deepEqual(compacted.entryOverrides, {
+        [makePromptEntryKey('style', 'immersion')]: { enabled: false },
+    });
+    assert.equal(compacted.customEntries?.length, 1);
+});
+
+test('sanitizeAgentPromptPatch 能清洗非法输入并去重自定义条目 ID', () => {
+    const sanitized = sanitizeAgentPromptPatch({
+        groupOverrides: { style: { enabled: 'yes' }, combat_rules: { enabled: false } },
+        entryOverrides: { 'style/narration': { enabled: false, content: 123 } },
+        customEntries: [
+            { id: 'dup', groupId: 'style', name: '一', enabled: true, content: 'A' },
+            { id: 'dup', groupId: 'style', name: '二', enabled: true, content: 'B' },
+        ],
+    });
+
+    assert.deepEqual(sanitized.groupOverrides, { combat_rules: { enabled: false } });
+    assert.deepEqual(sanitized.entryOverrides, { 'style/narration': { enabled: false } });
+    assert.equal(sanitized.customEntries?.length, 2);
+    assert.notEqual(sanitized.customEntries?.[0]?.id, sanitized.customEntries?.[1]?.id);
+});
+
+test('Setup 与 Battle 系统规则构造器均支持差量补丁', () => {
+    const setupPrompt = buildSetupAgentRulesPrompt({
+        customEntries: [
+            { id: 's1', groupId: 'character_setup', name: '额外设定', enabled: true, content: '全部角色默认 3 级。' },
+        ],
+    });
+    assert.ok(setupPrompt.includes('全部角色默认 3 级。'));
+
+    const battlePrompt = buildBattleRulesPrompt({
+        entryOverrides: {
+            [makePromptEntryKey('combat_rules', 'attack_check')]: {
+                content: '自定义命中与暴击规则。',
+            },
+        },
+    });
+    assert.ok(battlePrompt.includes('自定义命中与暴击规则。'));
+    assert.ok(!battlePrompt.includes('天然 20 命中，伤害不翻倍。'));
+});
