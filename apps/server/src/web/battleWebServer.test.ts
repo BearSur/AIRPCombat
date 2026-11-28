@@ -12,6 +12,7 @@ import { attachOperationScheduling } from '../Agent/attachOperationScheduling.js
 import { prepareEncounter } from '../Agent/prepareEncounter.js';
 import { createBattleTools } from '../Agent/tools/createBattleTools.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
+import { Equipment } from '../Battle/Unit/equipment.js';
 import { Item } from '../Battle/Unit/item.js';
 import { Skill } from '../Battle/Unit/skill.js';
 import { portraitCatalog } from '../Battle/content/portraitCatalog.js';
@@ -592,6 +593,12 @@ test('支持物品使用、空地跳跃与 3D 1-2-1 范围技能命中名单附�
                     targeting: { mode: 'self' },
                 }),
             );
+            warrior.equipments.push(
+                new Equipment({
+                    id: 'equip_sword', name: '备用战斧', type: '武器', slot: '主手',
+                    description: '沉重单手斧。', isEquipped: false, effect: new Map([['伤害', '1d8+2']]),
+                }),
+            );
             new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
             return encounter;
         },
@@ -660,5 +667,15 @@ test('支持物品使用、空地跳跃与 3D 1-2-1 范围技能命中名单附�
     // 5. 治疗药水可对自己使用
     const usePotion = await postAction(afterFireball, { kind: 'item', itemId: 'item_potion', target: { kind: 'self' } });
     assert.equal(usePotion.status, 200);
+    const { battle: afterPotion }: { battle: BattleView } = await usePotion.json();
     assert.match(receivedInputs.at(-1) ?? '', /对战士（unit_1）使用物品「治疗药水」（item_potion，剩余数量 2）/);
+    assert.equal(afterPotion.units[0]?.level, 3);
+    assert.equal(afterPotion.units[0]?.resources.REACTION?.current, 1);
+
+    // 6. 装备切换穿戴：同状态拒绝，目标状态不同则下发 set_equipment_state 指令
+    const redundantUnequip = await postAction(afterPotion, { kind: 'equipment', equipmentId: 'equip_sword', isEquipped: false });
+    assert.equal(redundantUnequip.status, 400);
+    const equipAxe = await postAction(afterPotion, { kind: 'equipment', equipmentId: 'equip_sword', isEquipped: true });
+    assert.equal(equipAxe.status, 200);
+    assert.match(receivedInputs.at(-1) ?? '', /穿戴装备「备用战斧」（equip_sword，部位：主手）.*set_equipment_state/);
 });

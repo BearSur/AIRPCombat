@@ -188,6 +188,7 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
 - 一次移动的位移和消耗放在同一个 operation 中。普通走位省略 move_unit 的 style（默认 walk）；冲锋、跳跃、飞行、钻地/潜行、闪现/传送或击退/拖拽等强制位移时填写对应的 style（charge / jump / fly / burrow / teleport / forced）。
 - 一次技能的费用、对全部目标的效果、Buff 和即时位移放在同一个 operation 中。技能造成的位移用 move_unit 提交，被击退或拖拽时填 style="forced"。
 - 使用消耗品时，用 change_item_count 扣减对应物品数量，并与动作消耗、治疗/伤害或 Buff 写入放在同一个 operation 中。
+- 穿戴、卸下、切换武器或触发缴械时，用 set_equipment_state 修改对应装备的 isEquipped 状态，并与相关代价或同部位替换放在同一个 operation 中。
                 `.trim()
             },
             {

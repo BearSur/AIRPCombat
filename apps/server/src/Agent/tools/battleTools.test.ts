@@ -4,12 +4,14 @@ import { BattleMap } from '../../Battle/World/BattleMap.js';
 import { GridPosition } from '../../Battle/World/GridPosition.js';
 import { World } from '../../Battle/World/World.js';
 import { Unit } from '../../Battle/Unit/Unit.js';
+import { Equipment } from '../../Battle/Unit/equipment.js';
 import { Item } from '../../Battle/Unit/item.js';
 import { Skill } from '../../Battle/Unit/skill.js';
 import { createBattleTools } from './createBattleTools.js';
 import { createApplyChangesTool } from './applyChangesTool.js';
 import { createBuffTools } from './buffTools.js';
 import { createBattleFlowTools } from './battleFlowTools.js';
+import { createEquipmentTools } from './equipmentTools.js';
 import { createItemTools } from './itemTools.js';
 import { MoveUnitTool } from './MoveUnitTool.js';
 import { createQueryTools } from './queryTools.js';
@@ -31,10 +33,14 @@ function fixture() {
             items: index === 0 ? [new Item({
                 id: world.idGenerator.next('item'), name: '治疗药水', description: '恢复生命', count: 2,
             })] : [],
+            equipments: index === 0 ? [new Equipment({
+                id: world.idGenerator.next('equipment'), name: '烈焰剑', type: '武器', slot: '主手',
+                description: '备用长剑', isEquipped: false,
+            })] : [],
         }));
     }
     const tools = [...createQueryTools(world), createApplyChangesTool(world), new MoveUnitTool(world),
-        ...createItemTools(world), ...createBuffTools(world), ...createBattleFlowTools(world), new RollDiceTool()];
+        ...createItemTools(world), ...createEquipmentTools(world), ...createBuffTools(world), ...createBattleFlowTools(world), new RollDiceTool()];
     async function call(name: string, params: unknown) {
         const tool = tools.find(candidate => candidate.name === name);
         assert.ok(tool, '工具应注册：' + name);
@@ -173,7 +179,7 @@ test('流程工具拒绝过期阶段，逐阶段轮转并保留最终结束原�
 
 test('工具列表唯一且包含已完成的掷骰工具，移动保留基础边界检查', async () => {
     const { world, tools, call } = fixture();
-    assert.equal(new Set(tools.map(tool => tool.name)).size, 12);
+    assert.equal(new Set(tools.map(tool => tool.name)).size, 13);
     assert.deepEqual(createBattleTools(world).map(tool => tool.name).sort(),
         ['execute_operations', 'get_battle_state', 'get_units', 'roll_dice']);
     assert.equal(tools.some(tool => tool.name === 'roll_dice'), true);
@@ -228,4 +234,19 @@ test('change_item_count 支持物品数量增减并拒绝不足或非法参数',
     const depleted = await call('change_item_count', { unitId: 'unit_1', itemId: 'item_1', delta: -1 });
     assert.equal(depleted.after, 0);
     assert.equal(world.units[0]?.items[0]?.count, 0);
+});
+
+test('set_equipment_state 支持切换装备穿戴状态并拒绝未知装备或非布尔值', async () => {
+    const { world, call } = fixture();
+    const equipped = await call('set_equipment_state', {
+        unitId: 'unit_1', equipmentId: 'equipment_1', isEquipped: true, reason: '拔出烈焰剑',
+    });
+    assert.deepEqual(equipped, {
+        unitId: 'unit_1', equipmentId: 'equipment_1', name: '烈焰剑', slot: '主手',
+        before: false, after: true, changed: true, reason: '拔出烈焰剑',
+    });
+    assert.equal(world.units[0]?.equipments[0]?.isEquipped, true);
+
+    await assert.rejects(call('set_equipment_state', { unitId: 'unit_1', equipmentId: 'equipment_999', isEquipped: false }), /不存在/);
+    await assert.rejects(call('set_equipment_state', { unitId: 'unit_1', equipmentId: 'equipment_1', isEquipped: 'yes' }), /布尔值/);
 });

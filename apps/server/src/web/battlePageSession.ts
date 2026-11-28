@@ -34,6 +34,7 @@ export type BattleAction =
     | { kind: 'move'; x: number; y: number }
     | { kind: 'skill'; skillId: string; target: ActionTarget }
     | { kind: 'item'; itemId: string; target: ActionTarget }
+    | { kind: 'equipment'; equipmentId: string; isEquipped: boolean }
     | { kind: 'endTurn' }
     | { kind: 'continue' };
 
@@ -86,6 +87,11 @@ export function parseBattleAction(rawAction: unknown): BattleAction {
                 return { kind: 'item', itemId: rawAction.itemId, target: parseActionTarget(rawAction.target) };
             }
             break;
+        case 'equipment':
+            if (isNonEmptyId(rawAction.equipmentId) && typeof rawAction.isEquipped === 'boolean') {
+                return { kind: 'equipment', equipmentId: rawAction.equipmentId, isEquipped: rawAction.isEquipped };
+            }
+            break;
         case 'endTurn':
         case 'continue':
             return { kind: rawAction.kind };
@@ -118,6 +124,7 @@ function unitView(unit: Unit, encounter: Encounter) {
         id: unit.id,
         definitionId: unit.definitionId,
         name: unit.name,
+        level: unit.level,
         teamId: unit.teamId,
         portraitKey: encounter.portraits?.get(unit.id) ?? assetFor(contentCatalog.units, unit.definitionId)?.portraitKey,
         position: { x: unit.gridPosition.x, y: unit.gridPosition.y },
@@ -157,6 +164,8 @@ function unitView(unit: Unit, encounter: Encounter) {
             type: equipment.type,
             slot: equipment.slot,
             isEquipped: equipment.isEquipped,
+            effect: Object.fromEntries(equipment.effect),
+            specialRules: Object.fromEntries(equipment.specialRules),
             iconKey: assetFor(contentCatalog.equipments, equipment.definitionId)?.iconKey,
         })),
         buffs: unit.buffInstance.map(buff => ({
@@ -549,6 +558,15 @@ export class BattlePageSession {
                     world, currentUnit, item.targeting, action.target,
                 );
                 return `${actor}${targetPhrase}使用物品「${item.name}」（${item.id}，剩余数量 ${item.count}）。${radiusClause}本条只使用这个物品，按其规则结算效果并用 change_item_count 扣减物品数量，保持当前回合。`;
+            }
+            case 'equipment': {
+                const equipment = currentUnit.equipments.find(candidate => candidate.id === action.equipmentId);
+                if (!equipment) throw new WebBattleError(400, '当前角色没有这件装备');
+                if (equipment.isEquipped === action.isEquipped) {
+                    throw new WebBattleError(400, action.isEquipped ? '该装备已经处于穿戴状态' : '该装备已经处于未穿戴状态');
+                }
+                const verb = action.isEquipped ? '穿戴' : '卸下';
+                return `${actor}${verb}装备「${equipment.name}」（${equipment.id}，部位：${equipment.slot}）。本条只切换该装备穿戴状态，用 set_equipment_state 写入并按规则结算相关代价或同部位替换，保持当前回合。`;
             }
             case 'endTurn':
                 return actor + '结束回合。';
