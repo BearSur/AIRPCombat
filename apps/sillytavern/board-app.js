@@ -1156,11 +1156,14 @@ function renderMedal(unit, isInspecting = false) {
     : relation === 'ally-ai' ? '查看中 · AI 友军' : '查看中 · 可控友军';
   const badgeCls = relation === 'foe' ? ' foe' : relation === 'ally-ai' ? ' ally-ai' : '';
   const badgeHtml = isInspecting ? `<span class="inspect-badge${badgeCls}">${badgeLabel}</span>` : '';
+  const levelHtml = Number.isInteger(unit.level) && unit.level > 0
+    ? `<span class="lvl" title="等级 ${unit.level}">${unit.level}</span>`
+    : '';
   return `<div class="medal">
     <div class="medal-frame${isAlive ? '' : ' down'}" style="--lost-pct:${lostPct}">
       ${portrait(unit)}
       ${lostPct > 0 && isAlive ? '<div class="dmg-wash" aria-hidden="true"></div>' : ''}
-    </div>${badgeHtml}</div>`;
+    </div>${levelHtml}${badgeHtml}</div>`;
 }
 
 function renderResources(unit) {
@@ -1169,12 +1172,14 @@ function renderResources(unit) {
   const sp = resource(unit, 'SP');
   const action = resource(unit, 'ACTION');
   const bonusAction = resource(unit, 'BONUS_ACTION');
+  const reaction = resource(unit, 'REACTION');
   const move = resource(unit, 'MOVE');
   const meter = (kind, value) => `<div class="${kind.toLowerCase()}" data-resource="${kind}"><small>${kind}</small><b>${value.current}</b><span>/ ${value.max}</span></div>`;
   return `<div class="info"><div class="nm">${html(unit.name)}</div>
     <div class="res">${meter('HP', hp)}${meter('MP', mp)}${meter('SP', sp)}</div>
-    <div class="eco"><div class="e"><span>动作</span><b data-resource="ACTION">${action.current}</b></div>
-    <div class="e"><span>附赠动作</span><b data-resource="BONUS_ACTION">${bonusAction.current}</b></div>
+    <div class="eco"><div class="e${action.current <= 0 ? ' used' : ''}"><span>动作</span><b data-resource="ACTION">${action.current}</b></div>
+    <div class="e${bonusAction.current <= 0 ? ' used' : ''}"><span>附赠</span><b data-resource="BONUS_ACTION">${bonusAction.current}</b></div>
+    <div class="e react${reaction.current <= 0 ? ' used' : ''}"><span>反应</span><b data-resource="REACTION">${reaction.current}</b></div>
     <div class="mv"><span>移动 <b data-resource="MOVE">${move.current}</b> 格</span>${bar('', move)}</div></div></div>`;
 }
 
@@ -1206,20 +1211,26 @@ function targetingLabel(targeting) {
 function slotHTML(entry, index, unit, isInspecting = false) {
   if (!entry) return '<div class="slot empty"></div>';
   if (entry.stat) return `<div class="slot stat"><small>${entry.stat}</small><b>${entry.value}</b></div>`;
+  const isEquipment = ui.tab === 'equipments';
   const actionKind = ui.tab === 'skills' ? 'skill' : ui.tab === 'items' ? 'item' : null;
   const duration = entry.remainingRounds === null ? '—' : entry.remainingRounds;
-  const badge = entry.count ?? duration;
+  const badge = isEquipment ? (entry.isEquipped ? '穿' : undefined) : (entry.count ?? duration);
   const iconKey = own(ICONS, entry.iconKey) ? entry.iconKey : DEFAULT_ICONS[ui.tab];
   const selected = !isInspecting && Boolean(actionKind)
     && ui.selectedAction?.kind === actionKind && ui.selectedAction?.id === entry.id;
-  const readonly = isInspecting || !actionKind;
-  const classes = `slot${readonly ? ' readonly' : ''}${ui.tab === 'buffs' ? ' st' : ''}${selected ? ' sel' : ''}`;
+  const readonly = isInspecting || (!actionKind && !isEquipment);
+  const equipCls = isEquipment ? (entry.isEquipped ? ' equipped' : ' unequipped') : '';
+  const classes = `slot${readonly ? ' readonly' : ''}${equipCls}${ui.tab === 'buffs' ? ' st' : ''}${selected ? ' sel' : ''}`;
   const content = `${icon(iconKey)}<span class="nm">${html(entry.name)}</span>
-    ${badge !== undefined ? `<span class="cnt">${badge}</span>` : ''}`;
+    ${badge !== undefined ? `<span class="cnt${isEquipment ? ' eq' : ''}">${badge}</span>` : ''}`;
   const attrs = `class="${classes}" data-slot="${index}" data-icon-key="${html(iconKey)}"`;
   if (actionKind && !isInspecting) {
     return `<button type="button" ${attrs} data-action-kind="${actionKind}" data-action-id="${html(entry.id)}"
       aria-label="${html(entry.name)}" aria-pressed="${selected}" aria-disabled="${!actionAvailable(unit, actionKind, entry)}">${content}</button>`;
+  }
+  if (isEquipment && !isInspecting) {
+    return `<button type="button" ${attrs} data-equip-id="${html(entry.id)}" data-equip-next="${!entry.isEquipped}"
+      aria-label="${html(entry.name)}" aria-pressed="${Boolean(entry.isEquipped)}" aria-disabled="${!canAct()}">${content}</button>`;
   }
   return `<div ${attrs} tabindex="0" aria-label="${html(entry.name)}">${content}</div>`;
 }
@@ -1335,6 +1346,16 @@ function renderDock() {
     slot.onmouseleave = slot.onblur = hideTip;
     if (!isInspecting && slot.dataset.actionKind && slot.dataset.actionId) {
       slot.onclick = () => selectAction(slot.dataset.actionKind, slot.dataset.actionId);
+    } else if (!isInspecting && slot.dataset.equipId) {
+      slot.onclick = () => {
+        if (!canAct()) return;
+        hideTip();
+        sendAction({
+          kind: 'equipment',
+          equipmentId: slot.dataset.equipId,
+          isEquipped: slot.dataset.equipNext === 'true',
+        });
+      };
     }
   }
   const castSelfBtn = dock.querySelector('[data-cast-self]');
