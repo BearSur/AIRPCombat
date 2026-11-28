@@ -11,6 +11,8 @@ import type { ActivityListener } from '../server/src/web/battleActivity.js';
 import { BattlePageSession, WebBattleError } from '../server/src/web/battlePageSession.js';
 import type { BattleAction } from '../server/src/web/battlePageSession.js';
 import { BattleCallLog } from './battle-call-log.js';
+import { formatBattleRecord } from './battle-record.js';
+import type { BattleLogEntry } from './battle-record.js';
 
 export interface ModelSettings {
     baseUrl: string;
@@ -80,23 +82,20 @@ export async function createBattle(
         phase: world.battleState.phase,
     }));
     const openingUnits = world.units.map(unit => ({ id: unit.id, name: unit.name, teamId: unit.teamId }));
-    const events: unknown[] = [];
-    const pendingEvents = new Map<string, { round: number; arguments: unknown }>();
+    const battleLogs: BattleLogEntry[] = [];
+    const pendingOperationRounds = new Map<string, number>();
     const unsubscribe = agent.subscribe(event => {
-        if (event.type === 'tool_execution_start' && ['execute_operations', 'roll_dice'].includes(event.toolName)) {
-            pendingEvents.set(event.toolCallId, { round: world.battleState.round, arguments: event.args });
+        if (event.type === 'tool_execution_start' && event.toolName === 'execute_operations') {
+            pendingOperationRounds.set(event.toolCallId, world.battleState.round);
             return;
         }
-        if (event.type !== 'tool_execution_end') return;
-        const initial = pendingEvents.get(event.toolCallId);
-        pendingEvents.delete(event.toolCallId);
-        if (event.isError || !initial) return;
-        if (event.toolName === 'execute_operations' && event.result.details?.status === 'committed') {
-            const { name, narration, results } = event.result.details;
-            const changes = results.filter(({ tool }: { tool: string }) => tool !== 'advance_phase' && tool !== 'finish_battle');
-            events.push({ ...initial, result: { name, narration, changes } });
-        } else if (event.toolName === 'roll_dice') {
-            events.push({ ...initial, dice: event.result.details });
+        if (event.type !== 'tool_execution_end' || event.toolName !== 'execute_operations') return;
+        const operationStartRound = pendingOperationRounds.get(event.toolCallId) ?? world.battleState.round;
+        pendingOperationRounds.delete(event.toolCallId);
+        if (event.isError || event.result.details?.status !== 'committed') return;
+        const narration = event.result.details.narration;
+        if (typeof narration === 'string' && narration.trim()) {
+            battleLogs.push({ round: operationStartRound, text: narration.trim() });
         }
     });
     const session = new BattlePageSession(encounter, {
@@ -112,13 +111,20 @@ export async function createBattle(
     return {
         session,
         logJsonl: () => log.toJsonl(),
-        record: () => ({
-            title: encounter.title,
-            participants: openingUnits,
-            events,
-            result: session.view.endReason,
-            finalHP: session.view.units.map(unit => ({ id: unit.id, name: unit.name, hp: unit.resources.HP?.current })),
-        }),
+        record: () => {
+            const view = session.view;
+            const logs = battleLogs.length > 0
+                ? battleLogs
+                : view.narrations.map(entry => ({ round: 0, text: entry.text }));
+            return formatBattleRecord({
+                title: encounter.title,
+                playerUnitIds: view.playerUnitIds,
+                openingUnits,
+                finalUnits: view.units,
+                logs,
+                endReason: view.endReason,
+            });
+        },
     };
 }
 

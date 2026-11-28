@@ -420,9 +420,13 @@ setup.addEventListener('submit', async event => {
 });
 
 function narrationInput(record) {
+    if (typeof record === 'string') {
+        const text = record.replaceAll('{{', '｛｛').trim();
+        return text.startsWith(recordHeader) ? text : `${recordHeader}\n\n${text}`;
+    }
     return [
         recordHeader,
-        '请沿用当前聊天的角色和文风，把下列已结算事实写成战斗经过，并接回剧情。以记录中的行动顺序、伤害和战果为准。',
+        '请沿用当前聊天的角色和文风，把下列战斗经过写成剧情并接回后续发展。以记录中的经过和最终状态为准。',
         JSON.stringify(record, null, 2).replaceAll('{{', '｛｛'),
     ].join('\n\n');
 }
