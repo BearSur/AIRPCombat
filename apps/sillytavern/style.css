@@ -1,21 +1,468 @@
-.airp-launcher {
+/* ==================== 1. 聊天气泡内极简酒馆原生开战卡片 ==================== */
+.airp-battle-card {
+    margin: 0.55rem 0;
+    padding: 0.65rem 0.85rem;
+    border-radius: 8px;
+    border: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 16%));
+    background: var(--SmartThemeBlurTintColor, rgb(24 24 28 / 72%));
+    color: var(--SmartThemeBodyColor, inherit);
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.airp-battle-card-main {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.airp-battle-card-info {
+    flex: 1 1 12rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.airp-battle-card-title {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-weight: 600;
+    font-size: 0.94rem;
+}
+
+.airp-battle-card-title small {
+    margin-inline-start: 0.2rem;
+    padding: 0.08rem 0.45rem;
+    border-radius: 99px;
+    border: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 18%));
+    font-weight: 400;
+    font-size: 0.76rem;
+    opacity: 0.78;
+}
+
+.airp-battle-card-summary {
+    font-size: 0.85rem;
+    opacity: 0.82;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.airp-battle-card .airp-card-start {
+    flex: none;
+    width: max-content;
+    min-width: max-content;
+    padding: 0.4rem 0.9rem;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.airp-battle-card-details {
+    font-size: 0.84rem;
+}
+
+.airp-battle-card-details summary {
+    cursor: pointer;
+    opacity: 0.75;
+    user-select: none;
+}
+
+.airp-battle-card-details summary:hover {
+    opacity: 1;
+}
+
+.airp-card-textarea {
     width: 100%;
+    margin-top: 0.45rem;
+    min-height: 7rem;
+    font-size: 0.84rem;
+    line-height: 1.45;
+    resize: vertical;
 }
 
-.airp-message-start {
-    margin-block-start: 0.5rem;
+/* ==================== 2. 酒馆原生风格设置弹窗（魔法棒入口） ==================== */
+.airp-st-dialog {
+    box-sizing: border-box;
+    width: min(56rem, 95vw);
+    max-width: 95vw;
+    max-height: 90dvh;
+    padding: 0;
+    border-radius: 10px;
+    border: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 20%));
+    background: var(--SmartThemeBlurTintColor, #1c1c20);
+    color: var(--SmartThemeBodyColor, #e8e8ea);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px));
+    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px));
+    box-shadow: 0 18px 48px rgb(0 0 0 / 55%);
+    overflow: hidden;
 }
 
+.airp-st-dialog::backdrop {
+    background: rgb(0 0 0 / 55%);
+}
+
+.airp-st-dialog [hidden] {
+    display: none !important;
+}
+
+.airp-st-shell {
+    display: flex;
+    flex-direction: column;
+    max-height: 90dvh;
+}
+
+.airp-st-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 14%));
+}
+
+.airp-st-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 1.02rem;
+}
+
+.airp-st-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.airp-st-tabs {
+    display: flex;
+    gap: 0.45rem;
+    padding: 0.55rem 1rem;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 12%));
+    flex-wrap: wrap;
+}
+
+.airp-st-dialog .menu_button {
+    width: max-content;
+    min-width: max-content;
+    padding: 0.35rem 0.72rem;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+}
+
+.airp-st-tabs .menu_button.airp-st-tab-active {
+    border-color: var(--SmartThemeQuoteColor, #d9b56c);
+    box-shadow: inset 0 0 0 1px var(--SmartThemeQuoteColor, #d9b56c);
+}
+
+.airp-st-notice {
+    margin: 0.65rem 1rem 0;
+    padding: 0.5rem 0.75rem;
+    border-radius: 6px;
+    border: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 20%));
+    background: rgb(255 255 255 / 6%);
+    font-size: 0.88rem;
+}
+
+.airp-st-notice.is-error {
+    border-color: rgb(225 98 86 / 65%);
+    background: rgb(210 68 58 / 16%);
+    color: #ffc2ba;
+}
+
+.airp-st-pane {
+    padding: 0.9rem 1rem 1rem;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+}
+
+.airp-st-box {
+    padding: 0.75rem 0.85rem;
+    border-radius: 8px;
+    border: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 14%));
+    background: rgb(0 0 0 / 18%);
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.airp-st-box-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    font-weight: 600;
+    font-size: 0.92rem;
+}
+
+.airp-st-inline-check {
+    margin: 0;
+    font-weight: 400;
+    font-size: 0.85rem;
+    gap: 0.4rem;
+    cursor: pointer;
+}
+
+.airp-st-assign-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: 0.7rem;
+}
+
+.airp-st-preset-layout {
+    display: grid;
+    grid-template-columns: 14.5rem minmax(0, 1fr);
+    gap: 0.85rem;
+    align-items: start;
+}
+
+.airp-st-preset-sidebar {
+    padding: 0.7rem;
+    border-radius: 8px;
+    border: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 14%));
+    background: rgb(0 0 0 / 18%);
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
+.airp-st-sidebar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-weight: 600;
+    font-size: 0.9rem;
+}
+
+.airp-st-preset-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    max-height: 21rem;
+    overflow-y: auto;
+}
+
+.airp-st-preset-item {
+    width: 100%;
+    padding: 0.5rem 0.6rem;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: rgb(255 255 255 / 4%);
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 0.18rem;
+}
+
+.airp-st-preset-item:hover {
+    background: rgb(255 255 255 / 9%);
+}
+
+.airp-st-preset-item.is-active {
+    border-color: var(--SmartThemeQuoteColor, #d9b56c);
+    background: rgb(255 255 255 / 11%);
+}
+
+.airp-st-preset-name {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    word-break: break-word;
+}
+
+.airp-st-preset-item small {
+    font-size: 0.76rem;
+    opacity: 0.72;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.airp-st-tag {
+    flex: none;
+    padding: 0.05rem 0.38rem;
+    border-radius: 99px;
+    font-size: 0.7rem;
+    font-weight: 500;
+    border: 1px solid var(--SmartThemeQuoteColor, #d9b56c);
+    color: var(--SmartThemeQuoteColor, #d9b56c);
+}
+
+.airp-st-preset-editor {
+    padding: 0.8rem 0.9rem;
+    border-radius: 8px;
+    border: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 14%));
+    background: rgb(0 0 0 / 18%);
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+}
+
+.airp-st-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem;
+}
+
+.airp-st-span2 {
+    grid-column: 1 / -1;
+}
+
+.airp-st-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.85rem;
+}
+
+.airp-st-field > span {
+    opacity: 0.86;
+}
+
+.airp-st-dialog .text_pole {
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    color: var(--SmartThemeBodyColor, #e8e8ea);
+    background-color: var(--black30a, rgb(0 0 0 / 32%));
+    border: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 18%));
+}
+
+.airp-st-dialog select.text_pole option {
+    background-color: #1c1c20;
+    color: #e8e8ea;
+}
+
+.airp-st-input-row {
+    display: flex;
+    gap: 0.45rem;
+    align-items: stretch;
+}
+
+.airp-st-input-row .text_pole {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.airp-st-model-picker {
+    margin-top: 0.35rem;
+    padding: 0.5rem;
+    border-radius: 6px;
+    border: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 18%));
+    background: rgb(0 0 0 / 35%);
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.airp-st-model-list {
+    max-height: 11rem;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.airp-st-model-item {
+    width: 100%;
+    padding: 0.32rem 0.5rem;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    font-size: 0.83rem;
+    cursor: pointer;
+}
+
+.airp-st-model-item:hover,
+.airp-st-model-item.is-selected {
+    background: rgb(255 255 255 / 14%);
+}
+
+.airp-st-model-empty {
+    padding: 0.45rem;
+    font-size: 0.82rem;
+    opacity: 0.7;
+    text-align: center;
+}
+
+.airp-st-editor-actions,
+.airp-st-btn-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.airp-st-danger:hover:not(:disabled) {
+    border-color: rgb(225 98 86 / 75%);
+    color: #ffb8ae;
+}
+
+.airp-st-test-status {
+    margin-inline-start: auto;
+    font-size: 0.83rem;
+    opacity: 0.85;
+}
+
+.airp-st-test-status.is-ok {
+    color: #8ee09c;
+}
+
+.airp-st-test-status.is-err {
+    color: #ff9c90;
+}
+
+.airp-st-help {
+    margin: 0;
+    font-size: 0.86rem;
+    line-height: 1.5;
+    opacity: 0.82;
+}
+
+.airp-st-manual-text {
+    min-height: 8.5rem;
+    resize: vertical;
+}
+
+@media (max-width: 720px) {
+    .airp-st-preset-layout {
+        grid-template-columns: 1fr;
+    }
+    .airp-st-form-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ==================== 3. 战斗运行弹窗（准备进度 + 全屏/窗口棋盘） ==================== */
 .airp-dialog {
     box-sizing: border-box;
-    width: min(70rem, 97vw);
+    width: min(46rem, 95vw);
     max-width: 97vw;
     max-height: 95dvh;
     padding: 0;
-    color: #eee9df;
-    border: 1px solid #555149;
-    border-radius: 12px;
-    background: #1e1b18;
+    color: var(--SmartThemeBodyColor, #eee9df);
+    border: 1px solid var(--SmartThemeBorderColor, #555149);
+    border-radius: 10px;
+    background: var(--SmartThemeBlurTintColor, #1e1b18);
     overflow: auto;
 }
 
@@ -27,6 +474,11 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+}
+
+.airp-dialog[data-board-mode="window"] {
+    width: min(72rem, 96vw);
+    height: min(58rem, 90dvh);
 }
 
 .airp-dialog[data-board-mode="fullscreen"] {
@@ -45,6 +497,83 @@
     display: none;
 }
 
+.airp-dialog [hidden] {
+    display: none !important;
+}
+
+.airp-header,
+.airp-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+}
+
+.airp-header {
+    padding: 0.7rem 1rem;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, #555149);
+}
+
+.airp-header [data-status] {
+    flex: 1 1 10rem;
+    font-size: 0.88rem;
+    opacity: 0.85;
+    overflow-wrap: anywhere;
+}
+
+.airp-dialog button.menu_button {
+    width: max-content;
+    min-width: max-content;
+    height: auto;
+    padding: 0.35rem 0.7rem;
+    white-space: nowrap;
+}
+
+.airp-preparing {
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+.airp-preparing-error {
+    padding: 0.6rem 0.8rem;
+    border-radius: 8px;
+    border: 1px solid rgb(225 98 86 / 65%);
+    background: rgb(210 68 58 / 16%);
+    color: #ffc2ba;
+    font-size: 0.88rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+}
+
+.airp-board > .airp-buttons {
+    padding: 0.55rem 1rem;
+    justify-content: flex-end;
+}
+
+.airp-frame {
+    display: block;
+    width: 100%;
+    height: min(70dvh, 50rem);
+    border: 0;
+    background: #141210;
+}
+
+.airp-dialog[data-board-mode] .airp-board {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.airp-dialog[data-board-mode] .airp-frame {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+}
+
+/* 全屏棋盘右上角悬浮菜单 */
 .airp-fs-hud {
     position: fixed;
     top: 14px;
@@ -199,156 +728,79 @@
     background: rgb(235 225 203 / 12%);
 }
 
-.airp-dialog[data-board-mode="window"] {
-    height: min(58rem, 90dvh);
-}
-
-.airp-header,
-.airp-buttons {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.55rem 0.9rem;
-}
-
-.airp-header {
-    padding: 0.7rem 1rem;
-    border-bottom: 1px solid #555149;
-}
-.airp-header [data-status] {
-    flex: 1 1 12rem;
-    font-size: 0.9rem;
-    overflow-wrap: anywhere;
-}
-.airp-header button {
-    margin-inline-start: auto;
-}
-
-.airp-dialog button.menu_button {
-    width: max-content;
-    min-width: max-content;
-    height: auto;
-    padding: 0.35rem 0.7rem;
-    white-space: nowrap;
-}
-
-.airp-setup {
-    display: grid;
-    gap: 1rem;
-    padding: 1rem;
-}
-
-.airp-settings {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
-    gap: 0.75rem;
-    margin-top: 0.55rem;
-}
-
-.airp-dialog input,
-.airp-dialog textarea {
-    display: block;
-    box-sizing: border-box;
-    width: 100%;
-    margin-block-start: 0.3rem;
-}
-.airp-dialog textarea {
-    min-height: 8rem;
-}
-
-.airp-board > .airp-buttons {
-    padding: 0.55rem 1rem;
-    justify-content: flex-end;
-}
-.airp-frame {
-    display: block;
-    width: 100%;
-    height: min(70dvh, 50rem);
-    border: 0;
-    background: #141210;
-}
-
-.airp-dialog[data-board-mode] .airp-board {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-}
-
-.airp-dialog[data-board-mode] .airp-frame {
-    flex: 1;
-    height: auto;
-    min-height: 0;
-}
-
-.airp-dialog [hidden] {
-    display: none;
-}
-
+/* 开局组装实时活动卡片 */
 .airp-setup-activity {
-    border-radius: 10px;
-    border: 1px solid rgb(217 181 108 / 34%);
-    background: rgb(20 18 15 / 90%);
+    border-radius: 8px;
+    border: 1px solid var(--SmartThemeBorderColor, rgb(217 181 108 / 34%));
+    background: rgb(0 0 0 / 26%);
     overflow: hidden;
 }
+
 .airp-setup-activity-head {
     width: 100%;
     display: flex;
     align-items: center;
     gap: 0.55rem;
-    padding: 0.5rem 0.75rem;
+    padding: 0.55rem 0.75rem;
     border: 0;
     background: transparent;
     color: inherit;
     text-align: left;
     cursor: pointer;
 }
+
 .airp-setup-dot {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: #d9b56e;
-    box-shadow: 0 0 8px rgb(217 181 108 / 80%);
+    background: var(--SmartThemeQuoteColor, #d9b56e);
+    box-shadow: 0 0 8px rgb(217 181 108 / 70%);
     flex: none;
 }
+
 .airp-setup-stage {
-    color: #e2bc79;
     font-size: 0.9rem;
+    font-weight: 600;
 }
+
 .airp-setup-time {
     margin-inline-start: auto;
-    color: rgb(238 233 223 / 58%);
+    opacity: 0.65;
     font-size: 0.82rem;
 }
+
 .airp-setup-activity-body {
-    border-top: 1px solid rgb(238 233 223 / 12%);
+    border-top: 1px solid var(--SmartThemeBorderColor, rgb(238 233 223 / 12%));
     padding: 0.6rem 0.75rem;
-    max-height: 13rem;
+    max-height: 16rem;
     overflow-y: auto;
     font-size: 0.84rem;
     line-height: 1.5;
-    color: rgb(238 233 223 / 74%);
+    opacity: 0.84;
     white-space: pre-wrap;
 }
+
 .airp-setup-steps {
     display: flex;
     flex-wrap: wrap;
     gap: 0.35rem;
     margin-block-end: 0.45rem;
 }
+
 .airp-setup-step {
     padding: 0.1rem 0.45rem;
     border-radius: 99px;
     font-size: 0.78rem;
-    border: 1px solid rgb(217 181 108 / 35%);
-    color: #e2bc79;
-    background: rgb(217 181 108 / 10%);
+    border: 1px solid var(--SmartThemeBorderColor, rgb(217 181 108 / 35%));
+    background: rgb(255 255 255 / 6%);
 }
+
 .airp-setup-step.done {
     border-color: rgb(143 209 137 / 42%);
     color: #9fe39a;
     background: rgb(98 177 88 / 12%);
 }
+
 .airp-setup-step.err {
     border-color: rgb(241 168 154 / 45%);
     color: #f1a89a;

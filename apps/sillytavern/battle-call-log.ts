@@ -8,10 +8,13 @@ type ResponseContent =
 
 export class BattleCallLog {
     private readonly lines: string[] = [];
+    private readonly apiKeys: readonly string[];
     private eventId = 0;
     private modelCallId = 0;
 
-    constructor(private readonly apiKey: string) {
+    constructor(apiKeys: string | readonly string[]) {
+        const list = typeof apiKeys === 'string' ? [apiKeys] : apiKeys;
+        this.apiKeys = [...new Set(list.map(key => key.trim()).filter(Boolean))];
         this.write('session_start', { schemaVersion: 1 });
     }
 
@@ -22,7 +25,10 @@ export class BattleCallLog {
             }, (key, value: unknown) => {
                 if (/^(?:api[_-]?key|authorization|access[_-]?token|refresh[_-]?token|password|secret)$/i.test(key)) return '[REDACTED]';
                 if (typeof value !== 'string') return value;
-                const text = this.apiKey ? value.replaceAll(this.apiKey, '[REDACTED]') : value;
+                let text = value;
+                for (const secret of this.apiKeys) {
+                    text = text.replaceAll(secret, '[REDACTED]');
+                }
                 return text.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]');
             }) + '\n');
         } catch {
