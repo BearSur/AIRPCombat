@@ -417,7 +417,7 @@ settingsDialog.innerHTML = `
                         <i class="fa-solid fa-download"></i> 下载战斗日志
                     </button>
                     <button type="button" class="menu_button airp-st-danger" data-st-reset-battle>
-                        <i class="fa-solid fa-flag"></i> 结束本地战斗
+                        <i class="fa-solid fa-trash-can"></i> 丢弃本地战斗
                     </button>
                 </div>
             </div>
@@ -564,7 +564,7 @@ battleDialog.innerHTML = `
     </div>
     <div data-board class="airp-board" hidden>
         <div class="airp-buttons">
-            <button type="button" data-reset class="menu_button">结束本地战斗</button>
+            <button type="button" data-reset class="menu_button">丢弃本地战斗</button>
             <button type="button" data-download-log class="menu_button">下载战斗日志</button>
             <button type="button" data-send class="menu_button interactable" hidden>确认并生成战斗描述</button>
         </div>
@@ -581,7 +581,7 @@ battleDialog.innerHTML = `
                     <button type="button" role="menuitem" data-fs-download>⬇ 下载战斗日志</button>
                     <button type="button" role="menuitem" data-fs-close>✕ 收起面板</button>
                     <div class="airp-fs-sep" role="separator"></div>
-                    <button type="button" role="menuitem" data-fs-reset class="danger">⚑ 结束本地战斗</button>
+                    <button type="button" role="menuitem" data-fs-reset class="danger">🗑 丢弃本地战斗</button>
                 </div>
             </div>
         </div>
