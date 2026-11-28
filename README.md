@@ -168,3 +168,7 @@ npm test
 
 - 内置 `garion-*` 系列角色头像素材来自 **Garion's Portrait Pack**。
 - 模型与工具循环基于 `@earendil-works/pi-agent-core` 与 `@earendil-works/pi-ai`。
+
+## 开源协议
+
+本项目源代码基于 [MIT License](LICENSE) 开源；内置的第三方头像、地图等美术素材版权归各自原作者所有。
