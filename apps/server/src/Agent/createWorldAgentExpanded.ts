@@ -15,7 +15,6 @@ import { createGetWorldStateToolExpanded } from './tools/getWorldStateToolExpand
 import { createBattleTools } from './tools/createBattleTools.js';
 import { buildBattleSystemPrompt } from './prompts/battleSystemPrompt.js';
 import { trackAgentMetrics } from './telemetry/aiMetrics.js';
-import { trackAgentWithRaindrop } from './telemetry/raindrop.js';
 import { attachOperationScheduling } from './attachOperationScheduling.js';
 
 export function createWorldAgentExpanded(world: World, battleContext: Encounter | string = ''): Agent {
@@ -68,5 +67,5 @@ export function createWorldAgentExpanded(world: World, battleContext: Encounter 
     options.initialState = initialState;
 
     const agent = new Agent(options);
-    return trackAgentWithRaindrop(trackAgentMetrics(attachOperationScheduling(agent)));
+    return trackAgentMetrics(attachOperationScheduling(agent));
 }

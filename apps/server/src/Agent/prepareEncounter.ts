@@ -9,7 +9,6 @@ import { createDeepSeekAgent } from './createDeepSeekAgent.js';
 import { buildSetupAgentPrompt } from './prompts/setupAgentPrompt.js';
 import { AiCallLog } from './telemetry/aiCallLog.js';
 import { getAgentStats, setAgentLog, trackAgentMetrics } from './telemetry/aiMetrics.js';
-import { shutdownAgentRaindrop, trackAgentWithRaindrop } from './telemetry/raindrop.js';
 import { jsonResult } from './tools/toolHelpers.js';
 
 export async function prepareEncounter(description: string, {
@@ -69,7 +68,6 @@ export async function prepareEncounter(description: string, {
     }, 120_000);
     onActivity?.({ type: 'activity_start', scope: 'setup', label: '正在构建战场与角色…' });
     try {
-        trackAgentWithRaindrop(agent, 'AIRPCombat 开局 Agent');
         log.recordPlayerInput(description);
         await agent.prompt(description);
         if (timedOut) throw new Error('开局 Agent 请求超时');
@@ -86,10 +84,6 @@ export async function prepareEncounter(description: string, {
         clearTimeout(timeout);
         unsubscribe();
         stopLogging();
-        try {
-            log.close(getAgentStats(agent));
-        } finally {
-            await shutdownAgentRaindrop(agent).catch(error => console.error('关闭开局 Agent 追踪失败', error));
-        }
+        log.close(getAgentStats(agent));
     }
 }

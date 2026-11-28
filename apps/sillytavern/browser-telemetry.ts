@@ -18,9 +18,3 @@ export function setAgentLog() {
 export function getAgentStats() {
     return undefined;
 }
-
-export function trackAgentWithRaindrop(agent: Agent): Agent {
-    return agent;
-}
-
-export async function shutdownAgentRaindrop() {}

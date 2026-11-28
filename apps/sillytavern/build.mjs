@@ -24,7 +24,7 @@ await build({
     plugins: [{
         name: 'browser-adapters',
         setup(bundle) {
-            bundle.onResolve({ filter: /^\.\/telemetry\/(aiCallLog|aiMetrics|raindrop)\.js$/ }, ({ importer }) =>
+            bundle.onResolve({ filter: /^\.\/telemetry\/(aiCallLog|aiMetrics)\.js$/ }, ({ importer }) =>
                 importer === setupAgent ? { path: resolve(folder, 'browser-telemetry.ts') } : undefined);
             bundle.onResolve({ filter: /portraitCatalog\.js$/ }, args =>
                 resolve(args.resolveDir, args.path) === portraitCatalog.replace(/\.ts$/, '.js')

@@ -3,7 +3,6 @@ import {GridPosition} from "./World/GridPosition.js";
 import {Unit} from "./Unit/Unit.js";
 import {World} from "./World/World.js";
 import { createWorldAgent } from '../Agent/createWorldAgent.js';
-import { shutdownAgentRaindrop } from '../Agent/telemetry/raindrop.js';
 
 const battleMap = new BattleMap(10,8);
 const world = new World(battleMap);
@@ -57,11 +56,7 @@ agent.subscribe((event) => {
     }
 });
 
-try {
-    await agent.prompt('把勇者（ID：' + hero.id + '）移动到 (3, 4)，然后读取世界状态确认位置。');
-    if (agent.state.errorMessage) {
-        console.error('Agent 运行失败：', agent.state.errorMessage);
-    }
-} finally {
-    await shutdownAgentRaindrop(agent);
+await agent.prompt('把勇者（ID：' + hero.id + '）移动到 (3, 4)，然后读取世界状态确认位置。');
+if (agent.state.errorMessage) {
+    console.error('Agent 运行失败：', agent.state.errorMessage);
 }

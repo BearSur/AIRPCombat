@@ -8,7 +8,6 @@ import { createWorldAgent } from '../Agent/createWorldAgent.js';
 import { prepareEncounter } from '../Agent/prepareEncounter.js';
 import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
 import { getAgentStats, setAgentLog, trackAgentMetrics } from '../Agent/telemetry/aiMetrics.js';
-import { shutdownAgentRaindrop } from '../Agent/telemetry/raindrop.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
 import type { ActivityListener, BattleStreamEvent } from './battleActivity.js';
@@ -45,11 +44,7 @@ export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, lo
         recordPlayerInput: text => log.recordPlayerInput(text),
         async close() {
             stopLogging();
-            try {
-                log.close(getAgentStats(agent));
-            } finally {
-                await shutdownAgentRaindrop(agent);
-            }
+            log.close(getAgentStats(agent));
         },
     };
 }
