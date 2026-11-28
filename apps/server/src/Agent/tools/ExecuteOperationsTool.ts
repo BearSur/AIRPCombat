@@ -7,6 +7,7 @@ import { createApplyChangesTool } from './applyChangesTool.js';
 import { createBattleFlowTools } from './battleFlowTools.js';
 import { createBuffTools } from './buffTools.js';
 import { createDashTool } from './dashTool.js';
+import { createItemTools } from './itemTools.js';
 import { MoveUnitTool } from './MoveUnitTool.js';
 import type { MovementRecord } from './MoveUnitTool.js';
 import { jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
@@ -37,6 +38,7 @@ export class ExecuteOperationsTool implements AgentTool {
             createApplyChangesTool(world),
             new MoveUnitTool(world),
             createDashTool(world),
+            ...createItemTools(world),
             ...createBuffTools(world),
             ...createBattleFlowTools(world),
         ];

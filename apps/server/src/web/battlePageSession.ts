@@ -548,7 +548,7 @@ export class BattlePageSession {
                 const { targetPhrase, radiusClause } = resolveActionTargetDescription(
                     world, currentUnit, item.targeting, action.target,
                 );
-                return `${actor}${targetPhrase}使用物品「${item.name}」（${item.id}，剩余数量 ${item.count}）。${radiusClause}本条只使用这个物品并按其规则结算效果与数量消耗，保持当前回合。`;
+                return `${actor}${targetPhrase}使用物品「${item.name}」（${item.id}，剩余数量 ${item.count}）。${radiusClause}本条只使用这个物品，按其规则结算效果并用 change_item_count 扣减物品数量，保持当前回合。`;
             }
             case 'endTurn':
                 return actor + '结束回合。';

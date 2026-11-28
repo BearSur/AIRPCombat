@@ -4,11 +4,13 @@ import { BattleMap } from '../../Battle/World/BattleMap.js';
 import { GridPosition } from '../../Battle/World/GridPosition.js';
 import { World } from '../../Battle/World/World.js';
 import { Unit } from '../../Battle/Unit/Unit.js';
+import { Item } from '../../Battle/Unit/item.js';
 import { Skill } from '../../Battle/Unit/skill.js';
 import { createBattleTools } from './createBattleTools.js';
 import { createApplyChangesTool } from './applyChangesTool.js';
 import { createBuffTools } from './buffTools.js';
 import { createBattleFlowTools } from './battleFlowTools.js';
+import { createItemTools } from './itemTools.js';
 import { MoveUnitTool } from './MoveUnitTool.js';
 import { createQueryTools } from './queryTools.js';
 import { RollDiceTool } from './RollDiceTool.js';
@@ -26,10 +28,13 @@ function fixture() {
                 target: '敌人', range: '5 格', cost: '5 MP', effect: new Map([['伤害', '12 火焰伤害']]),
                 specialRules: new Map([['抗性', '火焰抗性减半']]),
             })],
+            items: index === 0 ? [new Item({
+                id: world.idGenerator.next('item'), name: '治疗药水', description: '恢复生命', count: 2,
+            })] : [],
         }));
     }
     const tools = [...createQueryTools(world), createApplyChangesTool(world), new MoveUnitTool(world),
-        ...createBuffTools(world), ...createBattleFlowTools(world), new RollDiceTool()];
+        ...createItemTools(world), ...createBuffTools(world), ...createBattleFlowTools(world), new RollDiceTool()];
     async function call(name: string, params: unknown) {
         const tool = tools.find(candidate => candidate.name === name);
         assert.ok(tool, '工具应注册：' + name);
@@ -168,7 +173,7 @@ test('流程工具拒绝过期阶段，逐阶段轮转并保留最终结束原�
 
 test('工具列表唯一且包含已完成的掷骰工具，移动保留基础边界检查', async () => {
     const { world, tools, call } = fixture();
-    assert.equal(new Set(tools.map(tool => tool.name)).size, 11);
+    assert.equal(new Set(tools.map(tool => tool.name)).size, 12);
     assert.deepEqual(createBattleTools(world).map(tool => tool.name).sort(),
         ['execute_operations', 'get_battle_state', 'get_units', 'roll_dice']);
     assert.equal(tools.some(tool => tool.name === 'roll_dice'), true);
@@ -207,4 +212,20 @@ test('一次掷骰返回不同面数的骰组，整批校验通过后才掷骰',
             { id: 'damage', rolls: [8, 8], modifier: 2, total: 18 },
         ],
     });
+});
+
+test('change_item_count 支持物品数量增减并拒绝不足或非法参数', async () => {
+    const { world, call } = fixture();
+    const consumed = await call('change_item_count', { unitId: 'unit_1', itemId: 'item_1', delta: -1, reason: '饮用治疗药水' });
+    assert.deepEqual(consumed, { unitId: 'unit_1', itemId: 'item_1', name: '治疗药水', before: 2, after: 1, delta: -1, reason: '饮用治疗药水' });
+    assert.equal(world.units[0]?.items[0]?.count, 1);
+
+    await assert.rejects(call('change_item_count', { unitId: 'unit_1', itemId: 'item_1', delta: -2 }), /物品数量不足/);
+    await assert.rejects(call('change_item_count', { unitId: 'unit_1', itemId: 'item_1', delta: 0 }), /非 0/);
+    await assert.rejects(call('change_item_count', { unitId: 'unit_1', itemId: 'item_999', delta: -1 }), /不存在/);
+    assert.equal(world.units[0]?.items[0]?.count, 1);
+
+    const depleted = await call('change_item_count', { unitId: 'unit_1', itemId: 'item_1', delta: -1 });
+    assert.equal(depleted.after, 0);
+    assert.equal(world.units[0]?.items[0]?.count, 0);
 });
