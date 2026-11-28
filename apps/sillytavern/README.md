@@ -1,30 +1,48 @@
-# 在 SillyTavern 中安装 AIRPCombat
+# 在 SillyTavern 中使用与构建 AIRPCombat 扩展
 
-需要 SillyTavern 1.18.0 或更新版本，以及一个支持 DeepSeek 多轮工具调用的 OpenAI 兼容接口。
+需要 **SillyTavern 1.18.0** 或更新版本，以及一个支持多轮工具调用（Function Calling）的大模型 API（支持 DeepSeek、OpenAI、Anthropic、Google Gemini、OpenRouter 或 OpenAI 兼容接口）。
 
-1. 在酒馆打开 **扩展程序 → 安装扩展程序**，填入 [仓库 URL](https://github.com/BearSur/Agentic-CRPG)。选择包含本扩展 `manifest.json` 的远端分支。
-2. 打开要使用的聊天。在 **扩展程序** 面板点 **AIRPCombat**。
-3. 展开 **战斗模型设置**。填入 API 地址、模型 ID 和密钥。官方地址是 `https://api.deepseek.com`，默认模型是 `deepseek-flash`。自定义接口需要允许酒馆页面向它发送跨域请求。
-4. 如果希望剧情模型提示开战，下载面板中的 **开战世界书**，导入酒馆并绑定到要使用的聊天。也可以直接编辑面板里的开战信息。
-5. 检查从角色卡、近期对话和 `<battle_setup>` 预填的开战信息。点 **开战**，在棋盘上移动和使用技能。
-6. 战斗结束时点 **确认并生成战斗描述**。酒馆会收到一条包含战斗过程的用户消息，并用当前聊天的模型续写。发送前先处理输入框中的草稿。
+## 安装与使用
 
-刷新、关页或切换聊天会清除当前战斗。API 密钥只在当前页面内使用。
+1. **安装扩展**：在 SillyTavern 中打开 **扩展程序 → 安装扩展程序**，填入仓库地址：
+   ```text
+   https://github.com/BearSur/AIRPCombat
+   ```
+   安装完成后刷新酒馆页面。
+2. **导入世界书（推荐）**：将本目录下的 [worldbook.json](worldbook.json) 导入酒馆的 **世界书（World Info）** 并绑定到目标角色或聊天。
+   - `AIRPCombat 开战信息协议（蓝灯常驻）`：在爆发冲突时输出 `<battle_setup>`。
+   - `AIRPCombat 战后叙事协议（绿灯触发）`：在战后将战报自然续写成剧情，支持正常胜负与中途停战。
+   - `AIRPCombat 战力数值刻度参考（可选，默认关闭）`：给无自带数值的角色卡提供档次参考，按需启用。
+3. **配置 API 预设**：打开 **AIRPCombat 设置 → API 预设**，新建预设并填写协议类型、API 地址（Base URL）、API 密钥、模型 ID 与思考强度，点击 **测试连接** 确认可用。可选择两个 AI 共用预设，或分别指定「开局组装 AI」与「战斗裁判 AI」。
+   - 自定义或中转接口需要允许酒馆页面发起浏览器跨域请求（CORS）。
+   - API 密钥仅保存在当前酒馆前端配置中。
+4. **开战与操作**：
+   - 当剧情回复末尾包含 `<battle_setup>` 时，气泡会自动折叠为开战卡片，可点击 **查看 / 微调开战信息** 后直接开战；
+   - 若未使用世界书，也可在 **设置 → 战局与工具 → 手动开战** 粘贴或编写场景文本后点 **立即开战**。
+   - 在棋盘上点击格子移动、选择技能/消耗品/装备并指定目标；需要停战、撤退或剧情中断时可随时点击 **提前结算**。
+5. **战后回流**：战斗结束后点击 **确认并生成战斗描述**。酒馆会收到一条自动折叠的战报卡片消息，并由当前聊天模型自动续写战后剧情（发送前请先处理输入框中的草稿）。
 
-## 重新构建扩展
+> 刷新页面、关闭标签页或切换聊天会清空当前未结算的战斗。若需排查问题，可在 **设置 → 战局与工具** 点击 **下载战斗日志** 导出 `.jsonl` 日志。
 
-在仓库根目录运行以下命令。构建脚本复用现有战斗代码和棋盘。酒馆从 Git 安装时直接加载生成文件。
+---
+
+## 重新构建扩展产物
+
+酒馆从 Git 安装时直接加载仓库中已构建好的静态产物（`runtime.bundle.js`、`board-app.js`、`board.html` 等）。修改 `apps/server/`、`apps/battle-ui/` 或 `apps/sillytavern/` 源码后，在仓库根目录运行：
 
 ```sh
 npm ci
 node apps/sillytavern/build.mjs
-node_modules/.bin/tsc -p apps/sillytavern/tsconfig.json
+npx tsc --noEmit -p apps/sillytavern/tsconfig.json
 ```
 
-## 更新本机酒馆里的扩展
+---
 
-首次使用前，在仓库根目录运行 `npm ci`。之后在 macOS Finder 里双击仓库根目录的 `更新酒馆插件.command`。
+## 同步更新本机酒馆扩展（macOS 开发快捷脚本）
 
-脚本构建成功后会把 Git 已跟踪的扩展文件同步到 `~/Tavern/SillyTavern/docker/data/default-user/extensions/AIRPCombat/`。同步会覆盖同路径的文件，目标目录里独有的文件会保留。新增资源要先用 `git add` 纳入同步范围。
+首次使用前在仓库根目录运行 `npm ci`，之后在 Finder 中双击根目录的 `更新酒馆插件.command` 即可自动构建并同步。
 
-看到「更新完成」后，等当前战斗结束，再刷新酒馆网页。若扩展装在其他位置，可以在终端设置 `AIRPCOMBAT_TAVERN_EXTENSION_DIR` 为扩展目录的绝对路径后运行脚本。
+- 脚本构建成功后，会把 Git 已跟踪的扩展文件同步到 `~/Tavern/SillyTavern/docker/data/default-user/extensions/AIRPCombat/`（覆盖同路径文件，保留目标目录独有文件）。
+- 新增静态资源需先 `git add` 纳入 Git 跟踪才会被同步。
+- 若本机酒馆扩展路径不同，可在终端设置 `AIRPCOMBAT_TAVERN_EXTENSION_DIR` 为目标目录绝对路径后再运行脚本。
+- 看到「更新完成」后，等当前战斗结束再刷新酒馆网页即可生效。
