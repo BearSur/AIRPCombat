@@ -167,11 +167,12 @@ const ui = {
   playing: false,
   error: '',
   tab: 'skills',
+  prevPlayerTab: 'skills',
   page: 0,
   pages: 1,
   selectedSkillId: null,
   hoveredCell: null,
-  inspectedUnitId: null,
+  dockInspectId: null,
   logOpen: false,
   pillOpen: loadAiPillOpen(),
   heightMap: {
@@ -216,6 +217,21 @@ const animatingUnitIds = new Set();
 const findUnit = id => ui.battle?.units.find(unit => unit.id === id);
 const currentUnit = () => findUnit(ui.battle?.currentUnitId);
 const isPlayer = unit => ui.battle.playerUnitIds.includes(unit.id);
+function unitRelation(unit) {
+  if (!unit || !ui.battle) return 'foe';
+  if (isPlayer(unit)) return 'player';
+  if (!unit.teamId) return 'foe';
+  const playerTeams = new Set(
+    ui.battle.units.filter(isPlayer).map(item => item.teamId).filter(Boolean),
+  );
+  return playerTeams.has(unit.teamId) ? 'ally-ai' : 'foe';
+}
+const isFriendly = unit => unitRelation(unit) !== 'foe';
+const activeControlUnit = () => {
+  const now = currentUnit();
+  const players = ui.battle?.units.filter(isPlayer) ?? [];
+  return now && isPlayer(now) ? now : players.find(alive) ?? players[0];
+};
 const canAct = () => !ui.loading && !ui.playing && !ui.battle?.busy && ui.battle?.needsPlayerInput;
 const unitAt = ({ x, y }) => ui.battle?.units.find(unit =>
   alive(unit) && unit.position.x === x && unit.position.y === y);
@@ -278,7 +294,6 @@ function setHoveredCell(cell) {
   ui.hoveredCell = hovered;
   renderOverlay();
   renderHeightLabels();
-  renderInspector();
 }
 
 view.addEventListener('pointerdown', event => {
@@ -332,12 +347,50 @@ view.addEventListener('wheel', event => {
 }, { passive: false });
 view.addEventListener('contextmenu', event => {
   event.preventDefault();
-  selectSkill(null);
+  if (ui.selectedSkillId) selectSkill(null);
+  else if (ui.dockInspectId) exitDockInspect();
 });
 addEventListener('resize', () => {
   ui.cam.scale = clamp(ui.cam.scale, minScale(), maxScale());
   applyCam();
 });
+
+function inspectUnitInDock(unitId, { tab } = {}) {
+  const unit = findUnit(unitId);
+  if (!unit) return;
+  hideTip();
+  lookAt(unit.position);
+  const active = activeControlUnit();
+  if (active && unit.id === active.id) {
+    ui.dockInspectId = null;
+    ui.tab = tab || ui.prevPlayerTab || 'skills';
+    ui.page = 0;
+  } else {
+    if (!ui.dockInspectId) ui.prevPlayerTab = ui.tab;
+    ui.selectedSkillId = null;
+    ui.dockInspectId = unit.id;
+    ui.tab = tab || 'buffs';
+    ui.page = 0;
+  }
+  renderDock();
+  renderParty();
+  renderInitiative();
+  renderTokens();
+  renderOverlay();
+}
+
+function exitDockInspect() {
+  if (!ui.dockInspectId) return;
+  hideTip();
+  ui.dockInspectId = null;
+  ui.tab = ui.prevPlayerTab || 'skills';
+  ui.page = 0;
+  renderDock();
+  renderParty();
+  renderInitiative();
+  renderTokens();
+  renderOverlay();
+}
 
 function clickCell(cell) {
   if (!inMap(cell)) return;
@@ -347,7 +400,9 @@ function clickCell(cell) {
     return;
   }
   if (unit) {
-    lookAt(unit.position);
+    inspectUnitInDock(unit.id);
+  } else if (ui.dockInspectId) {
+    exitDockInspect();
   } else if (canAct() && resource(currentUnit(), 'MOVE').current > 0) {
     sendAction({ kind: 'move', ...cell });
   }
@@ -407,9 +462,15 @@ function applyBattle(battle) {
     ui.page = 0;
     ui.selectedSkillId = null;
     ui.hoveredCell = null;
-    ui.inspectedUnitId = null;
+    if (ui.dockInspectId) {
+      ui.dockInspectId = null;
+      ui.tab = ui.prevPlayerTab || 'skills';
+    }
     const unit = currentUnit() ?? battle?.units[0];
     if (unit) lookAt(unit.position, !isNewBattle);
+  } else if (ui.dockInspectId && !findUnit(ui.dockInspectId)) {
+    ui.dockInspectId = null;
+    ui.tab = ui.prevPlayerTab || 'skills';
   }
 }
 
@@ -477,9 +538,11 @@ function renderTokens() {
     existing.delete(unit.id);
     if (!animatingUnitIds.has(unit.id)) {
       const { x, y } = unit.position;
+      const relation = unitRelation(unit);
+      const sideCls = relation === 'foe' ? 'foe' : relation === 'ally-ai' ? 'ally ally-ai' : 'ally';
       token.dataset.x = x;
       token.dataset.y = y;
-      token.className = `token ${isPlayer(unit) ? 'ally' : 'foe'}${unit === currentUnit() ? ' now' : ''}${alive(unit) ? '' : ' dead'}`;
+      token.className = `token ${sideCls}${unit === currentUnit() ? ' now' : ''}${unit.id === ui.dockInspectId ? ' inspected' : ''}${alive(unit) ? '' : ' dead'}`;
       token.style.left = `${(x + .5) * CELL_WIDTH}px`;
       token.style.top = `${(y + .5) * cellHeight}px`;
     }
@@ -508,37 +571,93 @@ function formatHeight(height) {
 function heightCellColors(height) {
   const t = heightIntensity(height);
   if (height > 0) {
-    const fillHue = (38 - 44 * t + 360) % 360;
-    const fillSat = 84 + 12 * t;
-    const fillLight = 57 - 12 * t;
-    const fillAlpha = 0.56 + 0.32 * t;
-    const borderHue = (fillHue + 8) % 360;
-    const borderSat = 94;
-    const borderLight = 88 - 8 * t;
-    const borderAlpha = 0.58 + 0.18 * t;
+    // 沿用连续高度映射：由温润鎏金渐进至暖琥珀赤陶，避免刺眼霓虹色。
+    const p = Math.pow(t, 0.62);
+    const hue = 41 - 24 * p;
+    const sat = 54 + 22 * p;
+    const light = 62 - 14 * p;
+    const alpha = 0.52 + 0.34 * p;
     return {
-      fill: `hsla(${fillHue.toFixed(1)}, ${fillSat.toFixed(1)}%, ${fillLight.toFixed(1)}%, ${fillAlpha.toFixed(3)})`,
-      border: `hsla(${borderHue.toFixed(1)}, ${borderSat.toFixed(1)}%, ${borderLight.toFixed(1)}%, ${borderAlpha.toFixed(3)})`,
+      kind: 'high',
+      p,
+      fill: `hsla(${hue.toFixed(1)}, ${sat.toFixed(1)}%, ${light.toFixed(1)}%, ${alpha.toFixed(3)})`,
+      seam: `hsla(${(hue - 4).toFixed(1)}, ${(34 + 14 * p).toFixed(1)}%, ${(17 - 3 * p).toFixed(1)}%, ${(0.72 + 0.10 * p).toFixed(3)})`,
+      rim: `hsla(${(hue + 5).toFixed(1)}, 68%, ${(84 - 6 * p).toFixed(1)}%, ${(0.44 + 0.24 * p).toFixed(3)})`,
+      ridge: `hsla(${(hue + 6).toFixed(1)}, 78%, 85%, 1)`,
     };
   }
   if (height < 0) {
-    const fillHue = 198 + 36 * t;
-    const fillSat = 80 + 14 * t;
-    const fillLight = 58 - 19 * t;
-    const fillAlpha = 0.56 + 0.32 * t;
-    const borderHue = fillHue - 10;
-    const borderSat = 92;
-    const borderLight = 86 - 8 * t;
-    const borderAlpha = 0.58 + 0.18 * t;
+    // 负高度：由清透雾青蓝渐进至暮蓝靛青，与冷色调地形层次自然融合。
+    const p = Math.pow(t, 0.62);
+    const hue = 198 + 20 * p;
+    const sat = 44 + 22 * p;
+    const light = 57 - 17 * p;
+    const alpha = 0.52 + 0.34 * p;
     return {
-      fill: `hsla(${fillHue.toFixed(1)}, ${fillSat.toFixed(1)}%, ${fillLight.toFixed(1)}%, ${fillAlpha.toFixed(3)})`,
-      border: `hsla(${borderHue.toFixed(1)}, ${borderSat.toFixed(1)}%, ${borderLight.toFixed(1)}%, ${borderAlpha.toFixed(3)})`,
+      kind: 'low',
+      p,
+      fill: `hsla(${hue.toFixed(1)}, ${sat.toFixed(1)}%, ${light.toFixed(1)}%, ${alpha.toFixed(3)})`,
+      seam: `hsla(${(hue + 4).toFixed(1)}, ${(34 + 14 * p).toFixed(1)}%, ${(14 - 3 * p).toFixed(1)}%, ${(0.74 + 0.10 * p).toFixed(3)})`,
+      rim: `hsla(${(hue - 6).toFixed(1)}, 60%, ${(82 - 6 * p).toFixed(1)}%, ${(0.42 + 0.22 * p).toFixed(3)})`,
+      ridge: `hsla(${(hue - 5).toFixed(1)}, 70%, 84%, 1)`,
     };
   }
   return {
-    fill: 'hsla(222, 12%, 58%, 0.44)',
-    border: 'hsla(222, 16%, 88%, 0.54)',
+    kind: 'ground',
+    p: 0,
+    fill: 'hsla(38, 20%, 64%, 0.36)',
+    seam: 'hsla(32, 18%, 16%, 0.66)',
+    rim: 'hsla(40, 34%, 86%, 0.36)',
+    ridge: 'hsla(38, 28%, 86%, 1)',
   };
+}
+
+function traceRoundedStepPath(ctx, x, y, width, height, radius, sides) {
+  const [top, right, bottom, left] = sides;
+  if (!top && !right && !bottom && !left) return false;
+  const x0 = x;
+  const x1 = x + width;
+  const y0 = y;
+  const y1 = y + height;
+  const r = Math.min(radius, width / 2, height / 2);
+
+  ctx.beginPath();
+  if (top && right && bottom && left) {
+    ctx.roundRect(x0, y0, width, height, r);
+    return true;
+  }
+
+  // 未与相邻阶边连接的端点沿圆角弧线自然收尾约 28°，避免生硬折断。
+  const tipAngle = 0.49;
+  const moveArc = (cx, cy, startAngle, endAngle) => {
+    ctx.moveTo(cx + Math.cos(startAngle) * r, cy + Math.sin(startAngle) * r);
+    ctx.arc(cx, cy, r, startAngle, endAngle);
+  };
+  const start = sides.findIndex((active, index) => active && !sides[(index + 3) % 4]);
+  for (let offset = 0; offset < 4; offset++) {
+    const side = (start + offset) % 4;
+    if (!sides[side]) continue;
+    const prev = sides[(side + 3) % 4];
+    const next = sides[(side + 1) % 4];
+    if (side === 0) {
+      if (!prev) moveArc(x0 + r, y0 + r, -Math.PI / 2 - tipAngle, -Math.PI / 2);
+      ctx.lineTo(x1 - r, y0);
+      ctx.arc(x1 - r, y0 + r, r, -Math.PI / 2, next ? 0 : -Math.PI / 2 + tipAngle);
+    } else if (side === 1) {
+      if (!prev) moveArc(x1 - r, y0 + r, -tipAngle, 0);
+      ctx.lineTo(x1, y1 - r);
+      ctx.arc(x1 - r, y1 - r, r, 0, next ? Math.PI / 2 : tipAngle);
+    } else if (side === 2) {
+      if (!prev) moveArc(x1 - r, y1 - r, Math.PI / 2 - tipAngle, Math.PI / 2);
+      ctx.lineTo(x0 + r, y1);
+      ctx.arc(x0 + r, y1 - r, r, Math.PI / 2, next ? Math.PI : Math.PI / 2 + tipAngle);
+    } else {
+      if (!prev) moveArc(x0 + r, y1 - r, Math.PI - tipAngle, Math.PI);
+      ctx.lineTo(x0, y0 + r);
+      ctx.arc(x0 + r, y0 + r, r, Math.PI, next ? Math.PI * 1.5 : Math.PI + tipAngle);
+    }
+  }
+  return true;
 }
 
 function heightMapSignature(battle) {
@@ -570,7 +689,6 @@ function renderHeightMap() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvasW, canvasH);
 
-  // 使用整数像素边界，保证格子紧贴无缝、接缝锐利工整
   const colX = Array.from({ length: battle.width + 1 }, (_, x) => Math.round(x * CELL_WIDTH * scale));
   const rowY = Array.from({ length: battle.height + 1 }, (_, y) => Math.round(y * cellHeight * scale));
   const styles = new Map();
@@ -583,33 +701,110 @@ function renderHeightMap() {
     return cached;
   };
 
-  // Pass 1：无缝铺满色块
+  const cellMinPx = Math.min(CELL_WIDTH, cellHeight) * scale;
+  const insetPx = Math.max(1.5, Math.round(cellMinPx * 0.036 * 2) / 2);
+  const rimWidth = Math.max(1, 0.95 * scale);
+  const rimHalf = rimWidth / 2;
+  const ridgeShadowWidth = Math.max(2.4, 2.6 * scale);
+  const ridgeWidth = Math.max(1.4, 1.55 * scale);
+
+  // 构建整张地图的格隙遮罩路径（仅包含格子之间的填充区域，不与格子本体叠色）。
+  const seamPath = new Path2D();
+  seamPath.rect(0, 0, canvasW, canvasH);
+  const cells = [];
   for (let y = 0; y < battle.height; y++) {
     const y0 = rowY[y];
     const hPx = rowY[y + 1] - y0;
     for (let x = 0; x < battle.width; x++) {
       const x0 = colX[x];
       const wPx = colX[x + 1] - x0;
-      ctx.fillStyle = styleFor(cellHeightAt(x, y)).fill;
-      ctx.fillRect(x0, y0, wPx, hPx);
+      const tx = x0 + insetPx;
+      const ty = y0 + insetPx;
+      const tw = Math.max(2, wPx - insetPx * 2);
+      const th = Math.max(2, hPx - insetPx * 2);
+      const r = Math.min(tw, th) * 0.21;
+      const h = cellHeightAt(x, y);
+      const style = styleFor(h);
+      // 镂空略微内缩 0.5px，避免高分屏缩放时在圆角边缘出现透明抗锯齿细缝。
+      seamPath.roundRect(tx + 0.5, ty + 0.5, Math.max(1, tw - 1), Math.max(1, th - 1), Math.max(1, r - 0.5));
+      cells.push({ x, y, x0, y0, wPx, hPx, tx, ty, tw, th, r, h, style });
     }
   }
 
-  // Pass 2：紧贴格边的直角细边框（相邻格直接衔接为干净利落的网格线）
-  const lineW = Math.max(1, Math.round(0.85 * scale));
-  const half = lineW / 2;
-  ctx.lineWidth = lineW;
-  ctx.lineJoin = 'miter';
+  // Pass 1：按各格色调填充格间圆润缝隙，保证格子之间为柔和实体填充而非透明镂空。
+  ctx.save();
+  ctx.clip(seamPath, 'evenodd');
+  for (const cell of cells) {
+    ctx.fillStyle = cell.style.seam;
+    ctx.fillRect(cell.x0, cell.y0, cell.wPx, cell.hPx);
+  }
+  ctx.restore();
 
-  for (let y = 0; y < battle.height; y++) {
-    const y0 = rowY[y];
-    const hPx = rowY[y + 1] - y0;
-    for (let x = 0; x < battle.width; x++) {
-      const x0 = colX[x];
-      const wPx = colX[x + 1] - x0;
-      ctx.strokeStyle = styleFor(cellHeightAt(x, y)).border;
-      ctx.strokeRect(x0 + half, y0 + half, wPx - lineW, hPx - lineW);
+  // Pass 2：绘制圆角格子本体色块、柔和立体微渐变与细腻内高光边。
+  ctx.lineWidth = rimWidth;
+  ctx.lineJoin = 'round';
+  for (const cell of cells) {
+    const { tx, ty, tw, th, r, style } = cell;
+    ctx.beginPath();
+    ctx.roundRect(tx, ty, tw, th, r);
+    ctx.fillStyle = style.fill;
+    ctx.fill();
+
+    const grad = ctx.createLinearGradient(tx, ty, tx, ty + th);
+    if (style.kind === 'high') {
+      grad.addColorStop(0, 'rgba(255, 248, 228, 0.24)');
+      grad.addColorStop(0.46, 'rgba(255, 248, 228, 0)');
+      grad.addColorStop(1, 'rgba(24, 14, 6, 0.18)');
+    } else if (style.kind === 'low') {
+      grad.addColorStop(0, 'rgba(6, 12, 22, 0.28)');
+      grad.addColorStop(0.52, 'rgba(6, 12, 22, 0)');
+      grad.addColorStop(1, 'rgba(196, 232, 255, 0.14)');
+    } else {
+      grad.addColorStop(0, 'rgba(252, 244, 226, 0.11)');
+      grad.addColorStop(0.55, 'rgba(252, 244, 226, 0)');
+      grad.addColorStop(1, 'rgba(18, 14, 10, 0.09)');
     }
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.roundRect(tx + rimHalf, ty + rimHalf, Math.max(1, tw - rimWidth), Math.max(1, th - rimWidth), Math.max(1, r - rimHalf));
+    ctx.strokeStyle = style.rim;
+    ctx.stroke();
+  }
+
+  // Pass 3：在存在高度落的相邻格边缘勾勒圆润等高阶线，增强地形起伏层次。
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const cell of cells) {
+    const { x, y, tx, ty, tw, th, r, h, style } = cell;
+    const neighbors = [
+      y > 0 ? cellHeightAt(x, y - 1) : h,
+      x + 1 < battle.width ? cellHeightAt(x + 1, y) : h,
+      y + 1 < battle.height ? cellHeightAt(x, y + 1) : h,
+      x > 0 ? cellHeightAt(x - 1, y) : h,
+    ];
+    const steps = neighbors.map(neighbor => h > neighbor);
+    if (!steps.some(Boolean)) continue;
+
+    const maxDrop = Math.max(...neighbors.map(neighbor => Math.max(0, h - neighbor)));
+    const dropFactor = Math.pow(maxDrop / (maxDrop + 2.5), 0.55);
+    const pad = rimWidth * 0.7;
+    if (!traceRoundedStepPath(ctx, tx + pad, ty + pad, Math.max(2, tw - pad * 2), Math.max(2, th - pad * 2), Math.max(1, r - pad), steps)) {
+      continue;
+    }
+
+    ctx.save();
+    ctx.globalAlpha = 0.28 + 0.24 * dropFactor;
+    ctx.lineWidth = ridgeShadowWidth;
+    ctx.strokeStyle = '#120c06';
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.56 + 0.34 * dropFactor;
+    ctx.lineWidth = ridgeWidth;
+    ctx.strokeStyle = style.ridge;
+    ctx.stroke();
+    ctx.restore();
   }
 }
 
@@ -643,16 +838,16 @@ function renderHeightLabels() {
       const cy = (y + 0.5) * cellHeight;
 
       let textFill = '#ebe1cb';
-      let pillFill = isCenter ? 'rgba(18, 17, 15, 0.84)' : 'rgba(16, 15, 13, 0.72)';
-      let pillStroke = isCenter ? 'rgba(235, 225, 203, 0.78)' : 'rgba(235, 225, 203, 0.42)';
+      let pillFill = isCenter ? 'rgba(20, 17, 14, 0.86)' : 'rgba(18, 15, 12, 0.72)';
+      let pillStroke = isCenter ? 'rgba(235, 225, 203, 0.72)' : 'rgba(235, 225, 203, 0.36)';
       if (h > 0) {
-        textFill = '#ffd59e';
-        pillFill = isCenter ? 'rgba(26, 15, 7, 0.88)' : 'rgba(22, 14, 8, 0.76)';
-        pillStroke = isCenter ? 'rgba(255, 184, 96, 0.95)' : 'rgba(255, 168, 76, 0.68)';
+        textFill = '#ffe0a3';
+        pillFill = isCenter ? 'rgba(26, 18, 10, 0.88)' : 'rgba(22, 16, 10, 0.76)';
+        pillStroke = isCenter ? 'rgba(240, 194, 108, 0.88)' : 'rgba(228, 178, 92, 0.56)';
       } else if (h < 0) {
-        textFill = '#b0e0ff';
-        pillFill = isCenter ? 'rgba(8, 17, 28, 0.88)' : 'rgba(9, 16, 24, 0.76)';
-        pillStroke = isCenter ? 'rgba(116, 196, 255, 0.95)' : 'rgba(98, 178, 245, 0.68)';
+        textFill = '#b6ddf5';
+        pillFill = isCenter ? 'rgba(10, 18, 28, 0.88)' : 'rgba(10, 17, 25, 0.76)';
+        pillStroke = isCenter ? 'rgba(128, 190, 232, 0.88)' : 'rgba(106, 168, 212, 0.56)';
       }
 
       parts.push(`<g class="hm-cell${isCenter ? ' center' : ''}" opacity="${opacity}">` +
@@ -734,8 +929,8 @@ function renderOverlay() {
   for (const token of $('#tokens').children) {
     const target = findUnit(token.dataset.unitId);
     const selectable = selecting && canAct() && alive(target);
-    token.classList.toggle('tgt', selectable && !isPlayer(target));
-    token.classList.toggle('ally-tgt', selectable && isPlayer(target));
+    token.classList.toggle('tgt', selectable && !isFriendly(target));
+    token.classList.toggle('ally-tgt', selectable && isFriendly(target));
     token.classList.toggle('hot', target === unit);
   }
 }
@@ -746,16 +941,8 @@ function bar(kind, hp) {
 
 function bindUnitControls(container) {
   for (const element of container.querySelectorAll('[data-inspect]')) {
-    const unit = findUnit(element.dataset.inspect);
-    element.onclick = () => lookAt(unit.position);
-    element.onmouseenter = element.onfocus = () => {
-      ui.inspectedUnitId = unit.id;
-      renderInspector();
-    };
-    element.onmouseleave = element.onblur = () => {
-      ui.inspectedUnitId = null;
-      renderInspector();
-    };
+    const unitId = element.dataset.inspect;
+    element.onclick = () => inspectUnitInDock(unitId);
   }
 }
 
@@ -770,8 +957,12 @@ function renderInitiative() {
   const order = battle.turnOrder.map(findUnit).filter(Boolean);
   const start = Math.max(0, order.indexOf(now));
   const arranged = [...order.slice(start), ...order.slice(0, start)];
-  const chips = arranged.map(unit => `<button type="button" class="chip ${isPlayer(unit) ? 'ally' : 'foe'}${unit === now ? ' now' : ''}"
-    data-inspect="${html(unit.id)}" title="${html(unit.name)}" aria-label="${html(unit.name)}">${portrait(unit)}${bar('', resource(unit, 'HP'))}</button>`);
+  const chips = arranged.map(unit => {
+    const relation = unitRelation(unit);
+    const sideCls = relation === 'foe' ? 'foe' : relation === 'ally-ai' ? 'ally-ai' : 'ally';
+    return `<button type="button" class="chip ${sideCls}${unit === now ? ' now' : ''}${unit.id === ui.dockInspectId ? ' inspected' : ''}"
+      data-inspect="${html(unit.id)}" title="${html(unit.name)}" aria-label="${html(unit.name)}">${portrait(unit)}${bar('', resource(unit, 'HP'))}</button>`;
+  });
   const label = canAct() ? '你的回合' : '战斗阶段';
   element.innerHTML = `<div class="ribbon glass"><div class="round"><span>第</span><b>${battle.round}</b><span>轮</span></div>
       ${chips.join('')}</div>
@@ -788,6 +979,7 @@ function renderParty() {
     const lostPct = Number(((1 - hpRatio) * 100).toFixed(2));
     const isNow = unit === currentUnit();
     const isAlive = alive(unit);
+    const isInspected = unit.id === ui.dockInspectId;
     const visibleBuffs = unit.buffs.slice(0, 8);
     const extraBuffs = unit.buffs.length - visibleBuffs.length;
     const buffsHtml = unit.buffs.length
@@ -798,7 +990,7 @@ function renderParty() {
       }).join('')}${extraBuffs > 0 ? `<span class="party-buff more">+${extraBuffs}</span>` : ''}</div>`
       : '';
     return `<div class="party-row${isNow ? ' now' : ''}${isAlive ? '' : ' down'}">
-      <button type="button" class="party-card${isNow ? ' now' : ''}${isAlive ? '' : ' down'}" data-inspect="${html(unit.id)}" aria-label="${html(unit.name)}">
+      <button type="button" class="party-card${isNow ? ' now' : ''}${isInspected ? ' inspected' : ''}${isAlive ? '' : ' down'}" data-inspect="${html(unit.id)}" aria-label="${html(unit.name)}">
         <div class="party-frame" style="--lost-pct:${lostPct}">
           ${portrait(unit)}
           ${lostPct > 0 && isAlive ? '<div class="dmg-wash" aria-hidden="true"></div>' : ''}
@@ -817,35 +1009,28 @@ function renderParty() {
     if (!buff) continue;
     badge.onmouseenter = () => showTip(badge, buff);
     badge.onmouseleave = hideTip;
+    badge.onclick = event => {
+      event.stopPropagation();
+      inspectUnitInDock(unit.id, { tab: 'buffs' });
+    };
   }
 }
 
-function renderInspector() {
-  const element = $('#inspector');
-  const unit = findUnit(ui.inspectedUnitId) ?? (ui.hoveredCell && unitAt(ui.hoveredCell));
-  element.classList.toggle('on', Boolean(unit));
-  if (!unit) return;
-  const hp = resource(unit, 'HP');
-  const buffs = unit.buffs.map(buff => `<span>${icon(buff.iconKey, DEFAULT_ICONS.buffs)} ${html(buff.name)}
-    ${buff.remainingRounds ?? ''}</span>`).join('');
-  const height = ui.battle.heights[unit.position.y]?.[unit.position.x] ?? 0;
-  element.innerHTML = `<div class="ins-h ${isPlayer(unit) ? 'ally' : 'foe'}">${portrait(unit)}
-      <div><div class="nm">${html(unit.name)}</div><div class="sub">(${unit.position.x}, ${unit.position.y}) · 高度 ${height}</div></div></div>
-    <div class="ins-hp">${bar('', hp)}<span><b>${hp.current}</b>/${hp.max}</span></div>
-    <div class="ins-meta"><span>${icon('shield')} 护甲 ${unit.stats.armorClass}</span>
-      <span>${icon('feet')} 速度 ${unit.stats.speedCells} 格</span>${buffs}</div>`;
-}
-
-function renderMedal(unit) {
+function renderMedal(unit, isInspecting = false) {
   const hp = resource(unit, 'HP');
   const hpRatio = fraction(hp);
   const lostPct = Number(((1 - hpRatio) * 100).toFixed(2));
   const isAlive = alive(unit);
+  const relation = unitRelation(unit);
+  const badgeLabel = relation === 'foe' ? '查看中 · 敌方'
+    : relation === 'ally-ai' ? '查看中 · AI 友军' : '查看中 · 可控友军';
+  const badgeCls = relation === 'foe' ? ' foe' : relation === 'ally-ai' ? ' ally-ai' : '';
+  const badgeHtml = isInspecting ? `<span class="inspect-badge${badgeCls}">${badgeLabel}</span>` : '';
   return `<div class="medal">
     <div class="medal-frame${isAlive ? '' : ' down'}" style="--lost-pct:${lostPct}">
       ${portrait(unit)}
       ${lostPct > 0 && isAlive ? '<div class="dmg-wash" aria-hidden="true"></div>' : ''}
-    </div></div>`;
+    </div>${badgeHtml}</div>`;
 }
 
 function renderResources(unit) {
@@ -877,19 +1062,20 @@ function deckSlots(unit) {
   return visible;
 }
 
-function slotHTML(entry, index, unit) {
+function slotHTML(entry, index, unit, isInspecting = false) {
   if (!entry) return '<div class="slot empty"></div>';
   if (entry.stat) return `<div class="slot stat"><small>${entry.stat}</small><b>${entry.value}</b></div>`;
   const isSkill = ui.tab === 'skills';
   const duration = entry.remainingRounds === null ? '—' : entry.remainingRounds;
   const badge = entry.count ?? duration;
   const iconKey = own(ICONS, entry.iconKey) ? entry.iconKey : DEFAULT_ICONS[ui.tab];
-  const selected = isSkill && entry.id === ui.selectedSkillId;
-  const classes = `slot${ui.tab === 'buffs' ? ' st' : ''}${selected ? ' sel' : ''}`;
+  const selected = !isInspecting && isSkill && entry.id === ui.selectedSkillId;
+  const readonly = isInspecting || !isSkill;
+  const classes = `slot${readonly ? ' readonly' : ''}${ui.tab === 'buffs' ? ' st' : ''}${selected ? ' sel' : ''}`;
   const content = `${icon(iconKey)}<span class="nm">${html(entry.name)}</span>
     ${badge !== undefined ? `<span class="cnt">${badge}</span>` : ''}`;
   const attrs = `class="${classes}" data-slot="${index}" data-icon-key="${html(iconKey)}"`;
-  if (isSkill) {
+  if (isSkill && !isInspecting) {
     return `<button type="button" ${attrs} data-skill-id="${html(entry.id)}"
       aria-label="${html(entry.name)}" aria-pressed="${selected}" aria-disabled="${!skillAvailable(unit, entry)}">${content}</button>`;
   }
@@ -916,13 +1102,20 @@ function showTip(element, entry) {
   const bounds = element.getBoundingClientRect();
   tip.classList.add('on');
   tip.style.left = `${clamp(bounds.left + (bounds.width - tip.offsetWidth) / 2, 8, innerWidth - tip.offsetWidth - 8)}px`;
-  tip.style.top = `${Math.max(8, bounds.top - tip.offsetHeight - 10)}px`;
+  const preferTop = bounds.top - tip.offsetHeight - 10;
+  tip.style.top = `${preferTop >= 8 ? preferTop : Math.min(innerHeight - tip.offsetHeight - 8, bounds.bottom + 10)}px`;
 }
 function hideTip() { tip.classList.remove('on'); }
 
 function selectTab(tab) {
   ui.tab = tab;
   ui.page = 0;
+  if (ui.dockInspectId) {
+    hideTip();
+    renderDock();
+    return;
+  }
+  ui.prevPlayerTab = tab;
   selectSkill(null);
 }
 
@@ -936,9 +1129,10 @@ function flipPage(direction) {
 
 function renderDock() {
   const dock = $('#dock');
-  const now = currentUnit();
-  const players = ui.battle?.units.filter(isPlayer) ?? [];
-  const unit = now && isPlayer(now) ? now : players.find(alive) ?? players[0];
+  const active = activeControlUnit();
+  const inspected = ui.dockInspectId ? findUnit(ui.dockInspectId) : null;
+  const isInspecting = Boolean(inspected && inspected !== active);
+  const unit = isInspecting ? inspected : active;
   if (!unit) {
     dock.replaceChildren();
     return;
@@ -946,16 +1140,24 @@ function renderDock() {
   const slots = deckSlots(unit);
   const tabs = TABS.map(([key, label]) => `<button type="button" class="tab${ui.tab === key ? ' on' : ''}" data-tab="${key}"
     aria-pressed="${ui.tab === key}">${label}<sup>${unit[key].length}</sup></button>`).join('');
-  const selectedSkill = unit.skills.find(skill => skill.id === ui.selectedSkillId);
+  const selectedSkill = !isInspecting ? unit.skills.find(skill => skill.id === ui.selectedSkillId) : null;
   const pager = ui.pages > 1 ? `<span class="pager">
     <button type="button" data-page="-1" class="pg-btn" aria-label="上一页"${ui.page === 0 ? ' disabled' : ''}>${icon('chevL')}</button>
     <span>${ui.page + 1}/${ui.pages}</span>
     <button type="button" data-page="1" class="pg-btn" aria-label="下一页"${ui.page === ui.pages - 1 ? ' disabled' : ''}>${icon('chevR')}</button></span>` : '';
-  dock.innerHTML = `<div class="capsule glass">${renderMedal(unit)}${renderResources(unit)}<div class="sep"></div>
-    <div class="deck"><div class="tabs">${tabs}<div class="hint">${selectedSkill ? `<span>选择目标 · <b>${html(selectedSkill.name)}</b></span>` : ''}</div>${pager}</div>
-      <div class="grid">${slots.map((entry, index) => slotHTML(entry, index, unit)).join('')}</div></div>
-    <div class="endwrap"><button type="button" class="endbtn${canAct() ? '' : ' wait'}" data-end-turn${canAct() ? '' : ' disabled'}>
-      ${icon('hourglass')}<span>结束回合</span><kbd>SPACE</kbd></button></div></div>`;
+  const hintHtml = isInspecting
+    ? '<span>只读查看 · 悬停看详情 · <b>右键 / ESC</b> 返回</span>'
+    : (selectedSkill ? `<span>选择目标 · <b>${html(selectedSkill.name)}</b></span>` : '');
+  const endHtml = isInspecting
+    ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="返回当前行动角色（ESC / 右键）">
+        ${icon('chevL')}<span>返回操控</span><span class="ret-sub">${html(active?.name ?? '')}</span><kbd>ESC</kbd></button>`
+    : `<button type="button" class="endbtn${canAct() ? '' : ' wait'}" data-end-turn${canAct() ? '' : ' disabled'}>
+        ${icon('hourglass')}<span>结束回合</span><kbd>SPACE</kbd></button>`;
+  const inspectCls = isInspecting ? ` inspecting inspect-${unitRelation(unit)}` : '';
+  dock.innerHTML = `<div class="capsule glass${inspectCls}">${renderMedal(unit, isInspecting)}${renderResources(unit)}<div class="sep"></div>
+    <div class="deck"><div class="tabs">${tabs}<div class="hint">${hintHtml}</div>${pager}</div>
+      <div class="grid">${slots.map((entry, index) => slotHTML(entry, index, unit, isInspecting)).join('')}</div></div>
+    <div class="endwrap">${endHtml}</div></div>`;
   for (const tab of dock.querySelectorAll('[data-tab]')) {
     tab.onclick = () => selectTab(tab.dataset.tab);
   }
@@ -971,9 +1173,12 @@ function renderDock() {
     const entry = slots[slot.dataset.slot];
     slot.onmouseenter = slot.onfocus = () => showTip(slot, entry);
     slot.onmouseleave = slot.onblur = hideTip;
-    if (ui.tab === 'skills') slot.onclick = () => selectSkill(entry.id);
+    if (!isInspecting && ui.tab === 'skills') slot.onclick = () => selectSkill(entry.id);
   }
-  dock.querySelector('[data-end-turn]').onclick = endTurn;
+  const endBtn = dock.querySelector('[data-end-turn]');
+  if (endBtn) endBtn.onclick = endTurn;
+  const exitBtn = dock.querySelector('[data-exit-inspect]');
+  if (exitBtn) exitBtn.onclick = exitDockInspect;
 }
 
 function endTurn() {
@@ -985,7 +1190,8 @@ function escapeRegExp(text) {
 }
 
 function unitRefBadge(unit) {
-  const side = isPlayer(unit) ? 'ally' : 'foe';
+  const relation = unitRelation(unit);
+  const side = relation === 'foe' ? 'foe' : relation === 'ally-ai' ? 'ally-ai' : 'ally';
   return `<button type="button" class="unit-ref ${side}" data-inspect="${html(unit.id)}">${html(unit.name)}</button>`;
 }
 
@@ -1025,8 +1231,10 @@ function renderLog() {
     const entry = typeof raw === 'string' ? { text: raw, tone: 'normal' } : raw;
     const actor = entry.actorId ? findUnit(entry.actorId) : null;
     const toneClass = entry.tone && entry.tone !== 'normal' ? ` t-${entry.tone}` : '';
+    const actorRelation = actor ? unitRelation(actor) : '';
+    const whoCls = actorRelation === 'foe' ? ' foe' : actorRelation === 'ally-ai' ? ' ally-ai' : '';
     const whoHtml = actor
-      ? `<span class="who${isPlayer(actor) ? '' : ' foe'}">${portrait(actor)}</span>`
+      ? `<span class="who${whoCls}">${portrait(actor)}</span>`
       : `<i class="who mark">${icon('spark')}</i>`;
     return `<div class="le${toneClass}">${whoHtml}<span class="tx">${formatNarrationText(entry.text)}</span></div>`;
   }).join('');
@@ -1370,7 +1578,7 @@ async function playMovement(movement, token) {
   const { unitId, from, to, style = 'walk' } = movement;
   if (!from || !to || (from.x === to.x && from.y === to.y)) return;
   const unit = findUnit(unitId);
-  const foe = unit ? !isPlayer(unit) : false;
+  const foe = unit ? !isFriendly(unit) : false;
   const p1 = cellCenterPx(from);
   const p2 = cellCenterPx(to);
   const tokenEl = () => $(`#tokens .token[data-unit-id="${CSS.escape(unitId)}"]`);
@@ -1690,7 +1898,7 @@ function resolveActorActionCue(op) {
   }
 
   if (op.narration?.tone === 'miss') {
-    const foes = (ui.battle?.units ?? []).filter(u => alive(u) && isPlayer(u) !== isPlayer(actor));
+    const foes = (ui.battle?.units ?? []).filter(u => alive(u) && isFriendly(u) !== isFriendly(actor));
     const nearest = foes
       .map(u => ({ unit: u, dist: Math.hypot(u.position.x - actor.position.x, u.position.y - actor.position.y) }))
       .sort((a, b) => a.dist - b.dist)[0];
@@ -2104,7 +2312,6 @@ function renderBattle() {
   renderDock();
   renderOverlay();
   renderHeightLabels();
-  renderInspector();
   renderMapTools();
   renderLog();
   renderAiPill();
@@ -2113,19 +2320,20 @@ function renderBattle() {
 
 addEventListener('keydown', event => {
   if (event.key === 'Escape') {
-    selectSkill(null);
+    if (ui.selectedSkillId) selectSkill(null);
+    else if (ui.dockInspectId) exitDockInspect();
     return;
   }
   if (event.target.closest?.('button, input, textarea, [contenteditable]')) return;
   if (!ui.battle) return;
-  if (event.code === 'Space') {
+  if (event.code === 'Space' && !ui.dockInspectId) {
     event.preventDefault();
     endTurn();
   } else if ((event.key === 'h' || event.key === 'H') && !event.ctrlKey && !event.metaKey && !event.altKey) {
     toggleHeightMap();
   } else if (event.key === '[' || event.key === ']') {
     flipPage(event.key === ']' ? 1 : -1);
-  } else if (/^[1-9]$/.test(event.key) && ui.tab === 'skills' && canAct()) {
+  } else if (/^[1-9]$/.test(event.key) && !ui.dockInspectId && ui.tab === 'skills' && canAct()) {
     const slot = $('#dock .grid').children[Number(event.key) - 1];
     if (slot.dataset.skillId) selectSkill(slot.dataset.skillId);
   }
