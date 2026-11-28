@@ -170,7 +170,7 @@ const ui = {
   prevPlayerTab: 'skills',
   page: 0,
   pages: 1,
-  selectedSkillId: null,
+  selectedAction: null, // { kind: 'skill' | 'item', id: string }
   hoveredCell: null,
   dockInspectId: null,
   logOpen: false,
@@ -347,7 +347,7 @@ view.addEventListener('wheel', event => {
 }, { passive: false });
 view.addEventListener('contextmenu', event => {
   event.preventDefault();
-  if (ui.selectedSkillId) selectSkill(null);
+  if (ui.selectedAction) clearSelectedAction();
   else if (ui.dockInspectId) exitDockInspect();
 });
 addEventListener('resize', () => {
@@ -367,7 +367,7 @@ function inspectUnitInDock(unitId, { tab } = {}) {
     ui.page = 0;
   } else {
     if (!ui.dockInspectId) ui.prevPlayerTab = ui.tab;
-    ui.selectedSkillId = null;
+    ui.selectedAction = null;
     ui.dockInspectId = unit.id;
     ui.tab = tab || 'buffs';
     ui.page = 0;
@@ -392,11 +392,50 @@ function exitDockInspect() {
   renderOverlay();
 }
 
+function resolveSelectedAction(unit = currentUnit()) {
+  if (!ui.selectedAction || !unit) return null;
+  const { kind, id } = ui.selectedAction;
+  const list = kind === 'item' ? unit.items : unit.skills;
+  const entry = list?.find(candidate => candidate.id === id);
+  if (!entry) return null;
+  return { kind, entry, targeting: entry.targeting ?? { mode: 'any' } };
+}
+
+function submitSelectedAction(target) {
+  const selected = resolveSelectedAction();
+  if (!selected || !canAct()) return;
+  if (selected.kind === 'skill') {
+    sendAction({ kind: 'skill', skillId: selected.entry.id, target });
+  } else {
+    sendAction({ kind: 'item', itemId: selected.entry.id, target });
+  }
+}
+
 function clickCell(cell) {
   if (!inMap(cell)) return;
   const unit = unitAt(cell);
-  if (canAct() && ui.selectedSkillId) {
-    if (unit) sendAction({ kind: 'skill', skillId: ui.selectedSkillId, targetUnitId: unit.id });
+  const selected = canAct() ? resolveSelectedAction() : null;
+  if (selected) {
+    const { mode } = selected.targeting;
+    if (mode === 'unit') {
+      if (unit) submitSelectedAction({ kind: 'unit', unitId: unit.id });
+      return;
+    }
+    if (mode === 'cell') {
+      if (!unit) submitSelectedAction({ kind: 'cell', x: cell.x, y: cell.y });
+      return;
+    }
+    if (mode === 'area') {
+      submitSelectedAction({ kind: 'cell', x: cell.x, y: cell.y });
+      return;
+    }
+    if (mode === 'self') {
+      if (unit && unit === currentUnit()) submitSelectedAction({ kind: 'self' });
+      return;
+    }
+    // mode === 'any'
+    if (unit) submitSelectedAction({ kind: 'unit', unitId: unit.id });
+    else submitSelectedAction({ kind: 'cell', x: cell.x, y: cell.y });
     return;
   }
   if (unit) {
@@ -408,22 +447,37 @@ function clickCell(cell) {
   }
 }
 
-function skillAvailable(unit, skill) {
-  if (!canAct()) return false;
-  if (skill?.kind === 'dash') return resource(unit, 'BONUS_ACTION').current > 0;
-  if (skill?.kind === 'basicAttack') return resource(unit, 'ACTION').current > 0;
+function actionAvailable(unit, kind, entry) {
+  if (!canAct() || !entry) return false;
+  if (kind === 'item') return (entry.count ?? 0) > 0;
+  if (entry.kind === 'dash') return resource(unit, 'BONUS_ACTION').current > 0;
+  if (entry.kind === 'basicAttack') return resource(unit, 'ACTION').current > 0;
   return true;
 }
 
-function selectSkill(skillId) {
-  const unit = currentUnit();
-  const skill = unit?.skills.find(skill => skill.id === skillId);
-  if (skillId && !skillAvailable(unit, skill)) return;
-  if (skill?.kind === 'dash') {
-    sendAction({ kind: 'skill', skillId: skill.id, targetUnitId: unit.id });
+function clearSelectedAction() {
+  if (!ui.selectedAction) return;
+  ui.selectedAction = null;
+  hideTip();
+  renderDock();
+  renderOverlay();
+}
+
+function selectAction(kind, id) {
+  if (!kind || !id) {
+    clearSelectedAction();
     return;
   }
-  ui.selectedSkillId = ui.selectedSkillId === skillId ? null : skillId;
+  const unit = currentUnit();
+  const list = kind === 'item' ? unit?.items : unit?.skills;
+  const entry = list?.find(candidate => candidate.id === id);
+  if (!actionAvailable(unit, kind, entry)) return;
+  if (kind === 'skill' && entry.kind === 'dash') {
+    sendAction({ kind: 'skill', skillId: entry.id, target: { kind: 'self' } });
+    return;
+  }
+  const isSame = ui.selectedAction?.kind === kind && ui.selectedAction?.id === id;
+  ui.selectedAction = isSame ? null : { kind, id };
   hideTip();
   renderDock();
   renderOverlay();
@@ -460,7 +514,7 @@ function applyBattle(battle) {
   }
   if (isNewBattle || changedTurn) {
     ui.page = 0;
-    ui.selectedSkillId = null;
+    ui.selectedAction = null;
     ui.hoveredCell = null;
     if (ui.dockInspectId) {
       ui.dockInspectId = null;
@@ -503,7 +557,7 @@ async function requestBattle(path = '/api/battle', options) {
 function sendAction(action) {
   if (ui.loading || ui.playing || ui.battle?.busy || !ui.battle) return;
   const { battleId, revision } = ui.battle;
-  ui.selectedSkillId = null;
+  ui.selectedAction = null;
   requestBattle('/api/battle/action', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -915,23 +969,99 @@ function renderMapTools() {
   }
 }
 
+function gridDistance121(deltaA, deltaB) {
+  const absA = Math.abs(deltaA);
+  const absB = Math.abs(deltaB);
+  return Math.max(absA, absB) + Math.floor(Math.min(absA, absB) / 2);
+}
+
+function gridDistance3D121(from, to) {
+  const planar = gridDistance121(to.x - from.x, to.y - from.y);
+  const vertical = Math.abs(to.height - from.height);
+  return gridDistance121(planar, vertical);
+}
+
+function cellsInRadius3D(center, radius) {
+  const battle = ui.battle;
+  if (!battle || !Number.isFinite(radius) || radius < 0) return [];
+  const centerCoord = { x: center.x, y: center.y, height: cellHeightAt(center.x, center.y) };
+  const minX = Math.max(0, center.x - radius);
+  const maxX = Math.min(battle.width - 1, center.x + radius);
+  const minY = Math.max(0, center.y - radius);
+  const maxY = Math.min(battle.height - 1, center.y + radius);
+  const cells = [];
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      if (gridDistance3D121(centerCoord, { x, y, height: cellHeightAt(x, y) }) <= radius) {
+        cells.push({ x, y });
+      }
+    }
+  }
+  return cells;
+}
+
+function cellRect(x, y, cls, inset = 5, radius = 8) {
+  return `<rect class="${cls}" x="${x * CELL_WIDTH + inset}" y="${y * cellHeight + inset}" width="${CELL_WIDTH - inset * 2}" height="${cellHeight - inset * 2}" rx="${radius}"/>`;
+}
+
 function renderOverlay() {
   const cell = ui.hoveredCell;
-  const unit = cell && unitAt(cell);
-  const selecting = Boolean(ui.selectedSkillId);
-  const canChoose = cell && canAct() &&
-    (selecting ? unit : !unit && resource(currentUnit(), 'MOVE').current > 0);
-  const selection = canChoose
-    ? `<rect class="dest" x="${cell.x * CELL_WIDTH + 5}" y="${cell.y * cellHeight + 5}" width="${CELL_WIDTH - 10}" height="${cellHeight - 10}" rx="8"/>`
-    : '';
-  overlay.innerHTML = selection;
+  const hoveredUnit = cell && unitAt(cell);
+  const actor = currentUnit();
+  const selected = canAct() ? resolveSelectedAction(actor) : null;
+  const shapes = [];
+  const coveredCellKeys = new Set();
 
+  if (selected) {
+    const { mode, radius } = selected.targeting;
+    if (mode === 'unit') {
+      if (cell && hoveredUnit) shapes.push(cellRect(cell.x, cell.y, 'dest'));
+    } else if (mode === 'cell') {
+      if (cell) shapes.push(cellRect(cell.x, cell.y, hoveredUnit ? 'dest bad' : 'dest cell-pick'));
+    } else if (mode === 'area') {
+      if (cell) {
+        const covered = cellsInRadius3D(cell, radius);
+        for (const item of covered) {
+          coveredCellKeys.add(`${item.x},${item.y}`);
+          shapes.push(cellRect(item.x, item.y, 'aoe', 3, 6));
+        }
+        shapes.push(cellRect(cell.x, cell.y, 'aoe-center', 5, 8));
+      }
+    } else if (mode === 'self') {
+      if (actor) {
+        if (typeof radius === 'number' && radius > 0) {
+          const covered = cellsInRadius3D(actor.position, radius);
+          for (const item of covered) {
+            coveredCellKeys.add(`${item.x},${item.y}`);
+            shapes.push(cellRect(item.x, item.y, 'aoe self-area', 3, 6));
+          }
+        }
+        shapes.push(cellRect(actor.position.x, actor.position.y, 'dest cell-pick'));
+      }
+    } else if (cell) {
+      // mode === 'any'
+      shapes.push(cellRect(cell.x, cell.y, hoveredUnit ? 'dest' : 'dest cell-pick'));
+    }
+  } else if (cell && canAct() && !ui.dockInspectId && !hoveredUnit && resource(actor, 'MOVE').current > 0) {
+    shapes.push(cellRect(cell.x, cell.y, 'dest'));
+  }
+
+  overlay.innerHTML = shapes.join('');
+
+  const mode = selected?.targeting.mode ?? null;
   for (const token of $('#tokens').children) {
     const target = findUnit(token.dataset.unitId);
-    const selectable = selecting && canAct() && alive(target);
-    token.classList.toggle('tgt', selectable && !isFriendly(target));
-    token.classList.toggle('ally-tgt', selectable && isFriendly(target));
-    token.classList.toggle('hot', target === unit);
+    const isAlive = Boolean(target && alive(target));
+    const inArea = isAlive && coveredCellKeys.has(`${target.position.x},${target.position.y}`);
+    const unitSelectable = isAlive && Boolean(selected) && (
+      mode === 'unit' || mode === 'any' || (mode === 'self' && target === actor)
+    );
+    const highlightFoe = (unitSelectable || inArea) && !isFriendly(target);
+    const highlightAlly = (unitSelectable || inArea) && isFriendly(target);
+    token.classList.toggle('tgt', highlightFoe);
+    token.classList.toggle('ally-tgt', highlightAlly);
+    token.classList.toggle('aoe-hit', inArea);
+    token.classList.toggle('hot', Boolean(target) && (target === hoveredUnit || (mode === 'self' && target === actor)));
   }
 }
 
@@ -1062,22 +1192,34 @@ function deckSlots(unit) {
   return visible;
 }
 
+function targetingLabel(targeting) {
+  if (!targeting) return undefined;
+  switch (targeting.mode) {
+    case 'unit': return '指向角色';
+    case 'cell': return '空地落点';
+    case 'area': return `半径 ${targeting.radius} 格范围`;
+    case 'self': return targeting.radius ? `自身（半径 ${targeting.radius} 格）` : '自身';
+    default: return undefined;
+  }
+}
+
 function slotHTML(entry, index, unit, isInspecting = false) {
   if (!entry) return '<div class="slot empty"></div>';
   if (entry.stat) return `<div class="slot stat"><small>${entry.stat}</small><b>${entry.value}</b></div>`;
-  const isSkill = ui.tab === 'skills';
+  const actionKind = ui.tab === 'skills' ? 'skill' : ui.tab === 'items' ? 'item' : null;
   const duration = entry.remainingRounds === null ? '—' : entry.remainingRounds;
   const badge = entry.count ?? duration;
   const iconKey = own(ICONS, entry.iconKey) ? entry.iconKey : DEFAULT_ICONS[ui.tab];
-  const selected = !isInspecting && isSkill && entry.id === ui.selectedSkillId;
-  const readonly = isInspecting || !isSkill;
+  const selected = !isInspecting && Boolean(actionKind)
+    && ui.selectedAction?.kind === actionKind && ui.selectedAction?.id === entry.id;
+  const readonly = isInspecting || !actionKind;
   const classes = `slot${readonly ? ' readonly' : ''}${ui.tab === 'buffs' ? ' st' : ''}${selected ? ' sel' : ''}`;
   const content = `${icon(iconKey)}<span class="nm">${html(entry.name)}</span>
     ${badge !== undefined ? `<span class="cnt">${badge}</span>` : ''}`;
   const attrs = `class="${classes}" data-slot="${index}" data-icon-key="${html(iconKey)}"`;
-  if (isSkill && !isInspecting) {
-    return `<button type="button" ${attrs} data-skill-id="${html(entry.id)}"
-      aria-label="${html(entry.name)}" aria-pressed="${selected}" aria-disabled="${!skillAvailable(unit, entry)}">${content}</button>`;
+  if (actionKind && !isInspecting) {
+    return `<button type="button" ${attrs} data-action-kind="${actionKind}" data-action-id="${html(entry.id)}"
+      aria-label="${html(entry.name)}" aria-pressed="${selected}" aria-disabled="${!actionAvailable(unit, actionKind, entry)}">${content}</button>`;
   }
   return `<div ${attrs} tabindex="0" aria-label="${html(entry.name)}">${content}</div>`;
 }
@@ -1085,6 +1227,7 @@ function slotHTML(entry, index, unit, isInspecting = false) {
 function slotTip(entry) {
   const detail = [
     entry.type, entry.target, entry.range, entry.cost, entry.slot,
+    targetingLabel(entry.targeting),
     entry.isEquipped === undefined ? undefined : entry.isEquipped ? '已穿戴' : '未穿戴',
     entry.count === undefined ? undefined : `持有 ${entry.count}`,
     entry.remainingRounds === undefined ? undefined
@@ -1116,7 +1259,10 @@ function selectTab(tab) {
     return;
   }
   ui.prevPlayerTab = tab;
-  selectSkill(null);
+  ui.selectedAction = null;
+  hideTip();
+  renderDock();
+  renderOverlay();
 }
 
 function flipPage(direction) {
@@ -1125,6 +1271,20 @@ function flipPage(direction) {
   ui.page = page;
   hideTip();
   renderDock();
+}
+
+function renderSelectedHint(selected) {
+  if (!selected) return '';
+  const name = html(selected.entry.name);
+  const { mode, radius } = selected.targeting;
+  if (mode === 'unit') return `<span>选择目标角色 · <b>${name}</b></span>`;
+  if (mode === 'cell') return `<span>选择空地落点 · <b>${name}</b></span>`;
+  if (mode === 'area') return `<span>选择范围中心（半径 ${radius} 格）· <b>${name}</b></span>`;
+  if (mode === 'self') {
+    const label = radius ? `自身范围（半径 ${radius} 格）` : '对自身施放';
+    return `<span>${label} · <b>${name}</b></span><button type="button" class="hint-cast-btn" data-cast-self>确认施放</button>`;
+  }
+  return `<span>选择目标（角色或空地）· <b>${name}</b></span><button type="button" class="hint-cast-btn" data-cast-self>对自己使用</button>`;
 }
 
 function renderDock() {
@@ -1140,14 +1300,14 @@ function renderDock() {
   const slots = deckSlots(unit);
   const tabs = TABS.map(([key, label]) => `<button type="button" class="tab${ui.tab === key ? ' on' : ''}" data-tab="${key}"
     aria-pressed="${ui.tab === key}">${label}<sup>${unit[key].length}</sup></button>`).join('');
-  const selectedSkill = !isInspecting ? unit.skills.find(skill => skill.id === ui.selectedSkillId) : null;
+  const selected = !isInspecting ? resolveSelectedAction(unit) : null;
   const pager = ui.pages > 1 ? `<span class="pager">
     <button type="button" data-page="-1" class="pg-btn" aria-label="上一页"${ui.page === 0 ? ' disabled' : ''}>${icon('chevL')}</button>
     <span>${ui.page + 1}/${ui.pages}</span>
     <button type="button" data-page="1" class="pg-btn" aria-label="下一页"${ui.page === ui.pages - 1 ? ' disabled' : ''}>${icon('chevR')}</button></span>` : '';
   const hintHtml = isInspecting
     ? '<span>只读查看 · 悬停看详情 · <b>右键 / ESC</b> 返回</span>'
-    : (selectedSkill ? `<span>选择目标 · <b>${html(selectedSkill.name)}</b></span>` : '');
+    : renderSelectedHint(selected);
   const endHtml = isInspecting
     ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="返回当前行动角色（ESC / 右键）">
         ${icon('chevL')}<span>返回操控</span><span class="ret-sub">${html(active?.name ?? '')}</span><kbd>ESC</kbd></button>`
@@ -1173,8 +1333,12 @@ function renderDock() {
     const entry = slots[slot.dataset.slot];
     slot.onmouseenter = slot.onfocus = () => showTip(slot, entry);
     slot.onmouseleave = slot.onblur = hideTip;
-    if (!isInspecting && ui.tab === 'skills') slot.onclick = () => selectSkill(entry.id);
+    if (!isInspecting && slot.dataset.actionKind && slot.dataset.actionId) {
+      slot.onclick = () => selectAction(slot.dataset.actionKind, slot.dataset.actionId);
+    }
   }
+  const castSelfBtn = dock.querySelector('[data-cast-self]');
+  if (castSelfBtn) castSelfBtn.onclick = () => submitSelectedAction({ kind: 'self' });
   const endBtn = dock.querySelector('[data-end-turn]');
   if (endBtn) endBtn.onclick = endTurn;
   const exitBtn = dock.querySelector('[data-exit-inspect]');
@@ -2320,7 +2484,7 @@ function renderBattle() {
 
 addEventListener('keydown', event => {
   if (event.key === 'Escape') {
-    if (ui.selectedSkillId) selectSkill(null);
+    if (ui.selectedAction) clearSelectedAction();
     else if (ui.dockInspectId) exitDockInspect();
     return;
   }
@@ -2333,9 +2497,11 @@ addEventListener('keydown', event => {
     toggleHeightMap();
   } else if (event.key === '[' || event.key === ']') {
     flipPage(event.key === ']' ? 1 : -1);
-  } else if (/^[1-9]$/.test(event.key) && !ui.dockInspectId && ui.tab === 'skills' && canAct()) {
+  } else if (/^[1-9]$/.test(event.key) && !ui.dockInspectId && (ui.tab === 'skills' || ui.tab === 'items') && canAct()) {
     const slot = $('#dock .grid').children[Number(event.key) - 1];
-    if (slot.dataset.skillId) selectSkill(slot.dataset.skillId);
+    if (slot?.dataset.actionKind && slot?.dataset.actionId) {
+      selectAction(slot.dataset.actionKind, slot.dataset.actionId);
+    }
   }
 });
 

@@ -47,13 +47,16 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 #overlay .reach-edge { stroke: rgba(235, 225, 203, .55); stroke-width: 1.5; fill: none; stroke-linecap: round; }
 #overlay .range { fill: rgba(217, 181, 108, .06); }
 #overlay .range-edge { stroke: rgba(217, 181, 108, .75); stroke-width: 1.5; fill: none; stroke-dasharray: 6 5; }
-#overlay .aoe { fill: rgba(216, 73, 61, .22); }
+#overlay .aoe { fill: rgba(216, 73, 61, .26); stroke: rgba(244, 134, 114, .65); stroke-width: 1.2; }
+#overlay .aoe.self-area { fill: rgba(217, 181, 108, .20); stroke: rgba(235, 202, 134, .68); stroke-width: 1.2; }
+#overlay .aoe-center { fill: rgba(244, 134, 114, .18); stroke: #ffb4a4; stroke-width: 2; }
 #overlay .aoe-edge { stroke: rgba(240, 120, 100, .9); stroke-width: 2; fill: none; }
 #overlay .buff { fill: rgba(217, 181, 108, .12); }
 #overlay .path { stroke: var(--bone); stroke-width: 2.5; stroke-dasharray: 2 7; stroke-linecap: round; fill: none; }
 #overlay .path.bad { stroke: #e0705f; }
 #overlay .dest { fill: rgba(235, 225, 203, .14); stroke: var(--bone); stroke-width: 1.5; }
-#overlay .dest.bad { fill: rgba(224, 112, 95, .1); stroke: #e0705f; }
+#overlay .dest.cell-pick { fill: rgba(217, 181, 108, .18); stroke: var(--gold); stroke-width: 1.8; }
+#overlay .dest.bad { fill: rgba(224, 112, 95, .14); stroke: #e0705f; stroke-dasharray: 4 3; }
 #overlay .dist { font: 600 15px var(--num); fill: var(--bone); paint-order: stroke; stroke: rgba(0, 0, 0, .75); stroke-width: 4px; }
 #overlay .dist.bad { fill: #f0a090; }
 
@@ -69,6 +72,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .token.tgt .face { box-shadow: 0 0 0 2px #f08070, 0 0 16px rgba(240, 100, 80, .6); }
 .token.tgt .halo { opacity: 1; border-color: #f08070; border-style: dashed; animation: spin 6s linear infinite; }
 .token.ally-tgt .halo { opacity: 1; border-color: var(--sp); border-style: dashed; animation: spin 6s linear infinite; }
+.token.aoe-hit .face { box-shadow: 0 0 0 2.5px #ff9a85, 0 0 20px rgba(240, 96, 78, .85); filter: brightness(1.16); }
 .token.hot .face { filter: brightness(1.15); }
 .token.hit .face { animation: hit .35s; }
 .token.dead { opacity: 0; filter: grayscale(1); }
@@ -312,6 +316,12 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .hint { margin-left: auto; font-size: 11px; color: var(--bone-3); display: flex; gap: 8px; align-items: center; }
 .hint b { color: var(--gold); font-weight: 500; }
 .hint kbd { font: 10px var(--sans); padding: 0 4px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line); color: var(--bone-2); }
+.hint-cast-btn {
+  padding: 1px 8px; height: 18px; border-radius: 99px; cursor: pointer;
+  background: rgba(217, 181, 108, .22); color: #f6dd9f; font: 600 10.5px/16px var(--sans);
+  box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .65); transition: background .14s, color .14s;
+}
+.hint-cast-btn:hover { background: rgba(217, 181, 108, .38); color: #fff; }
 
 .pager { display: flex; align-items: center; gap: 2px; margin-left: 10px; }
 .pg-btn { width: 19px; height: 19px; display: grid; place-items: center; border-radius: 6px; color: var(--bone-2); cursor: pointer; transition: color .15s, background .15s; }
