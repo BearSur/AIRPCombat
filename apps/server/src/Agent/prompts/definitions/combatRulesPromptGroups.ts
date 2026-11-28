@@ -23,7 +23,7 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
                 content: `
 ## 地图与移动
 
-坐标从 0 开始，x 为横向，y 为纵向。上下左右和四个对角都是相邻格。技能射程依技能定义，距离使用曼哈顿距离 |dx| + |dy|。
+坐标从 0 开始，x 为横向，y 为纵向。上下左右和四个对角都是相邻格。技能射程依技能定义，单体距离使用曼哈顿距离 |dx| + |dy|；区域/范围半径按 3D 1-2-1 近似球计算：先算平面距离 dXY = max(|dx|, |dy|) + floor(min(|dx|, |dy|) / 2)，再与高度差 |dz| 算 d3D = max(dXY, |dz|) + floor(min(dXY, |dz|) / 2) <= 半径。
 
 沿实际路径逐步累计 MOVE 消耗。
 
