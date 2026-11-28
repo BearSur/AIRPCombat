@@ -19,6 +19,7 @@ export function createBattleResources(
     MOVE: { name: '本回合剩余移动', current: 0, max: speedCells },
     ACTION: { name: '本回合剩余动作', current: 0, max: 1 },
     BONUS_ACTION: { name: '本回合剩余附赠动作', current: 0, max: 1 },
+    REACTION: { name: '本轮剩余反应', current: 1, max: 1 },
   };
 }
 

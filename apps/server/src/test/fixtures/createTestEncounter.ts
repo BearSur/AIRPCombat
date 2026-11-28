@@ -19,6 +19,7 @@ function createUnit(world: World, definitionId: UnitDefinitionId, gridPosition: 
         id: world.idGenerator.next('unit'),
         definitionId,
         name: definition.name,
+        level: definition.level,
         stats: definition.stats,
         gridPosition,
         resources,

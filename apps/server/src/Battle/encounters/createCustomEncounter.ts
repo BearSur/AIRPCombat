@@ -78,6 +78,7 @@ export const customEncounterSchema = obj({
     mapId: oneOf(Object.keys(mapCatalog)),
     units: arr(obj({
         name: text,
+        level: opt(positive),
         unitKey: opt(str({ pattern: '\\S', description: '本次提交中唯一的角色引用键，供状态来源引用。' })),
         teamId: text,
         controller: oneOf(['player', 'agent']),
@@ -224,6 +225,7 @@ export function createCustomEncounter(input: CustomEncounter): Encounter {
         const unit = new Unit({
             id: unitId,
             name: definition.name,
+            level: definition.level,
             gridPosition: new GridPosition(x, y),
             stats: definition.stats,
             resources,

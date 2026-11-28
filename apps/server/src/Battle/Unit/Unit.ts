@@ -20,6 +20,7 @@ export interface UnitOptions {
   id: string;
   definitionId?: string;
   name: string;
+  level?: number;
   stats: Stats;
   resources: Record<string, Resource>;
   gridPosition: GridPosition;
@@ -36,6 +37,7 @@ export class Unit {
   declare readonly definitionId?: string;
   teamId:string='';
   name: string;
+  declare level?: number;
   readonly stats: Stats;
   // 缺少键表示没有这种资源；后续修改也须保持 0 <= current <= max，且数值有限。
   resources: Record<string, Resource>;
@@ -49,6 +51,9 @@ export class Unit {
   equipments: Equipment[];
 
   constructor(options: UnitOptions) {
+    if (options.level !== undefined && (!Number.isSafeInteger(options.level) || options.level < 1)) {
+      throw new Error('角色等级 level 必须是正整数');
+    }
     for (const [resourceKey, resource] of Object.entries(options.resources)) {
       if (!Number.isFinite(resource.current) || !Number.isFinite(resource.max)) {
         throw new Error('资源 ' + resourceKey + ' 的 current 和 max 必须是有限数值');
@@ -61,6 +66,7 @@ export class Unit {
     this.id = options.id;
     if (options.definitionId !== undefined) this.definitionId = options.definitionId;
     this.name = options.name;
+    if (options.level !== undefined) this.level = options.level;
     this.stats = Object.freeze({ ...options.stats });
     this.resources = options.resources;
     this.gridPosition = options.gridPosition;

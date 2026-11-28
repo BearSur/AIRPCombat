@@ -89,7 +89,7 @@ export class BattleFlow {
         const slowed = unit.buffInstance.some(buff => buff.definitionId === 'slowed' && buff.remainingRounds !== 0);
         const moveBudget = slowed ? Math.min(speedCells, 2) : speedCells;
         const resourceChanges = [];
-        for (const [resource, max] of [['ACTION', 1], ['BONUS_ACTION', 1], ['MOVE', moveBudget]] as const) {
+        for (const [resource, max] of [['ACTION', 1], ['BONUS_ACTION', 1], ['REACTION', 1], ['MOVE', moveBudget]] as const) {
             const value = unit.resources[resource];
             if (!value || (value.current === max && value.max === max)) continue;
             const before = value.current;

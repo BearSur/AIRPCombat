@@ -78,6 +78,7 @@ const skills = {
 
 interface UnitDefinition {
     readonly name: string;
+    readonly level?: number;
     readonly portraitKey: string;
     readonly stats: Stats;
     readonly maxHp: number;
@@ -89,22 +90,22 @@ interface UnitDefinition {
 
 const units = {
     warrior: {
-        name: '战士', portraitKey: 'garion-0076', maxHp: 28,
+        name: '战士', level: 3, portraitKey: 'garion-0076', maxHp: 28,
         stats: { strength: 15, dexterity: 12, constitution: 14, intelligence: 10, wisdom: 11, charisma: 10, armorClass: 16, speedCells: 4 },
         skillIds: ['longsword-attack', 'shield-bash'],
     },
     mage: {
-        name: '法师', portraitKey: 'garion-0058', maxHp: 18, maxMp: 10,
+        name: '法师', level: 3, portraitKey: 'garion-0058', maxHp: 18, maxMp: 10,
         stats: { strength: 8, dexterity: 14, constitution: 12, intelligence: 15, wisdom: 12, charisma: 10, armorClass: 12, speedCells: 4 },
         skillIds: ['flame-spell', 'slow-spell', 'staff-strike'],
     },
     'goblin-bruiser': {
-        name: '哥布林打手', portraitKey: 'garion-0091', maxHp: 20,
+        name: '哥布林打手', level: 2, portraitKey: 'garion-0091', maxHp: 20,
         stats: { strength: 12, dexterity: 14, constitution: 13, intelligence: 8, wisdom: 10, charisma: 8, armorClass: 13, speedCells: 4 },
         skillIds: ['dagger-strike'],
     },
     'goblin-archer': {
-        name: '哥布林弓手', portraitKey: 'garion-0047', maxHp: 14,
+        name: '哥布林弓手', level: 2, portraitKey: 'garion-0047', maxHp: 14,
         stats: { strength: 8, dexterity: 13, constitution: 11, intelligence: 8, wisdom: 10, charisma: 8, armorClass: 13, speedCells: 4 },
         skillIds: ['shortbow-shot'],
     },
