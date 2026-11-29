@@ -285,11 +285,12 @@ function createInitialBuff(buff: Static<typeof encounterBuff>, id: string, sourc
 }
 
 // 调用方先通过开局工具的参数 schema 校验，本函数检查跨字段约束并创建运行时对象。
-export function createCustomEncounter(input: CustomEncounter): Encounter {
+export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?: ReadonlyMap<string, string>): Encounter {
     const { battleMap, presentation } = loadBattleMap(input.mapId);
     const world = new World(battleMap);
     const playerUnitIds: string[] = [];
     const portraits = new Map<string, string>();
+    const portraitUrls = new Map<string, string>();
     const skillIcons = new Map<string, string>();
     const occupiedCells = new Set<string>();
     const livingTeams = new Set<string>();
@@ -359,6 +360,8 @@ export function createCustomEncounter(input: CustomEncounter): Encounter {
         unit.teamId = definition.teamId;
         if (definition.controller === 'player') playerUnitIds.push(unit.id);
         if (definition.portraitKey) portraits.set(unit.id, definition.portraitKey);
+        const portraitUrl = definition.unitKey && portraitUrlsByKey?.get(definition.unitKey);
+        if (portraitUrl) portraitUrls.set(unit.id, portraitUrl);
         world.units.push(unit);
     }
 
@@ -369,6 +372,6 @@ export function createCustomEncounter(input: CustomEncounter): Encounter {
 
     return {
         title: input.title, scene: input.scene, world, map: presentation, playerUnitIds,
-        turnOrder: world.units.map(unit => unit.id), portraits, skillIcons,
+        turnOrder: world.units.map(unit => unit.id), portraits, portraitUrls, skillIcons,
     };
 }

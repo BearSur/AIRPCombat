@@ -138,6 +138,7 @@ function unitView(unit: Unit, encounter: Encounter) {
         level: unit.level,
         teamId: unit.teamId,
         portraitKey: encounter.portraits?.get(unit.id) ?? assetFor(contentCatalog.units, unit.definitionId)?.portraitKey,
+        portraitUrl: encounter.portraitUrls?.get(unit.id),
         position: { x: unit.gridPosition.x, y: unit.gridPosition.y },
         stats: unit.stats,
         resources: Object.fromEntries(Object.entries(unit.resources).map(([key, resource]) => [key, { ...resource }])),

@@ -9,6 +9,7 @@ import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
 import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter';
 import { attachOperationScheduling } from '../server/src/Agent/attachOperationScheduling.js';
 import { prepareEncounter } from '../server/src/Agent/prepareEncounter.js';
+import type { SetupParticipant } from '../server/src/Agent/prepareEncounter.js';
 import {
     battleSystemPromptGroups,
     buildBattleRulesPrompt,
@@ -34,6 +35,8 @@ import type { BattleAction } from '../server/src/web/battlePageSession.js';
 import { BattleCallLog } from './battle-call-log.js';
 import { formatBattleRecord } from './battle-record.js';
 import type { BattleLogEntry } from './battle-record.js';
+
+export { prepareDestinyBattle } from './destiny-battle.js';
 
 export type ProviderType = 'openai-compat' | 'deepseek' | 'anthropic' | 'google' | 'openrouter' | 'openai';
 export type PresetThinkingLevel = 'off' | 'low' | 'medium' | 'high';
@@ -420,6 +423,7 @@ export async function createBattle(
     signal: AbortSignal,
     onActivity?: ActivityListener,
     promptOverrides?: PromptPresetOverrides,
+    participants?: readonly SetupParticipant[],
 ) {
     signal.throwIfAborted();
     const config: BattleModelConfig = isBattleModelConfig(settingsOrConfig)
@@ -434,6 +438,7 @@ export async function createBattle(
     const encounter = await prepareEncounter(description, {
         onActivity,
         setupPromptPatch,
+        participants,
         createAgent(systemPrompt, tools) {
             const agent = createSetupAgent(systemPrompt, tools);
             stopSetupLogging = log.trackAgent(agent, 'setup');

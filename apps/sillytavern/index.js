@@ -253,7 +253,7 @@ function summarizeBattleSetup(setupText) {
         const found = lines.find(line => line.startsWith(prefix));
         return found ? found.slice(prefix.length).replace(/^[：:]\s*/, '').trim() : '';
     };
-    const title = pick('战斗标题');
+    const title = pick('战斗标题') || pick('标题');
     const cause = pick('交战起因与目标') || pick('交战起因');
     const scene = pick('场景环境') || pick('场景与地形') || pick('场景');
     const parts = [title, cause || scene].filter(Boolean);
@@ -667,7 +667,7 @@ const setupThink = battleDialog.querySelector('[data-setup-think]');
 
 let fsMenuOpen = false;
 let setupActivityOpen = true;
-let lastLaunchDescription = '';
+let lastLaunch;
 
 function setFsMenuOpen(open) {
     fsMenuOpen = Boolean(open);
@@ -2124,8 +2124,8 @@ if (chatElement) {
         const textarea = card?.querySelector('.airp-card-textarea');
         const messageIndex = Number(mes?.getAttribute('mesid'));
         const text = (textarea?.value || readBattleSetup(context().chat[messageIndex]) || '').trim();
-        if (!text) return;
-        void launchBattle(text);
+        if (!text || !Number.isInteger(messageIndex)) return;
+        void launchBattle(text, messageIndex);
     });
 }
 
@@ -2196,6 +2196,7 @@ eventSource.on(eventTypes.CHAT_CHANGED, () => {
     const activeChat = chatKey();
     if (activeChat === owner) return;
     clearBattle();
+    lastLaunch = undefined;
     owner = activeChat;
     if (battleDialog.open) battleDialog.close();
 });
@@ -2286,7 +2287,28 @@ function createSetupActivityTracker() {
     };
 }
 
-async function launchBattle(setupDescription) {
+function readSetupMessageVariables(scope) {
+    try {
+        const state = window.Mvu?.getMvuData(scope) ?? window.TavernHelper?.getVariables(scope);
+        if (state?.stat_data) return state;
+    } catch {
+        // 酒馆助手未就绪时使用当前选中回复保存的变量。
+    }
+    const message = context().chat[scope.message_id];
+    return message?.variables?.[message.swipe_id ?? 0];
+}
+
+function readSetupChatVariables() {
+    try {
+        const variables = window.TavernHelper?.getVariables({ type: 'chat' });
+        if (variables) return variables;
+    } catch {
+        // 酒馆助手不可用时读取酒馆保存的聊天变量。
+    }
+    return context().chatMetadata?.variables;
+}
+
+async function launchBattle(setupDescription, messageId) {
     if (job) return;
     const currentChat = chatKey();
     if (!currentChat) {
@@ -2306,7 +2328,8 @@ async function launchBattle(setupDescription) {
         return;
     }
     clearBattle();
-    lastLaunchDescription = setupDescription;
+    const setupFloor = messageId ?? context().chat.length - 1;
+    lastLaunch = { description: setupDescription, messageId: setupFloor };
     const controller = new AbortController();
     job = controller;
     setStatusText('开局 Agent 正在组装战斗…');
@@ -2316,9 +2339,14 @@ async function launchBattle(setupDescription) {
 
     try {
         const runtime = await getRuntime();
+        controller.signal.throwIfAborted();
+        const prepared = await runtime.prepareDestinyBattle(setupDescription, setupFloor, {
+            readMessageVariables: readSetupMessageVariables,
+            readChatVariables: readSetupChatVariables,
+        }, controller.signal);
         const activePromptPreset = getActivePromptPreset();
         const match = await runtime.createBattle(
-            setupDescription,
+            prepared?.description ?? setupDescription,
             {
                 setup: {
                     provider: setupPreset.provider,
@@ -2341,6 +2369,7 @@ async function launchBattle(setupDescription) {
                 setup: activePromptPreset.setup,
                 battle: activePromptPreset.battle,
             },
+            prepared?.participants,
         );
         if (job !== controller || chatKey() !== owner) {
             await match.session.close();
@@ -2472,7 +2501,7 @@ cancelSetupBtn.addEventListener('click', () => {
     battleDialog.close();
 });
 retrySetupBtn.addEventListener('click', () => {
-    if (lastLaunchDescription) void launchBattle(lastLaunchDescription);
+    if (lastLaunch) void launchBattle(lastLaunch.description, lastLaunch.messageId);
 });
 setupOpenSettingsBtn.addEventListener('click', () => {
     battleDialog.close();

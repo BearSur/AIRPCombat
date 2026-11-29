@@ -9,8 +9,11 @@ export function buildSetupAgentRulesPrompt(promptPatch?: AgentPromptPatch): stri
     return buildAgentPrompt(applyPromptPatch(setupAgentPromptGroups, promptPatch));
 }
 
-export function buildSetupAgentPrompt(promptPatch?: AgentPromptPatch): string {
+export function buildSetupAgentPrompt(promptPatch?: AgentPromptPatch, needsLocalPortraits = true): string {
     const rules = buildSetupAgentRulesPrompt(promptPatch);
     const { items, equipments, buffs } = contentCatalog;
-    return `${rules}\n\n可用地图、素材与内容目录：\n${JSON.stringify({ ...encounterOptions, content: { items, equipments, buffs } })}`;
+    const { maps, portraits, iconKeys } = encounterOptions;
+    return `${rules}\n\n可用地图、素材与内容目录：\n${JSON.stringify({
+        maps, portraits: needsLocalPortraits ? portraits : undefined, iconKeys, content: { items, equipments, buffs },
+    })}`;
 }

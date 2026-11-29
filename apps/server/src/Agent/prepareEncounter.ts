@@ -12,18 +12,28 @@ import { AiCallLog } from './telemetry/aiCallLog.js';
 import { getAgentStats, setAgentLog, trackAgentMetrics } from './telemetry/aiMetrics.js';
 import { jsonResult } from './tools/toolHelpers.js';
 
+export interface SetupParticipant {
+    key: string;
+    name: string;
+    teamId: string;
+    controller: 'player' | 'agent';
+    portraitUrl?: string;
+}
+
 export async function prepareEncounter(description: string, {
     createAgent = createDeepSeekAgent,
     logDirectory,
     onActivity,
     onAgentEvent,
     setupPromptPatch,
+    participants,
 }: {
     createAgent?: typeof createDeepSeekAgent;
     logDirectory?: string;
     onActivity?: ActivityListener;
     onAgentEvent?: (event: AgentEvent) => void;
     setupPromptPatch?: AgentPromptPatch;
+    participants?: readonly SetupParticipant[];
 } = {}): Promise<Encounter> {
     if (!description.trim()) throw new Error('战斗描述不能为空');
     let encounter: Encounter | undefined;
@@ -36,11 +46,28 @@ export async function prepareEncounter(description: string, {
         async execute(_toolCallId, input, signal) {
             signal?.throwIfAborted();
             if (encounter) throw new Error('开战配置已提交');
-            encounter = createCustomEncounter(input);
+            if (participants) {
+                const submitted = new Map(input.units.map(unit => [unit.unitKey, unit]));
+                if (submitted.size !== input.units.length || submitted.size !== participants.length) {
+                    throw new Error('请为参战名单中的每个人使用指定的 unitKey 提交一次。');
+                }
+                for (const person of participants) {
+                    const unit = submitted.get(person.key);
+                    if (!unit || unit.name !== person.name || unit.teamId !== person.teamId || unit.controller !== person.controller) {
+                        throw new Error(`请按参战资料提交「${person.name}」的 unitKey、姓名、teamId 和 controller。`);
+                    }
+                }
+            }
+            const portraitUrls = new Map<string, string>();
+            for (const person of participants ?? []) {
+                if (person.portraitUrl) portraitUrls.set(person.key, person.portraitUrl);
+            }
+            encounter = createCustomEncounter(input, portraitUrls);
             return jsonResult({ accepted: true });
         },
     };
-    const agent = trackAgentMetrics(createAgent(buildSetupAgentPrompt(setupPromptPatch), [submitEncounter]));
+    const needsLocalPortraits = !participants || participants.some(person => !person.portraitUrl);
+    const agent = trackAgentMetrics(createAgent(buildSetupAgentPrompt(setupPromptPatch, needsLocalPortraits), [submitEncounter]));
     let setupError: string | null = null;
     const log = new AiCallLog(logDirectory, () => ({
         agentRole: 'setup',

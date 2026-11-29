@@ -586,6 +586,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .chip .por, .face .por { position: absolute; inset: 0; border-radius: inherit; }
 .por { background-color: #29221d; display: grid; place-items: center; }
 .por > .ic { width: 52%; height: 52%; color: var(--bone-2); }
+.por > .remote-portrait { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 #hud .log-h, #hud .tab, #hud .pg-btn { background: transparent; }
 #hud .log-h { width: 100%; }
 #hud .pg-btn:disabled { color: var(--bone-3); cursor: default; }

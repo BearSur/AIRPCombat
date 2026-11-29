@@ -285,8 +285,15 @@ function portrait(unit) {
   const file = portraitFiles.get(unit.portraitKey);
   const url = file ? `assets/portraits/${encodeURIComponent(file)}` : '';
   const style = url ? ` style="background-image:url(&quot;${html(url)}&quot;)"` : '';
-  return `<div class="por" data-portrait-key="${html(unit.portraitKey)}"${style}>${url ? '' : icon('helm')}</div>`;
+  const image = unit.portraitUrl
+    ? `<img class="remote-portrait" src="${html(unit.portraitUrl)}" alt="" referrerpolicy="no-referrer">`
+    : '';
+  return `<div class="por" data-portrait-key="${html(unit.portraitKey)}"${style}>${url ? '' : icon('helm')}${image}</div>`;
 }
+
+addEventListener('error', event => {
+  if (event.target instanceof HTMLImageElement && event.target.classList.contains('remote-portrait')) event.target.remove();
+}, true);
 
 function coverScale() { return Math.max(innerWidth / mapWidth, innerHeight / mapHeight); }
 function minScale() { return Math.min(innerWidth / mapWidth, innerHeight / mapHeight) * .88; }
@@ -629,7 +636,7 @@ function renderTokens() {
   const existing = new Map(Array.from(container.children, el => [el.dataset.unitId, el]));
   for (const unit of ui.battle?.units ?? []) {
     let token = existing.get(unit.id);
-    const expectedPortrait = portraitFiles.get(unit.portraitKey) ?? '';
+    const expectedPortrait = JSON.stringify([unit.portraitUrl, portraitFiles.get(unit.portraitKey)]);
     if (!token) {
       token = document.createElement('div');
       token.dataset.unitId = unit.id;
