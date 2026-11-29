@@ -19,8 +19,8 @@ function createEncounter(unitOverrides: Partial<UnitInput> = {}) {
     });
 }
 
-function createActionFixture() {
-    const encounter = createEncounter();
+function createActionFixture(unitOverrides: Partial<UnitInput> = {}) {
+    const encounter = createEncounter(unitOverrides);
     const [player, enemy] = encounter.world.units;
     assert.ok(player && enemy);
     const flow = new BattleFlow(encounter.world);
@@ -121,4 +121,42 @@ test('蓄力要求附赠动作和未消耗移动，允许缺少 MOVE 的单位�
     for (const prompt of prompts) {
         assert.match(prompt, /扣除 1 BONUS_ACTION.*剩余 MOVE 扣至 0.*add_buff.*definitionId=focused.*remainingRounds: 1.*保持当前回合/);
     }
+});
+
+test('技能视图透出冷却和次数，冷却中与次数耗尽时拒绝施放', async () => {
+    const { player, enemy, prompts, session } = createActionFixture({
+        skills: [{
+            name: '火焰术', type: '主动', description: '施放火焰', target: '敌人', range: '3 格', cost: '1 ACTION',
+            effect: '造成火焰伤害', cooldownRounds: 3, remainingCooldown: 3, maxUses: 2, remainingUses: 1,
+        }],
+    });
+    const skill = player.skills[0]!;
+    const view = session.view.units[0]!.skills[0]!;
+    const { cooldownRounds, remainingCooldown, maxUses, remainingUses } = view;
+    assert.deepEqual({ cooldownRounds, remainingCooldown, maxUses, remainingUses }, {
+        cooldownRounds: 3, remainingCooldown: 2, maxUses: 2, remainingUses: 1,
+    });
+    const cast = () => session.act(session.view.revision, {
+        kind: 'skill', skillId: skill.id, target: { kind: 'unit', unitId: enemy.id },
+    });
+    await assert.rejects(cast(), badRequest('「火焰术」仍在冷却中（剩余 2 回合）'));
+    skill.remainingCooldown = 0;
+    skill.remainingUses = 0;
+    await assert.rejects(cast(), badRequest('「火焰术」本场使用次数已耗尽'));
+    assert.equal(prompts.length, 0);
+
+    skill.remainingUses = 1;
+    await cast();
+    assert.equal(prompts.length, 1);
+    assert.match(prompts[0]!, /使用「火焰术」.*保持当前回合。施放后请在同一 operation 中使用 update_skill_state 写入冷却并扣减剩余次数。/);
+});
+
+test('基础战术动作的指令支持只有剩余次数的技能，并保留普通技能指令', async () => {
+    const { act, player, prompts } = createActionFixture();
+    const defend = player.skills.find(skill => skill.kind === 'defend')!;
+    defend.remainingUses = 1;
+    await act('defend');
+    assert.match(prompts[0]!, /扣除 1 ACTION.*add_buff.*update_skill_state 扣减剩余次数。/);
+    await act('focus');
+    assert.doesNotMatch(prompts[1]!, /update_skill_state/);
 });

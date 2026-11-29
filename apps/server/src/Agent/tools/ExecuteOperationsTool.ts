@@ -11,6 +11,7 @@ import { createEquipmentTools } from './equipmentTools.js';
 import { createItemTools } from './itemTools.js';
 import { MoveUnitTool } from './MoveUnitTool.js';
 import type { MovementRecord } from './MoveUnitTool.js';
+import { createSkillTools } from './skillTools.js';
 import { jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
 
 interface CompletedCall {
@@ -52,6 +53,7 @@ export class ExecuteOperationsTool implements AgentTool {
             ...createItemTools(world),
             ...createEquipmentTools(world),
             ...createBuffTools(world),
+            ...createSkillTools(world),
             ...createBattleFlowTools(world),
         ];
         this.tools = new Map(writeTools.map(tool => [tool.name, tool]));

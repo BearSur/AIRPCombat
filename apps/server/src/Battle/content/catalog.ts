@@ -156,6 +156,12 @@ export const contentCatalog: {
             name: '专注蓄力', iconKey: 'target', description: '稳住重心凝神蓄力，强化本回合下一次攻击。',
             effect: { 蓄力: '本回合内下一次攻击检定 +2，命中后最终伤害 +25%（向下取整，至少 +1）；攻击结算后或本回合结束时移除。' },
         },
+        channeling: {
+            name: '吟唱蓄势',
+            iconKey: 'spark',
+            description: '正在凝聚跨回合技能的力量，准备在下次行动时释放。',
+            effect: { 吟唱: '持续凝聚大招力量，于指定时机释放；期间受到打断反应或强控时吟唱中断。' },
+        },
     },
     items,
     equipments,

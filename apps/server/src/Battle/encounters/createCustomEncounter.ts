@@ -47,6 +47,10 @@ const skill = obj({
     effect: text,
     specialRules: opt(text),
     iconKey: opt(oneOf(iconKeys)),
+    cooldownRounds: opt(positive),
+    remainingCooldown: opt(nonnegative),
+    maxUses: opt(positive),
+    remainingUses: opt(nonnegative),
 });
 
 const customDefinition = {
@@ -296,6 +300,8 @@ export function createCustomEncounter(input: CustomEncounter): Encounter {
                     target: skill.target, range: skill.range, cost: skill.cost, targeting: skill.targeting,
                     effect: new Map([['效果', skill.effect]]),
                     specialRules: skill.specialRules ? new Map([['特殊规则', skill.specialRules]]) : undefined,
+                    cooldownRounds: skill.cooldownRounds, remainingCooldown: skill.remainingCooldown,
+                    maxUses: skill.maxUses, remainingUses: skill.remainingUses,
                 });
             }),
             items: definition.items?.map(item => createInitialItem(item, world.idGenerator.next('item'))),

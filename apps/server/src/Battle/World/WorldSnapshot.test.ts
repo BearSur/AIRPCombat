@@ -4,6 +4,7 @@ import { createApplyChangesTool } from '../../Agent/tools/applyChangesTool.js';
 import { createBuffTools } from '../../Agent/tools/buffTools.js';
 import { createBattleFlowTools } from '../../Agent/tools/battleFlowTools.js';
 import { MoveUnitTool } from '../../Agent/tools/MoveUnitTool.js';
+import { ExecuteOperationsTool } from '../../Agent/tools/ExecuteOperationsTool.js';
 import { BattleFlow } from '../BattleFlow.js';
 import { IdGenerator } from '../IdGenerator.js';
 import { createTestEncounter } from '../../test/fixtures/createTestEncounter.js';
@@ -191,6 +192,79 @@ test('回滚删除通过 update_buff 新增的可选字段，并还原旧叠层�
     assert.equal(buff.maxStacks, 5);
     assert.equal(buff.effect, effect);
     assert.equal(JSON.stringify(world), before);
+});
+
+test('回滚恢复 update_skill_state 写入和 advance_phase 扣减的技能状态', async () => {
+    const { world, unit } = fixture();
+    const skill = unit.skills[0]!;
+    skill.remainingCooldown = 1;
+    const flow = new BattleFlow(world);
+    flow.startBattle([unit.id]);
+    const before = JSON.stringify(world);
+    const snapshot = new WorldSnapshot(world);
+    const tool = new ExecuteOperationsTool(world);
+    const calls = [
+        { tool: 'update_skill_state', arguments: {
+            unitId: unit.id, skillId: skill.id, remainingCooldown: 3, remainingUses: 2,
+        } },
+        { tool: 'advance_phase', arguments: { expectedPhase: 'turn_start' } },
+    ];
+    const failed = await tool.execute('snapshot-test', {
+        operations: [{ name: '推进后故意重复推进', calls: [...calls, calls[1]!] }],
+    });
+    assert.equal(failed.isError, true);
+    assert.partialDeepStrictEqual(failed.details, {
+        failedOperation: { failedCall: { index: 3, tool: 'advance_phase' } },
+    });
+    assert.equal(JSON.stringify(world), before);
+    assert.equal(Object.hasOwn(skill, 'remainingUses'), false);
+
+    const committed = await tool.execute('snapshot-test', { operations: [{ name: '写入并推进', calls }] });
+    assert.partialDeepStrictEqual(committed.details, { status: 'committed' });
+    assert.equal(skill.remainingCooldown, 2);
+    assert.equal(skill.remainingUses, 2);
+    assert.equal(world.battleState.phase, 'acting');
+
+    snapshot.restore();
+    assert.equal(JSON.stringify(world), before);
+    assert.equal(unit.skills[0], skill);
+    assert.equal(skill.remainingCooldown, 1);
+    assert.equal(Object.hasOwn(skill, 'remainingUses'), false);
+});
+
+test('回合开始只刷新当前存活单位并扣减冷却，倒下单位的冷却与资源保持原值', () => {
+    const { world } = createTestEncounter();
+    const [, living, fallen] = world.units;
+    assert.ok(living && fallen);
+    const [readyToTick, alreadyReady, untracked] = living.skills;
+    assert.ok(readyToTick && alreadyReady && untracked);
+    readyToTick.remainingCooldown = 1;
+    readyToTick.remainingUses = 2;
+    alreadyReady.remainingCooldown = 0;
+    living.resources.ACTION!.current = 0;
+
+    const fallenSkill = fallen.skills[0]!;
+    fallenSkill.remainingCooldown = 2;
+    fallen.resources.HP!.current = 0;
+    fallen.resources.ACTION!.current = 0;
+
+    const flow = new BattleFlow(world);
+    flow.startBattle([living.id, fallen.id]);
+    flow.advancePhase('turn_start');
+    assert.equal(readyToTick.remainingCooldown, 0);
+    assert.equal(readyToTick.remainingUses, 2);
+    assert.equal(alreadyReady.remainingCooldown, 0);
+    assert.equal(untracked.remainingCooldown, undefined);
+    assert.equal(living.resources.ACTION!.current, 1);
+    assert.equal(fallenSkill.remainingCooldown, 2);
+
+    flow.advancePhase('acting');
+    flow.advancePhase('turn_end');
+    assert.equal(flow.currentUnitId, fallen.id);
+    assert.deepEqual(flow.advancePhase('turn_start'), []);
+    assert.equal(world.battleState.phase, 'acting');
+    assert.equal(fallenSkill.remainingCooldown, 2);
+    assert.equal(fallen.resources.ACTION!.current, 0);
 });
 
 test('回滚移除临时创建的护盾与专属资源，并恢复原先的资源上限和引用', async () => {

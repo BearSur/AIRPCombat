@@ -60,7 +60,7 @@ class AdvancePhaseTool implements AgentTool {
         this.flow = new BattleFlow(world);
         this.name = 'advance_phase';
         this.label = '推进战斗阶段';
-        this.description = '确认当前阶段的效果已由 Agent 结算后推进一步：turn_start → acting → turn_end → 下一角色的 turn_start。必须传入观察到的 expectedPhase，过期阶段会拒绝。完成 turn_start 后自动刷新存活单位的动作、附赠动作和移动额度；Buff 效果仍需先结算。';
+        this.description = '确认当前阶段的效果已由 Agent 结算后推进一步：turn_start → acting → turn_end → 下一角色的 turn_start。必须传入观察到的 expectedPhase，过期阶段会拒绝。完成 turn_start 后自动刷新当前存活单位的动作、附赠动作和移动额度，并将其正在冷却的技能各减少 1 回合；Buff 效果仍需先结算。';
         const parameterProperties = {
             expectedPhase: {
                 type: 'string',

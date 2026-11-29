@@ -95,7 +95,7 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
 
 1. 先结算当前角色所有「回合开始时」触发的 Buff（DoT、HoT、定时效果；开局已有状态从所属角色首个回合起按规则处理）。
 2. 若上述效果使当前角色 HP 归 0，先结算其亡语或倒下触发效果，再按倒下规则处理并跳过 acting。
-3. 若当前角色存活且受强控无法行动，简短记录跳过行动并推进至 turn_end；否则调用 advance_phase 推进到 acting。推进时存活角色的 ACTION、BONUS_ACTION 和 REACTION 自动恢复到 1，MOVE 自动恢复到基础移动速度（有效减速使 MOVE 上限不超过 2），无需再用 apply_changes 恢复。MP、SP 等消耗资源不会自动恢复，仅按技能、物品或状态规则变化。
+3. 若当前角色存活且受强控无法行动，简短记录跳过行动并推进至 turn_end；否则调用 advance_phase 推进到 acting。推进时存活角色的 ACTION、BONUS_ACTION 和 REACTION 自动恢复到 1，MOVE 自动恢复到基础移动速度（有效减速使 MOVE 上限不超过 2），技能剩余冷却自动减 1，无需再用 apply_changes 或 update_skill_state 手动处理。MP、SP 等消耗资源不会自动恢复，仅按技能、物品或状态规则变化。
 
 ### acting
 
@@ -110,6 +110,10 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
 - **默认行动代价**：条目未写明动作消耗时，主动技能默认消耗 1 ACTION，使用消耗品默认消耗 1 BONUS_ACTION，战斗中穿戴、卸下或切换装备默认消耗 1 ACTION。
 - **装备生效**：结算攻击、防御、检定与被动效果时，仅生效 isEquipped=true 的装备，忽略未穿戴的备用装备。
 - **护盾与专属资源**：临时护盾（SHIELD）优先于 HP 吸收直接伤害（真伤或明确穿透护盾的效果除外），护盾扣至 0 后溢出伤害再扣 HP；可直接在 apply_changes 中对 SHIELD 传正数创建或叠加。专属资源（如怒气、剑意、弹药）按角色定义增减，技能若写明卖血或以 MP/SP 代血也按规则结算。
+- **冷却、限次、姿态与跨回合咏唱**：
+  - 施放带 cooldownRounds 或 maxUses 的技能时，在同一次 operation 内调用 update_skill_state 写入 remainingCooldown 或扣减次数（useDelta=-1）；冷却中或次数为 0 的技能不可施放。
+  - 姿态或形态切换未写明代价时默认消耗 1 BONUS_ACTION，以 Buff 记录当前姿态，切换时移除旧姿态。
+  - 跨回合咏唱类大招在起手回合支付代价并添加吟唱蓄势（definitionId=channeling），期间受强控或施法打断反应即中断并移除吟唱；维持至约定释放时机时触发效果并移除吟唱。
 
 ### turn_end（严格按序结算）
 

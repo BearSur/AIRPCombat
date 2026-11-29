@@ -41,6 +41,7 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
 - 每个主动技能和战斗消耗品都应填写准确的 targeting 供前端选靶：单体指向角色填 unit，空地落点（跳跃/传送）填 cell，范围中心技能/投掷物填 area 并写清半径 radius（3D 1-2-1 球体格数），自身施放填 self（战吼/自身范围可附带 radius）；仅在确实支持多种目标类型时填 any，不要图省事省略。
 - 主动技能的射程写成明确格数（按 3D 1-2-1 距离判定，如「1 格」「不超过 6 格」「2～7 格」），不要只写「近距离/中距离」。
 - 若角色卡中有反击、招架、护盾术等反应类能力，写明消耗 1 REACTION 与具体触发条件。
+- 若技能有冷却轮数或每场使用次数限制（如每场限 1 次的大招或保命技），填写 cooldownRounds 或 maxUses。
                 `.trim(),
             },
             {

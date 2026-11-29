@@ -495,8 +495,9 @@ function resolveSelectedAction(unit = currentUnit()) {
 }
 
 function submitSelectedAction(target) {
-  const selected = resolveSelectedAction();
-  if (!selected || !canAct()) return;
+  const unit = currentUnit();
+  const selected = resolveSelectedAction(unit);
+  if (!selected || !actionAvailable(unit, selected.kind, selected.entry)) return;
   if (selected.kind === 'skill') {
     sendAction({ kind: 'skill', skillId: selected.entry.id, target });
   } else if (selected.kind === 'item') {
@@ -546,6 +547,7 @@ function actionAvailable(unit, kind, entry) {
   if (!canAct() || !entry) return false;
   if (kind === 'item') return (entry.count ?? 0) > 0;
   if (kind === 'equipment') return true;
+  if (kind === 'skill' && ((entry.remainingCooldown ?? 0) > 0 || entry.remainingUses === 0)) return false;
   if (entry.kind === 'dash') return resource(unit, 'BONUS_ACTION').current > 0;
   if (entry.kind === 'basicAttack' || entry.kind === 'defend' || entry.kind === 'retreat') {
     return resource(unit, 'ACTION').current > 0;
@@ -1290,18 +1292,26 @@ function slotHTML(entry, index, unit, isInspecting = false) {
   const isEquipment = ui.tab === 'equipments';
   const isBuff = ui.tab === 'buffs';
   const actionKind = ui.tab === 'skills' ? 'skill' : ui.tab === 'items' ? 'item' : isEquipment ? 'equipment' : null;
+  const cooling = actionKind === 'skill' && (entry.remainingCooldown ?? 0) > 0;
+  const exhausted = actionKind === 'skill' && entry.remainingUses === 0;
   const duration = entry.remainingRounds === null ? '—' : entry.remainingRounds;
   let badge = isEquipment ? (entry.isEquipped ? '穿' : undefined) : (entry.count ?? duration);
   if (isBuff && entry.stacks > 1) badge = `×${entry.stacks}`;
+  if (cooling) {
+    badge = `CD ${entry.remainingCooldown}`;
+  } else if (actionKind === 'skill' && entry.remainingUses !== undefined) {
+    badge = entry.maxUses === undefined ? `${entry.remainingUses}` : `${entry.remainingUses}/${entry.maxUses}`;
+  }
   const iconKey = own(ICONS, entry.iconKey) ? entry.iconKey : DEFAULT_ICONS[ui.tab];
   const selected = !isInspecting && Boolean(actionKind)
     && ui.selectedAction?.kind === actionKind && ui.selectedAction?.id === entry.id;
   const readonly = isInspecting || !actionKind;
   const equipCls = isEquipment ? (entry.isEquipped ? ' equipped' : ' unequipped') : '';
   const buffCls = isBuff ? (entry.category === 'debuff' ? ' st bad' : ' st') : '';
-  const classes = `slot${readonly ? ' readonly' : ''}${equipCls}${buffCls}${selected ? ' sel' : ''}`;
+  const skillCls = `${cooling ? ' cooling' : ''}${exhausted ? ' exhausted' : ''}`;
+  const classes = `slot${readonly ? ' readonly' : ''}${equipCls}${buffCls}${skillCls}${selected ? ' sel' : ''}`;
   const content = `${icon(iconKey)}<span class="nm">${html(entry.name)}</span>
-    ${badge !== undefined ? `<span class="cnt${isEquipment ? ' eq' : ''}">${badge}</span>` : ''}`;
+    ${badge !== undefined ? `<span class="cnt${isEquipment ? ' eq' : ''}">${html(badge)}</span>` : ''}`;
   const attrs = `class="${classes}" data-slot="${index}" data-icon-key="${html(iconKey)}"`;
   if (actionKind && !isInspecting) {
     return `<button type="button" ${attrs} data-action-kind="${actionKind}" data-action-id="${html(entry.id)}"
@@ -1314,9 +1324,16 @@ function slotTip(entry, { canToggleEquip = false } = {}) {
   const stackLabel = entry.stacks === undefined
     ? (entry.maxStacks === undefined ? undefined : `最多 ${entry.maxStacks} 层`)
     : `${entry.stacks}${entry.maxStacks === undefined ? '' : `/${entry.maxStacks}`} 层`;
+  const remainingCooldown = entry.remainingCooldown === undefined ? '' : `剩余 ${entry.remainingCooldown} 回合`;
+  const cooldownLabel = entry.cooldownRounds === undefined
+    ? (remainingCooldown && `冷却${remainingCooldown}`)
+    : `冷却 ${entry.cooldownRounds} 回合${remainingCooldown ? `（${remainingCooldown}）` : ''}`;
+  const usesLabel = entry.remainingUses === undefined ? undefined
+    : `本场剩余 ${entry.remainingUses}${entry.maxUses === undefined ? '' : `/${entry.maxUses}`} 次`;
   const detail = [
     entry.type, entry.target, entry.range, entry.cost, entry.slot,
     targetingLabel(entry.targeting),
+    cooldownLabel, usesLabel,
     entry.isEquipped === undefined ? undefined : entry.isEquipped ? '已穿戴' : '未穿戴',
     entry.count === undefined ? undefined : `持有 ${entry.count}`,
     entry.remainingRounds === undefined ? undefined

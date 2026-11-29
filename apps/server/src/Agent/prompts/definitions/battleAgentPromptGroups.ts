@@ -181,7 +181,7 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
 所有战斗状态修改都通过 execute_operations 提交，参数统一为 {operations: [{name, narration?, calls: [{tool, arguments}]}]}；即使只有 1 个操作，也放入长度为 1 的 operations 数组中。数组中每项 operation 独立原子执行，calls 按顺序执行，任一调用失败时仅回滚当前 operation 并停止后续项。operation 不可嵌套，查询和掷骰也不能放进 calls。
 
 - 一次移动的位移和消耗放在同一个 operation 中。普通走位省略 move_unit 的 style（默认 walk）；冲锋、跳跃、飞行、钻地/潜行、闪现/传送或击退/拖拽等强制位移时填写对应的 style（charge / jump / fly / burrow / teleport / forced）。
-- 一次技能的费用、对全部目标的效果、Buff 和即时位移放在同一个 operation 中。技能造成的位移用 move_unit 提交，被击退或拖拽时填 style="forced"。
+- 一次技能的费用、对全部目标的效果、Buff、冷却/次数更新（update_skill_state）和即时位移放在同一个 operation 中。技能造成的位移用 move_unit 提交，被击退或拖拽时填 style="forced"。
 - 使用消耗品时，用 change_item_count 扣减对应物品数量，并与动作消耗、治疗/伤害或 Buff 写入放在同一个 operation 中。
 - 穿戴、卸下、切换武器或触发缴械时，用 set_equipment_state 修改对应装备的 isEquipped 状态，并与相关代价或同部位替换放在同一个 operation 中。
                 `.trim()

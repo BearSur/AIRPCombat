@@ -56,7 +56,7 @@ export class BattleFlow {
 
         switch (state.phase) {
             case 'turn_start': {
-                const resourceChanges = this.refreshTurnResources();
+                const resourceChanges = this.refreshTurnStart();
                 state.phase = 'acting';
                 return resourceChanges;
             }
@@ -82,9 +82,14 @@ export class BattleFlow {
         }
     }
 
-    private refreshTurnResources() {
+    // 当前单位存活时，刷新行动资源并将正在冷却的技能推进一轮。
+    private refreshTurnStart() {
         const unit = this.world.units.find(unit => unit.id === this.currentUnitId);
         if (!unit || (unit.resources.HP?.current ?? 0) <= 0) return [];
+        for (const skill of unit.skills) {
+            const cooldown = skill.remainingCooldown ?? 0;
+            if (cooldown > 0) skill.remainingCooldown = cooldown - 1;
+        }
         const speedCells = unit.stats.speedCells;
         const slowed = unit.buffInstance.some(buff => buff.definitionId === 'slowed' && buff.remainingRounds !== 0);
         const moveBudget = slowed ? Math.min(speedCells, 2) : speedCells;

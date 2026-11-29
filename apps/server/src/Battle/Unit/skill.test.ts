@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { compile } from '@earendil-works/pi-schema';
 import { Skill } from './skill.js';
 import type { SkillOptions } from './skill.js';
 import { Unit } from './Unit.js';
@@ -9,7 +10,7 @@ import { World } from '../World/World.js';
 import { createGetWorldStateTool } from '../../Agent/tools/getWorldStateTool.js';
 import { createGetWorldStateToolExpanded } from '../../Agent/tools/getWorldStateToolExpanded.js';
 import { contentCatalog } from '../content/catalog.js';
-import { createCustomEncounter, encounterOptions } from '../encounters/createCustomEncounter.js';
+import { createCustomEncounter, customEncounterSchema, encounterOptions } from '../encounters/createCustomEncounter.js';
 
 function createOptions(id: string): SkillOptions {
   return {
@@ -47,6 +48,34 @@ test('省略特殊规则时创建独立的空 Map，空效果可以序列化', (
     effect: {},
     specialRules: {},
   });
+});
+
+test('技能初始化冷却和限次的默认值，并保留显式状态和零值', () => {
+  const options = createOptions('skill_limited');
+  const defaults = new Skill({ ...options, cooldownRounds: 3, maxUses: 2 });
+  assert.equal(defaults.remainingCooldown, 0);
+  assert.equal(defaults.remainingUses, 2);
+  assert.deepEqual(defaults.toJSON(), {
+    ...new Skill(options).toJSON(), cooldownRounds: 3, remainingCooldown: 0, maxUses: 2, remainingUses: 2,
+  });
+  const explicitState = new Skill({ ...options, cooldownRounds: 3, remainingCooldown: 2, maxUses: 2, remainingUses: 0 });
+  assert.equal(explicitState.toJSON().remainingCooldown, 2);
+  assert.equal(explicitState.toJSON().remainingUses, 0);
+  assert.deepEqual(new Skill({ ...options, remainingCooldown: 1, remainingUses: 0 }).toJSON(), {
+    ...new Skill(options).toJSON(), remainingCooldown: 1, remainingUses: 0,
+  });
+});
+
+test('技能拒绝非法冷却和次数，以及超过上限的剩余次数', () => {
+  const options = createOptions('skill_invalid');
+  for (const field of ['cooldownRounds', 'remainingCooldown', 'maxUses', 'remainingUses'] as const) {
+    for (const value of [-1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, null, '1']) {
+      assert.throws(() => new Skill({ ...options, [field]: value }), new RegExp(field + '.*安全整数'));
+    }
+  }
+  assert.throws(() => new Skill({ ...options, cooldownRounds: 0 }), /cooldownRounds/);
+  assert.throws(() => new Skill({ ...options, maxUses: 0 }), /maxUses/);
+  assert.throws(() => new Skill({ ...options, maxUses: 2, remainingUses: 3 }), /remainingUses 不能超过 maxUses/);
 });
 
 test('世界 JSON 和两版工具完整保留技能字段、多个效果与特殊规则', async () => {
@@ -149,4 +178,41 @@ test('内容目录提供防御姿态和专注蓄力的图标及战斗规则', ()
   assert.equal(focused.name, '专注蓄力');
   assert.equal(focused.iconKey, 'target');
   assert.match(focused.effect.蓄力 ?? '', /攻击检定 \+2.*伤害 \+25%.*至少 \+1.*移除/);
+});
+
+test('开局 Schema 接受技能冷却、限次与目录吟唱状态，并透传到战斗对象', () => {
+  const stats = { strength: 10, dexterity: 10, constitution: 10, intelligence: 10,
+    wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 };
+  const baseUnit = { stats, hp: { max: 10 } };
+  const skill = {
+    name: '火焰术', type: '主动', description: '凝聚火焰', target: '敌人', range: '3 格', cost: '1 ACTION',
+    effect: '造成火焰伤害', cooldownRounds: 3, remainingCooldown: 2, maxUses: 2, remainingUses: 1,
+  };
+  const input = {
+    title: '吟唱开局', mapId: 'camp', units: [
+      { ...baseUnit, name: '法师', teamId: '旅人', controller: 'player', position: { x: 1, y: 1 }, skills: [skill],
+        initialBuffs: [{ kind: 'catalog', definitionId: 'channeling', remainingRounds: 1 }] },
+      { ...baseUnit, name: '守卫', teamId: '守卫', controller: 'agent', position: { x: 2, y: 1 }, skills: [] },
+    ],
+  };
+  const validator = compile(customEncounterSchema);
+  assert.ok(validator.check(input));
+  const { world } = createCustomEncounter(input);
+  const mage = world.units[0]!;
+  const { cooldownRounds, remainingCooldown, maxUses, remainingUses } = mage.skills[0]!;
+  assert.deepEqual({ cooldownRounds, remainingCooldown, maxUses, remainingUses }, {
+    cooldownRounds: 3, remainingCooldown: 2, maxUses: 2, remainingUses: 1,
+  });
+  const channeling = contentCatalog.buffs.channeling;
+  assert.deepEqual(channeling, {
+    name: '吟唱蓄势', iconKey: 'spark', description: '正在凝聚跨回合技能的力量，准备在下次行动时释放。',
+    effect: { 吟唱: '持续凝聚大招力量，于指定时机释放；期间受到打断反应或强控时吟唱中断。' },
+  });
+  const buff = mage.buffInstance[0]!;
+  assert.equal(buff.definitionId, 'channeling');
+  assert.equal(buff.name, channeling!.name);
+  assert.deepEqual(Object.fromEntries(buff.effect), channeling!.effect);
+  assert.equal(buff.remainingRounds, 1);
+  skill.cooldownRounds = 0;
+  assert.equal(validator.check(input), false);
 });

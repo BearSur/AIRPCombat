@@ -149,6 +149,10 @@ function unitView(unit: Unit, encounter: Encounter) {
             target: skill.target,
             cost: skill.cost,
             targeting: skill.targeting,
+            cooldownRounds: skill.cooldownRounds,
+            remainingCooldown: skill.remainingCooldown,
+            maxUses: skill.maxUses,
+            remainingUses: skill.remainingUses,
             effect: Object.fromEntries(skill.effect),
             specialRules: Object.fromEntries(skill.specialRules),
             iconKey: encounter.skillIcons?.get(skill.id) ?? assetFor(contentCatalog.skills, skill.definitionId)?.iconKey,
@@ -576,6 +580,12 @@ export class BattlePageSession {
             case 'skill': {
                 const skill = currentUnit.skills.find(candidate => candidate.id === action.skillId);
                 if (!skill) throw new WebBattleError(400, '当前角色没有这个技能');
+                if ((skill.remainingCooldown ?? 0) > 0) {
+                    throw new WebBattleError(400, `「${skill.name}」仍在冷却中（剩余 ${skill.remainingCooldown} 回合）`);
+                }
+                if (skill.remainingUses !== undefined && skill.remainingUses <= 0) {
+                    throw new WebBattleError(400, `「${skill.name}」本场使用次数已耗尽`);
+                }
                 const { kind } = skill;
                 if (kind === 'dash' || kind === 'defend' || kind === 'focus' || kind === 'retreat') {
                     const isSelfTarget = action.target.kind === 'self'
@@ -592,29 +602,37 @@ export class BattlePageSession {
                 if ((kind === 'dash' || kind === 'focus') && (currentUnit.resources.BONUS_ACTION?.current ?? 0) < 1) {
                     throw new WebBattleError(400, '本回合没有可用的附赠动作');
                 }
+                const tracksUses = skill.maxUses !== undefined || skill.remainingUses !== undefined;
+                const skillStateChanges = [];
+                if (skill.cooldownRounds !== undefined) skillStateChanges.push('写入冷却');
+                if (tracksUses) skillStateChanges.push('扣减剩余次数');
+                const stateReminder = skillStateChanges.length
+                    ? `施放后请在同一 operation 中使用 update_skill_state ${skillStateChanges.join('并')}。`
+                    : '';
                 const instruction = `${actor}使用「${skill.name}」（${skill.id}，kind=${kind}）。`;
                 switch (kind) {
                     case 'dash':
-                        return instruction + '仅通过 execute_operations 调用 dash，保持当前回合。';
+                        return instruction + (stateReminder ? '' : '仅')
+                            + '通过 execute_operations 调用 dash，保持当前回合。' + stateReminder;
                     case 'defend':
                         return instruction + '扣除 1 ACTION，用 add_buff 添加防御姿态（definitionId=defending，remainingRounds: 1），'
-                            + '持续至自身下次 turn_start，保持当前回合。';
+                            + '持续至自身下次 turn_start，保持当前回合。' + stateReminder;
                     case 'focus': {
                         const move = currentUnit.resources.MOVE;
                         const hasNotMoved = !move || move.current >= move.max;
                         if (!hasNotMoved) throw new WebBattleError(400, '本回合已移动，无法蓄力');
                         return instruction + '扣除 1 BONUS_ACTION，若有 MOVE 则将剩余 MOVE 扣至 0，'
-                            + '用 add_buff 添加专注蓄力（definitionId=focused，remainingRounds: 1），保持当前回合。';
+                            + '用 add_buff 添加专注蓄力（definitionId=focused，remainingRounds: 1），保持当前回合。' + stateReminder;
                     }
                     case 'retreat':
                         return instruction + '扣除 1 ACTION 并按撤退规则结算。本回合自主移动豁免敌方阻挡（ZOC）。'
                             + '若周围无存活敌方，可直接脱离战斗；否则与场上敏捷最高的存活敌方进行敏捷对抗（各自 1d20 + 敏捷调整值），胜出即可脱离。'
-                            + '保持当前回合，若脱战导致战斗结束，则按规则调用 finish_battle。';
+                            + '保持当前回合，若脱战导致战斗结束，则按规则调用 finish_battle。' + stateReminder;
                 }
                 const { targetPhrase, radiusClause } = resolveActionTargetDescription(
                     world, currentUnit, skill.targeting, action.target,
                 );
-                return `${actor}${targetPhrase}使用「${skill.name}」（${skill.id}）。${radiusClause}本条只施放这个技能，保持当前回合。`;
+                return `${actor}${targetPhrase}使用「${skill.name}」（${skill.id}）。${radiusClause}本条只施放这个技能，保持当前回合。${stateReminder}`;
             }
             case 'item': {
                 const item = currentUnit.items.find(candidate => candidate.id === action.itemId);
