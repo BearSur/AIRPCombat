@@ -14,7 +14,7 @@ import { World } from '../World/World.js';
 import type { Encounter } from './Encounter.js';
 
 const portraitKeys = portraitCatalog.map(({ id }) => id);
-const iconKeys = [...new Set([...Object.values(contentCatalog.skills).map(skill => skill.iconKey), 'boots'])];
+const iconKeys = [...new Set([...Object.values(contentCatalog.skills).map(skill => skill.iconKey), 'boots', 'shield', 'target', 'back'])];
 
 export const encounterOptions = {
     maps: Object.entries(mapCatalog).map(([id, { title, description, width, height }]) => ({
@@ -128,24 +128,66 @@ const defaultDash = {
     iconKey: 'boots',
 } satisfies EncounterSkill;
 
+const defaultDefend = {
+    kind: 'defend',
+    name: '防御',
+    type: '主动',
+    description: '收紧架势进入防御姿态。',
+    target: '自身',
+    range: '自身',
+    cost: '1 ACTION，0 MP，0 SP',
+    targeting: { mode: 'self' },
+    effect: '进入防御姿态（definitionId=defending）直至下次 turn_start：基础 AC +2（或所受直接伤害减免 25%，向下取整），且相邻敌方近战未命中或擦伤时可消耗 1 REACTION 触发普攻反击。',
+    iconKey: 'shield',
+} satisfies EncounterSkill;
+
+const defaultFocus = {
+    kind: 'focus',
+    name: '蓄力',
+    type: '主动',
+    description: '放弃本回合移动，凝神强化下一次攻击。',
+    target: '自身',
+    range: '自身',
+    cost: '1 BONUS_ACTION，清空剩余 MOVE（仅本回合未移动时可用），0 MP，0 SP',
+    targeting: { mode: 'self' },
+    effect: '消耗全部剩余 MOVE 并获得专注蓄力（definitionId=focused）：本回合下一次攻击检定 +2，命中后最终伤害 +25%（向下取整，至少 +1）。',
+    iconKey: 'target',
+} satisfies EncounterSkill;
+
+const defaultRetreat = {
+    kind: 'retreat',
+    name: '撤退',
+    type: '主动',
+    description: '尝试脱离交战或摆脱近身纠缠。',
+    target: '自身',
+    range: '自身',
+    cost: '1 ACTION，0 MP，0 SP',
+    targeting: { mode: 'self' },
+    effect: '本回合自主移动豁免敌方阻挡（ZOC）；若周围无存活敌方，或与场上敏捷最高的敌方敏捷对抗（1d20 + 敏捷调整值）胜出，则该角色可脱离战斗。',
+    iconKey: 'back',
+} satisfies EncounterSkill;
+
+const defaultSelfSkills = [defaultDash, defaultDefend, defaultFocus, defaultRetreat];
+
 function skillsWithBasics(skills: readonly EncounterSkill[]): EncounterSkill[] {
     const completedSkills = skills.map(skill => {
         if (skill.kind === 'basicAttack') return { ...skill, cost: defaultBasicAttack.cost, targeting: skill.targeting ?? { mode: 'unit' } };
-        if (skill.kind === 'dash') {
-            return {
-                ...skill,
-                target: defaultDash.target,
-                range: defaultDash.range,
-                cost: defaultDash.cost,
-                targeting: { mode: 'self' as const },
-                effect: defaultDash.effect,
-                specialRules: undefined,
-            };
-        }
-        return skill;
+        const standard = defaultSelfSkills.find(candidate => candidate.kind === skill.kind);
+        if (!standard) return skill;
+        return {
+            ...skill,
+            target: standard.target,
+            range: standard.range,
+            cost: standard.cost,
+            targeting: { ...standard.targeting },
+            effect: standard.effect,
+            specialRules: undefined,
+        };
     });
     if (!skills.some(skill => skill.kind === 'basicAttack')) completedSkills.push(defaultBasicAttack);
-    if (!skills.some(skill => skill.kind === 'dash')) completedSkills.push(defaultDash);
+    for (const standard of defaultSelfSkills) {
+        if (!skills.some(skill => skill.kind === standard.kind)) completedSkills.push(standard);
+    }
     return completedSkills;
 }
 

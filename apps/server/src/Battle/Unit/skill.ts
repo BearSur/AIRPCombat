@@ -1,6 +1,6 @@
 import type { ActionTargeting } from './targeting.js';
 
-export const basicSkillKinds = ['basicAttack', 'dash'] as const;
+export const basicSkillKinds = ['basicAttack', 'dash', 'defend', 'focus', 'retreat'] as const;
 export type BasicSkillKind = typeof basicSkillKinds[number];
 
 // 创建技能时的配置；规则文字交给 Agent 理解。

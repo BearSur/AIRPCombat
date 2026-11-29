@@ -8,6 +8,8 @@ import { BattleMap } from '../World/BattleMap.js';
 import { World } from '../World/World.js';
 import { createGetWorldStateTool } from '../../Agent/tools/getWorldStateTool.js';
 import { createGetWorldStateToolExpanded } from '../../Agent/tools/getWorldStateToolExpanded.js';
+import { contentCatalog } from '../content/catalog.js';
+import { createCustomEncounter, encounterOptions } from '../encounters/createCustomEncounter.js';
 
 function createOptions(id: string): SkillOptions {
   return {
@@ -86,4 +88,65 @@ test('世界 JSON 和两版工具完整保留技能字段、多个效果与特�
   assert.ok(skill.specialRules instanceof Map);
   assert.deepEqual(skill.effect, options.effect);
   assert.deepEqual(skill.specialRules, options.specialRules);
+});
+
+test('自定义开局补齐基础动作并按 kind 统一规则，保留角色卡的名称、描述和图标', () => {
+  const actions = [
+    { kind: 'dash', name: '疾跑', iconKey: 'boots', cost: '1 BONUS_ACTION，0 MP，0 SP', effect: /移动额度翻倍/ },
+    { kind: 'defend', name: '防御', iconKey: 'shield', cost: '1 ACTION，0 MP，0 SP', effect: /definitionId=defending/ },
+    { kind: 'focus', name: '蓄力', iconKey: 'target', cost: '1 BONUS_ACTION，清空剩余 MOVE（仅本回合未移动时可用），0 MP，0 SP', effect: /definitionId=focused/ },
+    { kind: 'retreat', name: '撤退', iconKey: 'back', cost: '1 ACTION，0 MP，0 SP', effect: /ZOC.*敏捷对抗/ },
+  ] as const;
+  const customSkills = actions.map(({ kind, name }, index) => ({
+    kind, name: `改名${name}`, type: '主动', description: `卡面描述${name}`, iconKey: actions[(index + 1) % actions.length]!.iconKey,
+    target: '敌人', range: '3 格', cost: '无', targeting: { mode: 'area' as const, radius: 2 },
+    effect: '自定义效果', specialRules: '忽略消耗',
+  }));
+  const stats = { strength: 10, dexterity: 10, constitution: 10, intelligence: 10,
+    wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 };
+  const { world, skillIcons } = createCustomEncounter({
+    title: '基础动作', mapId: 'camp', units: [
+      { name: '旅人', teamId: '旅人', controller: 'player', position: { x: 1, y: 1 }, stats, hp: { max: 10 }, skills: customSkills },
+      { name: '守卫', teamId: '守卫', controller: 'agent', position: { x: 2, y: 1 }, stats, hp: { max: 10 }, skills: [] },
+    ],
+  });
+  const [player, enemy] = world.units;
+  assert.ok(player && enemy);
+  const kinds = ['basicAttack', ...actions.map(({ kind }) => kind)];
+  assert.deepEqual(enemy.skills.map(({ kind }) => kind), kinds);
+  assert.equal(player.skills.length, kinds.length);
+  assert.deepEqual(new Set(player.skills.map(({ kind }) => kind)), new Set(kinds));
+
+  for (const { kind, name, iconKey, cost, effect } of actions) {
+    assert.equal(encounterOptions.iconKeys.filter(key => key === iconKey).length, 1);
+    const standard: Skill | undefined = enemy.skills.find(skill => skill.kind === kind);
+    const custom: Skill | undefined = player.skills.find(skill => skill.kind === kind);
+    const input = customSkills.find(skill => skill.kind === kind);
+    assert.ok(standard && custom && input);
+    for (const skill of [standard, custom]) {
+      assert.equal(skill.target, '自身');
+      assert.equal(skill.range, '自身');
+      assert.equal(skill.cost, cost);
+      assert.deepEqual(skill.targeting, { mode: 'self' });
+      assert.match(skill.effect.get('效果') ?? '', effect);
+    }
+    assert.equal(standard.name, name);
+    assert.equal(skillIcons?.get(standard.id), iconKey);
+    assert.equal(custom.name, input.name);
+    assert.equal(custom.description, input.description);
+    assert.equal(skillIcons?.get(custom.id), input.iconKey);
+    assert.deepEqual(custom.effect, standard.effect);
+    assert.equal(custom.specialRules.size, 0);
+  }
+});
+
+test('内容目录提供防御姿态和专注蓄力的图标及战斗规则', () => {
+  const { defending, focused } = contentCatalog.buffs;
+  assert.ok(defending && focused);
+  assert.equal(defending.name, '防御姿态');
+  assert.equal(defending.iconKey, 'shield');
+  assert.match(defending.effect.防御 ?? '', /AC \+2.*25%.*turn_start.*1 REACTION/);
+  assert.equal(focused.name, '专注蓄力');
+  assert.equal(focused.iconKey, 'target');
+  assert.match(focused.effect.蓄力 ?? '', /攻击检定 \+2.*伤害 \+25%.*至少 \+1.*移除/);
 });

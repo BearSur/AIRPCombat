@@ -253,10 +253,12 @@ test('普攻与疾跑补齐；已走过的移动在疾跑后保留，失败回�
     });
     const [unit, enemy] = world.units;
     assert.ok(unit && enemy);
-    assert.deepEqual(unit.skills.map(skill => [skill.kind, skill.name]), [['basicAttack', '剑斩'], ['dash', '疾跑']]);
+    assert.deepEqual(unit.skills.map(skill => [skill.kind, skill.name]), [
+        ['basicAttack', '剑斩'], ['dash', '疾跑'], ['defend', '防御'], ['focus', '蓄力'], ['retreat', '撤退'],
+    ]);
     assert.equal(unit.skills[0]?.cost, '1 ACTION，0 MP，0 SP');
     assert.equal(unit.skills[0]?.effect.get('效果'), attack.effect);
-    assert.deepEqual(enemy.skills.map(skill => skill.kind), ['basicAttack', 'dash']);
+    assert.deepEqual(enemy.skills.map(skill => skill.kind), ['basicAttack', 'dash', 'defend', 'focus', 'retreat']);
     assert.equal(enemy.resources.MP?.current, 0);
     assert.equal(enemy.resources.SP?.current, 0);
     assert.equal(unit.resources.MP?.current, 3);

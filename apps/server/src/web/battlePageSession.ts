@@ -572,18 +572,40 @@ export class BattlePageSession {
             case 'skill': {
                 const skill = currentUnit.skills.find(candidate => candidate.id === action.skillId);
                 if (!skill) throw new WebBattleError(400, '当前角色没有这个技能');
-                if (skill.kind === 'dash') {
+                const { kind } = skill;
+                if (kind === 'dash' || kind === 'defend' || kind === 'focus' || kind === 'retreat') {
                     const isSelfTarget = action.target.kind === 'self'
                         || (action.target.kind === 'unit' && action.target.unitId === currentUnit.id);
-                    if (!isSelfTarget) throw new WebBattleError(400, '疾跑只能对自身使用');
-                    if ((currentUnit.resources.BONUS_ACTION?.current ?? 0) < 1) {
-                        throw new WebBattleError(400, '本回合没有可用的附赠动作');
+                    if (!isSelfTarget) {
+                        const name = kind === 'dash' ? '疾跑' : skill.name;
+                        throw new WebBattleError(400, name + '只能对自身使用');
                     }
-                    return actor + '使用「' + skill.name + '」（' + skill.id
-                        + '，kind=dash）。仅通过 execute_operations 调用 dash，保持当前回合。';
                 }
-                if (skill.kind === 'basicAttack' && (currentUnit.resources.ACTION?.current ?? 0) < 1) {
+                if ((kind === 'basicAttack' || kind === 'defend' || kind === 'retreat')
+                    && (currentUnit.resources.ACTION?.current ?? 0) < 1) {
                     throw new WebBattleError(400, '本回合没有可用的动作');
+                }
+                if ((kind === 'dash' || kind === 'focus') && (currentUnit.resources.BONUS_ACTION?.current ?? 0) < 1) {
+                    throw new WebBattleError(400, '本回合没有可用的附赠动作');
+                }
+                const instruction = `${actor}使用「${skill.name}」（${skill.id}，kind=${kind}）。`;
+                switch (kind) {
+                    case 'dash':
+                        return instruction + '仅通过 execute_operations 调用 dash，保持当前回合。';
+                    case 'defend':
+                        return instruction + '扣除 1 ACTION，用 add_buff 添加防御姿态（definitionId=defending，remainingRounds: 1），'
+                            + '持续至自身下次 turn_start，保持当前回合。';
+                    case 'focus': {
+                        const move = currentUnit.resources.MOVE;
+                        const hasNotMoved = !move || move.current >= move.max;
+                        if (!hasNotMoved) throw new WebBattleError(400, '本回合已移动，无法蓄力');
+                        return instruction + '扣除 1 BONUS_ACTION，若有 MOVE 则将剩余 MOVE 扣至 0，'
+                            + '用 add_buff 添加专注蓄力（definitionId=focused，remainingRounds: 1），保持当前回合。';
+                    }
+                    case 'retreat':
+                        return instruction + '扣除 1 ACTION 并按撤退规则结算。本回合自主移动豁免敌方阻挡（ZOC）。'
+                            + '若周围无存活敌方，可直接脱离战斗；否则与场上敏捷最高的存活敌方进行敏捷对抗（各自 1d20 + 敏捷调整值），胜出即可脱离。'
+                            + '保持当前回合，若脱战导致战斗结束，则按规则调用 finish_battle。';
                 }
                 const { targetPhrase, radiusClause } = resolveActionTargetDescription(
                     world, currentUnit, skill.targeting, action.target,

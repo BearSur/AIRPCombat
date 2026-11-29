@@ -148,6 +148,14 @@ export const contentCatalog: {
             name: '减速', iconKey: 'snow', description: '回合开始时获得的移动力减少。',
             effect: { 移动力: 'advance_phase 从 turn_start 推进到 acting 时自动将 MOVE 上限限制为 2。' },
         },
+        defending: {
+            name: '防御姿态', iconKey: 'shield', description: '收紧架势专注防护，等待反击时机。',
+            effect: { 防御: '基础 AC +2（或所受直接伤害减免 25%，向下取整），持续至所属角色下次 turn_start；期间相邻敌方近战攻击未命中或擦伤时，可消耗 1 REACTION 以普攻反击。' },
+        },
+        focused: {
+            name: '专注蓄力', iconKey: 'target', description: '稳住重心凝神蓄力，强化本回合下一次攻击。',
+            effect: { 蓄力: '本回合内下一次攻击检定 +2，命中后最终伤害 +25%（向下取整，至少 +1）；攻击结算后或本回合结束时移除。' },
+        },
     },
     items,
     equipments,

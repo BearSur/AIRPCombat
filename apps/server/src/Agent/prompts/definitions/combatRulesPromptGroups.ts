@@ -101,7 +101,12 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
 
 每回合可用 1 ACTION、1 BONUS_ACTION 与本回合 MOVE，每轮另有 1 REACTION。角色可以分多次移动，也可以先移动再攻击或先攻击再移动；合法攻击未命中时照常扣除代价。NPC 完成行动后推进到 turn_end。
 
-- **普攻与疾跑**：kind=basicAttack 消耗 1 ACTION、0 MP、0 SP，按其定义结算；kind=dash 仅对自身使用，在 execute_operations 内调用 dash（一次完成 BONUS_ACTION 扣费和 MOVE 翻倍，保留已花费部分）。
+- **基础动作**：
+  - kind=basicAttack：消耗 1 ACTION、0 MP、0 SP，按其定义结算。
+  - kind=dash：仅对自身使用，在 execute_operations 内调用 dash（一次完成 BONUS_ACTION 扣费和 MOVE 翻倍，保留已花费部分）。
+  - kind=defend：消耗 1 ACTION，添加防御姿态（definitionId=defending，remainingRounds=1），持续至所属角色下次 turn_start（基础 AC +2 或直接伤害减免 25%，期间允许相邻敌方近战未命中/擦伤时消耗 1 REACTION 反击）。
+  - kind=focus：仅本回合未移动时可用，消耗 1 BONUS_ACTION 并将剩余 MOVE 扣至 0，添加专注蓄力（definitionId=focused，remainingRounds=1），本回合下一次攻击检定 +2 且命中伤害 +25%（向下取整，至少 +1），攻击后或回合结束移除。
+  - kind=retreat：消耗 1 ACTION，本回合移动豁免敌方阻挡（ZOC）；周围无存活敌方或与场上敏捷最高存活敌方敏捷对抗胜出时可脱离战斗。
 - **默认行动代价**：条目未写明动作消耗时，主动技能默认消耗 1 ACTION，使用消耗品默认消耗 1 BONUS_ACTION，战斗中穿戴、卸下或切换装备默认消耗 1 ACTION。
 - **装备生效**：结算攻击、防御、检定与被动效果时，仅生效 isEquipped=true 的装备，忽略未穿戴的备用装备。
 

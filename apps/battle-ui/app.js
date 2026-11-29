@@ -462,7 +462,13 @@ function actionAvailable(unit, kind, entry) {
   if (kind === 'item') return (entry.count ?? 0) > 0;
   if (kind === 'equipment') return true;
   if (entry.kind === 'dash') return resource(unit, 'BONUS_ACTION').current > 0;
-  if (entry.kind === 'basicAttack') return resource(unit, 'ACTION').current > 0;
+  if (entry.kind === 'basicAttack' || entry.kind === 'defend' || entry.kind === 'retreat') {
+    return resource(unit, 'ACTION').current > 0;
+  }
+  if (entry.kind === 'focus') {
+    const move = resource(unit, 'MOVE');
+    return resource(unit, 'BONUS_ACTION').current > 0 && move.current >= move.max;
+  }
   return true;
 }
 
@@ -483,7 +489,7 @@ function selectAction(kind, id) {
   const list = kind === 'item' ? unit?.items : kind === 'equipment' ? unit?.equipments : unit?.skills;
   const entry = list?.find(candidate => candidate.id === id);
   if (!actionAvailable(unit, kind, entry)) return;
-  if (kind === 'skill' && entry.kind === 'dash') {
+  if (kind === 'skill' && ['dash', 'defend', 'focus', 'retreat'].includes(entry.kind)) {
     sendAction({ kind: 'skill', skillId: entry.id, target: { kind: 'self' } });
     return;
   }
