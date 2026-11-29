@@ -27,6 +27,7 @@ export async function prepareEncounter(description: string, {
     onAgentEvent,
     setupPromptPatch,
     participants,
+    timeoutMs = 120_000,
 }: {
     createAgent?: typeof createDeepSeekAgent;
     logDirectory?: string;
@@ -34,6 +35,7 @@ export async function prepareEncounter(description: string, {
     onAgentEvent?: (event: AgentEvent) => void;
     setupPromptPatch?: AgentPromptPatch;
     participants?: readonly SetupParticipant[];
+    timeoutMs?: number;
 } = {}): Promise<Encounter> {
     if (!description.trim()) throw new Error('战斗描述不能为空');
     let encounter: Encounter | undefined;
@@ -95,12 +97,12 @@ export async function prepareEncounter(description: string, {
     const timeout = setTimeout(() => {
         timedOut = true;
         agent.abort();
-    }, 120_000);
+    }, timeoutMs);
     onActivity?.({ type: 'activity_start', scope: 'setup', label: '正在构建战场与角色…' });
     try {
         log.recordPlayerInput(description);
         await agent.prompt(description);
-        if (timedOut) throw new Error('开局 Agent 请求超时');
+        if (timedOut) throw new Error(`开局 Agent 请求超时（${timeoutMs / 1000} 秒）`);
         if (agent.state.errorMessage) throw new Error('开局 Agent 运行中断：' + agent.state.errorMessage);
         if (!encounter) throw new Error(lastToolError || '开局 Agent 未提交有效战斗配置');
         new BattleFlow(encounter.world).startBattle(encounter.turnOrder);

@@ -41,6 +41,8 @@ export { prepareDestinyBattle } from './destiny-battle.js';
 export type ProviderType = 'openai-compat' | 'deepseek' | 'anthropic' | 'google' | 'openrouter' | 'openai';
 export type PresetThinkingLevel = 'off' | 'low' | 'medium' | 'high';
 
+const SETUP_TIMEOUT_MS = 300_000;
+
 export interface ModelSettings {
     provider?: ProviderType;
     baseUrl: string;
@@ -439,6 +441,7 @@ export async function createBattle(
         onActivity,
         setupPromptPatch,
         participants,
+        timeoutMs: SETUP_TIMEOUT_MS,
         createAgent(systemPrompt, tools) {
             const agent = createSetupAgent(systemPrompt, tools);
             stopSetupLogging = log.trackAgent(agent, 'setup');
