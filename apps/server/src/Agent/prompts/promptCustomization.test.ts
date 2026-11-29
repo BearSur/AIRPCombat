@@ -126,6 +126,11 @@ test('Setup 与 Battle 系统规则构造器均支持差量补丁', () => {
     });
     assert.ok(setupPrompt.includes('全部角色默认 3 级。'));
 
+    const defaultBattlePrompt = buildBattleRulesPrompt();
+    assert.ok(defaultBattlePrompt.includes('擦伤'));
+    assert.ok(defaultBattlePrompt.includes('强控'));
+    assert.ok(defaultBattlePrompt.includes('战意判定'));
+
     const battlePrompt = buildBattleRulesPrompt({
         entryOverrides: {
             [makePromptEntryKey('combat_rules', 'attack_check')]: {
@@ -134,5 +139,5 @@ test('Setup 与 Battle 系统规则构造器均支持差量补丁', () => {
         },
     });
     assert.ok(battlePrompt.includes('自定义命中与暴击规则。'));
-    assert.ok(!battlePrompt.includes('天然 20 命中，伤害不翻倍。'));
+    assert.ok(!battlePrompt.includes('检定总值比目标 AC 低 1～2 点'));
 });
