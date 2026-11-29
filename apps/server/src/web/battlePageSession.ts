@@ -37,6 +37,7 @@ export type BattleAction =
     | { kind: 'item'; itemId: string; target: ActionTarget }
     | { kind: 'equipment'; equipmentId: string; isEquipped: boolean }
     | { kind: 'endTurn' }
+    | { kind: 'delayTurn' }
     | { kind: 'continue' }
     | { kind: 'settle'; reason?: string };
 
@@ -95,6 +96,7 @@ export function parseBattleAction(rawAction: unknown): BattleAction {
             }
             break;
         case 'endTurn':
+        case 'delayTurn':
         case 'continue':
             return { kind: rawAction.kind };
         case 'settle': {
@@ -573,6 +575,7 @@ export class BattlePageSession {
             units: world.units.map(unit => unitView(unit, this.encounter)),
             playerUnitIds: [...playerUnitIds],
             turnOrder: battleState.phase === 'preparing' ? [...turnOrder] : [...battleState.turnOrder],
+            delayedUnitIds: [...(battleState.delayedUnitIds ?? [])],
             round: battleState.round,
             phase: battleState.phase,
             currentUnitId: this.flow.currentUnitId,
@@ -586,14 +589,17 @@ export class BattlePageSession {
 
     private playerInstruction(action: BattleAction): string | undefined {
         const { world } = this.encounter;
-        if (world.battleState.phase === 'finished') throw new WebBattleError(409, '战斗已结束');
+        const invalidActionStatus = action.kind === 'delayTurn' ? 400 : 409;
+        if (world.battleState.phase === 'finished') throw new WebBattleError(invalidActionStatus, '战斗已结束');
         if (action.kind === 'continue') {
             if (this.session.needsPlayerInput) throw new WebBattleError(409, '当前回合需要玩家选择行动');
             return undefined;
         }
 
         const currentUnit = world.units.find(unit => unit.id === this.flow.currentUnitId);
-        if (!this.session.needsPlayerInput || !currentUnit) throw new WebBattleError(409, '当前阶段不接受玩家行动');
+        if (!this.session.needsPlayerInput || !currentUnit) {
+            throw new WebBattleError(invalidActionStatus, '当前阶段不接受玩家行动');
+        }
         const actor = currentUnit.name + '（' + currentUnit.id + '）';
 
         switch (action.kind) {
@@ -685,6 +691,14 @@ export class BattlePageSession {
             }
             case 'endTurn':
                 return actor + '结束回合。';
+            case 'delayTurn':
+                try {
+                    this.flow.validateDelayCurrentTurn();
+                } catch (error) {
+                    if (!(error instanceof Error)) throw error;
+                    throw new WebBattleError(400, error.message);
+                }
+                return `${actor}选择延迟行动。仅通过 execute_operations 调用 delay_turn 将本角色移至本轮末尾，随后按规则继续自动结算，直到下一个需要玩家输入的回合或战斗结束。`;
             case 'settle':
                 throw new WebBattleError(400, '提前结算无需生成玩家指令');
         }

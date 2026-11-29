@@ -288,6 +288,56 @@ test('玩家一条消息授权战士和法师，声明与全部连续操作同�
     assert.equal(ends.at(-1)!.durationMs, undefined);
 });
 
+test('同一请求内延迟玩家、完成 NPC 回合后，在该玩家本轮的输入点停下', async () => {
+    const advance = (id: string, expectedPhase: string) => operation(id, [
+        { tool: 'advance_phase', arguments: { expectedPhase } },
+    ]);
+    const { encounter, agent, events, requests } = fixture([[
+        operation('delay-player', [{ tool: 'delay_turn', arguments: {} }]),
+        advance('npc-start', 'turn_start'), advance('npc-end', 'acting'), advance('next-player', 'turn_end'),
+        advance('player-start', 'turn_start'), operation('unrequested-attack', [change('ACTION', -1)]),
+    ], [
+        operation('requested-attack', [change('ACTION', -1)]),
+    ]]);
+    encounter.playerUnitIds = ['unit_1'];
+    const { world } = encounter;
+    const flow = new BattleFlow(world);
+    flow.startBattle(['unit_1', 'unit_3']);
+    flow.advancePhase('turn_start');
+    const session = new BattleSession(encounter, agent);
+    await session.step('战士选择延迟行动');
+    assert.equal(requests(), 1);
+    assert.equal(flow.currentUnitId, 'unit_1');
+    assert.equal(world.battleState.round, 1);
+    assert.equal(world.battleState.phase, 'acting');
+    assert.equal(session.needsPlayerInput, true);
+    assert.equal(world.units[0]!.resources.ACTION!.current, 1);
+    const ends = events.filter(event => event.type === 'tool_execution_end');
+    assert.ok(ends.slice(0, -1).every(event => !event.isError));
+    assert.equal(ends.at(-1)?.toolCallId, 'unrequested-attack');
+    assert.equal(ends.at(-1)?.durationMs, undefined);
+    await assert.rejects(session.step(), /需要玩家输入/);
+    await session.step('战士现在攻击');
+    assert.equal(world.units[0]!.resources.ACTION!.current, 0);
+});
+
+test('重排当前角色下标后仍允许在同一 operation 内进行本阶段结算', async () => {
+    const turnOrder = ['unit_2', 'unit_1', 'unit_3', 'unit_4'];
+    const { encounter, agent } = fixture([[
+        operation('reorder-and-act', [{ tool: 'set_turn_order', arguments: { turnOrder } }, change('ACTION', -1)]),
+    ]]);
+    const { world } = encounter;
+    const flow = new BattleFlow(world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('turn_start');
+    const session = new BattleSession(encounter, agent);
+    assert.equal(await session.step('战士调整顺位后行动'), false);
+    assert.deepEqual(world.battleState.turnOrder, turnOrder);
+    assert.equal(flow.currentUnitId, 'unit_1');
+    assert.equal(world.battleState.turnIndex, 1);
+    assert.equal(world.units[0]!.resources.ACTION!.current, 0);
+});
+
 test('只结束当前角色时仍停在法师输入点，不默认授权后续玩家', async () => {
     const { encounter, agent, requests } = fixture([[
         operation('end-warrior', [{ tool: 'advance_phase', arguments: { expectedPhase: 'acting' } }]),

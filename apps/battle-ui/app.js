@@ -240,6 +240,31 @@ const activeControlUnit = () => {
   return now && isPlayer(now) ? now : players.find(alive) ?? players[0];
 };
 const canAct = () => !ui.loading && !ui.playing && !ui.battle?.busy && ui.battle?.needsPlayerInput;
+
+function delayTurnUnavailableReason() {
+  if (!canAct()) return '当前无法操作';
+  const unit = currentUnit();
+  const { turnOrder, delayedUnitIds } = ui.battle;
+  if (!unit || !alive(unit)) return '当前角色无法行动';
+  if (delayedUnitIds?.includes(unit.id)) return '当前角色本轮已经延迟过行动';
+  const turnIndex = turnOrder.indexOf(unit.id);
+  const hasLivingSuccessor = turnIndex >= 0 && turnOrder.slice(turnIndex + 1).some(id => {
+    const nextUnit = findUnit(id);
+    return nextUnit && alive(nextUnit);
+  });
+  if (!hasLivingSuccessor) return '当前角色已是本轮最后一位可行动单位，无法继续延迟';
+  const hasFullCoreResources = ['ACTION', 'BONUS_ACTION', 'MOVE'].every(key => {
+    const { current, max } = resource(unit, key);
+    return current >= max;
+  });
+  if (!hasFullCoreResources) return '本回合已执行过行动或移动，无法延迟行动';
+  return '';
+}
+
+function canDelayTurn() {
+  return delayTurnUnavailableReason() === '';
+}
+
 const unitAt = ({ x, y }) => ui.battle?.units.find(unit =>
   alive(unit) && unit.position.x === x && unit.position.y === y);
 const inMap = ({ x, y }) => ui.battle && x >= 0 && y >= 0 &&
@@ -1391,11 +1416,14 @@ function renderDock() {
   const hintHtml = isInspecting
     ? '<span>只读查看 · 悬停看详情 · <b>右键 / ESC</b> 返回</span>'
     : renderSelectedHint(selected);
+  const delayReason = isInspecting ? '' : delayTurnUnavailableReason();
   const endHtml = isInspecting
     ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="返回当前行动角色（ESC / 右键）">
         ${icon('chevL')}<span>返回操控</span><span class="ret-sub">${html(active?.name ?? '')}</span><kbd>ESC</kbd></button>`
     : `<button type="button" class="endbtn${canAct() ? '' : ' wait'}" data-end-turn${canAct() ? '' : ' disabled'}>
-        ${icon('hourglass')}<span>结束回合</span><kbd>SPACE</kbd></button>`;
+        ${icon('hourglass')}<span>结束回合</span><kbd>SPACE</kbd></button>
+      <button type="button" class="delaybtn" data-delay-turn title="${html(delayReason || '移至本轮末尾')}"${delayReason ? ' disabled' : ''}>
+        ${icon('whirl')}<span>延迟行动</span></button>`;
   const inspectCls = isInspecting ? ` inspecting inspect-${unitRelation(unit)}` : '';
   dock.innerHTML = `<div class="capsule glass${inspectCls}">${renderMedal(unit, isInspecting)}${renderResources(unit)}<div class="sep"></div>
     <div class="deck"><div class="tabs">${tabs}<div class="hint">${hintHtml}</div>${pager}</div>
@@ -1425,6 +1453,10 @@ function renderDock() {
   if (castSelfBtn) castSelfBtn.onclick = () => submitSelectedAction({ kind: 'self' });
   const endBtn = dock.querySelector('[data-end-turn]');
   if (endBtn) endBtn.onclick = endTurn;
+  const delayBtn = dock.querySelector('[data-delay-turn]');
+  if (delayBtn) delayBtn.onclick = () => {
+    if (canDelayTurn()) sendAction({ kind: 'delayTurn' });
+  };
   const exitBtn = dock.querySelector('[data-exit-inspect]');
   if (exitBtn) exitBtn.onclick = exitDockInspect;
 }

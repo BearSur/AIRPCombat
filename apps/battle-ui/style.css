@@ -394,7 +394,11 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .slot.empty.none { font-size: 11px; letter-spacing: .2em; }
 
 /* 结束回合 */
-.endwrap { width: 130px; margin-right: 10px; height: 150px; display: grid; place-items: center; flex: none; }
+.endwrap { width: 130px; margin-right: 10px; height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; flex: none; }
+.delaybtn { display: flex; align-items: center; justify-content: center; gap: 3px; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 12px; color: var(--bone-2); background: rgba(20, 17, 14, .75); font: 11px var(--sans); white-space: nowrap; cursor: pointer; }
+.delaybtn .ic { width: 12px; height: 12px; }
+.delaybtn:hover:not(:disabled) { color: var(--bone); border-color: var(--gold); }
+.delaybtn:disabled { opacity: .45; cursor: not-allowed; }
 .endbtn { width: 100px; height: 100px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer; color: var(--bone); background: radial-gradient(circle at 50% 35%, rgba(217, 181, 108, .16), rgba(20, 17, 14, .9) 70%); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .45), 0 4px 14px rgba(0, 0, 0, .5); transition: box-shadow .2s, transform .15s, background .2s; }
 .endbtn .ic { width: 22px; height: 22px; color: var(--gold); }
 .endbtn span { font: 13px var(--serif); letter-spacing: .14em; margin-top: 2px; }
@@ -615,6 +619,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
   .endbtn { width: 61px; height: 61px; }
   .endbtn span { font-size: 10px; }
   .endbtn kbd { display: none; }
+  .delaybtn { height: 20px; padding: 0 4px; font-size: 10px; }
   #log { bottom: 153px; width: 225px; }
   #log.open .log-b { height: 290px; }
   #map-tools { bottom: 153px; }
@@ -637,6 +642,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
   .slot .nm { font-size: 8px; }
   .endwrap { width: 46px; }
   .endbtn { width: 45px; height: 45px; }
+  .delaybtn { padding: 0 2px; }
+  .delaybtn .ic { display: none; }
   #log { right: 8px; width: 165px; }
   .log-b { height: 72px; }
   #map-tools { left: 8px; }

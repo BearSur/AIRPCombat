@@ -1,7 +1,7 @@
 import type { BattlePhase } from './BattleState.js';
 import type { World } from './World/World.js';
 
-// 推进固定顺序的回合流程；技能判定、效果结算和胜负判断由 Agent 负责。
+// 推进回合并管理行动顺序；技能判定、效果结算和胜负判断由 Agent 负责。
 export class BattleFlow {
     private readonly world: World;
 
@@ -41,10 +41,79 @@ export class BattleFlow {
         }
 
         state.turnOrder = [...turnOrder];
+        delete state.delayedUnitIds;
         state.round = 1;
         state.turnIndex = 0;
         state.endReason = null;
         state.phase = 'turn_start';
+    }
+
+    // 重排行动顺序，同时保留当前行动单位及其阶段。
+    setTurnOrder(turnOrder: readonly string[]): void {
+        const state = this.world.battleState;
+        const currentUnitId = this.currentUnitId;
+        if (currentUnitId === null) {
+            throw new Error('只有战斗进行中且存在当前行动单位时才能调整行动顺序');
+        }
+        if (turnOrder.length !== state.turnOrder.length) {
+            throw new Error('新行动顺序的单位数量必须与当前行动顺序相同');
+        }
+        const newUnitIds = new Set(turnOrder);
+        if (newUnitIds.size !== turnOrder.length) {
+            throw new Error('新行动顺序不能包含重复单位');
+        }
+        const currentUnitIds = new Set(state.turnOrder);
+        if (turnOrder.some(unitId => !currentUnitIds.has(unitId))) {
+            throw new Error('新行动顺序必须包含与当前行动顺序完全相同的单位');
+        }
+        state.turnOrder = [...turnOrder];
+        state.turnIndex = state.turnOrder.indexOf(currentUnitId);
+    }
+
+    // 校验当前角色能否延迟，供执行工具和网页提交动作前共用。
+    validateDelayCurrentTurn(): { unitId: string; previousIndex: number } {
+        const state = this.world.battleState;
+        const previousIndex = state.turnIndex;
+        if (state.phase !== 'acting' || previousIndex === null) {
+            throw new Error('只有当前角色处于行动阶段时才能延迟行动');
+        }
+        const unit = this.world.units.find(candidate => candidate.id === state.turnOrder[previousIndex]);
+        if (!unit || (unit.resources.HP?.current ?? 0) <= 0) {
+            throw new Error('当前角色不存在或已倒下，无法延迟行动');
+        }
+        if (state.delayedUnitIds?.includes(unit.id)) {
+            throw new Error('当前角色本轮已经延迟过行动');
+        }
+        const remainingUnitIds = new Set(state.turnOrder.slice(previousIndex + 1));
+        const hasLivingSuccessor = this.world.units.some(candidate =>
+            remainingUnitIds.has(candidate.id) && (candidate.resources.HP?.current ?? 0) > 0);
+        if (!hasLivingSuccessor) {
+            throw new Error('当前角色已是本轮最后一位可行动单位，无法继续延迟');
+        }
+        const hasFullCoreResources = ['ACTION', 'BONUS_ACTION', 'MOVE'].every(key => {
+            const resource = unit.resources[key];
+            return resource === undefined || resource.current >= resource.max;
+        });
+        if (!hasFullCoreResources) {
+            throw new Error('本回合已执行过行动或移动，无法延迟行动');
+        }
+        return { unitId: unit.id, previousIndex };
+    }
+
+    // 将当前角色移至本轮末尾，原下一顺位进入回合开始阶段。
+    delayCurrentTurn(): { unitId: string; previousIndex: number; newIndex: number; nextUnitId: string } {
+        const { unitId, previousIndex } = this.validateDelayCurrentTurn();
+        const state = this.world.battleState;
+        state.turnOrder.splice(previousIndex, 1);
+        state.turnOrder.push(unitId);
+        (state.delayedUnitIds ??= []).push(unitId);
+        state.phase = 'turn_start';
+        return {
+            unitId,
+            previousIndex,
+            newIndex: state.turnOrder.length - 1,
+            nextUnitId: state.turnOrder[previousIndex]!,
+        };
     }
 
     // 仅在当前阶段符合预期时前进一步，每次停在新的阶段等待结算。
@@ -71,6 +140,7 @@ export class BattleFlow {
                 if (nextTurnIndex === state.turnOrder.length) {
                     state.turnIndex = 0;
                     state.round += 1;
+                    delete state.delayedUnitIds;
                 } else {
                     state.turnIndex = nextTurnIndex;
                 }
@@ -84,11 +154,14 @@ export class BattleFlow {
 
     // 当前单位存活时，刷新行动资源并将正在冷却的技能推进一轮。
     private refreshTurnStart() {
-        const unit = this.world.units.find(unit => unit.id === this.currentUnitId);
+        const currentUnitId = this.currentUnitId;
+        const unit = this.world.units.find(unit => unit.id === currentUnitId);
         if (!unit || (unit.resources.HP?.current ?? 0) <= 0) return [];
-        for (const skill of unit.skills) {
-            const cooldown = skill.remainingCooldown ?? 0;
-            if (cooldown > 0) skill.remainingCooldown = cooldown - 1;
+        if (!this.world.battleState.delayedUnitIds?.includes(unit.id)) {
+            for (const skill of unit.skills) {
+                const cooldown = skill.remainingCooldown ?? 0;
+                if (cooldown > 0) skill.remainingCooldown = cooldown - 1;
+            }
         }
         const speedCells = unit.stats.speedCells;
         const slowed = unit.buffInstance.some(buff => buff.definitionId === 'slowed' && buff.remainingRounds !== 0);
@@ -118,6 +191,7 @@ export class BattleFlow {
 
         state.endReason = reason;
         state.turnIndex = null;
+        delete state.delayedUnitIds;
         state.phase = 'finished';
     }
 }

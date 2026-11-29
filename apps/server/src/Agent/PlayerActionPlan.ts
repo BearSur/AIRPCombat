@@ -9,6 +9,10 @@ interface PlannedAction {
     round: number;
 }
 
+function turnKey(round: number, unitId: string, isDelayed: boolean): string {
+    return `${round}/${unitId}/${isDelayed ? 'delayed' : 'normal'}`;
+}
+
 // 仅在处理本条玩家消息时存在；由 Agent 理解自然语言，程序限定声明的角色与回合范围。
 export class PlayerActionPlan implements AgentTool {
     public name = 'declare_player_actions';
@@ -29,9 +33,6 @@ export class PlayerActionPlan implements AgentTool {
     private readonly world: World;
     private readonly input: string;
     private readonly playerUnitIds: readonly string[];
-    private readonly turnOrder: string[];
-    private readonly initialIndex: number;
-    private readonly initialRound: number;
     private readonly allowedTurns = new Set<string>();
     private actions: PlannedAction[] | null = null;
 
@@ -40,16 +41,19 @@ export class PlayerActionPlan implements AgentTool {
         this.world = world;
         this.input = input;
         this.playerUnitIds = playerUnitIds;
-        this.turnOrder = world.battleState.turnOrder.slice();
-        this.initialIndex = world.battleState.turnIndex ?? 0;
-        this.initialRound = world.battleState.round;
         const currentUnitId = new BattleFlow(world).currentUnitId;
-        if (currentUnitId !== null) this.allowedTurns.add(`${this.initialRound}/${currentUnitId}`);
+        const { round, delayedUnitIds } = world.battleState;
+        if (currentUnitId !== null) {
+            this.allowedTurns.add(turnKey(round, currentUnitId, delayedUnitIds?.includes(currentUnitId) ?? false));
+        }
     }
 
     // 当前玩家角色是否仍处于本条消息已经授权的那一次回合。
     allowsCurrentTurn(): boolean {
-        return this.allowedTurns.has(`${this.world.battleState.round}/${new BattleFlow(this.world).currentUnitId}`);
+        const currentUnitId = new BattleFlow(this.world).currentUnitId;
+        if (currentUnitId === null) return false;
+        const { round, delayedUnitIds } = this.world.battleState;
+        return this.allowedTurns.has(turnKey(round, currentUnitId, delayedUnitIds?.includes(currentUnitId) ?? false));
     }
 
     // 全部校验通过后才扩展允许回合，拒绝重复角色和声明后的再次扩权。
@@ -58,21 +62,29 @@ export class PlayerActionPlan implements AgentTool {
         const declarationArgs = readObject(params, ['actions']);
         if (!Array.isArray(declarationArgs.actions) || declarationArgs.actions.length === 0) throw new Error('actions 必须是非空数组');
         const actions: PlannedAction[] = [];
+        const allowedTurns: string[] = [];
         const declaredUnitIds = new Set<string>();
+        const { turnOrder, turnIndex, round: currentRound, delayedUnitIds } = this.world.battleState;
         for (const rawAction of declarationArgs.actions) {
             const actionArgs = readObject(rawAction, ['unitId', 'instruction']);
             const unitId = readString(actionArgs.unitId, 'unitId');
             const instruction = readString(actionArgs.instruction, 'instruction');
-            if (!this.playerUnitIds.includes(unitId) || !this.turnOrder.includes(unitId)) {
+            const unitIndex = turnOrder.indexOf(unitId);
+            if (!this.playerUnitIds.includes(unitId) || unitIndex === -1) {
                 throw new Error('角色不属于本场玩家行动顺序：' + unitId);
             }
             if (!this.input.includes(instruction)) throw new Error('instruction 必须逐字摘录本条玩家消息');
             if (declaredUnitIds.has(unitId)) throw new Error('同一角色只能登记接下来一次回合：' + unitId);
             declaredUnitIds.add(unitId);
-            const round = this.initialRound + (this.turnOrder.indexOf(unitId) < this.initialIndex ? 1 : 0);
+            const round = currentRound + (unitIndex < (turnIndex ?? 0) ? 1 : 0);
+            const isDelayed = round === currentRound && (delayedUnitIds?.includes(unitId) ?? false);
+            if (isDelayed && this.allowedTurns.has(turnKey(round, unitId, false))) {
+                throw new Error('本条指令已用于该角色延迟前的回合，请等待玩家输入');
+            }
             actions.push({ unitId, instruction, round });
+            allowedTurns.push(turnKey(round, unitId, isDelayed));
         }
-        for (const action of actions) this.allowedTurns.add(`${action.round}/${action.unitId}`);
+        for (const key of allowedTurns) this.allowedTurns.add(key);
         this.actions = actions;
         return jsonResult({ actions });
     }

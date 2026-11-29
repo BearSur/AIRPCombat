@@ -220,10 +220,10 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
                 name: '阶段推进',
                 enabled: true,
                 content: `
-通过 start_battle 设置回合顺序。场景提供固定顺序时，按该顺序开始战斗。进入战斗后，每个阶段都先完成该阶段的规则结算，再调用 advance_phase。
+通过 start_battle 设置回合顺序。场景提供固定顺序时，按该顺序开始战斗。进入战斗后，每个阶段都先完成该阶段的规则结算，再调用 advance_phase；技能改变顺位时使用 set_turn_order，延迟当前角色至本轮末尾时使用 delay_turn。
 
-- start_battle、advance_phase 和 finish_battle 必须放在各自所属 operation 的最后一项。
-- 每个 operation 最多包含一次阶段推进。
+- start_battle、advance_phase、delay_turn 和 finish_battle 必须放在各自所属 operation 的最后一项。
+- 每个 operation 最多包含一次阶段推进或延迟切换。
                 `.trim()
             }
         ]

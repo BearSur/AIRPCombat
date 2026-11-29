@@ -4,6 +4,15 @@ import type { World } from '../../Battle/World/World.js';
 import { battleSummary } from './queryTools.js';
 import { jsonResult, readObject, readString, readStrings, stringParameter } from './toolHelpers.js';
 
+const turnOrderParameters = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['turnOrder'],
+    properties: {
+        turnOrder: { type: 'array', minItems: 1, uniqueItems: true, items: stringParameter },
+    },
+};
+
 class StartBattleTool implements AgentTool {
     public name: string;
     public label: string;
@@ -19,21 +28,7 @@ class StartBattleTool implements AgentTool {
         this.name = 'start_battle';
         this.label = '开始战斗';
         this.description = '按 Agent 已确定的角色 ID 顺序开始战斗，进入第一位角色的 turn_start 阶段；不会自动结算 Buff 或执行技能。仅准备阶段可调用。';
-        const parameterProperties = {
-            turnOrder: {
-                type: 'array',
-                minItems: 1,
-                uniqueItems: true,
-                items: stringParameter,
-            },
-        };
-
-        this.parameters = {
-            type: 'object',
-            additionalProperties: false,
-            required: ['turnOrder'],
-            properties: parameterProperties,
-        };
+        this.parameters = turnOrderParameters;
     }
 
     public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
@@ -60,7 +55,7 @@ class AdvancePhaseTool implements AgentTool {
         this.flow = new BattleFlow(world);
         this.name = 'advance_phase';
         this.label = '推进战斗阶段';
-        this.description = '确认当前阶段的效果已由 Agent 结算后推进一步：turn_start → acting → turn_end → 下一角色的 turn_start。必须传入观察到的 expectedPhase，过期阶段会拒绝。完成 turn_start 后自动刷新当前存活单位的动作、附赠动作和移动额度，并将其正在冷却的技能各减少 1 回合；Buff 效果仍需先结算。';
+        this.description = '确认当前阶段的效果已由 Agent 结算后推进一步：turn_start → acting → turn_end → 下一角色的 turn_start。必须传入观察到的 expectedPhase，过期阶段会拒绝。完成 turn_start 后自动刷新当前存活单位的动作、附赠动作和移动额度，并将其正在冷却的技能各减少 1 回合（本轮已延迟过的单位跳过冷却扣减）；Buff 效果仍需先结算。';
         const parameterProperties = {
             expectedPhase: {
                 type: 'string',
@@ -136,8 +131,31 @@ class FinishBattleTool implements AgentTool {
 }
 
 export function createBattleFlowTools(world: World): AgentTool[] {
+    const flow = new BattleFlow(world);
     const tools: AgentTool[] = [
         new StartBattleTool(world),
+        {
+            name: 'set_turn_order',
+            label: '调整行动顺序',
+            description: '重排进行中战斗的行动顺序，须传入完整且不重复的现有单位 ID 列表，保留当前行动单位和阶段。',
+            parameters: turnOrderParameters,
+            async execute(_id, params) {
+                const input = readObject(params, ['turnOrder']);
+                flow.setTurnOrder(readStrings(input.turnOrder, 'turnOrder'));
+                return jsonResult(battleSummary(world));
+            },
+        },
+        {
+            name: 'delay_turn',
+            label: '延迟行动',
+            description: '将尚未消耗动作、附赠动作或移动额度的当前行动角色移至本轮末尾，进入原下一顺位的 turn_start。当前角色必须存活，后续须有存活角色，每个角色每轮只能延迟一次。请作为 operation 的最后一项；若延迟后的角色需要玩家操作，再次轮到时等待新的输入。',
+            parameters: { type: 'object', additionalProperties: false, properties: {} },
+            async execute(_id, params) {
+                readObject(params, []);
+                const { unitId, previousIndex, newIndex } = flow.delayCurrentTurn();
+                return jsonResult({ delayedUnitId: unitId, previousIndex, newIndex, ...battleSummary(world) });
+            },
+        },
         new AdvancePhaseTool(world),
         new FinishBattleTool(world),
     ];

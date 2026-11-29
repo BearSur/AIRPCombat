@@ -35,8 +35,10 @@ export function battleSummary(world: World) {
         };
         unitSummaries.push(unitSummary);
     }
+    const { delayedUnitIds, ...state } = world.battleState;
     const summary = {
-        ...world.battleState,
+        ...state,
+        ...(delayedUnitIds?.length ? { delayedUnitIds } : {}),
         currentUnitId: flow.currentUnitId,
         map: mapDimensions,
         units: unitSummaries,

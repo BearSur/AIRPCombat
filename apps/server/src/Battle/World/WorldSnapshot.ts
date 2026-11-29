@@ -109,10 +109,17 @@ function captureMap(map: BattleMap): RestoreAction {
 function captureBattleState(state: BattleState): RestoreAction {
     const savedFields = { ...state };
     const savedTurnOrder = state.turnOrder.slice();
+    const savedDelayedUnitIds = state.delayedUnitIds?.slice();
     return () => {
         Object.assign(state, savedFields);
         state.turnOrder.length = 0;
         state.turnOrder.push(...savedTurnOrder);
+        if (state.delayedUnitIds && savedDelayedUnitIds) {
+            state.delayedUnitIds.length = 0;
+            state.delayedUnitIds.push(...savedDelayedUnitIds);
+        } else {
+            delete state.delayedUnitIds;
+        }
     };
 }
 

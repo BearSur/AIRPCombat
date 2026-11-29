@@ -26,8 +26,10 @@ function resolveToolCallLimit(unitCount: number): number {
 }
 
 function turnPhaseKey(encounter: Encounter): string {
-    const battleState = encounter.world.battleState;
-    return `${battleState.round}/${battleState.turnIndex}/${battleState.phase}`;
+    const { world } = encounter;
+    const { round, phase } = world.battleState;
+    const currentUnitId = new BattleFlow(world).currentUnitId;
+    return `${round}/${currentUnitId}/${phase}`;
 }
 
 export class BattleSession {

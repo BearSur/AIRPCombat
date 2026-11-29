@@ -5,7 +5,7 @@ import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createCustomEncounter, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
 import type { ActionTargeting } from '../Battle/Unit/targeting.js';
 import { WorldSnapshot } from '../Battle/World/WorldSnapshot.js';
-import { BattlePageSession, WebBattleError } from './battlePageSession.js';
+import { BattlePageSession, parseBattleAction, WebBattleError } from './battlePageSession.js';
 import type { ActionTarget } from './battlePageSession.js';
 
 type UnitInput = Parameters<typeof createCustomEncounter>[0]['units'][number];
@@ -56,6 +56,49 @@ function createActionFixture(unitOverrides: Partial<UnitInput> = {}, extraUnits:
 function badRequest(message: string) {
     return (error: unknown) => error instanceof WebBattleError && error.status === 400 && error.message === message;
 }
+
+test('网页解析延迟行动并生成仅调用 delay_turn 的玩家指令，状态返回独立列表', async () => {
+    const { session, prompts, player, enemy, world } = createActionFixture();
+    const action = parseBattleAction({ kind: 'delayTurn' });
+    assert.deepEqual(action, { kind: 'delayTurn' });
+    assert.deepEqual(session.view.delayedUnitIds, []);
+    await session.act(session.view.revision, action);
+    assert.equal(prompts.length, 1);
+    const instruction = `${player.name}（${player.id}）选择延迟行动。仅通过 execute_operations 调用 delay_turn 将本角色移至本轮末尾，随后按规则继续自动结算，直到下一个需要玩家输入的回合或战斗结束。`;
+    assert.ok(prompts[0]?.includes(instruction));
+
+    new BattleFlow(world).delayCurrentTurn();
+    const view = session.view;
+    assert.deepEqual(view.turnOrder, [enemy.id, player.id]);
+    assert.deepEqual(view.delayedUnitIds, [player.id]);
+    view.delayedUnitIds.length = 0;
+    assert.deepEqual(session.view.delayedUnitIds, [player.id]);
+});
+
+test('网页以 400 拒绝不符合延迟条件的请求，且不会请求 Agent', async () => {
+    const { session, prompts, player, enemy, world } = createActionFixture();
+    const delay = () => session.act(session.view.revision, { kind: 'delayTurn' });
+    for (const key of ['ACTION', 'BONUS_ACTION', 'MOVE']) {
+        const resource = player.resources[key]!;
+        resource.current -= 1;
+        await assert.rejects(delay(), badRequest('本回合已执行过行动或移动，无法延迟行动'));
+        resource.current += 1;
+    }
+    enemy.resources.HP!.current = 0;
+    await assert.rejects(delay(), badRequest('当前角色已是本轮最后一位可行动单位，无法继续延迟'));
+    world.battleState.delayedUnitIds = [player.id];
+    await assert.rejects(delay(), badRequest('当前角色本轮已经延迟过行动'));
+    player.resources.HP!.current = 0;
+    await assert.rejects(delay(), badRequest('当前阶段不接受玩家行动'));
+    player.resources.HP!.current = 1;
+    world.battleState.phase = 'turn_start';
+    await assert.rejects(delay(), badRequest('当前阶段不接受玩家行动'));
+    world.battleState.phase = 'acting';
+    world.battleState.turnIndex = 1;
+    enemy.resources.HP!.current = 1;
+    await assert.rejects(delay(), badRequest('当前阶段不接受玩家行动'));
+    assert.deepEqual(prompts, []);
+});
 
 test('开局拒绝重复资源键、标准资源冲突和超过上限的当前值', () => {
     const ammo = { key: 'ammo', name: '弹药', current: 1, max: 3 };

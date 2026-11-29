@@ -93,7 +93,7 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
 
 ### turn_start（严格按序结算）
 
-1. 先结算当前角色所有「回合开始时」触发的 Buff（DoT、HoT、定时效果；开局已有状态从所属角色首个回合起按规则处理）。
+1. 先结算当前角色所有「回合开始时」触发的 Buff（DoT、HoT、定时效果；开局已有状态从所属角色首个回合起按规则处理）。若当前角色本轮已执行过延迟行动（位于 delayedUnitIds 中），则跳过本次重复的回合开始持续效果，直接推进至 acting。
 2. 若上述效果使当前角色 HP 归 0，先结算其亡语或倒下触发效果，再按倒下规则处理并跳过 acting。
 3. 若当前角色存活且受强控无法行动，简短记录跳过行动并推进至 turn_end；否则调用 advance_phase 推进到 acting。推进时存活角色的 ACTION、BONUS_ACTION 和 REACTION 自动恢复到 1，MOVE 自动恢复到基础移动速度（有效减速使 MOVE 上限不超过 2），技能剩余冷却自动减 1，无需再用 apply_changes 或 update_skill_state 手动处理。MP、SP 等消耗资源不会自动恢复，仅按技能、物品或状态规则变化。
 
@@ -114,6 +114,9 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
   - 施放带 cooldownRounds 或 maxUses 的技能时，在同一次 operation 内调用 update_skill_state 写入 remainingCooldown 或扣减次数（useDelta=-1）；冷却中或次数为 0 的技能不可施放。
   - 姿态或形态切换未写明代价时默认消耗 1 BONUS_ACTION，以 Buff 记录当前姿态，切换时移除旧姿态。
   - 跨回合咏唱类大招在起手回合支付代价并添加吟唱蓄势（definitionId=channeling），期间受强控或施法打断反应即中断并移除吟唱；维持至约定释放时机时触发效果并移除吟唱。
+- **顺位调整与延迟行动**：
+  - 加速、推条等改变行动顺位的效果可通过 set_turn_order 重排 turnOrder（保持当前行动角色不变）。
+  - 尚未消耗动作、附赠动作与移动且后方仍有存活单位的角色，可通过 delay_turn 延迟至本轮末尾（每轮限 1 次，由后续角色先行）。
 
 ### turn_end（严格按序结算）
 

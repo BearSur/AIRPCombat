@@ -6,8 +6,9 @@ import { PlayerActionPlan } from './PlayerActionPlan.js';
 
 function fixture() {
     const encounter = createTestEncounter();
-    new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
-    encounter.world.battleState.phase = 'acting';
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('turn_start');
     const input = '战士结束回合，法师用火焰术攻击打手，然后结束回合';
     const plan = new PlayerActionPlan(encounter.world, encounter.playerUnitIds, input);
     return { encounter, input, plan };
@@ -60,4 +61,34 @@ test('较早顺位角色的指令只适用接下来一轮，且旧计划不影�
     encounter.world.battleState.turnIndex = 1;
     assert.equal(newPlan.allowsCurrentTurn(), false);
     assert.equal(plan.allowsCurrentTurn(), false);
+});
+
+test('声明按最新行动顺序和当前下标推算授权轮次', async () => {
+    const { encounter, plan } = fixture();
+    const { world } = encounter;
+    new BattleFlow(world).setTurnOrder(['unit_2', 'unit_3', 'unit_1', 'unit_4']);
+    const result = await plan.execute('plan', {
+        actions: [{ unitId: 'unit_2', instruction: '法师用火焰术攻击打手，然后结束回合' }],
+    });
+    assert.partialDeepStrictEqual(result.details, { actions: [{ unitId: 'unit_2', round: 2 }] });
+    world.battleState.turnIndex = 0;
+    assert.equal(plan.allowsCurrentTurn(), false);
+    world.battleState.round = 2;
+    assert.equal(plan.allowsCurrentTurn(), true);
+});
+
+test('延迟后旧消息无法通过补登记恢复授权，新消息可以操控回到末尾的角色', async () => {
+    const { encounter } = fixture();
+    const { world, playerUnitIds } = encounter;
+    const flow = new BattleFlow(world);
+    const input = '战士选择延迟行动';
+    const plan = new PlayerActionPlan(world, playerUnitIds, input);
+    flow.delayCurrentTurn();
+    await assert.rejects(plan.execute('late-plan', {
+        actions: [{ unitId: 'unit_1', instruction: input }],
+    }), /请等待玩家输入/);
+    world.battleState.turnIndex = world.battleState.turnOrder.length - 1;
+    flow.advancePhase('turn_start');
+    assert.equal(plan.allowsCurrentTurn(), false);
+    assert.equal(new PlayerActionPlan(world, playerUnitIds, '战士结束回合').allowsCurrentTurn(), true);
 });

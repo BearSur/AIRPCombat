@@ -68,6 +68,55 @@ test('真实工具的资源、移动、Buff 和阶段修改均可回滚，已有
     assert.deepEqual(unit.gridPosition, new GridPosition(1, 1));
 });
 
+test('操作失败回滚重排和延迟，删除原先未定义的延迟记录', async () => {
+    const { world, turnOrder } = createTestEncounter();
+    const [player, second, third, fourth] = turnOrder;
+    const flow = new BattleFlow(world);
+    flow.startBattle(turnOrder);
+    flow.advancePhase('turn_start');
+    const state = world.battleState;
+    const originalOrder = state.turnOrder;
+    const before = { ...state, turnOrder: [...state.turnOrder] };
+    state.delayedUnitIds = undefined;
+    const tool = new ExecuteOperationsTool(world);
+    const result = await tool.execute('snapshot-test', { operations: [{ name: '测试回滚', calls: [
+        { tool: 'set_turn_order', arguments: { turnOrder: [second, player, fourth, third] } },
+        { tool: 'delay_turn', arguments: {} },
+        { tool: 'advance_phase', arguments: { expectedPhase: 'acting' } },
+    ] }] });
+    assert.partialDeepStrictEqual(result.details, {
+        status: 'rolled_back',
+        failedOperation: { failedCall: { index: 3, tool: 'advance_phase' } },
+    });
+    assert.equal(state.turnOrder, originalOrder);
+    assert.deepEqual(state, before);
+    assert.equal(Object.hasOwn(state, 'delayedUnitIds'), false);
+});
+
+test('快照保存延迟列表的内容和引用，恢复后仍可重复回滚', () => {
+    const { world, turnOrder } = createTestEncounter();
+    const flow = new BattleFlow(world);
+    flow.startBattle(turnOrder);
+    flow.advancePhase('turn_start');
+    flow.delayCurrentTurn();
+    const state = world.battleState;
+    const delayedUnitIds = state.delayedUnitIds;
+    const before = {
+        ...state, turnOrder: [...state.turnOrder], delayedUnitIds: [...delayedUnitIds!],
+    };
+    const snapshot = new WorldSnapshot(world);
+    flow.advancePhase('turn_start');
+    flow.delayCurrentTurn();
+    assert.equal(delayedUnitIds?.length, 2);
+    snapshot.restore();
+    assert.equal(state.delayedUnitIds, delayedUnitIds);
+    assert.deepEqual(state, before);
+    flow.finishBattle('测试结束');
+    snapshot.restore();
+    assert.equal(state.delayedUnitIds, delayedUnitIds);
+    assert.deepEqual(state, before);
+});
+
 test('恢复被删除、替换和新增的成员，同时保留类、Map、数组和资源的原始引用', () => {
     const { world, unit, item, equipment, buff } = fixture();
     const skill = unit.skills[0]!;

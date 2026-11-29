@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { BattleFlow } from '../../Battle/BattleFlow.js';
+import { createTestEncounter } from '../../test/fixtures/createTestEncounter.js';
 import { BattleMap } from '../../Battle/World/BattleMap.js';
 import { GridPosition } from '../../Battle/World/GridPosition.js';
 import { World } from '../../Battle/World/World.js';
@@ -278,9 +280,104 @@ test('流程工具拒绝过期阶段，逐阶段轮转并保留最终结束原�
     await assert.rejects(call('advance_phase', { expectedPhase: 'turn_end' }));
 });
 
+test('顺位工具只接受现有名单的排列，跨下标重排保留当前行动者和阶段', async () => {
+    const { world, call } = fixture();
+    const originalOrder = ['unit_1', 'unit_2'];
+    await assert.rejects(call('set_turn_order', { turnOrder: originalOrder }), /战斗进行中/);
+    await call('start_battle', { turnOrder: originalOrder });
+    await call('advance_phase', { expectedPhase: 'turn_start' });
+    const before = await call('get_battle_state', {});
+    for (const [turnOrder, message] of [
+        [[], /非空数组/],
+        [['unit_1'], /单位数量/],
+        [['unit_1', 'unit_1'], /重复单位/],
+        [['unit_1', 'unknown'], /完全相同/],
+        [['unit_1', 42], /非空字符串/],
+    ] as const) {
+        await assert.rejects(call('set_turn_order', { turnOrder }), message);
+        assert.deepEqual(await call('get_battle_state', {}), before);
+    }
+    const turnOrder = ['unit_2', 'unit_1'];
+    const reordered = await call('set_turn_order', { turnOrder });
+    assert.deepEqual(reordered, { ...before, turnOrder, turnIndex: 1 });
+    turnOrder.reverse();
+    assert.deepEqual(world.battleState.turnOrder, ['unit_2', 'unit_1']);
+    await call('finish_battle', { reason: '测试结束' });
+    await assert.rejects(call('set_turn_order', { turnOrder }), /战斗进行中/);
+});
+
+test('延迟工具返回位置和下一位，允许缺少核心资源的单位，并拒绝额外字段和重复延迟', async () => {
+    const { world, call } = fixture();
+    await call('start_battle', { turnOrder: ['unit_1', 'unit_2'] });
+    await assert.rejects(call('delay_turn', {}), /行动阶段/);
+    await call('advance_phase', { expectedPhase: 'turn_start' });
+    await assert.rejects(call('delay_turn', { unitId: 'unit_2' }), /不支持的字段/);
+    const result = await call('delay_turn', {});
+    assert.deepEqual(result, {
+        ...await call('get_battle_state', {}), delayedUnitId: 'unit_1', previousIndex: 0, newIndex: 1,
+    });
+    assert.deepEqual(result.turnOrder, ['unit_2', 'unit_1']);
+    assert.deepEqual(result.delayedUnitIds, ['unit_1']);
+    assert.equal(result.currentUnitId, 'unit_2');
+    assert.equal(result.turnIndex, 0);
+    assert.equal(result.phase, 'turn_start');
+    const flow = new BattleFlow(world);
+    for (const phase of ['turn_start', 'acting', 'turn_end', 'turn_start'] as const) flow.advancePhase(phase);
+    flow.setTurnOrder(['unit_1', 'unit_2']);
+    await assert.rejects(call('delay_turn', {}), { message: '当前角色本轮已经延迟过行动' });
+});
+
+test('延迟须有存活的后续顺位且未消耗核心资源，同轮回归只刷新资源', () => {
+    const { world, turnOrder } = createTestEncounter();
+    const flow = new BattleFlow(world);
+    const [player, next, ...later] = world.units;
+    assert.ok(player && next);
+    const skill = player.skills[0]!;
+    skill.remainingCooldown = 3;
+    flow.startBattle(turnOrder);
+    flow.advancePhase('turn_start');
+    assert.equal(skill.remainingCooldown, 2);
+    for (const unit of [next, ...later]) unit.resources.HP!.current = 0;
+    assert.throws(() => flow.delayCurrentTurn(), { message: '当前角色已是本轮最后一位可行动单位，无法继续延迟' });
+    later[0]!.resources.HP!.current = 1;
+    for (const key of ['ACTION', 'BONUS_ACTION', 'MOVE']) {
+        const resource = player.resources[key]!;
+        resource.current -= 1;
+        assert.throws(() => flow.delayCurrentTurn(), { message: '本回合已执行过行动或移动，无法延迟行动' });
+        resource.current += 1;
+    }
+    player.resources.HP!.current = 0;
+    assert.throws(() => flow.delayCurrentTurn(), /已倒下/);
+    player.resources.HP!.current = 1;
+    assert.deepEqual(world.battleState.turnOrder, turnOrder);
+    assert.equal(world.battleState.delayedUnitIds, undefined);
+
+    assert.deepEqual(flow.delayCurrentTurn(), {
+        unitId: player.id, previousIndex: 0, newIndex: 3, nextUnitId: next.id,
+    });
+    player.resources.REACTION!.current = 0;
+    for (const unit of [next, ...later]) {
+        assert.equal(flow.currentUnitId, unit.id);
+        for (const phase of ['turn_start', 'acting', 'turn_end'] as const) flow.advancePhase(phase);
+    }
+    assert.equal(flow.currentUnitId, player.id);
+    assert.equal(world.battleState.round, 1);
+    flow.advancePhase('turn_start');
+    assert.equal(skill.remainingCooldown, 2);
+    assert.equal(player.resources.REACTION!.current, 1);
+    flow.advancePhase('acting');
+    flow.advancePhase('turn_end');
+    assert.equal(world.battleState.round, 2);
+    assert.equal(world.battleState.delayedUnitIds, undefined);
+    flow.setTurnOrder([next.id, player.id, ...later.map(unit => unit.id)]);
+    for (const phase of ['turn_start', 'acting', 'turn_end', 'turn_start'] as const) flow.advancePhase(phase);
+    assert.equal(skill.remainingCooldown, 1);
+    assert.equal(flow.delayCurrentTurn().unitId, player.id);
+});
+
 test('工具列表唯一且包含已完成的掷骰工具，移动保留基础边界检查', async () => {
     const { world, tools, call } = fixture();
-    assert.equal(new Set(tools.map(tool => tool.name)).size, 14);
+    assert.equal(new Set(tools.map(tool => tool.name)).size, tools.length);
     assert.deepEqual(createBattleTools(world).map(tool => tool.name).sort(),
         ['execute_operations', 'get_battle_state', 'get_map_region', 'get_units', 'roll_dice']);
     assert.equal(tools.some(tool => tool.name === 'roll_dice'), true);
