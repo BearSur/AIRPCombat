@@ -2,7 +2,7 @@ import { arr, bool, int, lit, obj, oneOf, opt, str, union } from '@earendil-work
 import type { Static } from '@earendil-works/pi-schema';
 import { contentCatalog } from '../content/catalog.js';
 import { portraitCatalog } from '../content/portraitCatalog.js';
-import { BuffInstance } from '../Unit/BuffInstance.js';
+import { BuffInstance, buffCategories, buffSourceTypes } from '../Unit/BuffInstance.js';
 import { Equipment } from '../Unit/equipment.js';
 import { Item } from '../Unit/item.js';
 import { createBattleResources } from '../Unit/Resource.js';
@@ -66,6 +66,10 @@ const encounterEquipment = union([
 const buffInstanceFields = {
     remainingRounds: union([positive, lit(null)], { description: '剩余轮数。持续到解除条件成立或战斗结束时填 null。' }),
     sourceUnitKey: opt(str({ pattern: '\\S', description: '来源是参战单位时，可填写该单位的 unitKey。' })),
+    stacks: opt(positive),
+    maxStacks: opt(positive),
+    category: opt(oneOf([...buffCategories])),
+    sourceType: opt(oneOf([...buffSourceTypes])),
 };
 const encounterBuff = union([
     obj({ kind: lit('catalog'), definitionId: oneOf(Object.keys(contentCatalog.buffs)), ...buffInstanceFields }),
@@ -92,6 +96,9 @@ export const customEncounterSchema = obj({
         hp: resource,
         mp: opt(resource),
         sp: opt(resource),
+        customResources: opt(arr(obj({
+            key: text, name: text, max: nonnegative, current: opt(nonnegative), description: opt(text),
+        }))),
         skills: arr(skill),
         items: opt(arr(encounterItem)),
         equipments: opt(arr(encounterEquipment)),
@@ -229,7 +236,7 @@ function createInitialBuff(buff: Static<typeof encounterBuff>, id: string, sourc
     if (buff.kind === 'custom') return new BuffInstance({ ...buff, id, sourceId, ...customRules(buff) });
     const definition = getCatalogDefinition(contentCatalog.buffs, buff.definitionId);
     return new BuffInstance({
-        ...definition, id, definitionId: buff.definitionId, sourceId, remainingRounds: buff.remainingRounds, ...catalogRules(definition),
+        ...definition, ...buff, id, sourceId, ...catalogRules(definition),
     });
 }
 
@@ -257,6 +264,16 @@ export function createCustomEncounter(input: CustomEncounter): Encounter {
         const cell = `${x},${y}`;
         if (!battleMap.grids[y]?.[x]) throw new Error(`「${definition.name}」站位 (${cell}) 超出地图范围`);
         const resources = createBattleResources(definition.stats.speedCells, definition.hp, definition.mp, definition.sp);
+        const standardKeys = new Set(Object.keys(resources));
+        for (const { key, name, max, current = max, description } of definition.customResources ?? []) {
+            if (standardKeys.has(key)) throw new Error(`「${definition.name}」的专属资源键「${key}」与系统资源冲突`);
+            if (Object.hasOwn(resources, key)) throw new Error(`「${definition.name}」的专属资源键「${key}」重复`);
+            if (current > max) throw new Error(`「${definition.name}」的专属资源「${key}」的 current 不能超过 max`);
+            Object.defineProperty(resources, key, {
+                value: { name, max, current, ...(description === undefined ? {} : { description }) },
+                writable: true, enumerable: true, configurable: true,
+            });
+        }
         const isAlive = (definition.hp.current ?? definition.hp.max) > 0;
         if (isAlive) {
             if (occupiedCells.has(cell)) throw new Error(`站位 (${cell}) 上有多个存活角色`);

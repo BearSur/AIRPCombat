@@ -182,6 +182,12 @@ function unitView(unit: Unit, encounter: Encounter) {
             name: buff.name,
             description: buff.description,
             remainingRounds: buff.remainingRounds,
+            stacks: buff.stacks,
+            maxStacks: buff.maxStacks,
+            category: buff.category,
+            sourceType: buff.sourceType,
+            effect: Object.fromEntries(buff.effect),
+            specialRules: Object.fromEntries(buff.specialRules),
             iconKey: assetFor(contentCatalog.buffs, buff.definitionId)?.iconKey,
         })),
     };
@@ -200,10 +206,8 @@ interface OperationBaseline {
 function captureOperationBaseline(units: readonly Unit[], currentUnitId: string | null): OperationBaseline {
     const unitBaselines = new Map<string, UnitOperationBaseline>();
     for (const unit of units) {
-        const resources: Record<string, { current: number; max: number }> = {};
-        for (const [key, resource] of Object.entries(unit.resources)) {
-            resources[key] = { current: resource.current, max: resource.max };
-        }
+        const resources = Object.fromEntries(Object.entries(unit.resources).map(([key, { current, max }]) =>
+            [key, { current, max }]));
         const buffs = new Map<string, string>();
         for (const buff of unit.buffInstance) {
             buffs.set(buff.id, buff.name);
@@ -225,7 +229,7 @@ function diffOperationWorld(
         const previous = baseline.units.get(unit.id);
         if (!previous) continue;
         for (const [resourceKey, resource] of Object.entries(unit.resources)) {
-            const before = previous.resources[resourceKey]?.current ?? resource.current;
+            const before = Object.hasOwn(previous.resources, resourceKey) ? previous.resources[resourceKey]!.current : 0;
             const delta = resource.current - before;
             if (delta !== 0) {
                 resourceDeltas.push({

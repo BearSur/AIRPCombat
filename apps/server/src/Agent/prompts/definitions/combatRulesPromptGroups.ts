@@ -68,7 +68,7 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
   - **强控**（眩晕、冻结、睡眠、石化、昏迷等）使目标跳过本回合行动且无法使用 REACTION；受强控期间成为攻击目标时，攻击方攻击检定享优势（2d20 取高）且目标不触发主动闪避类加值。
   - **弱控**（沉默、定身、缴械、致盲、减速等）仅限制对应行为，其余行动照常。
 - **特殊破除条件**：睡眠在受到任意伤害后惊醒解除；冻结在受到火焰伤害后提前解除；其余特殊解除方式按状态描述执行。友军可在相邻格消耗 1 ACTION 唤醒睡眠或扶起可解除失衡的队友。
-- **分类驱散**：净化或驱散效果须匹配目标状态的来源分类（物理 / 魔法 / 精神 / 环境）或效果明确允许的范围，不可无条件清除所有负面状态。
+- **分类驱散与叠层引爆**：状态可标注 category（buff / debuff / special）、sourceType（physical / magic / mental / environment）以及 stacks / maxStacks。净化或驱散须匹配 sourceType 或效果明确允许的范围；叠层印记用 update_buff 增减 stacks，引爆时按当前层数结算后移除。
                 `.trim()
             },
             {
@@ -109,6 +109,7 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
   - kind=retreat：消耗 1 ACTION，本回合移动豁免敌方阻挡（ZOC）；周围无存活敌方或与场上敏捷最高存活敌方敏捷对抗胜出时可脱离战斗。
 - **默认行动代价**：条目未写明动作消耗时，主动技能默认消耗 1 ACTION，使用消耗品默认消耗 1 BONUS_ACTION，战斗中穿戴、卸下或切换装备默认消耗 1 ACTION。
 - **装备生效**：结算攻击、防御、检定与被动效果时，仅生效 isEquipped=true 的装备，忽略未穿戴的备用装备。
+- **护盾与专属资源**：临时护盾（SHIELD）优先于 HP 吸收直接伤害（真伤或明确穿透护盾的效果除外），护盾扣至 0 后溢出伤害再扣 HP；可直接在 apply_changes 中对 SHIELD 传正数创建或叠加。专属资源（如怒气、剑意、弹药）按角色定义增减，技能若写明卖血或以 MP/SP 代血也按规则结算。
 
 ### turn_end（严格按序结算）
 

@@ -204,7 +204,7 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
 修改资源时，用角色 ID 指定对象。同次结算中能够合并的资源变化，通过一次 apply_changes 提交。
 
 - 技能费用和伤害变化合并为一次 apply_changes。技能费用必须设置 allowPartial 为 false。
-- 伤害是否允许扣至 0，按相应的资源规则处理。
+- 伤害是否允许扣至 0，按相应的资源规则处理；对 SHIELD 传正数可自动创建或提升上限，新增其他自定义资源可传 createIfMissing，调整上限可传 maxDelta。
                 `.trim()
             },
             {
@@ -212,7 +212,7 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
                 name: 'Buff 修改',
                 enabled: true,
                 content: `
-由你按规则判断 Buff 何时触发、怎样叠加、何时扣减持续时间和解除，再用 add_buff、update_buff 或 remove_buff 写入需要的修改。这些工具只按指令修改状态，不会代你结算。
+由你按规则判断 Buff 何时触发、怎样叠加、何时扣减持续时间和解除，再用 add_buff、update_buff（支持同时或单独更新 remainingRounds、stacks、maxStacks、category、sourceType 与效果说明）或 remove_buff 写入需要的修改。这些工具只按指令修改状态，不会代你结算。
                 `.trim()
             },
             {

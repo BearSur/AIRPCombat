@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BuffInstance } from './BuffInstance.js';
+import { BuffInstance, buffCategories, buffSourceTypes } from './BuffInstance.js';
+import type { BuffInstanceOptions } from './BuffInstance.js';
 import { Unit } from './Unit.js';
 import { GridPosition } from '../World/GridPosition.js';
 import { BattleMap } from '../World/BattleMap.js';
@@ -26,6 +27,27 @@ test('省略的 Map 各自独立，0 和 null 原样序列化，旧字段不再�
         assert.equal('casterId' in buff, false);
         assert.equal('remaining' in buff, false);
     }
+});
+
+test('Buff 校验并序列化独立可选的叠层、上限、类别和来源', () => {
+    const options = { id: 'buff_1', name: '灼烧', description: '持续伤害', remainingRounds: 2 };
+    for (const category of buffCategories) {
+        for (const sourceType of buffSourceTypes) {
+            assert.deepEqual(new BuffInstance({ ...options, stacks: 3, maxStacks: 5, category, sourceType }).toJSON(), {
+                ...options, sourceId: undefined, effect: {}, specialRules: {},
+                stacks: 3, maxStacks: 5, category, sourceType,
+            });
+        }
+    }
+    assert.equal(new BuffInstance({ ...options, stacks: Number.MAX_SAFE_INTEGER }).toJSON().stacks, Number.MAX_SAFE_INTEGER);
+    assert.equal(new BuffInstance({ ...options, maxStacks: 1 }).toJSON().maxStacks, 1);
+    for (const value of [0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+        assert.throws(() => new BuffInstance({ ...options, stacks: value }), /stacks/);
+        assert.throws(() => new BuffInstance({ ...options, maxStacks: value }), /maxStacks/);
+    }
+    assert.throws(() => new BuffInstance({ ...options, stacks: 3, maxStacks: 2 }), /不能超过/);
+    assert.throws(() => new BuffInstance({ ...options, category: 'unknown' } as unknown as BuffInstanceOptions), /category/);
+    assert.throws(() => new BuffInstance({ ...options, sourceType: 'unknown' } as unknown as BuffInstanceOptions), /sourceType/);
 });
 
 test('世界 JSON 和两版工具完整输出 Buff 规则，保留所属集合、ID 和轮数', async () => {

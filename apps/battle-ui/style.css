@@ -9,6 +9,7 @@
   --hp: #c44a3f;
   --mp: #4e80bd;
   --sp: #6ca364;
+  --shield: #a6dfff;
   --act: #e6bb5c;
   --bonus: #e4813f;
   --react: #ab86e8;
@@ -66,6 +67,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .token.foe .face { box-shadow: 0 0 0 2px var(--foe), 0 3px 8px rgba(0, 0, 0, .7); }
 .token .hpb { position: absolute; left: 9px; right: 9px; bottom: -8px; height: 4px; border-radius: 2px; background: rgba(0, 0, 0, .7); overflow: hidden; }
 .token .hpb i { display: block; height: 100%; width: calc(var(--v) * 100%); background: var(--hp); }
+.token .shb { position: absolute; left: 9px; right: 9px; bottom: -12px; height: 3px; border-radius: 2px; background: rgba(0, 0, 0, .7); overflow: hidden; }
+.token .shb i { display: block; height: 100%; width: calc(var(--v) * 100%); min-width: 2px; background: var(--shield); }
 .token .halo { position: absolute; inset: -9px; border-radius: 50%; border: 2px solid var(--gold); opacity: 0; }
 .token.now .halo { opacity: 1; animation: halo 2.2s ease-in-out infinite; }
 .token.now .face { box-shadow: 0 0 0 2px var(--gold), 0 0 18px rgba(217, 181, 108, .55), 0 3px 8px rgba(0, 0, 0, .7); }
@@ -88,6 +91,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .float.heal { color: #8fe08a; }
 .float.mp { color: #8ab8f5; }
 .float.sp { color: #a5e38f; }
+.float.shield { color: var(--shield); }
 .float.miss { color: var(--bone-2); font: 600 15px var(--sans); }
 .float.info { color: var(--gold); font: 600 14px var(--sans); }
 @keyframes rise { 0% { opacity: 0; margin-top: 6px; } 15% { opacity: 1; margin-top: -6px; } 70% { opacity: 1; } 100% { opacity: 0; margin-top: -40px; } }
@@ -292,7 +296,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .res .hp small { color: var(--hp); }
 .res .mp small { color: var(--mp); }
 .res .sp small { color: var(--sp); }
+.res .shield { color: var(--shield); }
 .res .warn b { color: #ff8a70; }
+.extra-res { display: flex; gap: 5px 9px; overflow-x: auto; color: var(--bone-2); font: 11px var(--sans); white-space: nowrap; }
+.extra-res b { color: var(--bone); font-family: var(--num); }
 .eco { display: flex; gap: 9px; align-items: flex-end; }
 .eco .e { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10px; color: var(--bone-2); white-space: nowrap; }
 .eco .e b { font: 600 12px/1 var(--num); color: var(--bone); }

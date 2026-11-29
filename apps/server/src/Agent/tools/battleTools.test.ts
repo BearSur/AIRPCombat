@@ -155,6 +155,107 @@ test('Buff 完整保留规则、生成 ID、刷新轮数并按实例解除，无
     assert.equal(world.units[1]!.buffInstance.length, 0);
 });
 
+test('缺失护盾自动创建，叠加时按需提高上限，默认允许扣到零', async () => {
+    const { world, call } = fixture();
+    const unitId = 'unit_1';
+    const apply = async (delta: number, options: { maxDelta?: number; allowPartial?: boolean } = {}) => {
+        const result = await call('apply_changes', {
+            reason: '临时护盾', resourceChanges: [{ unitId, resource: 'SHIELD', delta, ...options }],
+        });
+        return result.resourceChanges[0];
+    };
+    const resources = world.units[0]!.resources;
+    assert.deepEqual(await apply(5), {
+        unitId, resource: 'SHIELD', requestedDelta: 5, actualDelta: 5, before: 0, current: 5, max: 5,
+    });
+    assert.deepEqual(resources.SHIELD, { name: '护盾', current: 5, max: 5 });
+    assert.equal((await apply(3)).max, 8);
+    await assert.rejects(apply(-9, { allowPartial: false }), /资源不足/);
+    assert.deepEqual(resources.SHIELD, { name: '护盾', current: 8, max: 8 });
+    assert.equal((await apply(-9)).actualDelta, -8);
+    assert.deepEqual(resources.SHIELD, { name: '护盾', current: 0, max: 8 });
+    assert.equal((await apply(12, { maxDelta: 0 })).current, 8);
+    assert.equal((await apply(2, { maxDelta: -4 })).current, 4);
+
+    delete resources.SHIELD;
+    assert.equal((await apply(5, { maxDelta: 3 })).max, 8);
+    assert.equal(resources.SHIELD!.current, 5);
+    delete resources.SHIELD;
+    assert.equal((await apply(2, { maxDelta: -3 })).max, 0);
+    assert.equal(resources.SHIELD!.current, 0);
+});
+
+test('专属资源创建和上限调整与整批资源变化原子提交', async () => {
+    const { world, call } = fixture();
+    const unitId = 'unit_1';
+    const resources = world.units[0]!.resources;
+    const apply = (...resourceChanges: object[]) => call('apply_changes', { reason: '资源变化', resourceChanges });
+    const hp = { unitId, resource: 'HP', delta: 2, maxDelta: -12 };
+    const rage = { unitId, resource: 'rage', delta: 3, maxDelta: 2, createIfMissing: { name: '怒气', description: '命中积累' } };
+    const shield = { unitId, resource: 'SHIELD', delta: 4 };
+    const mp = { unitId, resource: 'MP', delta: 0 };
+    const original = JSON.stringify(world);
+    for (const bad of [
+        { ...mp, delta: -6 }, { ...mp, maxDelta: -11 }, { ...mp, maxDelta: Infinity },
+        { ...mp, resource: 'ammo', createIfMissing: {} },
+        { ...mp, resource: 'ammo', createIfMissing: { name: ' ' } },
+        { ...mp, resource: 'ammo', createIfMissing: { name: '弹药', max: -1 } },
+        { ...mp, resource: 'ammo', createIfMissing: { name: '弹药', max: 1 }, maxDelta: -2 },
+        shield, rage,
+    ]) {
+        await assert.rejects(apply(hp, rage, shield, bad));
+        assert.equal(JSON.stringify(world), original);
+    }
+    await apply(hp, rage, shield);
+    assert.deepEqual(resources.HP, { name: '生命', current: 8, max: 8 });
+    assert.deepEqual(resources.rage, { name: '怒气', current: 3, max: 5, description: '命中积累' });
+    assert.deepEqual(resources.SHIELD, { name: '护盾', current: 4, max: 4 });
+    await assert.rejects(apply({ unitId, resource: 'rage', delta: -4 }), /资源不足/);
+    await apply({
+        unitId, resource: 'ammo', delta: 5, maxDelta: -1, createIfMissing: { name: '弹药', max: 3 },
+    });
+    assert.deepEqual(resources.ammo, { name: '弹药', current: 2, max: 2 });
+});
+
+test('Buff 工具支持叠层与多字段更新，整组参数通过校验后才更新', async () => {
+    const { world, call } = fixture();
+    const unitId = 'unit_1';
+    const params = { unitId, name: '灼烧', description: '持续伤害', remainingRounds: 3 };
+    const original = JSON.stringify(world);
+    for (const fields of [{ stacks: 3, maxStacks: 2 }, { stacks: 0 }, { category: 'unknown' }, { sourceType: 'ice' }]) {
+        await assert.rejects(call('add_buff', { ...params, ...fields }));
+        assert.equal(JSON.stringify(world), original);
+    }
+    const added = await call('add_buff', { ...params, stacks: 2, maxStacks: 3, category: 'debuff', sourceType: 'magic' });
+    assert.equal(added.buff.id, 'buff_1');
+    assert.equal(added.buff.category, 'debuff');
+    assert.equal(added.buff.sourceType, 'magic');
+    const target = { unitId, buffId: added.buff.id };
+    const change = {
+        stacks: 4, maxStacks: 5, category: 'special', sourceType: 'environment',
+        description: '地形燃烧', effect: { 伤害: '每轮受到 4 点伤害' }, specialRules: { 结束: '离开火场解除' },
+    };
+    assert.deepEqual(await call('update_buff', { ...target, ...change }), {
+        unitId, before: 3, beforeStacks: 2, buff: { ...added.buff, ...change },
+    });
+    const before = JSON.stringify(world);
+    for (const fields of [
+        {}, { stacks: 6, remainingRounds: 0 }, { maxStacks: 3, description: '不得写入' },
+        { stacks: null }, { maxStacks: 1.5 }, { category: 'unknown' }, { sourceType: 'ice' },
+        { stacks: 5, specialRules: { 坏规则: 1 } },
+    ]) {
+        await assert.rejects(call('update_buff', { ...target, ...fields }));
+        assert.equal(JSON.stringify(world), before);
+    }
+    assert.deepEqual(await call('update_buff', { ...target, remainingRounds: null }), {
+        unitId, before: 3, buff: { ...added.buff, ...change, remainingRounds: null },
+    });
+    const unstacked = await call('add_buff', params);
+    const firstStack = await call('update_buff', { unitId, buffId: unstacked.buff.id, stacks: 1 });
+    assert.equal(firstStack.beforeStacks, null);
+    assert.equal(firstStack.buff.stacks, 1);
+});
+
 test('流程工具拒绝过期阶段，逐阶段轮转并保留最终结束原因', async () => {
     const { world, call } = fixture();
     assert.equal((await call('get_battle_state', {})).currentUnitId, null);

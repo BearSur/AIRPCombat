@@ -383,6 +383,10 @@ test('角色卡开局在 valley 装配技能、物品、装备和状态并进入
                         stats: { strength: 16, dexterity: 12, constitution: 14, intelligence: 10, wisdom: 11, charisma: 10,
                             armorClass: 15, speedCells: 4 },
                         hp: { max: 24 }, mp: { max: 6 },
+                        customResources: [
+                            { key: 'rage', name: '怒气', max: 10, current: 2, description: '受击时积累' },
+                            { key: 'SHIELD', name: '护盾', max: 4 },
+                        ],
                         skills: [{ name: '火焰斩', type: '主动', target: '一名敌人', range: '1 格',
                             description: '用火焰斩击敌人。', cost: '1 ACTION 和 2 MP', effect: fireSlashEffect, iconKey: 'flame' }],
                         items: [
@@ -395,9 +399,11 @@ test('角色卡开局在 valley 装配技能、物品、装备和状态并进入
                             { kind: 'catalog', definitionId: 'flame-sword' },
                         ],
                         initialBuffs: [
-                            { kind: 'catalog', definitionId: 'slowed', remainingRounds: initialSlowRounds },
+                            { kind: 'catalog', definitionId: 'slowed', remainingRounds: initialSlowRounds,
+                                stacks: 2, maxStacks: 4, category: 'debuff', sourceType: 'physical' },
                             { kind: 'custom', name: '追踪印记', description: '守卫施加的印记。', sourceUnitKey: 'guard',
-                                remainingRounds: null, effect: '守卫能辨认伊芙的脚印。', specialRules: '战斗结束时解除。' },
+                                remainingRounds: null, effect: '守卫能辨认伊芙的脚印。', specialRules: '战斗结束时解除。',
+                                stacks: 3, maxStacks: 5, category: 'special', sourceType: 'magic' },
                         ],
                     },
                     {
@@ -516,6 +522,14 @@ test('角色卡开局在 valley 装配技能、物品、装备和状态并进入
     assert.deepEqual(initial.units[0]?.buffs.map(({ name, remainingRounds }) => [name, remainingRounds]), [
         ['减速', 2], ['追踪印记', null],
     ]);
+    assert.deepEqual(initial.units[0]?.buffs.map(({ stacks, maxStacks, category, sourceType }) =>
+        [stacks, maxStacks, category, sourceType]), [
+        [2, 4, 'debuff', 'physical'], [3, 5, 'special', 'magic'],
+    ]);
+    assert.deepEqual(initial.units[0]?.buffs[1]?.effect, { 效果: '守卫能辨认伊芙的脚印。' });
+    assert.deepEqual(initial.units[0]?.buffs[1]?.specialRules, { 特殊规则: '战斗结束时解除。' });
+    assert.deepEqual(initial.units[0]?.resources.rage, { name: '怒气', max: 10, current: 2, description: '受击时积累' });
+    assert.deepEqual(initial.units[0]?.resources.SHIELD, { name: '护盾', max: 4, current: 4 });
     assert.equal(initial.units[0]?.resources.MOVE?.current, 2);
     assert.equal(initial.units[1]?.teamId, '守卫');
 

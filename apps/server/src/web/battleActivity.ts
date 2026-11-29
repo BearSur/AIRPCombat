@@ -224,6 +224,7 @@ export function deriveNarrationTone(
     if (hasDamage) return 'dmg';
     const hasHeal = resourceDeltas.some(entry => entry.resource === 'HP' && entry.delta > 0);
     if (hasHeal) return 'heal';
+    if (resourceDeltas.some(entry => entry.resource === 'SHIELD' && entry.delta !== 0)) return 'normal';
     const spentAction = resourceDeltas.some(entry => (entry.resource === 'ACTION' || entry.resource === 'BONUS_ACTION') && entry.delta < 0);
     if (spentAction && buffChanges.length === 0 && movements.length === 0) return 'miss';
     return 'normal';

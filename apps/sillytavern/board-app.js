@@ -100,6 +100,9 @@ const TABS = [
   ['skills', '技能'], ['items', '物品'], ['equipments', '装备'], ['buffs', '状态'],
 ];
 const DEFAULT_ICONS = { skills: 'spark', items: 'potion', equipments: 'armor', buffs: 'bolt' };
+const STANDARD_RESOURCES = new Set(['HP', 'MP', 'SP', 'MOVE', 'ACTION', 'BONUS_ACTION', 'REACTION', 'SHIELD']);
+const BUFF_CATEGORIES = { buff: '增益', debuff: '减益', special: '特殊' };
+const BUFF_SOURCES = { physical: '物理', magic: '魔法', mental: '精神', environment: '环境' };
 const STATS = [
   ['strength', '力量'], ['dexterity', '敏捷'], ['constitution', '体质'],
   ['intelligence', '智力'], ['wisdom', '感知'], ['charisma', '魅力'],
@@ -686,7 +689,7 @@ function renderTokens() {
       token.dataset.unitId = unit.id;
       token.dataset.portraitFile = expectedPortrait;
       token.innerHTML = `<div class="halo"></div><div class="face">${portrait(unit)}</div>
-        <div class="hpb"><i></i></div><div class="sts"></div>`;
+        <div class="hpb"><i></i></div><div class="shb" hidden><i></i></div><div class="sts"></div>`;
       container.appendChild(token);
     } else if (token.dataset.portraitFile !== expectedPortrait) {
       token.dataset.portraitFile = expectedPortrait;
@@ -704,6 +707,10 @@ function renderTokens() {
       token.style.top = `${(y + .5) * cellHeight}px`;
     }
     token.querySelector('.hpb i').style.setProperty('--v', fraction(resource(unit, 'HP')));
+    const shield = resource(unit, 'SHIELD');
+    const shieldBar = token.querySelector('.shb');
+    shieldBar.hidden = shield.current <= 0;
+    shieldBar.style.setProperty('--v', fraction(shield));
     token.querySelector('.sts').innerHTML = buffIcons(unit, 4);
   }
   for (const token of existing.values()) token.remove();
@@ -1231,13 +1238,21 @@ function renderResources(unit) {
   const hp = resource(unit, 'HP');
   const mp = resource(unit, 'MP');
   const sp = resource(unit, 'SP');
+  const shield = resource(unit, 'SHIELD');
   const action = resource(unit, 'ACTION');
   const bonusAction = resource(unit, 'BONUS_ACTION');
   const reaction = resource(unit, 'REACTION');
   const move = resource(unit, 'MOVE');
   const meter = (kind, value) => `<div class="${kind.toLowerCase()}" data-resource="${kind}"><small>${kind}</small><b>${value.current}</b><span>/ ${value.max}</span></div>`;
+  const shieldCount = shield.current > 0
+    ? `<div class="shield" data-resource="SHIELD"><small>盾</small><b>${shield.current}</b></div>` : '';
+  const extra = Object.entries(unit.resources)
+    .filter(([key]) => !STANDARD_RESOURCES.has(key))
+    .map(([key, value]) => `<span data-resource="${html(key)}" title="${html(value.description ?? value.name)}">${html(value.name)} <b>${value.current}/${value.max}</b></span>`)
+    .join('');
   return `<div class="info"><div class="nm">${html(unit.name)}</div>
-    <div class="res">${meter('HP', hp)}${meter('MP', mp)}${meter('SP', sp)}</div>
+    <div class="res">${meter('HP', hp)}${meter('MP', mp)}${meter('SP', sp)}${shieldCount}</div>
+    ${extra ? `<div class="extra-res">${extra}</div>` : ''}
     <div class="eco"><div class="e${action.current <= 0 ? ' used' : ''}"><span>动作</span><b data-resource="ACTION">${action.current}</b></div>
     <div class="e${bonusAction.current <= 0 ? ' used' : ''}"><span>附赠</span><b data-resource="BONUS_ACTION">${bonusAction.current}</b></div>
     <div class="e react${reaction.current <= 0 ? ' used' : ''}"><span>反应</span><b data-resource="REACTION">${reaction.current}</b></div>
@@ -1273,15 +1288,18 @@ function slotHTML(entry, index, unit, isInspecting = false) {
   if (!entry) return '<div class="slot empty"></div>';
   if (entry.stat) return `<div class="slot stat"><small>${entry.stat}</small><b>${entry.value}</b></div>`;
   const isEquipment = ui.tab === 'equipments';
+  const isBuff = ui.tab === 'buffs';
   const actionKind = ui.tab === 'skills' ? 'skill' : ui.tab === 'items' ? 'item' : isEquipment ? 'equipment' : null;
   const duration = entry.remainingRounds === null ? '—' : entry.remainingRounds;
-  const badge = isEquipment ? (entry.isEquipped ? '穿' : undefined) : (entry.count ?? duration);
+  let badge = isEquipment ? (entry.isEquipped ? '穿' : undefined) : (entry.count ?? duration);
+  if (isBuff && entry.stacks > 1) badge = `×${entry.stacks}`;
   const iconKey = own(ICONS, entry.iconKey) ? entry.iconKey : DEFAULT_ICONS[ui.tab];
   const selected = !isInspecting && Boolean(actionKind)
     && ui.selectedAction?.kind === actionKind && ui.selectedAction?.id === entry.id;
   const readonly = isInspecting || !actionKind;
   const equipCls = isEquipment ? (entry.isEquipped ? ' equipped' : ' unequipped') : '';
-  const classes = `slot${readonly ? ' readonly' : ''}${equipCls}${ui.tab === 'buffs' ? ' st' : ''}${selected ? ' sel' : ''}`;
+  const buffCls = isBuff ? (entry.category === 'debuff' ? ' st bad' : ' st') : '';
+  const classes = `slot${readonly ? ' readonly' : ''}${equipCls}${buffCls}${selected ? ' sel' : ''}`;
   const content = `${icon(iconKey)}<span class="nm">${html(entry.name)}</span>
     ${badge !== undefined ? `<span class="cnt${isEquipment ? ' eq' : ''}">${badge}</span>` : ''}`;
   const attrs = `class="${classes}" data-slot="${index}" data-icon-key="${html(iconKey)}"`;
@@ -1293,6 +1311,9 @@ function slotHTML(entry, index, unit, isInspecting = false) {
 }
 
 function slotTip(entry, { canToggleEquip = false } = {}) {
+  const stackLabel = entry.stacks === undefined
+    ? (entry.maxStacks === undefined ? undefined : `最多 ${entry.maxStacks} 层`)
+    : `${entry.stacks}${entry.maxStacks === undefined ? '' : `/${entry.maxStacks}`} 层`;
   const detail = [
     entry.type, entry.target, entry.range, entry.cost, entry.slot,
     targetingLabel(entry.targeting),
@@ -1300,6 +1321,7 @@ function slotTip(entry, { canToggleEquip = false } = {}) {
     entry.count === undefined ? undefined : `持有 ${entry.count}`,
     entry.remainingRounds === undefined ? undefined
       : entry.remainingRounds === null ? '持续时间依效果决定' : `剩余 ${entry.remainingRounds} 回合`,
+    own(BUFF_CATEGORIES, entry.category), own(BUFF_SOURCES, entry.sourceType), stackLabel,
   ].filter(Boolean);
   const rules = [...Object.values(entry.effect ?? {}), ...Object.values(entry.specialRules ?? {})];
   const equipHint = canToggleEquip && entry.isEquipped !== undefined
@@ -2273,6 +2295,8 @@ function playOperationFeedback(op) {
       spawnFloatAt(delta.unitId, `${delta.delta > 0 ? '+' : ''}${delta.delta} MP`, 'mp');
     } else if (delta.resource === 'SP' && delta.delta !== 0) {
       spawnFloatAt(delta.unitId, `${delta.delta > 0 ? '+' : ''}${delta.delta} SP`, 'sp');
+    } else if (delta.resource === 'SHIELD' && delta.delta !== 0) {
+      spawnFloatAt(delta.unitId, `${delta.delta > 0 ? '+' : ''}${delta.delta} 盾`, 'shield');
     }
   }
   for (const buff of op.buffChanges ?? []) {
@@ -2288,7 +2312,7 @@ function playOperationFeedback(op) {
 function operationHasVisualBeat(op) {
   const deltas = op.resourceDeltas ?? [];
   return (op.movements?.length ?? 0) > 0
-    || deltas.some(d => d.resource === 'HP' || d.resource === 'MP' || d.resource === 'SP')
+    || deltas.some(d => ['HP', 'MP', 'SP', 'SHIELD'].includes(d.resource))
     || (op.buffChanges?.length ?? 0) > 0
     || Boolean(op.narration);
 }

@@ -174,6 +174,50 @@ test('恢复被删除、替换和新增的成员，同时保留类、Map、数�
     assert.equal(world.idGenerator, idGenerator);
 });
 
+test('回滚删除通过 update_buff 新增的可选字段，并还原旧叠层和规则 Map', async () => {
+    const { world, unit, buff } = fixture();
+    buff.maxStacks = 5;
+    const effect = buff.effect;
+    const before = JSON.stringify(world);
+    const snapshot = new WorldSnapshot(world);
+    const update = createBuffTools(world).find(tool => tool.name === 'update_buff')!;
+    await update.execute('snapshot-test', {
+        unitId: unit.id, buffId: buff.id, stacks: 2, maxStacks: 4, category: 'debuff',
+        sourceType: 'magic', effect: { 伤害: '4 点火焰伤害' },
+    });
+    for (const key of ['stacks', 'category', 'sourceType']) assert.ok(Object.hasOwn(buff, key));
+    snapshot.restore();
+    for (const key of ['stacks', 'category', 'sourceType']) assert.equal(Object.hasOwn(buff, key), false);
+    assert.equal(buff.maxStacks, 5);
+    assert.equal(buff.effect, effect);
+    assert.equal(JSON.stringify(world), before);
+});
+
+test('回滚移除临时创建的护盾与专属资源，并恢复原先的资源上限和引用', async () => {
+    const { world, unit } = fixture();
+    const { resources } = unit;
+    const hp = resources.HP;
+    const before = JSON.stringify(world);
+    const snapshot = new WorldSnapshot(world);
+    const tool = createApplyChangesTool(world);
+    await tool.execute('snapshot-test', {
+        reason: '增加护盾并调整生命上限',
+        resourceChanges: [
+            { unitId: unit.id, resource: 'SHIELD', delta: 5 },
+            { unitId: unit.id, resource: 'HP', delta: 1, maxDelta: 5 },
+            { unitId: unit.id, resource: 'rage', delta: 2, createIfMissing: { name: '怒气' } },
+        ],
+    });
+    assert.equal(resources.SHIELD?.current, 5);
+    assert.notEqual(JSON.stringify(world), before);
+    snapshot.restore();
+    assert.equal(Object.hasOwn(resources, 'SHIELD'), false);
+    assert.equal(Object.hasOwn(resources, 'rage'), false);
+    assert.equal(unit.resources, resources);
+    assert.equal(resources.HP, hp);
+    assert.equal(JSON.stringify(world), before);
+});
+
 test('多个快照各自独立，可重复恢复，恢复较新快照保留此前修改且不影响其他世界', () => {
     const { world, unit, buff } = fixture();
     const otherWorld = new World(new BattleMap(1, 1));

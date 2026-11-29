@@ -61,6 +61,13 @@ test('战报色调与行动者按真实世界变更确定性推导', () => {
         [{ unitId: 'unit_2', resource: 'REACTION', delta: -1, before: 1, current: 0, max: 1 }],
         [],
     ), 'unit_2');
+    for (const [before, current] of [[0, 4], [4, 0]] as const) {
+        assert.equal(deriveNarrationTone([
+            { unitId: 'unit_1', resource: 'ACTION', delta: -1, before: 1, current: 0, max: 1 },
+            { unitId: 'unit_1', resource: 'SHIELD', delta: current - before, before, current, max: 4 },
+            { unitId: 'unit_1', resource: 'rage', delta: 1, before: 0, current: 1, max: 4 },
+        ], [], []), 'normal');
+    }
 });
 
 test('BattlePageSession 实时发布思考流、增量操作名、结构化演出包与最终同步事件', async () => {
@@ -105,7 +112,11 @@ test('BattlePageSession 实时发布思考流、增量操作名、结构化演�
                         narration: '[[unit_1]] 闪现贴近并斩伤 [[unit_3]]。',
                         calls: [
                             { tool: 'move_unit', arguments: { unitId: 'unit_1', x: 4, y: 4, style: 'teleport' } },
-                            { tool: 'apply_changes', arguments: { reason: '斩击', resourceChanges: [{ unitId: 'unit_3', resource: 'HP', delta: -8 }] } },
+                            { tool: 'apply_changes', arguments: { reason: '斩击与护盾', resourceChanges: [
+                                { unitId: 'unit_3', resource: 'HP', delta: -8 },
+                                { unitId: 'unit_1', resource: 'SHIELD', delta: 5 },
+                                { unitId: 'unit_1', resource: 'rage', delta: 2, createIfMissing: { name: '怒气' } },
+                            ] } },
                             { tool: 'add_buff', arguments: { unitId: 'unit_3', name: '流血', description: '持续流血', remainingRounds: 2 } },
                         ],
                     }],
@@ -169,8 +180,11 @@ test('BattlePageSession 实时发布思考流、增量操作名、结构化演�
         { unitId: 'unit_1', from: { x: 3, y: 4 }, to: { x: 4, y: 4 }, style: 'teleport' },
     ]);
     assert.deepEqual(committed.resourceDeltas, [
+        { unitId: 'unit_1', resource: 'SHIELD', delta: 5, before: 0, current: 5, max: 5 },
+        { unitId: 'unit_1', resource: 'rage', delta: 2, before: 0, current: 2, max: 2 },
         { unitId: 'unit_3', resource: 'HP', delta: -8, before: 20, current: 12, max: 20 },
     ]);
+    assert.deepEqual(committed.snapshot.units[0]?.resources.SHIELD, { name: '护盾', current: 5, max: 5 });
     assert.deepEqual(committed.buffChanges, [
         { unitId: 'unit_3', kind: 'add', name: '流血' },
     ]);

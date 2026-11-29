@@ -43,6 +43,9 @@ function captureRuleEntity(entity: RuleEntity): RestoreAction {
     const restoreEffect = captureRules(entity.effect);
     const restoreSpecialRules = captureRules(entity.specialRules);
     return () => {
+        for (const key of Object.keys(entity)) {
+            if (!Object.hasOwn(savedFields, key)) Reflect.deleteProperty(entity, key);
+        }
         Object.assign(entity, savedFields);
         restoreEffect();
         restoreSpecialRules();
@@ -60,7 +63,9 @@ function captureResources(resources: Record<string, Resource>): RestoreAction {
             const [resourceKey, resource] = originalResourceEntries[index]!;
             delete resource.description;
             Object.assign(resource, savedResourceValues[index]);
-            resources[resourceKey] = resource;
+            Object.defineProperty(resources, resourceKey, {
+                value: resource, writable: true, enumerable: true, configurable: true,
+            });
         }
     };
 }

@@ -5,11 +5,28 @@ import { findUnit, jsonResult, readObject, readString, stringParameter } from '.
 
 interface PendingChange {
     target: Resource;
+    createIn?: Record<string, Resource>;
     unitId: string;
     resource: string;
     requestedDelta: number;
     before: number;
     after: number;
+    max: number;
+}
+
+function readNewResource(value: unknown, delta: number): Resource | undefined {
+    if (value === undefined) return undefined;
+    const input = readObject(value, ['name', 'max', 'description']);
+    const name = readString(input.name, 'createIfMissing.name');
+    const max = input.max === undefined ? Math.max(0, delta) : input.max;
+    if (typeof max !== 'number' || !Number.isFinite(max) || max < 0) {
+        throw new Error('createIfMissing.max 必须是非负有限数值');
+    }
+    const description = input.description;
+    if (description !== undefined && typeof description !== 'string') {
+        throw new Error('createIfMissing.description 必须是字符串');
+    }
+    return { name, max, current: 0, ...(description === undefined ? {} : { description }) };
 }
 
 class ApplyChangesTool implements AgentTool {
@@ -23,7 +40,7 @@ class ApplyChangesTool implements AgentTool {
         this.world = world;
         this.name = 'apply_changes';
         this.label = '提交资源结算';
-        this.description = '一次提交技能或效果引起的资源增减，全部检查通过才写入。资源键可自定义。正向恢复最多到 max；HP 扣减最低到 0，其余资源不足默认拒绝整批；可用 allowPartial 显式覆盖不足策略。同角色同资源一批只能出现一次，请先合并。返回实际变化与剩余值。reason 仅用于解释，不执行规则。';
+        this.description = '一次提交技能或效果引起的资源增减，全部检查通过才写入。可通过 maxDelta 调整上限，通过 createIfMissing 创建缺失资源。SHIELD 支持自动创建和叠加扩容。HP、SHIELD 默认允许扣到 0，其余资源不足默认拒绝整批，可用 allowPartial 覆盖。同角色同资源一批只能出现一次。返回实际变化和剩余值。reason 仅用于解释，不执行规则。';
         const parameterProperties = {
             reason: {
                 ...stringParameter,
@@ -43,15 +60,29 @@ class ApplyChangesTool implements AgentTool {
                         },
                         resource: {
                             ...stringParameter,
-                            description: '资源键，例如 HP、MP、rage',
+                            description: '资源键，例如 HP、MP、SHIELD、rage',
                         },
                         delta: {
                             type: 'number',
                             description: '正数恢复，负数扣除，必须有限',
                         },
+                        maxDelta: {
+                            type: 'number',
+                            description: '先调整资源上限，再结算 delta，调整后的上限须为非负有限数值',
+                        },
+                        createIfMissing: {
+                            type: 'object',
+                            additionalProperties: false,
+                            required: ['name'],
+                            properties: {
+                                name: { ...stringParameter, pattern: '\\S' },
+                                max: { type: 'number', minimum: 0 },
+                                description: { type: 'string' },
+                            },
+                        },
                         allowPartial: {
                             type: 'boolean',
-                            description: '不足时是否允许扣到 0；默认 HP 为 true，其余为 false，支付 HP 代价时请传 false',
+                            description: '不足时是否允许扣到 0；HP、SHIELD 默认为 true，其余为 false，支付 HP 代价时请传 false',
                         },
                     },
                 },
@@ -73,52 +104,77 @@ class ApplyChangesTool implements AgentTool {
             throw new Error('resourceChanges 必须是非空数组');
         }
         const pendingChanges: PendingChange[] = [];
-        const seenResources = new Set<Resource>();
+        const seenResources = new Set<Resource | string>();
         for (const rawChange of input.resourceChanges) {
-            const change = readObject(rawChange, ['unitId', 'resource', 'delta', 'allowPartial']);
+            const change = readObject(rawChange, ['unitId', 'resource', 'delta', 'maxDelta', 'createIfMissing', 'allowPartial']);
             const unitId = readString(change.unitId, 'unitId');
             const resourceKey = readString(change.resource, 'resource');
-            if (typeof change.delta !== 'number' || !Number.isFinite(change.delta)) {
+            const { delta, maxDelta } = change;
+            if (typeof delta !== 'number' || !Number.isFinite(delta)) {
                 throw new Error('delta 必须是有限数值');
+            }
+            if (maxDelta !== undefined && (typeof maxDelta !== 'number' || !Number.isFinite(maxDelta))) {
+                throw new Error('maxDelta 必须是有限数值');
             }
             if (change.allowPartial !== undefined && typeof change.allowPartial !== 'boolean') {
                 throw new Error('allowPartial 必须是布尔值');
             }
             const unit = findUnit(this.world, unitId);
-            if (!Object.hasOwn(unit.resources, resourceKey)) {
+            const existing = Object.hasOwn(unit.resources, resourceKey) ? unit.resources[resourceKey] : undefined;
+            const creation = readNewResource(change.createIfMissing, delta);
+            const isShield = resourceKey === 'SHIELD';
+            if (!existing && !creation && !isShield) {
                 throw new Error('角色没有资源：' + unitId + '/' + resourceKey);
             }
-            const targetResource = unit.resources[resourceKey]!;
+            const autoCreateShield = !existing && !creation && isShield;
+            const targetResource = existing ?? creation ?? { name: '护盾', current: 0, max: Math.max(0, delta) };
             const hasFiniteValues = Number.isFinite(targetResource.current) && Number.isFinite(targetResource.max);
             const isWithinBounds = targetResource.max >= 0 && targetResource.current >= 0 && targetResource.current <= targetResource.max;
             if (!hasFiniteValues || !isWithinBounds) {
                 throw new Error('资源当前状态无效：' + unitId + '/' + resourceKey);
             }
-            if (seenResources.has(targetResource)) {
+            const identity = existing ?? JSON.stringify([unitId, resourceKey]);
+            if (seenResources.has(identity)) {
                 throw new Error('一批中不能重复修改同一资源，请先合并：' + unitId + '/' + resourceKey);
             }
-            seenResources.add(targetResource);
-            const unclampedValue = targetResource.current + change.delta;
+            seenResources.add(identity);
+            let max = targetResource.max + (maxDelta ?? 0);
+            if (autoCreateShield) max = Math.max(0, max);
+            if (!Number.isFinite(max) || max < 0) {
+                throw new Error('资源上限必须为非负有限数值：' + unitId + '/' + resourceKey);
+            }
+            const unclampedValue = targetResource.current + delta;
             if (!Number.isFinite(unclampedValue)) {
                 throw new Error('资源计算结果溢出：' + unitId + '/' + resourceKey);
             }
-            const allowPartial = change.allowPartial ?? (resourceKey === 'HP');
+            if (existing && isShield && maxDelta === undefined && delta > 0 && unclampedValue > max) {
+                max = unclampedValue;
+            }
+            const allowPartial = change.allowPartial ?? (resourceKey === 'HP' || isShield);
             if (unclampedValue < 0 && !allowPartial) {
                 throw new Error('资源不足：' + unitId + '/' + resourceKey);
             }
-            const clampedValue = Math.min(targetResource.max, Math.max(0, unclampedValue));
+            const clampedValue = Math.min(max, Math.max(0, unclampedValue));
             const pendingChange: PendingChange = {
                 target: targetResource,
+                createIn: existing ? undefined : unit.resources,
                 unitId: unitId,
                 resource: resourceKey,
-                requestedDelta: change.delta,
+                requestedDelta: delta,
                 before: targetResource.current,
                 after: clampedValue,
+                max,
             };
             pendingChanges.push(pendingChange);
         }
         for (const change of pendingChanges) {
+            change.target.max = change.max;
             change.target.current = change.after;
+            if (change.createIn) {
+                Object.defineProperty(change.createIn, change.resource, {
+                    value: change.target, writable: true, enumerable: true, configurable: true,
+                });
+            }
         }
         const resourceChangeResults = [];
         for (const change of pendingChanges) {
@@ -129,7 +185,7 @@ class ApplyChangesTool implements AgentTool {
                 actualDelta: change.after - change.before,
                 before: change.before,
                 current: change.after,
-                max: change.target.max,
+                max: change.max,
             };
             resourceChangeResults.push(changeResult);
         }

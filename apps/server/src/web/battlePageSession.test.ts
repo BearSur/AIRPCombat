@@ -5,15 +5,22 @@ import { createCustomEncounter } from '../Battle/encounters/createCustomEncounte
 import { BattlePageSession, WebBattleError } from './battlePageSession.js';
 import type { ActionTarget } from './battlePageSession.js';
 
-function createActionFixture() {
+type UnitInput = Parameters<typeof createCustomEncounter>[0]['units'][number];
+
+function createEncounter(unitOverrides: Partial<UnitInput> = {}) {
     const stats = { strength: 10, dexterity: 10, constitution: 10, intelligence: 10,
         wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 };
-    const encounter = createCustomEncounter({
+    return createCustomEncounter({
         title: '战术动作测试', mapId: 'camp', units: [
-            { name: '旅人', teamId: '旅人', controller: 'player', position: { x: 1, y: 1 }, stats, hp: { max: 10 }, skills: [] },
+            { name: '旅人', teamId: '旅人', controller: 'player', position: { x: 1, y: 1 },
+                stats, hp: { max: 10 }, skills: [], ...unitOverrides },
             { name: '守卫', teamId: '守卫', controller: 'agent', position: { x: 2, y: 1 }, stats, hp: { max: 10 }, skills: [] },
         ],
     });
+}
+
+function createActionFixture() {
+    const encounter = createEncounter();
     const [player, enemy] = encounter.world.units;
     assert.ok(player && enemy);
     const flow = new BattleFlow(encounter.world);
@@ -38,6 +45,25 @@ function createActionFixture() {
 function badRequest(message: string) {
     return (error: unknown) => error instanceof WebBattleError && error.status === 400 && error.message === message;
 }
+
+test('开局拒绝重复资源键、标准资源冲突和超过上限的当前值', () => {
+    const ammo = { key: 'ammo', name: '弹药', current: 1, max: 3 };
+    assert.throws(() => createEncounter({ customResources: [ammo, ammo] }), /ammo.*重复/);
+    for (const key of ['HP', 'MP', 'SP', 'MOVE', 'ACTION', 'BONUS_ACTION', 'REACTION']) {
+        assert.throws(() => createEncounter({ customResources: [{ ...ammo, key }] }), /与系统资源冲突/);
+    }
+    assert.throws(() => createEncounter({ customResources: [{ ...ammo, current: 4 }] }), /不能超过 max/);
+});
+
+test('开局拒绝叠层超过上限的目录与自定义状态', () => {
+    const invalidStacks = { remainingRounds: 1, stacks: 3, maxStacks: 2 };
+    assert.throws(() => createEncounter({
+        initialBuffs: [{ kind: 'catalog', definitionId: 'slowed', ...invalidStacks }],
+    }), /stacks 不能超过 maxStacks/);
+    assert.throws(() => createEncounter({
+        initialBuffs: [{ kind: 'custom', name: '灼烧', description: '燃烧', effect: '扣血', ...invalidStacks }],
+    }), /stacks 不能超过 maxStacks/);
+});
 
 for (const [kind, name] of [['defend', '防御'], ['focus', '蓄力'], ['retreat', '撤退']] as const) {
     test(`${name}拒绝其他单位和格子目标，接受两种自身目标`, async () => {

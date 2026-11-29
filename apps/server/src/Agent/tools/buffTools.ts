@@ -1,5 +1,5 @@
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
-import { BuffInstance } from '../../Battle/Unit/BuffInstance.js';
+import { BuffInstance, buffCategories, buffSourceTypes, readBuffClassification, validateBuffStacks } from '../../Battle/Unit/BuffInstance.js';
 import type { World } from '../../Battle/World/World.js';
 import { contentCatalog } from '../../Battle/content/catalog.js';
 import { findUnit, jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
@@ -16,6 +16,26 @@ function readBuffDefinitionId(value: unknown, name: string): string | undefined 
 }
 
 const roundsParameter = { anyOf: [{ type: 'integer', minimum: 0 }, { type: 'null' }] };
+const stackParameter = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
+const buffFields = {
+    description: stringParameter,
+    remainingRounds: roundsParameter,
+    stacks: stackParameter,
+    maxStacks: stackParameter,
+    category: { type: 'string', enum: [...buffCategories] },
+    sourceType: { type: 'string', enum: [...buffSourceTypes] },
+    effect: {
+        type: 'object',
+        additionalProperties: stringParameter,
+        description: '按类别描述效果',
+    },
+    specialRules: {
+        type: 'object',
+        additionalProperties: stringParameter,
+        description: '触发、轮数扣减、解除与叠加规则',
+    },
+};
+const buffFieldNames = Object.keys(buffFields);
 
 function readRounds(value: unknown): number | null {
     if (value === null) {
@@ -68,27 +88,10 @@ class AddBuffTool implements AgentTool {
                 ...stringParameter,
                 description: '内容目录中已有的 Buff 定义 ID。技能规则给出该 ID 时直接使用；临时 Buff 可省略。',
             },
-            description: stringParameter,
+            ...buffFields,
             sourceId: {
                 ...stringParameter,
                 description: '来源实体 ID，可为角色或陷阱等',
-            },
-            remainingRounds: roundsParameter,
-            effect: {
-                type: 'object',
-                additionalProperties: {
-                    type: 'string',
-                    minLength: 1,
-                },
-                description: '按类别描述效果',
-            },
-            specialRules: {
-                type: 'object',
-                additionalProperties: {
-                    type: 'string',
-                    minLength: 1,
-                },
-                description: '触发、轮数扣减、解除与叠加规则',
             },
         };
 
@@ -101,7 +104,7 @@ class AddBuffTool implements AgentTool {
     }
 
     public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
-        const input = readObject(params, ['unitId', 'name', 'definitionId', 'description', 'sourceId', 'remainingRounds', 'effect', 'specialRules']);
+        const input = readObject(params, ['unitId', 'name', 'definitionId', 'sourceId', ...buffFieldNames]);
         const unitId = readString(input.unitId, 'unitId');
         const unit = findUnit(this.world, unitId);
         const name = readString(input.name, 'name');
@@ -114,6 +117,10 @@ class AddBuffTool implements AgentTool {
         const remainingRounds = readRounds(input.remainingRounds);
         const effect = readRules(input.effect);
         const specialRules = readRules(input.specialRules);
+        const stacks = { stacks: input.stacks, maxStacks: input.maxStacks };
+        validateBuffStacks(stacks);
+        const category = readBuffClassification(input.category, 'category', buffCategories);
+        const sourceType = readBuffClassification(input.sourceType, 'sourceType', buffSourceTypes);
         const buffOptions = {
             id: this.world.idGenerator.next('buff'),
             definitionId,
@@ -123,6 +130,9 @@ class AddBuffTool implements AgentTool {
             remainingRounds: remainingRounds,
             effect: effect,
             specialRules: specialRules,
+            ...stacks,
+            category,
+            sourceType,
         };
         const buff = new BuffInstance(buffOptions);
         unit.buffInstance.push(buff);
@@ -141,31 +151,57 @@ class UpdateBuffTool implements AgentTool {
     constructor(world: World) {
         this.world = world;
         this.name = 'update_buff';
-        this.label = '更新状态轮数';
-        this.description = '按实例 ID 设置 Buff 剩余轮数，用于 Agent 判定后的扣轮数或刷新。0 表示到期但不会自动移除，null 表示特殊规则决定持续；不执行 Buff 效果。';
+        this.label = '更新状态';
+        this.description = '按实例 ID 更新 Buff 轮数、叠层、分类或规则，至少提供一个更新字段。轮数 0 表示到期，null 表示由特殊规则决定持续。由 Agent 判定何时刷新、移除或执行效果。';
         const parameterProperties = {
             unitId: stringParameter,
             buffId: stringParameter,
-            remainingRounds: roundsParameter,
+            ...buffFields,
         };
 
         this.parameters = {
             type: 'object',
             additionalProperties: false,
-            required: ['unitId', 'buffId', 'remainingRounds'],
+            required: ['unitId', 'buffId'],
             properties: parameterProperties,
+            minProperties: 3,
         };
     }
 
     public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
-        const input = readObject(params, ['unitId', 'buffId', 'remainingRounds']);
+        const input = readObject(params, ['unitId', 'buffId', ...buffFieldNames]);
         const unitId = readString(input.unitId, 'unitId');
         const buffId = readString(input.buffId, 'buffId');
         const buff = findBuff(this.world, unitId, buffId);
-        const remainingRounds = readRounds(input.remainingRounds);
+        if (!buffFieldNames.some(field => input[field] !== undefined)) {
+            throw new Error('至少提供一个 Buff 更新字段');
+        }
+        const nextStacks = {
+            stacks: input.stacks === undefined ? buff.stacks : input.stacks,
+            maxStacks: input.maxStacks === undefined ? buff.maxStacks : input.maxStacks,
+        };
+        validateBuffStacks(nextStacks);
+        const category = readBuffClassification(input.category, 'category', buffCategories);
+        const sourceType = readBuffClassification(input.sourceType, 'sourceType', buffSourceTypes);
+        const updates = {
+            ...(input.remainingRounds === undefined ? {} : { remainingRounds: readRounds(input.remainingRounds) }),
+            ...(input.description === undefined ? {} : { description: readString(input.description, 'description') }),
+            ...(input.effect === undefined ? {} : { effect: readRules(input.effect) }),
+            ...(input.specialRules === undefined ? {} : { specialRules: readRules(input.specialRules) }),
+            ...(input.stacks === undefined ? {} : { stacks: nextStacks.stacks }),
+            ...(input.maxStacks === undefined ? {} : { maxStacks: nextStacks.maxStacks }),
+            ...(category === undefined ? {} : { category }),
+            ...(sourceType === undefined ? {} : { sourceType }),
+        };
         const previousRemainingRounds = buff.remainingRounds;
-        buff.remainingRounds = remainingRounds;
-        const result = jsonResult({ unitId: unitId, before: previousRemainingRounds, buff: buff });
+        const previousStacks = buff.stacks;
+        Object.assign(buff, updates);
+        const result = jsonResult({
+            unitId,
+            before: previousRemainingRounds,
+            ...(buff.stacks === previousStacks ? {} : { beforeStacks: previousStacks ?? null }),
+            buff,
+        });
         return result;
     }
 }

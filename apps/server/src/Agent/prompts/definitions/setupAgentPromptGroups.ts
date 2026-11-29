@@ -52,14 +52,14 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
 
 - 物品 count 默认 1。战斗消耗品若原文未写明使用代价，在 specialRules 中默认写明「使用消耗 1 BONUS_ACTION，使用后数量减 1」（原文有说明则以原文为准）。
 - 装备只有明确在身上穿戴或手持时才填 isEquipped=true，备用装备填 false。保留装备的穿戴部位和规则；若原文未写明穿脱代价，战斗中穿戴、卸下或切换装备默认消耗 1 ACTION。装备附加效果写入装备，普攻保留基础检定和伤害。
-- 开局状态必须填 remainingRounds。持续到指定解除条件或战斗结束时填 null，自定义状态写清触发时机和解除条件。来源是参战角色且能确定时，为来源角色填写本次提交内唯一的 unitKey，并通过 sourceUnitKey 引用。地形等来源可以写入描述。
+- 开局状态必须填 remainingRounds。持续到指定解除条件或战斗结束时填 null，自定义状态写清触发时机和解除条件，可按需填写 stacks、maxStacks、category（buff / debuff / special）与 sourceType（physical / magic / mental / environment）。来源是参战角色且能确定时，为来源角色填写本次提交内唯一的 unitKey，并通过 sourceUnitKey 引用。地形等来源可以写入描述。
                 `.trim(),
             },
             {
                 id: 'resources',
                 name: '初始资源与消耗',
                 enabled: true,
-                content: '为每个角色提交 mp 和 sp，并保留输入给定的数值。资源只给出上限时，初始值等于上限。缺失数值时按角色的魔力和体能补充；不会施法的角色可以有 0 MP。技能的 cost 必须写清动作类型与资源消耗（如「1 ACTION，2 MP」「1 BONUS_ACTION」「1 REACTION」）；主动技能未写明动作消耗时默认填 1 ACTION；只有真正不消耗任何动作和资源的被动或自由效果才写「无」。',
+                content: '为每个角色提交 mp 和 sp，并保留输入给定的数值。资源只给出上限时，初始值等于上限。缺失数值时按角色的魔力和体能补充；不会施法的角色可以有 0 MP。若角色卡包含开局护盾（SHIELD）或专属资源（如怒气、剑意、弹药），填入 customResources。技能的 cost 必须写清动作类型与资源消耗（如「1 ACTION，2 MP」「1 BONUS_ACTION」「1 REACTION」）；主动技能未写明动作消耗时默认填 1 ACTION；只有真正不消耗任何动作和资源的被动或自由效果才写「无」。',
             },
             {
                 id: 'basic_skills',
