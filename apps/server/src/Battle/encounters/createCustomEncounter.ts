@@ -1,4 +1,4 @@
-import { arr, bool, int, lit, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
+import { arr, bool, int, lit, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import type { Static } from '@earendil-works/pi-schema';
 import { contentCatalog } from '../content/catalog.js';
 import { portraitCatalog } from '../content/portraitCatalog.js';
@@ -7,6 +7,8 @@ import { Equipment } from '../Unit/equipment.js';
 import { Item } from '../Unit/item.js';
 import { createBattleResources } from '../Unit/Resource.js';
 import { basicSkillKinds, Skill } from '../Unit/skill.js';
+import { areaOrigins, areaShapes, selfAreaShapes } from '../Unit/targeting.js';
+import type { ActionTargeting } from '../Unit/targeting.js';
 import { Unit } from '../Unit/Unit.js';
 import { GridPosition } from '../World/GridPosition.js';
 import { loadBattleMap, mapCatalog } from '../World/mapCatalog.js';
@@ -31,10 +33,14 @@ const resource = obj({ max: nonnegative, current: opt(nonnegative) });
 const actionTargeting = union([
     obj({ mode: lit('unit') }),
     obj({ mode: lit('cell') }),
-    obj({ mode: lit('area'), radius: positive }),
-    obj({ mode: lit('self'), radius: opt(positive) }),
+    obj({
+        mode: lit('area'), radius: positive, shape: opt(oneOf(areaShapes)),
+        innerRadius: opt(positive), width: opt(positive),
+        angleDegrees: opt(num({ exclusiveMinimum: 0, maximum: 360 })), origin: opt(oneOf(areaOrigins)),
+    }),
+    obj({ mode: lit('self'), radius: opt(positive), shape: opt(oneOf(selfAreaShapes)), innerRadius: opt(positive) }),
     obj({ mode: lit('any') }),
-], { description: '交互选靶模式：unit 选存活角色；cell 选空地落点（如跳跃/传送）；area 选范围中心格并填 radius（如火球/烟雾弹）；self 对自身施放（战吼/光环可填 radius）；不明确时省略或填 any。' });
+], { description: '交互选靶模式：unit 选存活角色；cell 选空地落点；area 选范围中心格或方向格并填 radius（直线中为长度）；self 对自身施放，可填 radius 展开圆形或环形；不明确时省略或填 any。shape 默认 circle，ring 的 innerRadius 默认 1，line 的 width 默认 1，cone/sector 的 angleDegrees 默认 60/90，方向型 origin 默认 self，填 target 则从方向格延伸。' });
 const skill = obj({
     kind: opt(oneOf([...basicSkillKinds])),
     name: text,
@@ -222,8 +228,42 @@ function catalogRules({ effect, specialRules }: {
     return { effect: new Map(Object.entries(effect ?? {})), specialRules: new Map(Object.entries(specialRules ?? {})) };
 }
 
+// 直接调用开局构造函数时也校验范围配置，并报告出错的技能或物品。
+function validateAreaTargeting(targeting: ActionTargeting | undefined, source: string): void {
+    if (targeting?.mode !== 'area' && targeting?.mode !== 'self') return;
+    const { radius, shape, innerRadius } = targeting;
+    const allowedShapes = targeting.mode === 'self' ? selfAreaShapes : areaShapes;
+    if (shape !== undefined && !allowedShapes.some(allowed => allowed === shape)) {
+        throw new Error(`${source}的范围形状 shape 必须是 ${allowedShapes.join('、')} 之一`);
+    }
+    if (radius === undefined ? targeting.mode === 'area' : !Number.isSafeInteger(radius) || radius < 1) {
+        throw new Error(`${source}的范围半径或长度 radius 必须是正整数`);
+    }
+    if (innerRadius !== undefined && (!Number.isSafeInteger(innerRadius) || innerRadius < 1)) {
+        throw new Error(`${source}的环形内半径 innerRadius 必须是正整数`);
+    }
+    if (shape === 'ring' && radius !== undefined && (innerRadius ?? 1) > radius) {
+        throw new Error(`${source}的环形内半径 innerRadius 不能超过 radius`);
+    }
+    if (targeting.mode === 'area') {
+        const { width, angleDegrees, origin } = targeting;
+        if (width !== undefined && (!Number.isSafeInteger(width) || width < 1)) {
+            throw new Error(`${source}的直线宽度 width 必须是正整数`);
+        }
+        if (angleDegrees !== undefined && !(angleDegrees > 0 && angleDegrees <= 360)) {
+            throw new Error(`${source}的范围角度 angleDegrees 必须大于 0 且不超过 360 度`);
+        }
+        if (origin !== undefined && !areaOrigins.includes(origin)) {
+            throw new Error(`${source}的范围起点 origin 必须是 self 或 target`);
+        }
+    }
+}
+
 function createInitialItem(item: Static<typeof encounterItem>, id: string): Item {
-    if (item.kind === 'custom') return new Item({ ...item, id, ...customRules(item) });
+    if (item.kind === 'custom') {
+        validateAreaTargeting(item.targeting, `物品「${item.name}」`);
+        return new Item({ ...item, id, ...customRules(item) });
+    }
     const definition = getCatalogDefinition(contentCatalog.items, item.definitionId);
     return new Item({ ...definition, id, definitionId: item.definitionId, count: item.count, ...catalogRules(definition) });
 }
@@ -285,6 +325,7 @@ export function createCustomEncounter(input: CustomEncounter): Encounter {
             livingTeams.add(definition.teamId);
         }
 
+        for (const skill of definition.skills) validateAreaTargeting(skill.targeting, `技能「${skill.name}」`);
         const unit = new Unit({
             id: unitId,
             name: definition.name,

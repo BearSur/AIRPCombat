@@ -39,6 +39,7 @@ function captureRules(rules: Map<string, string>): RestoreAction {
 }
 
 function captureRuleEntity(entity: RuleEntity): RestoreAction {
+    // 技能和物品的 targeting 是冻结的值对象，保存引用即可恢复原配置。
     const savedFields = { ...entity };
     const restoreEffect = captureRules(entity.effect);
     const restoreSpecialRules = captureRules(entity.specialRules);

@@ -3,10 +3,11 @@ import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { contentCatalog } from '../Battle/content/catalog.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
-import { resolveActionTargeting } from '../Battle/Unit/targeting.js';
+import { isDirectionalTargeting, resolveActionTargeting } from '../Battle/Unit/targeting.js';
 import type { ActionTargeting } from '../Battle/Unit/targeting.js';
 import type { Unit } from '../Battle/Unit/Unit.js';
-import { findUnitsInRadius, getCellHeight } from '../Battle/World/radiusHelper.js';
+import { findUnitsInArea, getCellHeight } from '../Battle/World/radiusHelper.js';
+import type { GridCoord2D } from '../Battle/World/radiusHelper.js';
 import type { World } from '../Battle/World/World.js';
 import { BattleSession } from '../Agent/BattleSession.js';
 import type { BattleAgent } from '../Agent/BattleSession.js';
@@ -262,16 +263,40 @@ function diffOperationWorld(
     return { resourceDeltas, buffChanges };
 }
 
-function formatRadiusCoverage(world: World, center: { x: number; y: number }, radius: number): string {
-    const centerHeight = getCellHeight(world.battleMap, center.x, center.y);
-    const coveredUnits = findUnitsInRadius(world, center, radius);
+function formatAreaCoverage(
+    world: World,
+    actorPos: GridCoord2D,
+    targetPos: GridCoord2D,
+    targeting: Extract<ActionTargeting, { mode: 'area' | 'self' }>,
+): string {
+    const coveredUnits = findUnitsInArea(world, actorPos, targetPos, targeting);
     const unitSummary = coveredUnits.length > 0
         ? coveredUnits
             .map(({ unit, distance, height }) =>
                 `${unit.name}（${unit.id}，位置 (${unit.gridPosition.x}, ${unit.gridPosition.y})，高度 ${height}，3D 距离 ${distance}）`)
             .join('、')
         : '无';
-    return `中心位置 (${center.x}, ${center.y})（高度 ${centerHeight}），3D 1-2-1 半径 ${radius} 格范围内的存活单位：${unitSummary}。`;
+    const { radius, shape = 'circle' } = targeting;
+    if (targeting.mode === 'area' && isDirectionalTargeting(targeting)) {
+        const start = targeting.origin === 'target' ? targetPos : actorPos;
+        const startSource = targeting.origin === 'target' ? '目标点延伸' : '自身出发';
+        const startHeight = getCellHeight(world.battleMap, start.x, start.y);
+        let shapeDescription: string;
+        if (shape === 'line') {
+            shapeDescription = `长度 ${radius} 格、宽度 ${targeting.width ?? 1} 格的直线`;
+        } else {
+            const name = shape === 'cone' ? '锥形' : '扇形';
+            const angle = targeting.angleDegrees ?? (shape === 'cone' ? 60 : 90);
+            shapeDescription = `半径 ${radius} 格、角度 ${angle}° 的${name}`;
+        }
+        return `起点为${startSource}：位置 (${start.x}, ${start.y})（高度 ${startHeight}），3D 1-2-1 ${shapeDescription}范围内的存活单位：${unitSummary}。`;
+    }
+    const center = targeting.mode === 'self' ? actorPos : targetPos;
+    const centerHeight = getCellHeight(world.battleMap, center.x, center.y);
+    const shapeDescription = shape === 'ring'
+        ? `内半径 ${targeting.innerRadius ?? 1} 格、外半径 ${radius} 格的环形`
+        : `半径 ${radius} 格`;
+    return `中心位置 (${center.x}, ${center.y})（高度 ${centerHeight}），3D 1-2-1 ${shapeDescription}范围内的存活单位：${unitSummary}。`;
 }
 
 function resolveActionTargetDescription(
@@ -281,6 +306,7 @@ function resolveActionTargetDescription(
     target: ActionTarget,
 ): { targetPhrase: string; radiusClause: string } {
     const targeting = resolveActionTargeting(rawTargeting);
+    const actorPos = currentUnit.gridPosition;
 
     const assertCellInBounds = (x: number, y: number) => {
         if (x < 0 || y < 0 || x >= world.battleMap.width || y >= world.battleMap.height) {
@@ -301,7 +327,7 @@ function resolveActionTargetDescription(
         }
         const radiusClause = targeting.radius === undefined
             ? ''
-            : formatRadiusCoverage(world, currentUnit.gridPosition, targeting.radius);
+            : formatAreaCoverage(world, actorPos, actorPos, targeting);
         return { targetPhrase: '对自身', radiusClause };
     }
 
@@ -334,19 +360,24 @@ function resolveActionTargetDescription(
     }
 
     if (targeting.mode === 'area') {
-        let center: { x: number; y: number };
+        let targetPos: GridCoord2D;
         if (target.kind === 'cell') {
             assertCellInBounds(target.x, target.y);
-            center = { x: target.x, y: target.y };
+            targetPos = target;
         } else if (target.kind === 'unit') {
-            const targetUnit = assertLivingUnit(target.unitId);
-            center = { x: targetUnit.gridPosition.x, y: targetUnit.gridPosition.y };
+            targetPos = assertLivingUnit(target.unitId).gridPosition;
         } else {
-            center = { x: currentUnit.gridPosition.x, y: currentUnit.gridPosition.y };
+            targetPos = actorPos;
+        }
+        const directional = isDirectionalTargeting(targeting);
+        if (directional && targetPos.x === actorPos.x && targetPos.y === actorPos.y) {
+            throw new WebBattleError(400, '方向型范围技能不能选择自身所在格，请指定目标方向格');
         }
         return {
-            targetPhrase: `以位置 (${center.x}, ${center.y}) 为中心`,
-            radiusClause: formatRadiusCoverage(world, center, targeting.radius),
+            targetPhrase: directional
+                ? `以位置 (${targetPos.x}, ${targetPos.y}) 为方向格`
+                : `以位置 (${targetPos.x}, ${targetPos.y}) 为中心`,
+            radiusClause: formatAreaCoverage(world, actorPos, targetPos, targeting),
         };
     }
 

@@ -1,26 +1,37 @@
+import { compile } from '@earendil-works/pi-schema';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BattleFlow } from '../Battle/BattleFlow.js';
-import { createCustomEncounter } from '../Battle/encounters/createCustomEncounter.js';
+import { createCustomEncounter, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
+import type { ActionTargeting } from '../Battle/Unit/targeting.js';
+import { WorldSnapshot } from '../Battle/World/WorldSnapshot.js';
 import { BattlePageSession, WebBattleError } from './battlePageSession.js';
 import type { ActionTarget } from './battlePageSession.js';
 
 type UnitInput = Parameters<typeof createCustomEncounter>[0]['units'][number];
+type ExtraUnit = Pick<UnitInput, 'name' | 'position'> & Partial<Pick<UnitInput, 'hp'>>;
 
-function createEncounter(unitOverrides: Partial<UnitInput> = {}) {
+function encounterInput(unitOverrides: Partial<UnitInput> = {}, extraUnits: ExtraUnit[] = []): Parameters<typeof createCustomEncounter>[0] {
     const stats = { strength: 10, dexterity: 10, constitution: 10, intelligence: 10,
         wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 };
-    return createCustomEncounter({
+    return {
         title: '战术动作测试', mapId: 'camp', units: [
             { name: '旅人', teamId: '旅人', controller: 'player', position: { x: 1, y: 1 },
                 stats, hp: { max: 10 }, skills: [], ...unitOverrides },
             { name: '守卫', teamId: '守卫', controller: 'agent', position: { x: 2, y: 1 }, stats, hp: { max: 10 }, skills: [] },
+            ...extraUnits.map((unit): UnitInput => ({
+                teamId: '守卫', controller: 'agent', stats, hp: { max: 10 }, skills: [], ...unit,
+            })),
         ],
-    });
+    };
 }
 
-function createActionFixture(unitOverrides: Partial<UnitInput> = {}) {
-    const encounter = createEncounter(unitOverrides);
+function createEncounter(unitOverrides: Partial<UnitInput> = {}) {
+    return createCustomEncounter(encounterInput(unitOverrides));
+}
+
+function createActionFixture(unitOverrides: Partial<UnitInput> = {}, extraUnits: ExtraUnit[] = []) {
+    const encounter = createCustomEncounter(encounterInput(unitOverrides, extraUnits));
     const [player, enemy] = encounter.world.units;
     assert.ok(player && enemy);
     const flow = new BattleFlow(encounter.world);
@@ -39,7 +50,7 @@ function createActionFixture(unitOverrides: Partial<UnitInput> = {}) {
         assert.ok(skill);
         return session.act(session.view.revision, { kind: 'skill', skillId: skill.id, target });
     };
-    return { act, player, enemy, prompts, session };
+    return { act, player, enemy, prompts, session, world: encounter.world };
 }
 
 function badRequest(message: string) {
@@ -159,4 +170,134 @@ test('基础战术动作的指令支持只有剩余次数的技能，并保留�
     assert.match(prompts[0]!, /扣除 1 ACTION.*add_buff.*update_skill_state 扣减剩余次数。/);
     await act('focus');
     assert.doesNotMatch(prompts[1]!, /update_skill_state/);
+});
+
+type AreaTargeting = Extract<ActionTargeting, { mode: 'area' | 'self' }>;
+
+function areaSkill(targeting: AreaTargeting): UnitInput['skills'][number] {
+    return {
+        name: '范围法术', type: '主动', description: '影响覆盖区内的角色',
+        target: '范围内角色', range: '格子', cost: '1 ACTION', effect: '造成伤害', targeting,
+    };
+}
+
+const areaUnits = [
+    { name: '前方', position: { x: 3, y: 1 } },
+    { name: '斜前方', position: { x: 2, y: 2 } },
+    { name: '侧方', position: { x: 1, y: 2 } },
+    { name: '倒下', position: { x: 3, y: 2 }, hp: { max: 10, current: 0 } },
+];
+
+function createAreaFixture(targeting: AreaTargeting) {
+    const fixture = createActionFixture({ skills: [areaSkill(targeting)] }, areaUnits);
+    for (const row of fixture.world.battleMap.grids) {
+        for (const grid of row) grid.height = 0;
+    }
+    const { player, session } = fixture;
+    const skill = player.skills[0]!;
+    assert.deepEqual(session.view.units[0]!.skills[0]!.targeting, targeting);
+    return {
+        ...fixture,
+        cast: (target: ActionTarget) => session.act(session.view.revision, { kind: 'skill', skillId: skill.id, target }),
+    };
+}
+
+function coveredNames(prompt: string): string[] {
+    const coverage = prompt.match(/范围内的存活单位：([^。]+)。/)?.[1];
+    assert.ok(coverage, prompt);
+    if (coverage === '无') return [];
+    return coverage.split('、').map(unit => unit.split('（')[0]!);
+}
+
+for (const { shape, origin, label, start, covered } of [
+    { shape: 'line', origin: undefined, label: '直线', start: '自身出发', covered: ['守卫', '前方'] },
+    { shape: 'cone', origin: 'target', label: '锥形', start: '目标点延伸', covered: ['守卫', '前方'] },
+    { shape: 'sector', origin: 'self', label: '扇形', start: '自身出发', covered: ['守卫', '斜前方', '前方'] },
+] as const) {
+    test(`${label}拒绝自身格并将方向、起点与准确的覆盖单位交给 Agent`, async () => {
+        const { cast, player, prompts } = createAreaFixture({ mode: 'area', shape, radius: 2, origin });
+        const invalid = badRequest('方向型范围技能不能选择自身所在格，请指定目标方向格');
+        await assert.rejects(cast({ kind: 'cell', x: 1, y: 1 }), invalid);
+        await assert.rejects(cast({ kind: 'self' }), invalid);
+        await assert.rejects(cast({ kind: 'unit', unitId: player.id }), invalid);
+        assert.equal(prompts.length, 0);
+
+        await cast({ kind: 'cell', x: 2, y: 1 });
+        assert.equal(prompts.length, 1);
+        assert.match(prompts[0]!, /以位置 \(2, 1\) 为方向格/);
+        const startX = origin === 'target' ? 2 : 1;
+        assert.match(prompts[0]!, new RegExp(`起点为${start}：位置 \\(${startX}, 1\\).*${label}`));
+        assert.deepEqual(coveredNames(prompts[0]!), covered);
+    });
+}
+
+test('自身环形只覆盖周围一圈存活单位，排除施放者', async () => {
+    const { cast, prompts } = createAreaFixture({ mode: 'self', shape: 'ring', radius: 1 });
+    await cast({ kind: 'self' });
+    assert.match(prompts[0]!, /对自身使用.*中心位置 \(1, 1\).*内半径 1 格、外半径 1 格的环形/);
+    assert.deepEqual(coveredNames(prompts[0]!), ['守卫', '斜前方', '侧方']);
+});
+
+test('点选范围中心的旧式圆形保持原有说明，环形移除圆心单位', async () => {
+    const circle = createAreaFixture({ mode: 'area', radius: 1 });
+    const target = { kind: 'cell', x: 2, y: 1 } as const;
+    await circle.cast(target);
+    assert.match(circle.prompts[0]!, /以位置 \(2, 1\) 为中心.*中心位置 \(2, 1\).*3D 1-2-1 半径 1 格范围/);
+    assert.deepEqual(coveredNames(circle.prompts[0]!), ['守卫', '旅人', '前方', '斜前方', '侧方']);
+    const ring = createAreaFixture({ mode: 'area', shape: 'ring', radius: 1 });
+    await ring.cast(target);
+    assert.match(ring.prompts[0]!, /以位置 \(2, 1\) 为中心.*内半径 1 格、外半径 1 格的环形/);
+    assert.deepEqual(coveredNames(ring.prompts[0]!), ['旅人', '前方', '斜前方', '侧方']);
+});
+
+test('开局 Schema 接受所有范围配置并拒绝不合法的字段值', () => {
+    const { check } = compile(customEncounterSchema);
+    const accepts = (targeting: AreaTargeting) => check(encounterInput({ skills: [areaSkill(targeting)] }));
+    assert.equal(accepts({ mode: 'area', radius: 1 }), true);
+    assert.equal(accepts({ mode: 'self', shape: 'ring', radius: 2, innerRadius: 1 }), true);
+    assert.equal(accepts({ mode: 'area', shape: 'line', radius: 3, width: 3, origin: 'target' }), true);
+    assert.equal(accepts({ mode: 'area', shape: 'cone', radius: 2, angleDegrees: 60.5 }), true);
+    assert.equal(accepts({ mode: 'area', shape: 'sector', radius: 2, angleDegrees: 360 }), true);
+    assert.equal(accepts({ mode: 'area', shape: 'sector', radius: 2, angleDegrees: 0 }), false);
+    assert.equal(accepts({ mode: 'area', shape: 'line', radius: 2, width: 2.5 }), false);
+});
+
+test('开局拒绝非法技能和物品范围，并说明出错字段', () => {
+    for (const [targeting, message] of [
+        [{ mode: 'area', shape: 'ring', radius: 2, innerRadius: 3 }, /技能「范围法术」.*innerRadius 不能超过 radius/],
+        [{ mode: 'area', shape: 'ring', radius: 2, innerRadius: 0 }, /innerRadius 必须是正整数/],
+        [{ mode: 'area', shape: 'line', radius: 2, width: 0 }, /width 必须是正整数/],
+        [{ mode: 'area', shape: 'circle', radius: 1.5 }, /radius 必须是正整数/],
+        [{ mode: 'area', shape: 'cone', radius: 2, angleDegrees: 0 }, /angleDegrees 必须大于 0/],
+        [{ mode: 'area', shape: 'sector', radius: 2, angleDegrees: 361 }, /angleDegrees.*不超过 360 度/],
+    ] as const) {
+        assert.throws(() => createEncounter({ skills: [areaSkill(targeting)] }), message);
+    }
+    assert.throws(() => createEncounter({
+        items: [{
+            kind: 'custom', name: '环形道具', description: '影响周围单位',
+            targeting: { mode: 'self', shape: 'ring', radius: 1, innerRadius: 2 },
+        }],
+    }), /物品「环形道具」.*innerRadius 不能超过 radius/);
+});
+
+test('WorldSnapshot 恢复技能和物品的范围配置，且运行时配置独立于开局输入', () => {
+    const targeting = { mode: 'area', shape: 'line', radius: 2, width: 3, origin: 'target' } as const;
+    const input = { ...targeting, radius: 2 };
+    const { world } = createEncounter({
+        skills: [areaSkill(input)],
+        items: [{ kind: 'custom', name: '范围道具', description: '影响覆盖区', targeting: input }],
+    });
+    const { skills: [skill], items: [item] } = world.units[0]!;
+    assert.ok(skill && item);
+    const snapshot = new WorldSnapshot(world);
+    assert.ok(Object.isFrozen(skill.targeting) && Object.isFrozen(item.targeting));
+    input.radius = 3;
+    assert.deepEqual(skill.targeting, targeting);
+    assert.deepEqual(item.targeting, targeting);
+    skill.targeting = { mode: 'unit' };
+    delete item.targeting;
+    snapshot.restore();
+    assert.deepEqual(skill.targeting, targeting);
+    assert.deepEqual(item.targeting, targeting);
 });

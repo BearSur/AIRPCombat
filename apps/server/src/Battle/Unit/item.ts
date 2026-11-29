@@ -30,7 +30,7 @@ export class Item {
         this.name = options.name;
         this.description = options.description;
         this.count = options.count ?? 1;
-        if (options.targeting !== undefined) this.targeting = options.targeting;
+        if (options.targeting !== undefined) this.targeting = Object.freeze({ ...options.targeting });
         this.effect = options.effect ?? new Map();
         this.specialRules = options.specialRules ?? new Map();
     }

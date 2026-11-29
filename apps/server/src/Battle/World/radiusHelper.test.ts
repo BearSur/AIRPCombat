@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { createBattleResources } from '../Unit/Resource.js';
+import type { ActionTargeting } from '../Unit/targeting.js';
 import { Unit } from '../Unit/Unit.js';
 import { BattleMap } from './BattleMap.js';
 import { GridPosition } from './GridPosition.js';
-import { findUnitsInRadius, gridDistance121, gridDistance3D121 } from './radiusHelper.js';
+import { findUnitsInArea, findUnitsInRadius, getAreaCoveredCells, gridDistance121, gridDistance3D121 } from './radiusHelper.js';
+import type { GridCoord2D } from './radiusHelper.js';
 import { World } from './World.js';
 
 function createTestUnit(id: string, x: number, y: number, hp: number): Unit {
@@ -65,4 +69,155 @@ test('findUnitsInRadius 按 3D 1-2-1 过滤存活单位并按距离排序', () =
 
     const withoutCenter = findUnitsInRadius(world, { x: 5, y: 5 }, 2, { excludeUnitId: 'center' });
     assert.deepEqual(withoutCenter.map(item => item.unit.id), ['diagonal', 'slope']);
+});
+
+type AreaTargeting = Extract<ActionTargeting, { mode: 'area' | 'self' }>;
+const center = { x: 3, y: 3 };
+const east = { x: 4, y: 3 };
+
+function cellPairs(cells: GridCoord2D[]): number[][] {
+    return Array.from(cells, ({ x, y }) => [x, y]);
+}
+
+test('圆形默认以点击格为中心，自身圆形沿用旧式半径', () => {
+    const map = new BattleMap(7, 7);
+    const square = [[2, 2], [3, 2], [4, 2], [2, 3], [3, 3], [4, 3], [2, 4], [3, 4], [4, 4]];
+    assert.deepEqual(cellPairs(getAreaCoveredCells(map, east, center, { mode: 'area', radius: 1 })), square);
+    assert.deepEqual(cellPairs(getAreaCoveredCells(map, east, center, {
+        mode: 'area', shape: 'circle', radius: 1, origin: 'self',
+    })), square);
+    assert.deepEqual(cellPairs(getAreaCoveredCells(map, center, east, { mode: 'self', radius: 1 })), square);
+    assert.deepEqual(getAreaCoveredCells(map, center, east, { mode: 'self' }), []);
+});
+
+test('环形排除中心，内外半径边界均计入覆盖', () => {
+    const map = new BattleMap(7, 7);
+    assert.deepEqual(cellPairs(getAreaCoveredCells(map, east, center, { mode: 'area', shape: 'ring', radius: 1 })), [
+        [2, 2], [3, 2], [4, 2], [2, 3], [4, 3], [2, 4], [3, 4], [4, 4],
+    ]);
+    assert.deepEqual(cellPairs(getAreaCoveredCells(map, center, east, {
+        mode: 'self', shape: 'ring', radius: 2, innerRadius: 2,
+    })), [
+        [2, 1], [3, 1], [4, 1], [1, 2], [5, 2], [1, 3], [5, 3],
+        [1, 4], [5, 4], [2, 5], [3, 5], [4, 5],
+    ]);
+});
+
+test('直线支持正交和斜向、自身出发与目标点延伸，并按宽度和地图边界裁切', () => {
+    const map = new BattleMap(7, 7);
+    const cells = (target: GridCoord2D, fields: Partial<Extract<ActionTargeting, { mode: 'area' }>> = {}) =>
+        cellPairs(getAreaCoveredCells(map, center, target, { mode: 'area', shape: 'line', radius: 3, ...fields }));
+    assert.deepEqual(cells(east), [[4, 3], [5, 3], [6, 3]]);
+    assert.deepEqual(cells({ x: 4, y: 4 }, { width: 1, origin: 'self' }), [[4, 4], [5, 5]]);
+    assert.deepEqual(cells(east, { radius: 2, width: 3 }), [[4, 2], [5, 2], [4, 3], [5, 3], [4, 4], [5, 4]]);
+    assert.deepEqual(cells({ x: 5, y: 3 }, { origin: 'target' }), [[5, 3], [6, 3]]);
+    assert.deepEqual(cells({ x: 5, y: 3 }, { width: 3, origin: 'target' }), [
+        [5, 2], [6, 2], [5, 3], [6, 3], [5, 4], [6, 4],
+    ]);
+});
+
+test('锥形默认 60°，扇形默认 90°且包含半角边界，远程展开包含起点', () => {
+    const map = new BattleMap(7, 7);
+    const cone = [[5, 2], [6, 2], [4, 3], [5, 3], [6, 3], [5, 4], [6, 4]] as const;
+    const sector = [[5, 1], [4, 2], [5, 2], [6, 2], [4, 3], [5, 3], [6, 3], [4, 4], [5, 4], [6, 4], [5, 5]] as const;
+    for (const [shape, expected] of [['cone', cone], ['sector', sector]] as const) {
+        const targeting = { mode: 'area', shape, radius: 3 } as const;
+        assert.deepEqual(cellPairs(getAreaCoveredCells(map, center, east, targeting)), expected);
+        const startIndex = expected.findIndex(([, y]) => y >= center.y);
+        assert.deepEqual(cellPairs(getAreaCoveredCells(map, { x: 1, y: 3 }, center, {
+            ...targeting, origin: 'target',
+        })), [...expected.slice(0, startIndex), [3, 3], ...expected.slice(startIndex)]);
+    }
+    assert.equal(getAreaCoveredCells(map, center, east, {
+        mode: 'area', shape: 'cone', radius: 1, angleDegrees: 360,
+    }).length, 8);
+});
+
+test('五种形状均按起点高度裁切，方向型同格起点与方向返回空集合', () => {
+    const map = new BattleMap(4, 3);
+    const actor = { x: 0, y: 1 };
+    const target = { x: 1, y: 1 };
+    const high = { x: 3, y: 1 };
+    for (const shape of ['circle', 'ring', 'line', 'cone', 'sector'] as const) {
+        map.grids[1]![3]!.height = -1;
+        map.grids[1]![1]!.height = -2;
+        const targeting = { mode: 'area', shape, radius: 2, origin: 'target' } as const;
+        assert.ok(getAreaCoveredCells(map, actor, target, targeting).some(cell => cell.x === high.x && cell.y === high.y));
+        map.grids[1]![3]!.height = 0;
+        assert.ok(getAreaCoveredCells(map, actor, target, targeting).every(cell => cell.x !== high.x || cell.y !== high.y));
+        if (shape === 'line' || shape === 'cone' || shape === 'sector') {
+            assert.deepEqual(getAreaCoveredCells(map, actor, actor, targeting), []);
+            assert.deepEqual(getAreaCoveredCells(map, actor, actor, { ...targeting, origin: 'self' }), []);
+        }
+    }
+    assert.deepEqual(cellPairs(getAreaCoveredCells(map, actor, { x: 3, y: 2 }, { mode: 'area', radius: 1 })), [
+        [2, 1], [3, 1], [2, 2], [3, 2],
+    ]);
+});
+
+test('findUnitsInArea 过滤覆盖区外和倒下的单位，以远程起点计算距离并按距离与 ID 排序', () => {
+    const map = new BattleMap(7, 7);
+    map.grids[3]![4]!.height = 1;
+    const world = new World(map);
+    world.units.push(
+        createTestUnit('far', 5, 3, 20),
+        createTestUnit('z', 4, 4, 20),
+        createTestUnit('a', 4, 3, 20),
+        createTestUnit('start', 3, 3, 20),
+        createTestUnit('behind', 2, 3, 20),
+        createTestUnit('dead', 3, 4, 0),
+    );
+    const targeting = { mode: 'area', shape: 'line', radius: 2, width: 3, origin: 'target' } as const;
+    const actor = { x: 1, y: 3 };
+    const hits = findUnitsInArea(world, actor, center, targeting);
+    assert.deepEqual(hits.map(({ unit, distance, height }) => [unit.id, distance, height]), [
+        ['start', 0, 0], ['a', 1, 1], ['z', 1, 0], ['far', 2, 0],
+    ]);
+    assert.deepEqual(findUnitsInArea(world, actor, center, targeting, { excludeUnitId: 'a' }).map(hit => hit.unit.id),
+        ['start', 'z', 'far']);
+});
+
+test('棋盘 cellsInArea 与后端逐格一致，涵盖地形、两种起点和方向边界', () => {
+    const source = readFileSync(new URL('../../../../battle-ui/app.js', import.meta.url), 'utf8');
+    const boot = source.lastIndexOf('\nui.cam.scale = coverScale();');
+    assert.ok(boot > 0);
+    const element = { addEventListener() {} };
+    const board = runInNewContext(source.slice(0, boot) + '\n({ ui, cellsInArea })', {
+        document: { querySelector: () => element, documentElement: element },
+        addEventListener() {},
+    }) as {
+        ui: { battle: unknown };
+        cellsInArea: (actor: GridCoord2D, target: GridCoord2D, targeting: AreaTargeting) => GridCoord2D[];
+    };
+    const map = new BattleMap(7, 6);
+    for (const [y, row] of map.grids.entries()) {
+        for (const [x, grid] of row.entries()) grid.height = ((x + y * 3) % 5) - 2;
+    }
+    board.ui.battle = { width: map.width, height: map.height, heights: map.grids.map(row => row.map(grid => grid.height)) };
+    const targetings: AreaTargeting[] = [
+        { mode: 'area', radius: 2 }, { mode: 'area', shape: 'circle', radius: 2 },
+        { mode: 'area', shape: 'ring', radius: 3 }, { mode: 'area', shape: 'ring', radius: 3, innerRadius: 2 },
+        { mode: 'self' }, { mode: 'self', radius: 2 }, { mode: 'self', radius: 3, shape: 'ring', innerRadius: 2 },
+    ];
+    for (const origin of ['self', 'target'] as const) {
+        targetings.push(
+            { mode: 'area', shape: 'line', radius: 3, origin },
+            { mode: 'area', shape: 'line', radius: 3, width: 3, origin },
+            { mode: 'area', shape: 'cone', radius: 3, origin },
+            { mode: 'area', shape: 'cone', radius: 3, angleDegrees: 123.5, origin },
+            { mode: 'area', shape: 'sector', radius: 3, origin },
+        );
+    }
+    for (const actor of [{ x: 0, y: 0 }, center, { x: 6, y: 5 }]) {
+        for (let y = 0; y < map.height; y++) {
+            for (let x = 0; x < map.width; x++) {
+                const target = { x, y };
+                for (const targeting of targetings) {
+                    assert.deepEqual(cellPairs(board.cellsInArea(actor, target, targeting)),
+                        cellPairs(getAreaCoveredCells(map, actor, target, targeting)),
+                        JSON.stringify({ actor, target, targeting }));
+                }
+            }
+        }
+    }
 });

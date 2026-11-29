@@ -69,7 +69,7 @@ export class Skill {
         this.target = options.target;
         this.range = options.range;
         this.cost = options.cost;
-        if (options.targeting !== undefined) this.targeting = options.targeting;
+        if (options.targeting !== undefined) this.targeting = Object.freeze({ ...options.targeting });
         this.effect = options.effect;
         this.specialRules = options.specialRules ?? new Map();
         if (cooldownRounds !== undefined) this.cooldownRounds = cooldownRounds;

@@ -522,6 +522,7 @@ function clickCell(cell) {
       return;
     }
     if (mode === 'area') {
+      if (isDirectionalTargeting(selected.targeting) && sameCell(cell, currentUnit().position)) return;
       submitSelectedAction({ kind: 'cell', x: cell.x, y: cell.y });
       return;
     }
@@ -1051,20 +1052,61 @@ function gridDistance3D121(from, to) {
   return gridDistance121(planar, vertical);
 }
 
-function cellsInRadius3D(center, radius) {
+function isDirectionalTargeting(targeting) {
+  if (targeting?.mode !== 'area') return false;
+  return targeting.shape === 'line' || targeting.shape === 'cone' || targeting.shape === 'sector';
+}
+
+function sameCell(left, right) {
+  return left.x === right.x && left.y === right.y;
+}
+
+// 与后端 radiusHelper.ts 的 getAreaCoveredCells 同步。
+function cellsInArea(actorPos, targetPos, targeting) {
   const battle = ui.battle;
-  if (!battle || !Number.isFinite(radius) || radius < 0) return [];
-  const centerCoord = { x: center.x, y: center.y, height: cellHeightAt(center.x, center.y) };
-  const minX = Math.max(0, center.x - radius);
-  const maxX = Math.min(battle.width - 1, center.x + radius);
-  const minY = Math.max(0, center.y - radius);
-  const maxY = Math.min(battle.height - 1, center.y + radius);
+  const { radius, shape = 'circle', innerRadius = 1 } = targeting;
+  if (!battle || radius === undefined || !Number.isFinite(radius) || radius < 0) return [];
+  const directional = isDirectionalTargeting(targeting);
+  const remote = targeting.mode === 'area' && targeting.origin === 'target';
+  const start = targeting.mode === 'self' || (directional && !remote) ? actorPos : targetPos;
+  const startCoord = { x: start.x, y: start.y, height: cellHeightAt(start.x, start.y) };
+  const dx = targetPos.x - actorPos.x;
+  const dy = targetPos.y - actorPos.y;
+  const length = Math.hypot(dx, dy);
+  if (directional && length === 0) return [];
+  const ux = directional ? dx / length : 0;
+  const uy = directional ? dy / length : 0;
+  const epsilon = 1e-6;
+  const width = targeting.mode === 'area' ? (targeting.width ?? 1) : 1;
+  const defaultAngle = shape === 'cone' ? 60 : 90;
+  const angle = targeting.mode === 'area' ? (targeting.angleDegrees ?? defaultAngle) : defaultAngle;
+  const cosHalf = Math.cos((angle / 2) * Math.PI / 180) - epsilon;
+  const minX = Math.max(0, Math.ceil(start.x - radius));
+  const maxX = Math.min(battle.width - 1, Math.floor(start.x + radius));
+  const minY = Math.max(0, Math.ceil(start.y - radius));
+  const maxY = Math.min(battle.height - 1, Math.floor(start.y + radius));
   const cells = [];
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
-      if (gridDistance3D121(centerCoord, { x, y, height: cellHeightAt(x, y) }) <= radius) {
-        cells.push({ x, y });
+      const distance = gridDistance3D121(startCoord, { x, y, height: cellHeightAt(x, y) });
+      if (distance > radius || (shape === 'ring' && distance < innerRadius)) continue;
+      if (directional) {
+        const rx = x - start.x;
+        const ry = y - start.y;
+        if (shape === 'line') {
+          const projection = rx * ux + ry * uy;
+          const perpendicular = Math.abs(-rx * uy + ry * ux);
+          if ((remote ? projection < -epsilon : projection <= epsilon) || perpendicular > width / 2 + epsilon) {
+            continue;
+          }
+        } else {
+          const offsetLength = Math.hypot(rx, ry);
+          if (offsetLength === 0 ? !remote : (rx * dx + ry * dy) / (offsetLength * length) < cosHalf) {
+            continue;
+          }
+        }
       }
+      cells.push({ x, y });
     }
   }
   return cells;
@@ -1083,30 +1125,25 @@ function renderOverlay() {
   const coveredCellKeys = new Set();
 
   if (selected) {
-    const { mode, radius } = selected.targeting;
+    const { targeting } = selected;
+    const { mode } = targeting;
     if (mode === 'unit') {
       if (cell && hoveredUnit) shapes.push(cellRect(cell.x, cell.y, 'dest'));
     } else if (mode === 'cell') {
       if (cell) shapes.push(cellRect(cell.x, cell.y, hoveredUnit ? 'dest bad' : 'dest cell-pick'));
-    } else if (mode === 'area') {
-      if (cell) {
-        const covered = cellsInRadius3D(cell, radius);
-        for (const item of covered) {
-          coveredCellKeys.add(`${item.x},${item.y}`);
-          shapes.push(cellRect(item.x, item.y, 'aoe', 3, 6));
-        }
-        shapes.push(cellRect(cell.x, cell.y, 'aoe-center', 5, 8));
-      }
-    } else if (mode === 'self') {
-      if (actor) {
-        if (typeof radius === 'number' && radius > 0) {
-          const covered = cellsInRadius3D(actor.position, radius);
-          for (const item of covered) {
+    } else if (mode === 'area' || mode === 'self') {
+      const targetPos = mode === 'self' ? actor?.position : cell;
+      if (actor && targetPos) {
+        if (isDirectionalTargeting(targeting) && sameCell(targetPos, actor.position)) {
+          shapes.push(cellRect(targetPos.x, targetPos.y, 'dest bad'));
+        } else {
+          for (const item of cellsInArea(actor.position, targetPos, targeting)) {
             coveredCellKeys.add(`${item.x},${item.y}`);
-            shapes.push(cellRect(item.x, item.y, 'aoe self-area', 3, 6));
+            shapes.push(cellRect(item.x, item.y, mode === 'self' ? 'aoe self-area' : 'aoe', 3, 6));
           }
+          const marker = mode === 'self' ? 'dest cell-pick' : 'aoe-center';
+          shapes.push(cellRect(targetPos.x, targetPos.y, marker));
         }
-        shapes.push(cellRect(actor.position.x, actor.position.y, 'dest cell-pick'));
       }
     } else if (cell) {
       // mode === 'any'
@@ -1280,8 +1317,18 @@ function targetingLabel(targeting) {
   switch (targeting.mode) {
     case 'unit': return '指向角色';
     case 'cell': return '空地落点';
-    case 'area': return `半径 ${targeting.radius} 格范围`;
-    case 'self': return targeting.radius ? `自身（半径 ${targeting.radius} 格）` : '自身';
+    case 'area': {
+      const { radius, shape = 'circle', origin } = targeting;
+      const names = { circle: '圆形', ring: '环形', line: '直线', cone: '锥形', sector: '扇形' };
+      const size = shape === 'line' ? '长度' : '半径';
+      const extension = isDirectionalTargeting(targeting) && origin === 'target' ? '（远程落点延伸）' : '';
+      return `${size} ${radius} 格${names[shape]}${extension}`;
+    }
+    case 'self': {
+      if (targeting.radius === undefined) return '自身';
+      const shape = targeting.shape === 'ring' ? '环形' : '圆形';
+      return `自身（半径 ${targeting.radius} 格${shape}）`;
+    }
     default: return undefined;
   }
 }
@@ -1390,13 +1437,17 @@ function renderSelectedHint(selected) {
     const verb = selected.entry.isEquipped ? '卸下' : '穿戴';
     return `<span><b>${name}</b></span><button type="button" class="hint-cast-btn" data-cast-self>${verb}</button>`;
   }
-  const { mode, radius } = selected.targeting;
+  const { targeting } = selected;
+  const { mode } = targeting;
   if (mode === 'unit') return `<span>选择目标角色 · <b>${name}</b></span>`;
   if (mode === 'cell') return `<span>选择空地落点 · <b>${name}</b></span>`;
-  if (mode === 'area') return `<span>选择范围中心（半径 ${radius} 格）· <b>${name}</b></span>`;
+  if (mode === 'area') {
+    const instruction = isDirectionalTargeting(targeting) ? '选择方向格' : '选择范围中心';
+    return `<span>${instruction} · ${html(targetingLabel(targeting))} · <b>${name}</b></span>`;
+  }
   if (mode === 'self') {
-    const label = radius ? `自身范围（半径 ${radius} 格）` : '对自身施放';
-    return `<span>${label} · <b>${name}</b></span><button type="button" class="hint-cast-btn" data-cast-self>确认施放</button>`;
+    const label = targeting.radius === undefined ? '对自身施放' : targetingLabel(targeting);
+    return `<span>${html(label)} · <b>${name}</b></span><button type="button" class="hint-cast-btn" data-cast-self>确认施放</button>`;
   }
   return `<span>选择目标（角色或空地）· <b>${name}</b></span><button type="button" class="hint-cast-btn" data-cast-self>对自己使用</button>`;
 }

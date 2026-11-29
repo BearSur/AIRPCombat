@@ -1,4 +1,6 @@
 import type { Unit } from '../Unit/Unit.js';
+import { isDirectionalTargeting } from '../Unit/targeting.js';
+import type { ActionTargeting } from '../Unit/targeting.js';
 import type { BattleMap } from './BattleMap.js';
 import type { World } from './World.js';
 
@@ -20,6 +22,8 @@ export interface UnitInRadius {
 export interface FindUnitsInRadiusOptions {
     excludeUnitId?: string;
 }
+
+type AreaTargeting = Extract<ActionTargeting, { mode: 'area' | 'self' }>;
 
 /**
  * 1-2-1 交替斜步距离（等价于 D&D 5-10-5 近似圆）：
@@ -76,4 +80,81 @@ export function findUnitsInRadius(
     }
     matchedUnits.sort((left, right) => left.distance - right.distance || left.unit.id.localeCompare(right.unit.id));
     return matchedUnits;
+}
+
+/** 圆形和环形使用选中的中心，方向型范围按 origin 选择展开起点。 */
+function getAreaStart(actorPos: GridCoord2D, targetPos: GridCoord2D, targeting: AreaTargeting): GridCoord2D {
+    if (targeting.mode === 'self') return actorPos;
+    return isDirectionalTargeting(targeting) && targeting.origin !== 'target' ? actorPos : targetPos;
+}
+
+/** 按 3D 1-2-1 距离与形状筛选地图内的覆盖格，与棋盘 cellsInArea 同步。 */
+export function getAreaCoveredCells(
+    battleMap: BattleMap,
+    actorPos: GridCoord2D,
+    targetPos: GridCoord2D,
+    targeting: AreaTargeting,
+): GridCoord2D[] {
+    const { radius, shape = 'circle', innerRadius = 1 } = targeting;
+    if (radius === undefined || !Number.isFinite(radius) || radius < 0) return [];
+    const directional = isDirectionalTargeting(targeting);
+    const remote = targeting.mode === 'area' && targeting.origin === 'target';
+    const start = getAreaStart(actorPos, targetPos, targeting);
+    const startCoord = { x: start.x, y: start.y, height: getCellHeight(battleMap, start.x, start.y) };
+    const dx = targetPos.x - actorPos.x;
+    const dy = targetPos.y - actorPos.y;
+    const length = Math.hypot(dx, dy);
+    if (directional && length === 0) return [];
+    const ux = directional ? dx / length : 0;
+    const uy = directional ? dy / length : 0;
+    const epsilon = 1e-6;
+    const width = targeting.mode === 'area' ? (targeting.width ?? 1) : 1;
+    const defaultAngle = shape === 'cone' ? 60 : 90;
+    const angle = targeting.mode === 'area' ? (targeting.angleDegrees ?? defaultAngle) : defaultAngle;
+    const cosHalf = Math.cos((angle / 2) * Math.PI / 180) - epsilon;
+    const minX = Math.max(0, Math.ceil(start.x - radius));
+    const maxX = Math.min(battleMap.width - 1, Math.floor(start.x + radius));
+    const minY = Math.max(0, Math.ceil(start.y - radius));
+    const maxY = Math.min(battleMap.height - 1, Math.floor(start.y + radius));
+    const cells: GridCoord2D[] = [];
+    for (let y = minY; y <= maxY; y++) {
+        for (let x = minX; x <= maxX; x++) {
+            const distance = gridDistance3D121(startCoord, { x, y, height: getCellHeight(battleMap, x, y) });
+            if (distance > radius || (shape === 'ring' && distance < innerRadius)) continue;
+            if (directional) {
+                const rx = x - start.x;
+                const ry = y - start.y;
+                if (shape === 'line') {
+                    const projection = rx * ux + ry * uy;
+                    const perpendicular = Math.abs(-rx * uy + ry * ux);
+                    if ((remote ? projection < -epsilon : projection <= epsilon) || perpendicular > width / 2 + epsilon) {
+                        continue;
+                    }
+                } else {
+                    const offsetLength = Math.hypot(rx, ry);
+                    if (offsetLength === 0 ? !remote : (rx * dx + ry * dy) / (offsetLength * length) < cosHalf) {
+                        continue;
+                    }
+                }
+            }
+            cells.push({ x, y });
+        }
+    }
+    return cells;
+}
+
+/** 以展开起点为基准列出覆盖区内的存活单位，按距离和 ID 排序。 */
+export function findUnitsInArea(
+    world: World,
+    actorPos: GridCoord2D,
+    targetPos: GridCoord2D,
+    targeting: AreaTargeting,
+    options?: FindUnitsInRadiusOptions,
+): UnitInRadius[] {
+    if (targeting.radius === undefined) return [];
+    const cells = getAreaCoveredCells(world.battleMap, actorPos, targetPos, targeting);
+    const coveredCellKeys = new Set(cells.map(({ x, y }) => `${x},${y}`));
+    const start = getAreaStart(actorPos, targetPos, targeting);
+    return findUnitsInRadius(world, start, targeting.radius, options)
+        .filter(({ unit }) => coveredCellKeys.has(`${unit.gridPosition.x},${unit.gridPosition.y}`));
 }
