@@ -32,9 +32,9 @@ export const battleStepPromptGroups: readonly PromptGroup[] = [
             },
             {
                 id: 'acting',
-                name: 'NPC 行动',
+                name: '自主行动',
                 enabled: true,
-                content: `当前角色无需玩家输入；倒下则跳过，否则自主完成 NPC 行动并继续后续自动结算。`,
+                content: `当前角色无需玩家输入（NPC 或已开启 AI 托管的角色）；倒下则跳过，否则按阵营立场自主完成本回合行动并继续后续自动结算。`,
             },
             {
                 id: 'turn_end',

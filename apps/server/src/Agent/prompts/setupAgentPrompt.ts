@@ -11,9 +11,9 @@ export function buildSetupAgentRulesPrompt(promptPatch?: AgentPromptPatch): stri
 
 export function buildSetupAgentPrompt(promptPatch?: AgentPromptPatch, needsLocalPortraits = true): string {
     const rules = buildSetupAgentRulesPrompt(promptPatch);
-    const { items, equipments, buffs } = contentCatalog;
+    const { items, equipments } = contentCatalog;
     const { maps, portraits, iconKeys } = encounterOptions;
     return `${rules}\n\n可用地图、素材与内容目录：\n${JSON.stringify({
-        maps, portraits: needsLocalPortraits ? portraits : undefined, iconKeys, content: { items, equipments, buffs },
+        maps, portraits: needsLocalPortraits ? portraits : undefined, iconKeys, content: { items, equipments },
     })}`;
 }

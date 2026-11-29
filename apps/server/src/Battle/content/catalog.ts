@@ -128,8 +128,6 @@ const equipments = {
 export const contentCatalog: {
     readonly units: Readonly<Record<string, UnitDefinition>> & Readonly<Record<UnitDefinitionId, UnitDefinition>>;
     readonly skills: Readonly<Record<string, SkillDefinition>> & Readonly<Record<keyof typeof skills, SkillDefinition>>;
-    // 开局提示词仍读取该字段。缺省值为 undefined，序列化时自动省略。
-    readonly buffs?: never;
     readonly items: Readonly<Record<string, ItemDefinition>> & Readonly<Record<keyof typeof items, ItemDefinition>>;
     readonly equipments: Readonly<Record<string, EquipmentDefinition>> & Readonly<Record<keyof typeof equipments, EquipmentDefinition>>;
 } = {

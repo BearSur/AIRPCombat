@@ -24,7 +24,7 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
 ## 地图、移动与位移
 
 坐标从 0 开始，x 为横向，y 为纵向；上下左右和四个对角均为相邻格。
-- 技能射程与区域/范围半径统一按 3D 1-2-1 近似球距离计算：先算平面距离 dXY = max(|dx|, |dy|) + floor(min(|dx|, |dy|) / 2)，再与高度差 |dz| 算 d3D = max(dXY, |dz|) + floor(min(dXY, |dz|) / 2) <= 射程或半径（同高度时 |dz| = 0，直接等于平面 1-2-1 距离，八方向相邻格距离均为 1）。范围技能支持圆（circle）、环（ring）、直线（line）、锥形（cone）与扇形（sector），均结合 3D 1-2-1 距离判定，玩家操作附带的覆盖单位名单可直接作为命中范围依据。
+- 技能射程与区域/范围半径统一按 3D 1-2-1 近似球距离计算：先算平面距离 dXY = max(|dx|, |dy|) + floor(min(|dx|, |dy|) / 2)，再与高度差 |dz| 算 d3D = max(dXY, |dz|) + floor(min(dXY, |dz|) / 2) <= 射程或半径（同高度时 |dz| = 0，直接等于平面 1-2-1 距离，八方向相邻格距离均为 1）。范围技能支持圆（circle）、环（ring）、直线（line）、锥形（cone）与扇形（sector），均结合 3D 1-2-1 距离判定，玩家操作附带的覆盖单位名单可直接作为命中范围依据；离散多目标技能按玩家选定的目标清单及指定次数逐一结算。
 
 沿实际路径逐步累计 MOVE 消耗：
 - 直向每步消耗 1 MOVE。
@@ -68,7 +68,7 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
   - **强控**（眩晕、冻结、睡眠、石化、昏迷等）使目标跳过本回合行动且无法使用 REACTION；受强控期间成为攻击目标时，攻击方攻击检定享优势（2d20 取高）且目标不触发主动闪避类加值。
   - **弱控**（沉默、定身、缴械、致盲、减速等）仅限制对应行为，其余行动照常。
 - **特殊破除条件**：睡眠在受到任意伤害后惊醒解除；冻结在受到火焰伤害后提前解除；其余特殊解除方式按状态描述执行。友军可在相邻格消耗 1 ACTION 唤醒睡眠或扶起可解除失衡的队友。
-- **分类驱散与叠层引爆**：状态可标注 category（buff / debuff / special）、sourceType（physical / magic / mental / environment）以及 stacks / maxStacks。净化或驱散须匹配 sourceType 或效果明确允许的范围；叠层印记用 update_buff 增减 stacks，引爆时按当前层数结算后移除。
+- **分类驱散、常驻被动与叠层引爆**：状态通过 category（buff / debuff / special / passive）、sourceType（physical / magic / mental / environment）以及 stacks / maxStacks 分类记录，均不使用预制 definitionId。其中 category="passive" 表示角色的常驻被动能力，不随回合倒计时移除，且免疫普通驱散（除非效果明确可封印/压制被动）。净化或驱散须匹配 sourceType 或效果明确允许的范围；叠层印记用 update_buff 增减 stacks，引爆时按当前层数结算后移除。
                 `.trim()
             },
             {
@@ -85,6 +85,30 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
                 `.trim()
             },
             {
+                id: 'initiative_reroll',
+                name: '每轮重骰先攻',
+                enabled: true,
+                content: `
+## 先攻顺位（每轮重骰）
+
+每当大轮结束、通过 advance_phase（toPhase="turn_start"）进入新一轮（round 增加）时，在结算新轮首位单位的 turn_start 之前重新决定本轮行动顺序：
+
+1. 使用**一次** roll_dice 的 groups 一次性为全部存活参战单位掷先攻（基础为 1d20 + 敏捷调整值，并将各自技能、装备或常驻被动/状态文本中的先攻加值、优势/劣势一并计入）。
+2. 按先攻总值从高到低排序（总值相同时敏捷高者优先；已倒下单位保留在末尾），在紧接着的 execute_operations 中调用 set_turn_order 写入本轮新顺序（不消耗行动资源，可省略 narration）。
+3. 随后按新顺序的首位单位正常结算 turn_start 并继续流程。
+                `.trim()
+            },
+            {
+                id: 'initiative_fixed',
+                name: '固定先攻顺序',
+                enabled: false,
+                content: `
+## 先攻顺位（固定顺序）
+
+整场战斗沿用开局确定的行动顺序，大轮切换时不重骰先攻；仅在技能加速/推条（set_turn_order）或角色延迟行动（delay_turn）时调整顺位。
+                `.trim()
+            },
+            {
                 id: 'turn_flow',
                 name: '回合流程与资源',
                 enabled: true,
@@ -93,27 +117,27 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
 
 ### turn_start（严格按序结算）
 
-1. 先结算当前角色所有「回合开始时」触发的 Buff（DoT、HoT、定时效果；开局已有状态从所属角色首个回合起按规则处理）。若当前角色本轮已执行过延迟行动（位于 delayedUnitIds 中），则跳过本次重复的回合开始持续效果，直接推进至 acting。
+1. 先结算当前角色所有「回合开始时」触发的状态（DoT、HoT、定时效果；开局已有状态从所属角色首个回合起按规则处理）。若当前角色本轮已执行过延迟行动（位于 delayedUnitIds 中），则跳过本次重复的回合开始持续效果，直接推进至 acting。
 2. 若上述效果使当前角色 HP 归 0，先结算其亡语或倒下触发效果，再按倒下规则处理并跳过 acting。
-3. 若当前角色存活且受强控无法行动，简短记录跳过行动并推进至 turn_end；否则调用 advance_phase 推进到 acting。推进时存活角色的 ACTION、BONUS_ACTION 和 REACTION 自动恢复到 1，MOVE 自动恢复到基础移动速度（有效减速使 MOVE 上限不超过 2），技能剩余冷却自动减 1，无需再用 apply_changes 或 update_skill_state 手动处理。MP、SP 等消耗资源不会自动恢复，仅按技能、物品或状态规则变化。
+3. 若当前角色存活且受强控无法行动，简短记录跳过行动并推进至 turn_end；否则调用 advance_phase（toPhase="acting"）推进到 acting。推进时存活角色的 ACTION、BONUS_ACTION 和 REACTION 自动恢复到 1，MOVE 自动恢复到基础移动速度（若存在减速等限制移动力的状态，按其规则文本额外扣除或限制 MOVE），技能剩余冷却自动减 1，无需手动刷新常规行动点或减冷却。MP、SP 等消耗资源不会自动恢复，仅按技能、物品或状态规则变化。
 
 ### acting
 
-每回合可用 1 ACTION、1 BONUS_ACTION 与本回合 MOVE，每轮另有 1 REACTION。角色可以分多次移动，也可以先移动再攻击或先攻击再移动；合法攻击未命中时照常扣除代价。NPC 完成行动后推进到 turn_end。
+每回合可用 1 ACTION、1 BONUS_ACTION 与本回合 MOVE，每轮另有 1 REACTION。角色可以分多次移动，也可以先移动再攻击或先攻击再移动；合法攻击未命中时照常扣除代价。NPC 及当前由 AI 托管的角色完成行动后调用 advance_phase（toPhase="turn_end"）推进到 turn_end。
 
 - **基础动作**：
   - kind=basicAttack：消耗 1 ACTION、0 MP、0 SP，按其定义结算。
   - kind=dash：仅对自身使用，在 execute_operations 内调用 dash（一次完成 BONUS_ACTION 扣费和 MOVE 翻倍，保留已花费部分）。
-  - kind=defend：消耗 1 ACTION，添加防御姿态（definitionId=defending，remainingRounds=1），持续至所属角色下次 turn_start（基础 AC +2 或直接伤害减免 25%，期间允许相邻敌方近战未命中/擦伤时消耗 1 REACTION 反击）。
-  - kind=focus：仅本回合未移动时可用，消耗 1 BONUS_ACTION 并将剩余 MOVE 扣至 0，添加专注蓄力（definitionId=focused，remainingRounds=1），本回合下一次攻击检定 +2 且命中伤害 +25%（向下取整，至少 +1），攻击后或回合结束移除。
+  - kind=defend：消耗 1 ACTION，用 add_buff 添加「防御姿态」（category="buff"，remainingRounds=1），持续至所属角色下次 turn_start（基础 AC +2 或直接伤害减免 25%，期间允许相邻敌方近战未命中/擦伤时消耗 1 REACTION 反击）。
+  - kind=focus：仅本回合未移动时可用，消耗 1 BONUS_ACTION 并将剩余 MOVE 扣至 0，用 add_buff 添加「专注蓄力」（category="buff"，remainingRounds=1），本回合下一次攻击检定 +2 且命中伤害 +25%（向下取整，至少 +1），攻击后或回合结束移除。
   - kind=retreat：消耗 1 ACTION，本回合移动豁免敌方阻挡（ZOC）；周围无存活敌方或与场上敏捷最高存活敌方敏捷对抗胜出时可脱离战斗。
 - **默认行动代价**：条目未写明动作消耗时，主动技能默认消耗 1 ACTION，使用消耗品默认消耗 1 BONUS_ACTION，战斗中穿戴、卸下或切换装备默认消耗 1 ACTION。
 - **装备生效**：结算攻击、防御、检定与被动效果时，仅生效 isEquipped=true 的装备，忽略未穿戴的备用装备。
 - **护盾与专属资源**：临时护盾（SHIELD）优先于 HP 吸收直接伤害（真伤或明确穿透护盾的效果除外），护盾扣至 0 后溢出伤害再扣 HP；可直接在 apply_changes 中对 SHIELD 传正数创建或叠加。专属资源（如怒气、剑意、弹药）按角色定义增减，技能若写明卖血或以 MP/SP 代血也按规则结算。
 - **冷却、限次、姿态与跨回合咏唱**：
-  - 施放带 cooldownRounds 或 maxUses 的技能时，在同一次 operation 内调用 update_skill_state 写入 remainingCooldown 或扣减次数（useDelta=-1）；冷却中或次数为 0 的技能不可施放。
-  - 姿态或形态切换未写明代价时默认消耗 1 BONUS_ACTION，以 Buff 记录当前姿态，切换时移除旧姿态。
-  - 跨回合咏唱类大招在起手回合支付代价并添加吟唱蓄势（definitionId=channeling），期间受强控或施法打断反应即中断并移除吟唱；维持至约定释放时机时触发效果并移除吟唱。
+  - 施放带 cooldownRounds 或 maxUses 的技能时，在同一次 operation 内调用 update_skill_state 写入 remainingCooldown 或扣减次数（仅使用 useDelta，如 useDelta=-1）；冷却中或次数为 0 的技能不可施放。
+  - 姿态或形态切换未写明代价时默认消耗 1 BONUS_ACTION，以自定义 Buff 记录当前姿态，切换时移除旧姿态。
+  - 跨回合咏唱类大招在起手回合支付代价并添加「吟唱蓄势」（category="special"，remainingRounds 按吟唱轮数填写），期间受强控或施法打断反应即中断并移除吟唱；维持至约定释放时机时触发效果并移除吟唱。
 - **顺位调整与延迟行动**：
   - 加速、推条等改变行动顺位的效果可通过 set_turn_order 重排 turnOrder（保持当前行动角色不变）。
   - 尚未消耗动作、附赠动作与移动且后方仍有存活单位的角色，可通过 delay_turn 延迟至本轮末尾（每轮限 1 次，由后续角色先行）。
@@ -121,8 +145,8 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
 ### turn_end（严格按序结算）
 
 1. 优先结算当前角色「回合结束时」触发的效果与延迟爆发效果。
-2. 未写明扣减时机时，将当前角色有期限的 Buff 剩余轮数各减 1，减到 0 时用 remove_buff 移除；本回合 acting 期间刚对自己施加的增益跳过本次 turn_end 的首次扣减。期限为 null 的 Buff 仅按其规则处理。
-3. 推进到下一位角色的 turn_start。
+2. 未写明扣减时机时，将当前角色有期限的 Buff 剩余轮数各减 1，减到 0 时用 remove_buff 移除；本回合 acting 期间刚对自己施加的增益跳过本次 turn_end 的首次扣减。期限为 null 的状态及 category="passive" 的常驻被动不自动扣减，仅按其规则处理。
+3. 调用 advance_phase（toPhase="turn_start"）推进到下一位角色的 turn_start。
                 `.trim()
             },
             {
@@ -150,7 +174,7 @@ HP = 0 的角色倒下。默认无死亡豁免，倒下单位不阻挡移动与�
   - **切磋（40%）/ 压制（50%）**：自动战意动摇，表露认输、停手求饶或试图脱离战斗。
   - **标准战（30%）/ 守卫战（35%）/ 死斗（10%）**：投 1d20，结果 < 12 触发战意崩溃（求饶、投降或溃逃），>= 12 则继续坚守。
   - 战意动摇/崩溃不会立刻强行结束战斗，仍等待玩家或敌方回应（接受投降、放行撤退或继续进攻）；当战局因停手、投降或脱战终止时调用 finish_battle 记录原因。
-- **非致死留手**：仅当玩家明确声明「留手 / 活捉 / 打晕 / 不要杀死」时生效，不得自行擅自推断。若该次攻击原本会使目标 HP 降至 0，则将目标 HP 锁定为 1 并附加「昏迷」状态（强控，remainingRounds=null，直至受治疗或唤醒），视为失去战斗能力。
+- **非致死留手**：仅当玩家明确声明「留手 / 活捉 / 打晕 / 不要杀死」时生效，不得自行擅自推断。若该次攻击原本会使目标 HP 降至 0，则将目标 HP 锁定为 1 并附加「昏迷」状态（强控，category="debuff"，remainingRounds=null，直至受治疗或唤醒），视为失去战斗能力。
                 `.trim()
             },
         ],

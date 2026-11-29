@@ -125,11 +125,32 @@ test('Setup 与 Battle 系统规则构造器均支持差量补丁', () => {
         ],
     });
     assert.ok(setupPrompt.includes('全部角色默认 3 级。'));
+    assert.ok(setupPrompt.includes('命定之诗'));
+    assert.ok(setupPrompt.includes('category="passive"'));
+    assert.ok(setupPrompt.includes('食品与消耗品'));
+
+    const setupWithoutDestiny = buildSetupAgentRulesPrompt({
+        groupOverrides: { destiny_adapter: { enabled: false } },
+    });
+    assert.ok(!setupWithoutDestiny.includes('<destiny_adapter>'));
 
     const defaultBattlePrompt = buildBattleRulesPrompt();
     assert.ok(defaultBattlePrompt.includes('擦伤'));
     assert.ok(defaultBattlePrompt.includes('强控'));
     assert.ok(defaultBattlePrompt.includes('战意判定'));
+    assert.ok(defaultBattlePrompt.includes('先攻顺位（每轮重骰）'));
+    assert.ok(!defaultBattlePrompt.includes('先攻顺位（固定顺序）'));
+    assert.ok(defaultBattlePrompt.includes('toPhase'));
+    assert.ok(!defaultBattlePrompt.includes('definitionId=defending'));
+
+    const fixedInitiativePrompt = buildBattleRulesPrompt({
+        entryOverrides: {
+            [makePromptEntryKey('combat_rules', 'initiative_reroll')]: { enabled: false },
+            [makePromptEntryKey('combat_rules', 'initiative_fixed')]: { enabled: true },
+        },
+    });
+    assert.ok(!fixedInitiativePrompt.includes('先攻顺位（每轮重骰）'));
+    assert.ok(fixedInitiativePrompt.includes('先攻顺位（固定顺序）'));
 
     const battlePrompt = buildBattleRulesPrompt({
         entryOverrides: {

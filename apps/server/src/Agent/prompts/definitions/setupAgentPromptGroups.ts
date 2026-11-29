@@ -10,7 +10,7 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 id: 'role',
                 name: '角色定位',
                 enabled: true,
-                content: '你负责把用户给出的自然语言角色卡和遭遇描述整理成开战配置。',
+                content: '你负责把用户给出的自然语言角色卡和遭遇描述整理成开战配置。内部思考与字段推演请使用简洁中文。',
             },
             {
                 id: 'submission',
@@ -29,7 +29,19 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 id: 'input_fidelity',
                 name: '保留已知设定',
                 enabled: true,
-                content: '忠实保留原文已提供的角色名称、等级、数值、初始资源、技能名称、触发条件、效果和特殊规则。只为缺失的必填字段按输入描述的实力差距合理补齐（含 level），不擅自篡改原文设定。',
+                content: '忠实保留原文已提供的角色真实姓名、等级、数值、初始资源、战斗相关技能名称、触发条件、效果和特殊规则。只为缺失的必填字段按输入描述的实力差距合理补齐（含 level），不擅自篡改原文设定。',
+            },
+            {
+                id: 'combat_filtering',
+                name: '战斗相关性过滤与被动归类',
+                enabled: true,
+                content: `
+只收录本场战棋中能实际触发、使用或产生数值/规则影响的条目，保持界面简洁：
+
+- **技能过滤**：保留战斗中可施放的主动技、反应技与生效的战斗被动；排除纯生活、生产、社交或非战斗探索技能（如烹饪、锻造、经商、说服、交涉、开锁、鉴宝、语言精通等）。
+- **被动技能归类**：无需主动点选、常驻生效的纯被动能力（天赋、体质特性、常驻光环、武器精通等）**不要放入 skills 技能栏**，而是写入该角色的 initialBuffs，固定填写 remainingRounds=null、category="passive"，写明触发与生效规则；只有需要主动施放、切换或消耗 REACTION 触发的能力才放入 skills。
+- **物品过滤**：保留战斗中可主动使用或被动生效的道具（药水、卷轴、炸弹、投掷物、护符、解毒剂等）；排除纯货币、原材料、任务物品、身份凭证、文书信件与无效果的生活杂物。**凡能提供任意数值加成、恢复（即使非常微小的回血、回蓝或回体力）或增益效果的食品与消耗品，必须予以保留。**
+                `.trim(),
             },
             {
                 id: 'skill_rules',
@@ -38,7 +50,10 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 content: `
 技能效果和特殊规则可使用任意清晰的自然语言，完整保留原意。把技能的特例写在该技能中，基础战斗规则由战斗系统提供。
 
-- 每个主动技能和战斗消耗品都应填写准确的 targeting 供前端选靶：单体指向角色填 unit，空地落点（跳跃/传送）填 cell，范围技能/投掷物填 area 并写清 radius（默认圆形；支持 shape=circle/ring/line/cone/sector，其中 ring 可设 innerRadius 默认 1，line 可设 width 默认 1 且 radius 表示长度，cone 默认 60 度、sector 默认 90 度，方向型形状默认 origin=self 从自身朝方向格展开，远程落点延伸填 origin=target），自身施放填 self（战吼/自身光环/旋风斩可附带 radius 与 shape=circle/ring）；仅在确实支持多种目标类型时填 any，不要图省事省略。
+- 每个主动技能和战斗消耗品都应填写准确的 targeting 供前端选靶：
+  - 指向角色填 unit，空地落点（跳跃/传送）填 cell；若技能可离散指定多个目标（如多发飞弹、链式法术、双目标治疗），补充 maxTargets（正整数）与 allowDuplicate（是否允许重复指定同一目标，默认 false）。
+  - 范围技能/投掷物填 area 并写清 radius（默认圆形；支持 shape=circle/ring/line/cone/sector，其中 ring 可设 innerRadius 默认 1，line 可设 width 默认 1 且 radius 表示长度，cone 默认 60 度、sector 默认 90 度，方向型形状默认 origin=self 从自身朝方向格展开，远程落点延伸填 origin=target）。
+  - 自身施放填 self（战吼/自身光环/旋风斩可附带 radius 与 shape=circle/ring）；仅在确实支持多种目标类型时填 any，不要图省事省略。
 - 主动技能的射程写成明确格数（按 3D 1-2-1 距离判定，如「1 格」「不超过 6 格」「2～7 格」），不要只写「近距离/中距离」。
 - 若角色卡中有反击、招架、护盾术等反应类能力，写明消耗 1 REACTION 与具体触发条件。
 - 若技能有冷却轮数或每场使用次数限制（如每场限 1 次的大招或保命技），填写 cooldownRounds 或 maxUses。
@@ -49,18 +64,18 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 name: '开局物品、装备与状态',
                 enabled: true,
                 content: `
-将角色卡或遭遇中明确持有的普通物品填入 items，装备填入 equipments，开战前已生效的状态填入 initialBuffs。未提及的内容省略。与目录规则一致的内容使用 kind=catalog 和对应的 definitionId，独有内容或规则变体使用 kind=custom，保留名称、描述、效果和特殊规则。
+将经过战斗过滤后持有的普通物品填入 items，装备填入 equipments，开战前已生效的状态与常驻被动能力填入 initialBuffs。未提及的内容省略。items 和 equipments 与目录规则一致时使用 kind=catalog 与 definitionId，独有内容使用 kind=custom；initialBuffs 统一为自定义状态（无需 definitionId），保留名称、描述、效果和特殊规则。
 
-- 物品 count 默认 1。战斗消耗品若原文未写明使用代价，在 specialRules 中默认写明「使用消耗 1 BONUS_ACTION，使用后数量减 1」（原文有说明则以原文为准）。
+- 物品 count 默认 1。战斗消耗品或带恢复效果的食品若原文未写明使用代价，在 specialRules 中默认写明「使用消耗 1 BONUS_ACTION，使用后数量减 1」（原文有说明则以原文为准）。
 - 装备只有明确在身上穿戴或手持时才填 isEquipped=true，备用装备填 false。保留装备的穿戴部位和规则；若原文未写明穿脱代价，战斗中穿戴、卸下或切换装备默认消耗 1 ACTION。装备附加效果写入装备，普攻保留基础检定和伤害。
-- 开局状态必须填 remainingRounds。持续到指定解除条件或战斗结束时填 null，自定义状态写清触发时机和解除条件，可按需填写 stacks、maxStacks、category（buff / debuff / special）与 sourceType（physical / magic / mental / environment）。来源是参战角色且能确定时，为来源角色填写本次提交内唯一的 unitKey，并通过 sourceUnitKey 引用。地形等来源可以写入描述。
+- 开局状态与常驻被动必须填 remainingRounds（持续至解除条件成立、战斗结束或常驻被动均填 null），写清触发时机与解除条件，按需填写 stacks、maxStacks、category（buff / debuff / special / passive）与 sourceType（physical / magic / mental / environment）。来源是参战角色且能确定时，为来源角色填写本次提交内唯一的 unitKey，并通过 sourceUnitKey 引用；地形或自身常驻特性可写入描述。
                 `.trim(),
             },
             {
                 id: 'resources',
                 name: '初始资源与消耗',
                 enabled: true,
-                content: '为每个角色提交 mp 和 sp，并保留输入给定的数值。资源只给出上限时，初始值等于上限。缺失数值时按角色的魔力和体能补充；不会施法的角色可以有 0 MP。若角色卡包含开局护盾（SHIELD）或专属资源（如怒气、剑意、弹药），填入 customResources。技能的 cost 必须写清动作类型与资源消耗（如「1 ACTION，2 MP」「1 BONUS_ACTION」「1 REACTION」）；主动技能未写明动作消耗时默认填 1 ACTION；只有真正不消耗任何动作和资源的被动或自由效果才写「无」。',
+                content: '为每个角色提交 mp 和 sp，并保留输入给定的数值。资源只给出上限时，初始值等于上限。缺失数值时按角色的魔力和体能补充；不会施法的角色可以有 0 MP。若角色卡包含开局护盾（SHIELD）或专属资源（如怒气、剑意、弹药），填入 customResources。技能的 cost 必须写清动作类型与资源消耗（如「1 ACTION，2 MP」「1 BONUS_ACTION」「1 REACTION」）；主动技能未写明动作消耗时默认填 1 ACTION；只有不消耗动作与资源的自由触发技才写「无」（常驻被动请放进 initialBuffs）。',
             },
             {
                 id: 'basic_skills',
@@ -92,6 +107,28 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 name: '头像与图标',
                 enabled: true,
                 content: '根据头像的名称、外观描述和标签，为角色挑选头像。角色卡指定头像标签时，先按标签筛选，再根据角色描述挑选。把选中的头像 id 填入 portraitKey。选用合适的现有技能图标。角色属性和技能效果按输入创建，素材键只负责外观。',
+            },
+        ],
+    },
+    {
+        id: 'destiny_adapter',
+        name: '命定之诗适配',
+        enabled: true,
+        content: [
+            {
+                id: 'destiny_mvu_mapping',
+                name: '命定之诗 MVU 参战资料映射',
+                enabled: true,
+                content: `
+仅当输入中包含程序从命定之诗开战楼层提取的「参战资料」JSON 时适用本条规则（普通遭遇忽略）：
+
+- 每个参战者严格按给出的 unitKey 提交一次，使用对应的姓名（主角已自动解析为真实姓名，不要改回「主角」）、teamId 与 controller。
+- 已有「战斗资料」的角色忠实还原其数据；仅当某人的战斗资料缺失（如新登场的未入档角色）时，依据「本场情况」补齐其属性、资源与招式。
+- 生命值、法力值、体力值分别对应 HP、MP、SP，严格保留开战时的当前值与上限；等级、生命层级与登神长阶用于反映角色实际战力档次与强弱压制。
+- 「本场情况」用于补充初始站位、先手、战前已发生的动作或临时状态。
+- 「头像」标注为「由程序绑定」的单位留空 portraitKey；标注为「从本地素材选取」的单位按外貌特征从本地头像库挑选。
+- 同样严格执行战斗相关性过滤与被动归类：排除纯生活/社交技能与无数值任务文书杂物，保留所有带数值或恢复效果的食品与消耗品，常驻被动写入 initialBuffs（category="passive"、remainingRounds=null）。
+                `.trim(),
             },
         ],
     },
