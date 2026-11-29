@@ -258,16 +258,46 @@ test('Buff 工具支持叠层与多字段更新，整组参数通过校验后才
     assert.equal(firstStack.buff.stacks, 1);
 });
 
-test('流程工具拒绝过期阶段，逐阶段轮转并保留最终结束原因', async () => {
+test('add_buff 直接创建无时限的自定义状态并拒绝 definitionId', async () => {
+    const { world, call, tools } = fixture();
+    const tool = tools.find(tool => tool.name === 'add_buff')!;
+    assert.partialDeepStrictEqual(tool.parameters, {
+        additionalProperties: false, properties: { category: { enum: ['buff', 'debuff', 'special', 'passive'] } },
+    });
+    assert.equal(Object.hasOwn((tool.parameters as { properties: object }).properties, 'definitionId'), false);
+    const params = {
+        unitId: 'unit_1', name: '石肤亲和', description: '站在岩地时更稳固。',
+        remainingRounds: null, category: 'passive', effect: { 岩地: '抵抗推拉时获得优势。' },
+    };
+    const before = JSON.stringify(world);
+    await assert.rejects(call('add_buff', { ...params, definitionId: 'slowed' }), /不支持的字段：definitionId/);
+    assert.equal(JSON.stringify(world), before);
+    const { unitId, ...fields } = params;
+    const added = await call('add_buff', params);
+    assert.deepEqual(added, {
+        unitId, buff: { id: 'buff_1', ...fields, specialRules: {} },
+    });
+    assert.equal(world.units[0]?.buffInstance[0]?.category, 'passive');
+});
+
+test('流程工具只接受下一目标阶段，逐阶段轮转并保留结束原因', async () => {
     const { world, call } = fixture();
     assert.equal((await call('get_battle_state', {})).currentUnitId, null);
+    await assert.rejects(call('advance_phase', { toPhase: 'acting' }), /准备或结束阶段不能推进回合/);
     await assert.rejects(call('start_battle', { turnOrder: ['unit_1', 'unit_1'] }));
     assert.equal(world.battleState.phase, 'preparing');
     assert.equal((await call('start_battle', { turnOrder: ['unit_2', 'unit_1'] })).currentUnitId, 'unit_2');
-    await assert.rejects(call('advance_phase', { expectedPhase: 'acting' }));
+    const before = JSON.stringify(world);
+    await assert.rejects(call('advance_phase', { expectedPhase: 'turn_start' }), /不支持的字段：expectedPhase/);
+    await assert.rejects(call('advance_phase', { toPhase: 'turn_end' }), {
+        message: '当前阶段为 turn_start，下一步目标阶段应为 acting，不能推进到 turn_end',
+    });
+    assert.equal(JSON.stringify(world), before);
     assert.equal(world.battleState.phase, 'turn_start');
     for (let turn = 0; turn < 2; turn += 1) {
-        for (const expectedPhase of ['turn_start', 'acting', 'turn_end']) await call('advance_phase', { expectedPhase });
+        for (const toPhase of ['acting', 'turn_end', 'turn_start']) {
+            assert.equal((await call('advance_phase', { toPhase })).phase, toPhase);
+        }
     }
     const nextRound = await call('get_battle_state', {});
     assert.equal(nextRound.round, 2);
@@ -277,7 +307,7 @@ test('流程工具拒绝过期阶段，逐阶段轮转并保留最终结束原�
     assert.equal(finished.phase, 'finished');
     assert.equal(finished.currentUnitId, null);
     assert.equal(finished.endReason, '敌方撤退');
-    await assert.rejects(call('advance_phase', { expectedPhase: 'turn_end' }));
+    await assert.rejects(call('advance_phase', { toPhase: 'turn_start' }), /准备或结束阶段不能推进回合/);
 });
 
 test('顺位工具只接受现有名单的排列，跨下标重排保留当前行动者和阶段', async () => {
@@ -285,7 +315,7 @@ test('顺位工具只接受现有名单的排列，跨下标重排保留当前�
     const originalOrder = ['unit_1', 'unit_2'];
     await assert.rejects(call('set_turn_order', { turnOrder: originalOrder }), /战斗进行中/);
     await call('start_battle', { turnOrder: originalOrder });
-    await call('advance_phase', { expectedPhase: 'turn_start' });
+    await call('advance_phase', { toPhase: 'acting' });
     const before = await call('get_battle_state', {});
     for (const [turnOrder, message] of [
         [[], /非空数组/],
@@ -310,7 +340,7 @@ test('延迟工具返回位置和下一位，允许缺少核心资源的单位�
     const { world, call } = fixture();
     await call('start_battle', { turnOrder: ['unit_1', 'unit_2'] });
     await assert.rejects(call('delay_turn', {}), /行动阶段/);
-    await call('advance_phase', { expectedPhase: 'turn_start' });
+    await call('advance_phase', { toPhase: 'acting' });
     await assert.rejects(call('delay_turn', { unitId: 'unit_2' }), /不支持的字段/);
     const result = await call('delay_turn', {});
     assert.deepEqual(result, {
@@ -322,7 +352,7 @@ test('延迟工具返回位置和下一位，允许缺少核心资源的单位�
     assert.equal(result.turnIndex, 0);
     assert.equal(result.phase, 'turn_start');
     const flow = new BattleFlow(world);
-    for (const phase of ['turn_start', 'acting', 'turn_end', 'turn_start'] as const) flow.advancePhase(phase);
+    for (const phase of ['acting', 'turn_end', 'turn_start', 'acting'] as const) flow.advancePhase(phase);
     flow.setTurnOrder(['unit_1', 'unit_2']);
     await assert.rejects(call('delay_turn', {}), { message: '当前角色本轮已经延迟过行动' });
 });
@@ -335,7 +365,7 @@ test('延迟须有存活的后续顺位且未消耗核心资源，同轮回归�
     const skill = player.skills[0]!;
     skill.remainingCooldown = 3;
     flow.startBattle(turnOrder);
-    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
     assert.equal(skill.remainingCooldown, 2);
     for (const unit of [next, ...later]) unit.resources.HP!.current = 0;
     assert.throws(() => flow.delayCurrentTurn(), { message: '当前角色已是本轮最后一位可行动单位，无法继续延迟' });
@@ -358,19 +388,19 @@ test('延迟须有存活的后续顺位且未消耗核心资源，同轮回归�
     player.resources.REACTION!.current = 0;
     for (const unit of [next, ...later]) {
         assert.equal(flow.currentUnitId, unit.id);
-        for (const phase of ['turn_start', 'acting', 'turn_end'] as const) flow.advancePhase(phase);
+        for (const phase of ['acting', 'turn_end', 'turn_start'] as const) flow.advancePhase(phase);
     }
     assert.equal(flow.currentUnitId, player.id);
     assert.equal(world.battleState.round, 1);
-    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
     assert.equal(skill.remainingCooldown, 2);
     assert.equal(player.resources.REACTION!.current, 1);
-    flow.advancePhase('acting');
     flow.advancePhase('turn_end');
+    flow.advancePhase('turn_start');
     assert.equal(world.battleState.round, 2);
     assert.equal(world.battleState.delayedUnitIds, undefined);
     flow.setTurnOrder([next.id, player.id, ...later.map(unit => unit.id)]);
-    for (const phase of ['turn_start', 'acting', 'turn_end', 'turn_start'] as const) flow.advancePhase(phase);
+    for (const phase of ['acting', 'turn_end', 'turn_start', 'acting'] as const) flow.advancePhase(phase);
     assert.equal(skill.remainingCooldown, 1);
     assert.equal(flow.delayCurrentTurn().unitId, player.id);
 });

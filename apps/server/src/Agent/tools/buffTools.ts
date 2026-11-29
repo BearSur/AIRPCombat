@@ -1,19 +1,7 @@
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { BuffInstance, buffCategories, buffSourceTypes, readBuffClassification, validateBuffStacks } from '../../Battle/Unit/BuffInstance.js';
 import type { World } from '../../Battle/World/World.js';
-import { contentCatalog } from '../../Battle/content/catalog.js';
 import { findUnit, jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
-
-function readBuffDefinitionId(value: unknown, name: string): string | undefined {
-    if (value === undefined) {
-        return Object.entries(contentCatalog.buffs).find(([, definition]) => definition.name === name)?.[0];
-    }
-    const definitionId = readString(value, 'definitionId');
-    if (!Object.hasOwn(contentCatalog.buffs, definitionId)) {
-        throw new Error('未知的 Buff 定义 ID：' + definitionId);
-    }
-    return definitionId;
-}
 
 const roundsParameter = { anyOf: [{ type: 'integer', minimum: 0 }, { type: 'null' }] };
 const stackParameter = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
@@ -84,10 +72,6 @@ class AddBuffTool implements AgentTool {
         const parameterProperties = {
             unitId: stringParameter,
             name: stringParameter,
-            definitionId: {
-                ...stringParameter,
-                description: '内容目录中已有的 Buff 定义 ID。技能规则给出该 ID 时直接使用；临时 Buff 可省略。',
-            },
             ...buffFields,
             sourceId: {
                 ...stringParameter,
@@ -104,11 +88,10 @@ class AddBuffTool implements AgentTool {
     }
 
     public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
-        const input = readObject(params, ['unitId', 'name', 'definitionId', 'sourceId', ...buffFieldNames]);
+        const input = readObject(params, ['unitId', 'name', 'sourceId', ...buffFieldNames]);
         const unitId = readString(input.unitId, 'unitId');
         const unit = findUnit(this.world, unitId);
         const name = readString(input.name, 'name');
-        const definitionId = readBuffDefinitionId(input.definitionId, name);
         const description = readString(input.description, 'description');
         let sourceId: string | undefined;
         if (input.sourceId !== undefined) {
@@ -123,7 +106,6 @@ class AddBuffTool implements AgentTool {
         const sourceType = readBuffClassification(input.sourceType, 'sourceType', buffSourceTypes);
         const buffOptions = {
             id: this.world.idGenerator.next('buff'),
-            definitionId,
             name: name,
             description: description,
             sourceId: sourceId,

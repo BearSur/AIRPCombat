@@ -45,7 +45,7 @@ test('内部调用顺序执行并共享修改，成功返回整组已提交结�
     const updates: unknown[] = [];
     const result = await tool.execute('op-1', singleOp('准备并施法', [
         call('start_battle', { turnOrder: [unit.id] }),
-        call('advance_phase', { expectedPhase: 'turn_start' }),
+        call('advance_phase', { toPhase: 'acting' }),
         change('MP', -2),
         call('move_unit', { unitId: unit.id, x: 2, y: 3 }),
         addBuff(),
@@ -120,8 +120,8 @@ test('阶段工具失败时，先前的开始战斗和阶段推进一起恢复',
     const before = JSON.stringify(world);
     const result = await tool.execute('op', singleOp('错误推进', [
         call('start_battle', { turnOrder: ['unit_1'] }),
-        call('advance_phase', { expectedPhase: 'turn_start' }),
-        call('advance_phase', { expectedPhase: 'turn_start' }),
+        call('advance_phase', { toPhase: 'acting' }),
+        call('advance_phase', { toPhase: 'acting' }),
     ]));
     assert.equal(result.isError, true);
     assert.equal(result.details.status, 'rolled_back');
@@ -266,8 +266,8 @@ test('普攻与疾跑补齐；已走过的移动在疾跑后保留，失败回�
 
     const tool = new ExecuteOperationsTool(world);
     const run = (...calls: ReturnType<typeof call>[]) => tool.execute('test', singleOp('疾跑测试', calls));
-    const advance = (phase: string) => call('advance_phase', { expectedPhase: phase });
-    assert.notEqual((await run(call('start_battle', { turnOrder }), advance('turn_start'), change('MOVE', -2))).isError, true);
+    const advance = (toPhase: string) => call('advance_phase', { toPhase });
+    assert.notEqual((await run(call('start_battle', { turnOrder }), advance('acting'), change('MOVE', -2))).isError, true);
     assert.equal(unit.resources.ACTION?.current, 1);
     assert.equal(unit.resources.BONUS_ACTION?.current, 1);
     const dash = call('dash', { unitId: unit.id });
@@ -287,13 +287,14 @@ test('普攻与疾跑补齐；已走过的移动在疾跑后保留，失败回�
 
     const renewed = await run(
         call('add_buff', { unitId: unit.id, name: '减速', description: '移动最多 2 格', remainingRounds: 1 }),
-        advance('acting'), advance('turn_end'), advance('turn_start'),
-        advance('acting'), advance('turn_end'), advance('turn_start'),
+        advance('turn_end'), advance('turn_start'), advance('acting'),
+        advance('turn_end'), advance('turn_start'), advance('acting'),
     );
     assert.notEqual(renewed.isError, true);
+    assert.equal(unit.buffInstance.find(buff => buff.name === '减速')?.remainingRounds, 1);
     assert.equal(unit.resources.BONUS_ACTION?.current, 1);
-    assert.equal(unit.resources.MOVE?.current, 2);
-    assert.equal(unit.resources.MOVE?.max, 2);
+    assert.equal(unit.resources.MOVE?.current, unit.stats.speedCells);
+    assert.equal(unit.resources.MOVE?.max, unit.stats.speedCells);
     assert.notEqual((await run(dash)).isError, true);
-    assert.equal(unit.resources.MOVE?.current, 4);
+    assert.equal(unit.resources.MOVE?.current, unit.stats.speedCells * 2);
 });

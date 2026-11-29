@@ -9,7 +9,6 @@ import { BattleMap } from '../World/BattleMap.js';
 import { World } from '../World/World.js';
 import { createGetWorldStateTool } from '../../Agent/tools/getWorldStateTool.js';
 import { createGetWorldStateToolExpanded } from '../../Agent/tools/getWorldStateToolExpanded.js';
-import { contentCatalog } from '../content/catalog.js';
 import { createCustomEncounter, customEncounterSchema, encounterOptions } from '../encounters/createCustomEncounter.js';
 
 function createOptions(id: string): SkillOptions {
@@ -122,8 +121,8 @@ test('世界 JSON 和两版工具完整保留技能字段、多个效果与特�
 test('自定义开局补齐基础动作并按 kind 统一规则，保留角色卡的名称、描述和图标', () => {
   const actions = [
     { kind: 'dash', name: '疾跑', iconKey: 'boots', cost: '1 BONUS_ACTION，0 MP，0 SP', effect: /移动额度翻倍/ },
-    { kind: 'defend', name: '防御', iconKey: 'shield', cost: '1 ACTION，0 MP，0 SP', effect: /definitionId=defending/ },
-    { kind: 'focus', name: '蓄力', iconKey: 'target', cost: '1 BONUS_ACTION，清空剩余 MOVE（仅本回合未移动时可用），0 MP，0 SP', effect: /definitionId=focused/ },
+    { kind: 'defend', name: '防御', iconKey: 'shield', cost: '1 ACTION，0 MP，0 SP', effect: /防御姿态.*turn_start.*AC \+2.*25%.*1 REACTION/ },
+    { kind: 'focus', name: '蓄力', iconKey: 'target', cost: '1 BONUS_ACTION，清空剩余 MOVE（仅本回合未移动时可用），0 MP，0 SP', effect: /专注蓄力.*攻击检定 \+2.*伤害 \+25%.*至少 \+1/ },
     { kind: 'retreat', name: '撤退', iconKey: 'back', cost: '1 ACTION，0 MP，0 SP', effect: /ZOC.*敏捷对抗/ },
   ] as const;
   const customSkills = actions.map(({ kind, name }, index) => ({
@@ -169,18 +168,7 @@ test('自定义开局补齐基础动作并按 kind 统一规则，保留角色�
   }
 });
 
-test('内容目录提供防御姿态和专注蓄力的图标及战斗规则', () => {
-  const { defending, focused } = contentCatalog.buffs;
-  assert.ok(defending && focused);
-  assert.equal(defending.name, '防御姿态');
-  assert.equal(defending.iconKey, 'shield');
-  assert.match(defending.effect.防御 ?? '', /AC \+2.*25%.*turn_start.*1 REACTION/);
-  assert.equal(focused.name, '专注蓄力');
-  assert.equal(focused.iconKey, 'target');
-  assert.match(focused.effect.蓄力 ?? '', /攻击检定 \+2.*伤害 \+25%.*至少 \+1.*移除/);
-});
-
-test('开局 Schema 接受技能冷却、限次与目录吟唱状态，并透传到战斗对象', () => {
+test('开局 Schema 接受技能冷却、限次与自定义吟唱状态，并透传到战斗对象', () => {
   const stats = { strength: 10, dexterity: 10, constitution: 10, intelligence: 10,
     wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 };
   const baseUnit = { stats, hp: { max: 10 } };
@@ -188,10 +176,15 @@ test('开局 Schema 接受技能冷却、限次与目录吟唱状态，并透传
     name: '火焰术', type: '主动', description: '凝聚火焰', target: '敌人', range: '3 格', cost: '1 ACTION',
     effect: '造成火焰伤害', cooldownRounds: 3, remainingCooldown: 2, maxUses: 2, remainingUses: 1,
   };
+  const channeling = {
+    name: '吟唱蓄势', description: '正在凝聚跨回合技能的力量，准备在下次行动时释放。',
+    effect: '持续凝聚大招力量，于指定时机释放；期间受到打断反应或强控时吟唱中断。',
+    remainingRounds: 1,
+  };
   const input = {
     title: '吟唱开局', mapId: 'camp', units: [
       { ...baseUnit, name: '法师', teamId: '旅人', controller: 'player', position: { x: 1, y: 1 }, skills: [skill],
-        initialBuffs: [{ kind: 'catalog', definitionId: 'channeling', remainingRounds: 1 }] },
+        initialBuffs: [channeling] },
       { ...baseUnit, name: '守卫', teamId: '守卫', controller: 'agent', position: { x: 2, y: 1 }, skills: [] },
     ],
   };
@@ -203,15 +196,10 @@ test('开局 Schema 接受技能冷却、限次与目录吟唱状态，并透传
   assert.deepEqual({ cooldownRounds, remainingCooldown, maxUses, remainingUses }, {
     cooldownRounds: 3, remainingCooldown: 2, maxUses: 2, remainingUses: 1,
   });
-  const channeling = contentCatalog.buffs.channeling;
-  assert.deepEqual(channeling, {
-    name: '吟唱蓄势', iconKey: 'spark', description: '正在凝聚跨回合技能的力量，准备在下次行动时释放。',
-    effect: { 吟唱: '持续凝聚大招力量，于指定时机释放；期间受到打断反应或强控时吟唱中断。' },
-  });
   const buff = mage.buffInstance[0]!;
-  assert.equal(buff.definitionId, 'channeling');
-  assert.equal(buff.name, channeling!.name);
-  assert.deepEqual(Object.fromEntries(buff.effect), channeling!.effect);
+  assert.equal(buff.name, channeling.name);
+  assert.equal(buff.description, channeling.description);
+  assert.deepEqual(Object.fromEntries(buff.effect), { 效果: channeling.effect });
   assert.equal(buff.remainingRounds, 1);
   skill.cooldownRounds = 0;
   assert.equal(validator.check(input), false);

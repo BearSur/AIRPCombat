@@ -20,9 +20,18 @@ test('只将开战楼层的参战者战斗资料交给 Agent，并保留临时�
             assert.equal(message_id, 7);
             return { stat_data: {
                 主角: {
-                    等级: 12, 生命值: { 当前: 42, 上限: { _基础: 56, 额外: 0 } },
+                    姓名: '主角', 名字: '  伊澜  ', 等级: 12, 生命值: { 当前: 42, 上限: { _基础: 56, 额外: 0 } },
                     背景故事: '不能送入模型的背景',
-                    背包: { 徽章: { 类型: '身份凭证', 效果: {} }, 药剂: { 类型: '消耗品', 数量: 2 } },
+                    背包: {
+                        徽章: { 类型: '身份凭证', 效果: {} },
+                        药剂: { 类型: '消耗品', 数量: 2 },
+                        麦饼: { 类型: '食品', 效果: { 生命值: 0.1 } },
+                        药糖: { 类型: '任务物品', 分类: '食品', 效果: '每颗 +0.1' },
+                        糖丸: { 类型: '杂物', 标签: ['消耗品'], 效果: { 幸福感: 0.1 } },
+                        解毒徽记: { 类型: '杂物', 描述: '使用后解毒' },
+                        任务文书: { 类型: '文书道具', 效果: { 说明: '记载第 3 次宫廷会晤' } },
+                        钱袋: { 类型: '货币', 描述: '内有 20 枚铜币' },
+                    },
                 },
                 关系列表: {
                     乌雅娅: { 等级: 24, 好感度: 88, 技能: { 血影跃袭: { 效果: { 跃袭: '向目标跃出' } } } },
@@ -31,19 +40,61 @@ test('只将开战楼层的参战者战斗资料交给 Agent，并保留临时�
             } };
         },
         readChatVariables: () => ({
-            status: { externalAvatars: { partners: { 乌雅娅: { url: 'https://example.com/portrait.webp' } } } },
+            userName: '酒馆人设',
+            status: { externalAvatars: { partners: {
+                主角: { url: 'https://example.com/protagonist.webp' },
+                乌雅娅: { url: 'https://example.com/portrait.webp' },
+            } } },
         }),
     }, new AbortController().signal);
 
     assert.ok(prepared);
     assert.deepEqual(visits, [8, 7]);
-    assert.deepEqual(prepared.participants.map(person => person.name), ['主角', '乌雅娅', '蒙面刺客']);
+    assert.deepEqual(prepared.participants.map(person => person.name), ['伊澜', '乌雅娅', '蒙面刺客']);
     assert.deepEqual(prepared.participants.map(person => person.teamId), ['team-1', 'team-2', 'team-2']);
+    assert.equal(prepared.participants[0]?.portraitUrl, 'https://example.com/protagonist.webp');
     assert.equal(prepared.participants[1]?.portraitUrl, 'https://example.com/portrait.webp');
+    const prefix = roster + '\n\n参战资料（命定之诗 MVU 数据）\n';
+    assert.ok(prepared.description.startsWith(prefix));
+    const [protagonist] = JSON.parse(prepared.description.slice(prefix.length));
+    assert.equal(protagonist.姓名, '伊澜');
+    assert.deepEqual(Object.keys(protagonist.战斗资料.背包), ['药剂', '麦饼', '药糖', '糖丸', '解毒徽记']);
     assert.match(prepared.description, /"当前":42/);
     assert.match(prepared.description, /向目标跃出/);
-    assert.match(prepared.description, /药剂/);
-    assert.doesNotMatch(prepared.description, /徽章|围观者|好感度|不能送入模型的背景|https:\/\//);
+    assert.doesNotMatch(prepared.description, /每个参战者按给出的 unitKey|徽章|任务文书|钱袋|围观者|好感度|不能送入模型的背景|https:\/\//);
+});
+
+test('名单直接写真名时使用主角档案，并优先读取真名头像', async () => {
+    const prepared = await prepareDestinyBattle(roster.replace('- 主角｜', '- 伊澜｜'), 1, {
+        readMessageVariables: () => ({ stat_data: {
+            主角: { name: '伊澜', 等级: 12 },
+            关系列表: { 伊澜: { 等级: 99 } },
+        } }),
+        readChatVariables: () => ({ char_info: { profiles: {
+            主角: { cover_url: 'https://example.com/alias.webp' },
+            伊澜: { cover_url: 'https://example.com/real.webp' },
+        } } }),
+    }, new AbortController().signal);
+    assert.equal(prepared?.participants[0]?.name, '伊澜');
+    assert.equal(prepared?.participants[0]?.portraitUrl, 'https://example.com/real.webp');
+    assert.match(prepared?.description ?? '', /"姓名":"伊澜".*"战斗资料":\{"等级":12\}/);
+    assert.doesNotMatch(prepared?.description ?? '', /"等级":99/);
+});
+
+test('主角档案缺少姓名时依次使用聊天变量、人设名和原名单名', async () => {
+    for (const [chat, userName, expected] of [
+        [{ userName: '  聊天姓名  ' }, '人设名', '聊天姓名'],
+        [{ userName: '主角' }, '  人设名  ', '人设名'],
+        [{}, undefined, '主角'],
+    ] as const) {
+        const prepared = await prepareDestinyBattle(roster, 1, {
+            readMessageVariables: () => ({ stat_data: { 主角: { 名称: '  ', 等级: 12 } } }),
+            readChatVariables: () => chat,
+            userName,
+        }, new AbortController().signal);
+        assert.equal(prepared?.participants[0]?.name, expected);
+        assert.ok(prepared?.description.includes(`"姓名":"${expected}"`));
+    }
 });
 
 test('头像缺失时读取远程图库的缩略图，对异常协议回退到静态相册', async t => {

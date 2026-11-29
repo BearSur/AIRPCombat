@@ -55,9 +55,9 @@ class AdvancePhaseTool implements AgentTool {
         this.flow = new BattleFlow(world);
         this.name = 'advance_phase';
         this.label = '推进战斗阶段';
-        this.description = '确认当前阶段的效果已由 Agent 结算后推进一步：turn_start → acting → turn_end → 下一角色的 turn_start。必须传入观察到的 expectedPhase，过期阶段会拒绝。完成 turn_start 后自动刷新当前存活单位的动作、附赠动作和移动额度，并将其正在冷却的技能各减少 1 回合（本轮已延迟过的单位跳过冷却扣减）；Buff 效果仍需先结算。';
+        this.description = '推进一步，toPhase 为本次要推进到的目标阶段：turn_start → acting → turn_end → 下一角色的 turn_start。推进到 acting 时自动刷新当前存活单位的动作、附赠动作、反应和移动额度，并将其正在冷却的技能各减少 1 回合（本轮已延迟过的单位跳过冷却扣减）。Buff 效果由 Agent 按规则时机结算。';
         const parameterProperties = {
-            expectedPhase: {
+            toPhase: {
                 type: 'string',
                 enum: ['turn_start', 'acting', 'turn_end'],
             },
@@ -66,19 +66,19 @@ class AdvancePhaseTool implements AgentTool {
         this.parameters = {
             type: 'object',
             additionalProperties: false,
-            required: ['expectedPhase'],
+            required: ['toPhase'],
             properties: parameterProperties,
         };
     }
 
     public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
-        const input = readObject(params, ['expectedPhase']);
-        const phase = input.expectedPhase;
-        if (phase !== 'turn_start' && phase !== 'acting' && phase !== 'turn_end') {
-            throw new Error('expectedPhase 必须是可推进的阶段');
+        const input = readObject(params, ['toPhase']);
+        const toPhase = input.toPhase;
+        if (toPhase !== 'turn_start' && toPhase !== 'acting' && toPhase !== 'turn_end') {
+            throw new Error('toPhase 必须是可推进的目标阶段');
         }
         const previousRound = this.world.battleState.round;
-        const resourceChanges = this.flow.advancePhase(phase);
+        const resourceChanges = this.flow.advancePhase(toPhase);
         if(previousRound<this.world.battleState.round){
             return jsonResult(battleSummary(this.world));
         }

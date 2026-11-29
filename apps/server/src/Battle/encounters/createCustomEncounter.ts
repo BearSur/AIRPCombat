@@ -30,9 +30,10 @@ const text = str({ pattern: '\\S' });
 const nonnegative = int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const positive = int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
 const resource = obj({ max: nonnegative, current: opt(nonnegative) });
+const discreteTargetingFields = { maxTargets: opt(positive), allowDuplicate: opt(bool()) };
 const actionTargeting = union([
-    obj({ mode: lit('unit') }),
-    obj({ mode: lit('cell') }),
+    obj({ mode: lit('unit'), ...discreteTargetingFields }),
+    obj({ mode: lit('cell'), ...discreteTargetingFields }),
     obj({
         mode: lit('area'), radius: positive, shape: opt(oneOf(areaShapes)),
         innerRadius: opt(positive), width: opt(positive),
@@ -40,7 +41,7 @@ const actionTargeting = union([
     }),
     obj({ mode: lit('self'), radius: opt(positive), shape: opt(oneOf(selfAreaShapes)), innerRadius: opt(positive) }),
     obj({ mode: lit('any') }),
-], { description: '交互选靶模式：unit 选存活角色；cell 选空地落点；area 选范围中心格或方向格并填 radius（直线中为长度）；self 对自身施放，可填 radius 展开圆形或环形；不明确时省略或填 any。shape 默认 circle，ring 的 innerRadius 默认 1，line 的 width 默认 1，cone/sector 的 angleDegrees 默认 60/90，方向型 origin 默认 self，填 target 则从方向格延伸。' });
+], { description: '交互选靶模式：unit 选存活角色；cell 选空地落点；两者可用 maxTargets 指定最多选几个目标（默认 1），allowDuplicate 指定是否可重复选同一目标（默认 false）。area 选范围中心格或方向格并填 radius（直线中为长度）；self 对自身施放，可填 radius 展开圆形或环形；不明确时省略或填 any。shape 默认 circle，ring 的 innerRadius 默认 1，line 的 width 默认 1，cone/sector 的 angleDegrees 默认 60/90，方向型 origin 默认 self，填 target 则从方向格延伸。' });
 const skill = obj({
     kind: opt(oneOf([...basicSkillKinds])),
     name: text,
@@ -81,10 +82,7 @@ const buffInstanceFields = {
     category: opt(oneOf([...buffCategories])),
     sourceType: opt(oneOf([...buffSourceTypes])),
 };
-const encounterBuff = union([
-    obj({ kind: lit('catalog'), definitionId: oneOf(Object.keys(contentCatalog.buffs)), ...buffInstanceFields }),
-    obj({ ...customDefinition, ...buffInstanceFields, effect: text }),
-]);
+const encounterBuff = obj({ ...customDefinition, kind: opt(lit('custom')), ...buffInstanceFields, effect: text });
 
 export const customEncounterSchema = obj({
     title: text,
@@ -154,7 +152,7 @@ const defaultDefend = {
     range: '自身',
     cost: '1 ACTION，0 MP，0 SP',
     targeting: { mode: 'self' },
-    effect: '进入防御姿态（definitionId=defending）直至下次 turn_start：基础 AC +2（或所受直接伤害减免 25%，向下取整），且相邻敌方近战未命中或擦伤时可消耗 1 REACTION 触发普攻反击。',
+    effect: '进入防御姿态直至下次 turn_start：基础 AC +2（或所受直接伤害减免 25%，向下取整），且相邻敌方近战未命中或擦伤时可消耗 1 REACTION 触发普攻反击。',
     iconKey: 'shield',
 } satisfies EncounterSkill;
 
@@ -167,7 +165,7 @@ const defaultFocus = {
     range: '自身',
     cost: '1 BONUS_ACTION，清空剩余 MOVE（仅本回合未移动时可用），0 MP，0 SP',
     targeting: { mode: 'self' },
-    effect: '消耗全部剩余 MOVE 并获得专注蓄力（definitionId=focused）：本回合下一次攻击检定 +2，命中后最终伤害 +25%（向下取整，至少 +1）。',
+    effect: '消耗全部剩余 MOVE 并获得专注蓄力：本回合下一次攻击检定 +2，命中后最终伤害 +25%（向下取整，至少 +1）。',
     iconKey: 'target',
 } satisfies EncounterSkill;
 
@@ -228,8 +226,18 @@ function catalogRules({ effect, specialRules }: {
     return { effect: new Map(Object.entries(effect ?? {})), specialRules: new Map(Object.entries(specialRules ?? {})) };
 }
 
-// 直接调用开局构造函数时也校验范围配置，并报告出错的技能或物品。
-function validateAreaTargeting(targeting: ActionTargeting | undefined, source: string): void {
+// 直接构造开局时也校验选靶配置，并报告出错的技能或物品。
+function validateTargeting(targeting: ActionTargeting | undefined, source: string): void {
+    if (targeting?.mode === 'unit' || targeting?.mode === 'cell') {
+        const { maxTargets, allowDuplicate } = targeting;
+        if (maxTargets !== undefined && (!Number.isSafeInteger(maxTargets) || maxTargets < 1)) {
+            throw new Error(`${source}的目标上限 maxTargets 必须是正整数`);
+        }
+        if (allowDuplicate !== undefined && typeof allowDuplicate !== 'boolean') {
+            throw new Error(`${source}的重复选靶开关 allowDuplicate 必须是布尔值`);
+        }
+        return;
+    }
     if (targeting?.mode !== 'area' && targeting?.mode !== 'self') return;
     const { radius, shape, innerRadius } = targeting;
     const allowedShapes = targeting.mode === 'self' ? selfAreaShapes : areaShapes;
@@ -261,7 +269,7 @@ function validateAreaTargeting(targeting: ActionTargeting | undefined, source: s
 
 function createInitialItem(item: Static<typeof encounterItem>, id: string): Item {
     if (item.kind === 'custom') {
-        validateAreaTargeting(item.targeting, `物品「${item.name}」`);
+        validateTargeting(item.targeting, `物品「${item.name}」`);
         return new Item({ ...item, id, ...customRules(item) });
     }
     const definition = getCatalogDefinition(contentCatalog.items, item.definitionId);
@@ -277,11 +285,7 @@ function createInitialEquipment(equipment: Static<typeof encounterEquipment>, id
 }
 
 function createInitialBuff(buff: Static<typeof encounterBuff>, id: string, sourceId: string | undefined): BuffInstance {
-    if (buff.kind === 'custom') return new BuffInstance({ ...buff, id, sourceId, ...customRules(buff) });
-    const definition = getCatalogDefinition(contentCatalog.buffs, buff.definitionId);
-    return new BuffInstance({
-        ...definition, ...buff, id, sourceId, ...catalogRules(definition),
-    });
+    return new BuffInstance({ ...buff, id, sourceId, ...customRules(buff) });
 }
 
 // 调用方先通过开局工具的参数 schema 校验，本函数检查跨字段约束并创建运行时对象。
@@ -326,7 +330,7 @@ export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?
             livingTeams.add(definition.teamId);
         }
 
-        for (const skill of definition.skills) validateAreaTargeting(skill.targeting, `技能「${skill.name}」`);
+        for (const skill of definition.skills) validateTargeting(skill.targeting, `技能「${skill.name}」`);
         const unit = new Unit({
             id: unitId,
             name: definition.name,

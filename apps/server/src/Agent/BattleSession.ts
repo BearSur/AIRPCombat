@@ -19,6 +19,7 @@ export interface BattleAgent {
 const MIN_REQUEST_TOOL_CALL_LIMIT = 80;
 const MAX_REQUEST_TOOL_CALL_LIMIT = 160;
 const TOOL_CALLS_PER_UNIT = 20;
+export const BATTLE_INPUT_BOUNDARY_REASON = '已到玩家输入点或战斗结束，请停止并等待玩家';
 
 function resolveToolCallLimit(unitCount: number): number {
     const unclampedLimit = unitCount * TOOL_CALLS_PER_UNIT;
@@ -36,6 +37,7 @@ export class BattleSession {
     readonly encounter: Encounter;
     private readonly agent: BattleAgent;
     private readonly timeoutMs: number;
+    private readonly aiControlledPlayerUnitIds = new Set<string>();
 
     constructor(encounter: Encounter, agent: BattleAgent, timeoutMs = 120_000) {
         this.encounter = encounter;
@@ -44,12 +46,28 @@ export class BattleSession {
         agent.toolExecution = 'sequential';
     }
 
-    // 当前 acting 角色是否需要玩家输入；倒下角色交给 Agent 跳过。
+    getAiControlledPlayerUnitIds(): string[] {
+        return [...this.aiControlledPlayerUnitIds];
+    }
+
+    // 切换玩家角色的托管状态，返回集合是否发生变化。
+    setUnitAutoControl(unitId: string, enabled: boolean): boolean {
+        if (!this.encounter.playerUnitIds.includes(unitId)) {
+            throw new RangeError(`角色不属于本场玩家可控角色：${unitId}`);
+        }
+        if (!enabled) return this.aiControlledPlayerUnitIds.delete(unitId);
+        if (this.aiControlledPlayerUnitIds.has(unitId)) return false;
+        this.aiControlledPlayerUnitIds.add(unitId);
+        return true;
+    }
+
+    // 当前 acting 角色是否需要玩家输入，托管和倒下角色交给 Agent。
     get needsPlayerInput(): boolean {
         const currentUnitId = new BattleFlow(this.encounter.world).currentUnitId;
         const currentUnit = this.encounter.world.units.find(candidate => candidate.id === currentUnitId);
         return this.encounter.world.battleState.phase === 'acting' && currentUnitId !== null
-            && this.encounter.playerUnitIds.includes(currentUnitId) && (currentUnit?.resources.HP?.current ?? 0) > 0;
+            && this.encounter.playerUnitIds.includes(currentUnitId) && (currentUnit?.resources.HP?.current ?? 0) > 0
+            && !this.aiControlledPlayerUnitIds.has(currentUnitId);
     }
 
     // 执行一条玩家指令及后续自动段，或直接执行自动段；失败时保留已提交操作。
@@ -88,7 +106,7 @@ export class BattleSession {
                 if (stoppedReason) return { block: true, terminate: true, reason: stoppedReason };
                 if ('operationBoundary' in context && context.operationBoundary === 'operation_start') {
                     if (reachedInputBoundary()) {
-                        return { block: true, terminate: true, reason: '已到玩家输入点或战斗结束，请停止并等待玩家' };
+                        return { block: true, terminate: true, reason: BATTLE_INPUT_BOUNDARY_REASON };
                     }
                     operationStartPhaseKey = turnPhaseKey(this.encounter);
                     return previousBeforeToolCall?.(context, signal);
@@ -96,8 +114,9 @@ export class BattleSession {
                 if ('operationCallId' in context && turnPhaseKey(this.encounter) !== operationStartPhaseKey) {
                     return { block: true, reason: '阶段切换必须是 operation 的最后一项，请将下一阶段放入新的 operation' };
                 }
-                if (reachedInputBoundary()) {
-                    return { block: true, terminate: true, reason: '已到玩家输入点或战斗结束，请停止并等待玩家' };
+                // operation 已在入口检查输入边界，托管切换在下一项生效。
+                if (!('operationCallId' in context) && reachedInputBoundary()) {
+                    return { block: true, terminate: true, reason: BATTLE_INPUT_BOUNDARY_REASON };
                 }
                 if (context.toolCall.name === 'execute_operations') {
                     operationStartPhaseKey = turnPhaseKey(this.encounter);

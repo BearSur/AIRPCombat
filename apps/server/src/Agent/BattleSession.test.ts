@@ -87,7 +87,9 @@ test('调度等待玩家指令，玩家可分条行动，四个角色完成后�
                 { unitId: currentUnit.id, resource: 'ACTION', delta: 1 - currentUnit.resources.ACTION!.current },
             ] });
         }
-        await call('advance_phase', { expectedPhase: phase });
+        if (phase === 'finished') return;
+        const nextPhase = { turn_start: 'acting', acting: 'turn_end', turn_end: 'turn_start' } as const;
+        await call('advance_phase', { toPhase: nextPhase[phase] });
     });
     const session = new BattleSession(encounter, agent);
     assert.equal(agent.toolExecution, 'sequential');
@@ -111,11 +113,42 @@ test('调度等待玩家指令，玩家可分条行动，四个角色完成后�
     assert.equal(flow.currentUnitId, 'unit_1');
 });
 
+test('玩家角色独立切换托管，关闭后恢复玩家输入', () => {
+    const encounter = createTestEncounter();
+    const [warriorId, mageId] = encounter.playerUnitIds;
+    assert.ok(warriorId && mageId);
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('acting');
+    const agent = scriptedAgent(encounter, async () => {});
+    const session = new BattleSession(encounter, agent);
+
+    assert.equal(session.needsPlayerInput, true);
+    assert.equal(session.setUnitAutoControl(warriorId, true), true);
+    assert.equal(session.setUnitAutoControl(warriorId, true), false);
+    assert.equal(session.needsPlayerInput, false);
+    session.getAiControlledPlayerUnitIds().push(mageId);
+    assert.deepEqual(session.getAiControlledPlayerUnitIds(), [warriorId]);
+    assert.equal(session.setUnitAutoControl(warriorId, false), true);
+    assert.equal(session.needsPlayerInput, true);
+    assert.equal(session.setUnitAutoControl(warriorId, false), false);
+
+    session.setUnitAutoControl(warriorId, true);
+    flow.advancePhase('turn_end');
+    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
+    assert.equal(flow.currentUnitId, mageId);
+    assert.equal(session.needsPlayerInput, true);
+    assert.throws(() => session.setUnitAutoControl('unit_3', true), RangeError);
+    assert.throws(() => session.setUnitAutoControl('unknown', false), RangeError);
+    assert.deepEqual(session.getAiControlledPlayerUnitIds(), [warriorId]);
+});
+
 test('玩家输入按战棋操作指令构造，只读查询时不修改资源和当前回合', async () => {
     const encounter = createTestEncounter();
     const flow = new BattleFlow(encounter.world);
     flow.startBattle(encounter.turnOrder);
-    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
     const before = JSON.stringify(encounter.world);
     const agent = scriptedAgent(encounter, async (call, input) => {
         assert.match(input, /玩家的战棋操作指令/);
@@ -133,7 +166,7 @@ test('到达玩家输入点后，后续工具不能替该玩家行动', async ()
     let blocked = false;
     const agent = scriptedAgent(encounter, async call => {
         await call('start_battle', { turnOrder: encounter.turnOrder });
-        await call('advance_phase', { expectedPhase: 'turn_start' });
+        await call('advance_phase', { toPhase: 'acting' });
         blocked = !(await call('apply_changes', { reason: '越界修改', resourceChanges: [{ unitId: 'unit_1', resource: 'HP', delta: -10 }] }));
     });
     await new BattleSession(encounter, agent).step();
@@ -160,7 +193,7 @@ test('请求中断保留已写入资源，不自动重放，倒下玩家角色�
     const encounter = createTestEncounter();
     const flow = new BattleFlow(encounter.world);
     flow.startBattle(encounter.turnOrder);
-    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
     let prompts = 0;
     const agent = scriptedAgent(encounter, async call => {
         prompts += 1;

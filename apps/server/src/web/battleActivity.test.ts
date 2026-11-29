@@ -98,7 +98,7 @@ test('BattlePageSession 实时发布思考流、增量操作名、结构化演�
                     arguments: {
                         operations: [{
                             name: '回合开始',
-                            calls: [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_start' } }],
+                            calls: [{ tool: 'advance_phase', arguments: { toPhase: 'acting' } }],
                         }],
                     } as unknown as ToolCall['arguments'],
                 };

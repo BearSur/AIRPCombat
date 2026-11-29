@@ -69,13 +69,14 @@ test('世界 JSON 和两版工具完整输出 Buff 规则，保留所属集合�
     const expired = new BuffInstance({
         id: world.idGenerator.next('buff'), name: '到期状态', description: '等待移除逻辑。', remainingRounds: 0,
     });
-    const special = new BuffInstance({
-        id: world.idGenerator.next('buff'), name: '特殊状态', description: '由规则解除。', remainingRounds: null,
+    const passive = new BuffInstance({
+        id: world.idGenerator.next('buff'), name: '坚定意志', description: '持续抵抗恐惧。',
+        category: 'passive', remainingRounds: null,
     });
     const unit = new Unit({
         id: world.idGenerator.next('unit'), name: '测试单位', resources: {},
         stats: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 },
-        gridPosition: new GridPosition(0, 0), buffInstance: [buff, expired, special],
+        gridPosition: new GridPosition(0, 0), buffInstance: [buff, expired, passive],
     });
     world.units.push(unit);
     const expected = {
@@ -91,7 +92,10 @@ test('世界 JSON 和两版工具完整输出 Buff 规则，保留所属集合�
     assert.deepEqual(snapshot.units[0].buffInstance, [
         expected,
         { id: expired.id, name: expired.name, description: expired.description, remainingRounds: 0, effect: {}, specialRules: {} },
-        { id: special.id, name: special.name, description: special.description, remainingRounds: null, effect: {}, specialRules: {} },
+        {
+            id: passive.id, name: passive.name, description: passive.description,
+            category: 'passive', remainingRounds: null, effect: {}, specialRules: {},
+        },
     ]);
     for (const createTool of [createGetWorldStateTool, createGetWorldStateToolExpanded]) {
         const result = await createTool(world).execute('buff-test', {});
@@ -101,7 +105,7 @@ test('世界 JSON 和两版工具完整输出 Buff 规则，保留所属集合�
         assert.deepEqual(parsed.battleState, snapshot.battleState);
         assert.deepEqual(parsed.units, [{ ...snapshot.units[0], groundHeight: 0 }]);
     }
-    assert.deepEqual(unit.buffInstance, [buff, expired, special]);
+    assert.deepEqual(unit.buffInstance, [buff, expired, passive]);
     assert.deepEqual(unit.buffInstance.map(instance => instance.remainingRounds), [3, 0, null]);
     assert.ok(buff.effect instanceof Map);
     assert.ok(buff.specialRules instanceof Map);

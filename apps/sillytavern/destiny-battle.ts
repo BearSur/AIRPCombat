@@ -11,13 +11,19 @@ type MessageVariableScope = { type: 'message'; message_id: number };
 interface DestinyVariables {
     readMessageVariables(scope: MessageVariableScope): unknown;
     readChatVariables(): unknown;
+    userName?: string;
 }
 
 const battleFields = [
     '等级', '生命层级', '种族', '职业', '属性', '生命值', '法力值', '体力值',
     '状态效果', '技能', '装备', '背包', '登神长阶',
 ];
-const inventoryWithoutCombatUse = new Set(['杂物', '材料', '身份凭证', '文书道具', '任务道具', '任务物品']);
+const inventoryWithoutCombatUse = new Set(['货币', '材料', '身份凭证', '文书道具', '任务道具', '任务物品', '杂物']);
+const consumableTypes = new Set(['食品', '食物', '料理', '药剂', '消耗品']);
+const combatEffect = /\b(?:HP|MP|SP)\b|生命值|法力值|体力值|回血|回蓝|回体|属性|伤害|防御|治疗|增益|免疫|解毒/i;
+const recoveryEffect = /(?:恢复|回复|补充)\s*(?:少量|微量|少许|些许|一点|部分|全部|\d|生命|法力|体力|精神)/;
+const statEffect = /(?:攻击力|敏捷|力量|护甲|移动速度)(?:\s*[+＋-]|"\s*:\s*"?[+＋-]?\d)/;
+const consumableEffect = /\d|恢复|回复|补充|治愈|提升/;
 
 function record(value: unknown): RecordData | undefined {
     if (typeof value === 'object' && value !== null && !Array.isArray(value)) return value as RecordData;
@@ -28,14 +34,28 @@ function entry(value: unknown, key: string): unknown {
     return data && Object.hasOwn(data, key) ? data[key] : undefined;
 }
 
+function characterName(value: unknown): string | undefined {
+    for (const field of ['姓名', '名字', '名称', 'name']) {
+        const raw = entry(value, field);
+        if (typeof raw !== 'string') continue;
+        const name = raw.trim();
+        if (name && name !== '主角') return name;
+    }
+}
+
 function inventoryForBattle(value: unknown): unknown {
     const inventory = record(value);
     if (!inventory) return value;
     return Object.fromEntries(Object.entries(inventory).filter(([, item]) => {
         const type = entry(item, '类型');
-        const effect = entry(item, '效果');
-        const hasEffect = typeof effect === 'string' ? Boolean(effect.trim()) : Object.keys(record(effect) ?? {}).length > 0;
-        return hasEffect || typeof type !== 'string' || !inventoryWithoutCombatUse.has(type);
+        if (typeof type !== 'string' || !inventoryWithoutCombatUse.has(type.trim())) return true;
+        const text = JSON.stringify(['描述', '说明', '效果'].map(field => entry(item, field)));
+        if (combatEffect.test(text) || recoveryEffect.test(text) || statEffect.test(text)) return true;
+        const tags = entry(item, '标签');
+        const categories = [entry(item, '分类'), entry(item, '类别'), ...(Array.isArray(tags) ? tags : [tags])];
+        const isConsumable = categories.some(category =>
+            typeof category === 'string' && consumableTypes.has(category.trim()));
+        return isConsumable && consumableEffect.test(text);
     }));
 }
 
@@ -144,10 +164,23 @@ export async function prepareDestinyBattle(
 
     const relationships = entry(stats, '关系列表');
     const chat = variables.readChatVariables();
-    const records = await Promise.all(participants.map(async participant => {
-        const { key, name, team, teamId, controller } = participant;
-        const data = record(name === '主角' ? entry(stats, '主角') : entry(relationships, name));
-        const portraitUrl = await resolvePortrait(chat, name, signal);
+    const protagonist = entry(stats, '主角');
+    const protagonistName = characterName(protagonist) ?? characterName({
+        姓名: entry(chat, 'userName'), 名字: entry(chat, 'name1'), name: variables.userName,
+    });
+    const names = new Set<string>();
+    const roster = participants.map(participant => {
+        const isProtagonist = participant.name === '主角' || participant.name === protagonistName;
+        const name = isProtagonist ? protagonistName ?? participant.name : participant.name;
+        if (names.has(name)) throw new Error(`参战名单里有重名角色「${name}」，请使用可区分的角色名。`);
+        names.add(name);
+        return { ...participant, name, isProtagonist };
+    });
+    const records = await Promise.all(roster.map(async participant => {
+        const { key, name, team, teamId, controller, isProtagonist } = participant;
+        const data = record(isProtagonist ? protagonist : entry(relationships, name));
+        const portraitUrl = await resolvePortrait(chat, name, signal)
+            ?? (isProtagonist && name !== '主角' ? await resolvePortrait(chat, '主角', signal) : undefined);
         const combatData = data && Object.fromEntries(battleFields
             .filter(field => Object.hasOwn(data, field))
             .map(field => [field, field === '背包' ? inventoryForBattle(data[field]) : data[field]]));
@@ -167,9 +200,8 @@ export async function prepareDestinyBattle(
         description: [
             description,
             '',
-            '参战资料（程序按本场参战名单从开战楼层读取）',
+            '参战资料（命定之诗 MVU 数据）',
             JSON.stringify(records.map(item => item.input)),
-            '每个参战者按给出的 unitKey 提交一次，使用对应姓名、teamId 和 controller。只在某人的战斗资料缺失时，按本场描述为该角色补齐。生命值、法力值、体力值对应 HP、MP、SP，保留开战时的当前值和上限。本场情况补充战前动作与站位。头像由程序绑定的单位留空 portraitKey。',
         ].join('\n'),
     };
 }

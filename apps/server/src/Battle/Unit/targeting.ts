@@ -5,9 +5,14 @@ export type SelfAreaShape = typeof selfAreaShapes[number];
 export const areaOrigins = ['self', 'target'] as const;
 export type AreaOrigin = typeof areaOrigins[number];
 
+type DiscreteTargeting = {
+    readonly maxTargets?: number;
+    readonly allowDuplicate?: boolean;
+};
+
 export type ActionTargeting =
-    | { readonly mode: 'unit' }
-    | { readonly mode: 'cell' }
+    | ({ readonly mode: 'unit' } & DiscreteTargeting)
+    | ({ readonly mode: 'cell' } & DiscreteTargeting)
     | {
         readonly mode: 'area';
         readonly radius: number;
@@ -29,6 +34,10 @@ export const DEFAULT_ACTION_TARGETING: ActionTargeting = { mode: 'any' };
 
 export function resolveActionTargeting(targeting?: ActionTargeting): ActionTargeting {
     return targeting ?? DEFAULT_ACTION_TARGETING;
+}
+
+export function getMaxTargets(targeting: ActionTargeting): number {
+    return targeting.mode === 'unit' || targeting.mode === 'cell' ? targeting.maxTargets ?? 1 : 1;
 }
 
 export function isDirectionalTargeting(targeting?: ActionTargeting): boolean {

@@ -3,13 +3,14 @@ import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { contentCatalog } from '../Battle/content/catalog.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
-import { isDirectionalTargeting, resolveActionTargeting } from '../Battle/Unit/targeting.js';
+import type { BuffCategory } from '../Battle/Unit/BuffInstance.js';
+import { getMaxTargets, isDirectionalTargeting, resolveActionTargeting } from '../Battle/Unit/targeting.js';
 import type { ActionTargeting } from '../Battle/Unit/targeting.js';
 import type { Unit } from '../Battle/Unit/Unit.js';
 import { findUnitsInArea, getCellHeight } from '../Battle/World/radiusHelper.js';
 import type { GridCoord2D } from '../Battle/World/radiusHelper.js';
 import type { World } from '../Battle/World/World.js';
-import { BattleSession } from '../Agent/BattleSession.js';
+import { BATTLE_INPUT_BOUNDARY_REASON, BattleSession } from '../Agent/BattleSession.js';
 import type { BattleAgent } from '../Agent/BattleSession.js';
 import type { MovementRecord } from '../Agent/tools/MoveUnitTool.js';
 import {
@@ -29,6 +30,8 @@ import { finalReplyText } from './finalReplyText.js';
 export type ActionTarget =
     | { kind: 'unit'; unitId: string }
     | { kind: 'cell'; x: number; y: number }
+    | { kind: 'units'; unitIds: string[] }
+    | { kind: 'cells'; cells: GridCoord2D[] }
     | { kind: 'self' };
 
 export type BattleAction =
@@ -39,6 +42,7 @@ export type BattleAction =
     | { kind: 'endTurn' }
     | { kind: 'delayTurn' }
     | { kind: 'continue' }
+    | { kind: 'setAutoControl'; unitId: string; enabled: boolean }
     | { kind: 'settle'; reason?: string };
 
 function isActionRecord(value: unknown): value is Record<string, unknown> {
@@ -53,6 +57,10 @@ function isSafeInt(value: unknown): value is number {
     return typeof value === 'number' && Number.isSafeInteger(value);
 }
 
+function isActionCell(value: unknown): value is GridCoord2D {
+    return isActionRecord(value) && isSafeInt(value.x) && isSafeInt(value.y);
+}
+
 function parseActionTarget(rawTarget: unknown): ActionTarget {
     if (!isActionRecord(rawTarget)) {
         throw new WebBattleError(400, '缺少有效的目标参数 target');
@@ -62,8 +70,22 @@ function parseActionTarget(rawTarget: unknown): ActionTarget {
             if (isNonEmptyId(rawTarget.unitId)) return { kind: 'unit', unitId: rawTarget.unitId };
             break;
         case 'cell':
-            if (isSafeInt(rawTarget.x) && isSafeInt(rawTarget.y)) return { kind: 'cell', x: rawTarget.x, y: rawTarget.y };
+            if (isActionCell(rawTarget)) return { kind: 'cell', x: rawTarget.x, y: rawTarget.y };
             break;
+        case 'units': {
+            if (!Array.isArray(rawTarget.unitIds)) break;
+            const unitIds: unknown[] = [...rawTarget.unitIds];
+            if (unitIds.length && unitIds.every(isNonEmptyId)) return { kind: 'units', unitIds };
+            break;
+        }
+        case 'cells': {
+            if (!Array.isArray(rawTarget.cells)) break;
+            const cells: unknown[] = [...rawTarget.cells];
+            if (cells.length && cells.every(isActionCell)) {
+                return { kind: 'cells', cells: cells.map(({ x, y }) => ({ x, y })) };
+            }
+            break;
+        }
         case 'self':
             return { kind: 'self' };
     }
@@ -93,6 +115,11 @@ export function parseBattleAction(rawAction: unknown): BattleAction {
         case 'equipment':
             if (isNonEmptyId(rawAction.equipmentId) && typeof rawAction.isEquipped === 'boolean') {
                 return { kind: 'equipment', equipmentId: rawAction.equipmentId, isEquipped: rawAction.isEquipped };
+            }
+            break;
+        case 'setAutoControl':
+            if (isNonEmptyId(rawAction.unitId) && typeof rawAction.enabled === 'boolean') {
+                return { kind: 'setAutoControl', unitId: rawAction.unitId, enabled: rawAction.enabled };
             }
             break;
         case 'endTurn':
@@ -129,6 +156,13 @@ export class WebBattleError extends Error {
 function assetFor<T>(definitions: Readonly<Record<string, T>>, definitionId: string | undefined): T | undefined {
     return definitionId && Object.hasOwn(definitions, definitionId) ? definitions[definitionId] : undefined;
 }
+
+const buffIconKeys: Record<BuffCategory, string> = {
+    buff: 'shield',
+    debuff: 'bolt',
+    special: 'spark',
+    passive: 'sun',
+};
 
 function unitView(unit: Unit, encounter: Encounter) {
     return {
@@ -186,7 +220,6 @@ function unitView(unit: Unit, encounter: Encounter) {
         })),
         buffs: unit.buffInstance.map(buff => ({
             id: buff.id,
-            definitionId: buff.definitionId,
             name: buff.name,
             description: buff.description,
             remainingRounds: buff.remainingRounds,
@@ -196,7 +229,7 @@ function unitView(unit: Unit, encounter: Encounter) {
             sourceType: buff.sourceType,
             effect: Object.fromEntries(buff.effect),
             specialRules: Object.fromEntries(buff.specialRules),
-            iconKey: assetFor(contentCatalog.buffs, buff.definitionId)?.iconKey,
+            iconKey: buff.category === undefined ? undefined : buffIconKeys[buff.category],
         })),
     };
 }
@@ -302,6 +335,34 @@ function formatAreaCoverage(
     return `中心位置 (${center.x}, ${center.y})（高度 ${centerHeight}），3D 1-2-1 ${shapeDescription}范围内的存活单位：${unitSummary}。`;
 }
 
+// 按首次选中顺序列出目标，重复选靶时为每个目标保留选中次数。
+function formatDiscreteTargets<T>(
+    targets: readonly T[],
+    targeting: Extract<ActionTargeting, { mode: 'unit' | 'cell' }>,
+    keyOf: (target: T) => string,
+    describe: (target: T) => string,
+): string {
+    const maxTargets = getMaxTargets(targeting);
+    if (targets.length < 1 || targets.length > maxTargets) {
+        throw new WebBattleError(400, `该技能或物品必须选择 1 至 ${maxTargets} 个目标`);
+    }
+    const counts = new Map<string, { target: T; count: number }>();
+    for (const target of targets) {
+        const key = keyOf(target);
+        const existing = counts.get(key);
+        if (existing) {
+            if (!targeting.allowDuplicate) throw new WebBattleError(400, '该技能不能重复选择同一目标');
+            existing.count++;
+        } else {
+            counts.set(key, { target, count: 1 });
+        }
+    }
+    const hasDuplicates = counts.size < targets.length;
+    return Array.from(counts.values(), ({ target, count }) =>
+        describe(target) + (hasDuplicates ? `×${count}` : ''),
+    ).join('、');
+}
+
 function resolveActionTargetDescription(
     world: World,
     currentUnit: Unit,
@@ -312,7 +373,7 @@ function resolveActionTargetDescription(
     const actorPos = currentUnit.gridPosition;
 
     const assertCellInBounds = (x: number, y: number) => {
-        if (x < 0 || y < 0 || x >= world.battleMap.width || y >= world.battleMap.height) {
+        if (!isSafeInt(x) || !isSafeInt(y) || x < 0 || y < 0 || x >= world.battleMap.width || y >= world.battleMap.height) {
             throw new WebBattleError(400, '目标坐标超出地图范围');
         }
     };
@@ -335,31 +396,40 @@ function resolveActionTargetDescription(
     }
 
     if (targeting.mode === 'unit') {
-        const targetUnit = target.kind === 'self'
-            ? currentUnit
-            : target.kind === 'unit'
-                ? assertLivingUnit(target.unitId)
-                : (() => { throw new WebBattleError(400, '该技能或物品必须指定一名存活角色'); })();
-        return {
-            targetPhrase: `对${targetUnit.name}（${targetUnit.id}）`,
-            radiusClause: '',
+        const describeUnit = (id: string) => {
+            const unit = assertLivingUnit(id);
+            return `${unit.name}（${unit.id}）`;
         };
+        if (target.kind === 'units') {
+            const targets = formatDiscreteTargets(target.unitIds, targeting, id => id, describeUnit);
+            return { targetPhrase: `对 ${targets}`, radiusClause: '' };
+        }
+        if (target.kind === 'unit' || target.kind === 'self') {
+            const unitId = target.kind === 'unit' ? target.unitId : currentUnit.id;
+            return { targetPhrase: `对${describeUnit(unitId)}`, radiusClause: '' };
+        }
+        throw new WebBattleError(400, '该技能或物品必须指定一名存活角色');
     }
 
     if (targeting.mode === 'cell') {
-        if (target.kind !== 'cell') {
-            throw new WebBattleError(400, '该技能或物品必须指定一个空地格子');
-        }
-        assertCellInBounds(target.x, target.y);
-        if (world.units.some(unit => unit.gridPosition.x === target.x && unit.gridPosition.y === target.y
-            && (unit.resources.HP?.current ?? 0) > 0)) {
-            throw new WebBattleError(400, '目标格已有存活单位');
-        }
-        const cellHeight = getCellHeight(world.battleMap, target.x, target.y);
-        return {
-            targetPhrase: `向空地位置 (${target.x}, ${target.y})（高度 ${cellHeight}）`,
-            radiusClause: '',
+        const describeCell = ({ x, y }: GridCoord2D) => {
+            assertCellInBounds(x, y);
+            if (world.units.some(unit => unit.gridPosition.x === x && unit.gridPosition.y === y
+                && (unit.resources.HP?.current ?? 0) > 0)) {
+                throw new WebBattleError(400, '目标格已有存活单位');
+            }
+            return `(${x}, ${y})（高度 ${getCellHeight(world.battleMap, x, y)}）`;
         };
+        if (target.kind === 'cells') {
+            const targets = formatDiscreteTargets(target.cells, targeting, ({ x, y }) => `${x},${y}`, describeCell);
+            return { targetPhrase: `向空地位置 ${targets}`, radiusClause: '' };
+        }
+        if (target.kind === 'cell') return { targetPhrase: `向空地位置 ${describeCell(target)}`, radiusClause: '' };
+        throw new WebBattleError(400, '该技能或物品必须指定一个空地格子');
+    }
+
+    if (target.kind === 'units' || target.kind === 'cells') {
+        throw new WebBattleError(400, '该技能或物品不支持离散多目标');
     }
 
     if (targeting.mode === 'area') {
@@ -453,6 +523,8 @@ export class BattlePageSession {
                         ? details.name.trim()
                         : '执行战斗操作';
                     const operationIndex = typeof details.operationIndex === 'number' ? details.operationIndex : 1;
+                    const snapshot = this.snapshot(true);
+                    if (this.pendingView) this.pendingView = snapshot;
                     this.emit({
                         type: 'operation_committed',
                         battleId: this.id,
@@ -463,7 +535,7 @@ export class BattlePageSession {
                         resourceDeltas,
                         buffChanges,
                         narration,
-                        snapshot: this.snapshot(true),
+                        snapshot,
                     });
                 }
             }
@@ -476,7 +548,7 @@ export class BattlePageSession {
                     : typeof details?.error === 'string'
                         ? details.error
                         : undefined;
-                if (event.isError && failedError) {
+                if (event.isError && failedError && failedError !== BATTLE_INPUT_BOUNDARY_REASON) {
                     this.operationFailure = '本次结算有操作失败，已提交的操作保留：' + failedError;
                 }
             }
@@ -519,6 +591,10 @@ export class BattlePageSession {
     }
 
     async act(revision: number, action: BattleAction): Promise<void> {
+        if (action.kind === 'setAutoControl') {
+            await this.setAutoControl(action.unitId, action.enabled);
+            return;
+        }
         if (this.busy) throw new WebBattleError(409, '战斗正在结算，请等待当前操作完成');
         if (revision !== this.revision) throw new WebBattleError(409, '战斗状态已更新，请按最新状态操作');
         if (action.kind === 'settle') {
@@ -528,6 +604,36 @@ export class BattlePageSession {
         const playerInput = this.playerInstruction(action);
         this.runtime.recordPlayerInput?.(playerInput ?? '/continue');
         await this.run(playerInput);
+    }
+
+    // 托管按角色写入目标状态，允许在结算期间使用旧版本提交。
+    private async setAutoControl(unitId: string, enabled: boolean): Promise<void> {
+        const wasWaitingForUnit = this.flow.currentUnitId === unitId && this.session.needsPlayerInput;
+        try {
+            if (!this.session.setUnitAutoControl(unitId, enabled)) return;
+        } catch (error) {
+            if (!(error instanceof RangeError)) throw error;
+            throw new WebBattleError(400, error.message);
+        }
+        this.revision += 1;
+        if (this.pendingView) {
+            // 保留最近已提交的战况，避免把 operation 中的临时写入广播出去。
+            const pending = this.pendingView;
+            const unit = pending.units.find(candidate => candidate.id === unitId);
+            const needsPlayerInput = pending.currentUnitId === unitId
+                ? !enabled && pending.phase === 'acting' && (unit?.resources.HP?.current ?? 0) > 0
+                : pending.needsPlayerInput;
+            this.pendingView = {
+                ...pending,
+                revision: this.revision,
+                aiControlledPlayerUnitIds: this.session.getAiControlledPlayerUnitIds(),
+                needsPlayerInput,
+            };
+        }
+        this.emit({ type: 'battle_sync', battle: this.view });
+        if (enabled && wasWaitingForUnit && !this.busy && !this.session.needsPlayerInput) {
+            await this.run();
+        }
     }
 
     private settleEarly(rawReason?: string): void {
@@ -575,6 +681,7 @@ export class BattlePageSession {
             heights: battleMap.grids.map(row => row.map(grid => grid.height)),
             units: world.units.map(unit => unitView(unit, this.encounter)),
             playerUnitIds: [...playerUnitIds],
+            aiControlledPlayerUnitIds: this.session.getAiControlledPlayerUnitIds(),
             turnOrder: battleState.phase === 'preparing' ? [...turnOrder] : [...battleState.turnOrder],
             delayedUnitIds: [...(battleState.delayedUnitIds ?? [])],
             round: battleState.round,
@@ -588,7 +695,7 @@ export class BattlePageSession {
         };
     }
 
-    private playerInstruction(action: BattleAction): string | undefined {
+    private playerInstruction(action: Exclude<BattleAction, { kind: 'setAutoControl' }>): string | undefined {
         const { world } = this.encounter;
         const invalidActionStatus = action.kind === 'delayTurn' ? 400 : 409;
         if (world.battleState.phase === 'finished') throw new WebBattleError(invalidActionStatus, '战斗已结束');
@@ -653,14 +760,14 @@ export class BattlePageSession {
                         return instruction + (stateReminder ? '' : '仅')
                             + '通过 execute_operations 调用 dash，保持当前回合。' + stateReminder;
                     case 'defend':
-                        return instruction + '扣除 1 ACTION，用 add_buff 添加防御姿态（definitionId=defending，remainingRounds: 1），'
+                        return instruction + "扣除 1 ACTION，用 add_buff 添加防御姿态（category: 'buff'，remainingRounds: 1），"
                             + '持续至自身下次 turn_start，保持当前回合。' + stateReminder;
                     case 'focus': {
                         const move = currentUnit.resources.MOVE;
                         const hasNotMoved = !move || move.current >= move.max;
                         if (!hasNotMoved) throw new WebBattleError(400, '本回合已移动，无法蓄力');
                         return instruction + '扣除 1 BONUS_ACTION，若有 MOVE 则将剩余 MOVE 扣至 0，'
-                            + '用 add_buff 添加专注蓄力（definitionId=focused，remainingRounds: 1），保持当前回合。' + stateReminder;
+                            + "用 add_buff 添加专注蓄力（category: 'buff'，remainingRounds: 1），保持当前回合。" + stateReminder;
                     }
                     case 'retreat':
                         return instruction + '扣除 1 ACTION 并按撤退规则结算。本回合自主移动豁免敌方阻挡（ZOC）。'
@@ -718,7 +825,7 @@ export class BattlePageSession {
             if (playerInput !== undefined) await this.step(playerInput);
             const maxAutomaticSteps = this.encounter.turnOrder.length * 3 + 1;
             for (let automaticSteps = 0; !this.session.needsPlayerInput && this.encounter.world.battleState.phase !== 'finished'; automaticSteps++) {
-                if (automaticSteps === maxAutomaticSteps || !await this.step()) {
+                if (automaticSteps === maxAutomaticSteps || (!await this.step() && !this.session.needsPlayerInput)) {
                     throw new Error('自动结算已暂停，可查看当前状态后继续');
                 }
             }

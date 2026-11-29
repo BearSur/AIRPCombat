@@ -29,8 +29,8 @@ function operation(id: string, narration: string, calls: { tool: string; argumen
     };
 }
 
-function phase(expectedPhase: 'turn_start' | 'acting' | 'turn_end') {
-    return { tool: 'advance_phase', arguments: { expectedPhase } };
+function phase(toPhase: 'turn_start' | 'acting' | 'turn_end') {
+    return { tool: 'advance_phase', arguments: { toPhase } };
 }
 
 function change(unitId: string, resource: string, delta: number) {
@@ -42,7 +42,7 @@ function apply(...resourceChanges: ReturnType<typeof change>[]) {
 }
 
 function turnStart(unitId: string) {
-    return [apply(change(unitId, 'MOVE', 4), change(unitId, 'ACTION', 1)), phase('turn_start')];
+    return [apply(change(unitId, 'MOVE', 4), change(unitId, 'ACTION', 1)), phase('acting')];
 }
 
 function move(unitId: string, x: number, y: number) {
@@ -80,8 +80,8 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
                 ] } }],
                 [operation('attack', '战士击中哥布林打手', [apply(change('unit_1', 'ACTION', -1), change('unit_3', 'HP', -7))])],
                 [],
-                [operation('warrior-end', '战士结束行动', [phase('acting')]),
-                    operation('next-unit', '轮到法师', [phase('turn_end')]),
+                [operation('warrior-end', '战士结束行动', [phase('turn_end')]),
+                    operation('next-unit', '轮到法师', [phase('turn_start')]),
                     operation('mage-start', '法师准备行动', turnStart('unit_2'))],
                 [operation('mage-move', '法师前进一格', [move('unit_2', 3, 5), apply(change('unit_2', 'MOVE', -1))]),
                     operation('broken', '未执行', [apply(change('unit_2', 'HP', -1)), move('unit_2', 18, 5)])],
@@ -329,6 +329,115 @@ test('SSE 实时流接口同时推送开局准备进度、战斗思考与操作�
     assert.ok(events.some(event => event.type === 'battle_sync'));
 });
 
+test('战斗接口立即开始角色托管，取消后完成当前操作并交回控制权', { timeout: 5000 }, async context => {
+    const inOperation = deferred();
+    const resumeOperation = deferred();
+    const models = createModels();
+    models.setProvider(deepseekProvider());
+    const model = models.getModel('deepseek', 'deepseek-flash');
+    assert.ok(model);
+    let prompts = 0;
+    const server = createBattleWebServer({
+        prepareFromDescription: async () => {
+            const encounter = createTestEncounter();
+            const flow = new BattleFlow(encounter.world);
+            flow.startBattle(encounter.turnOrder);
+            flow.advancePhase('acting');
+            return encounter;
+        },
+        createRuntime: encounter => {
+            const agent = new Agent({
+                initialState: { model, systemPrompt: '角色托管离线验证', tools: createBattleTools(encounter.world) },
+                streamFn: () => {
+                    prompts += 1;
+                    if (prompts === 2) {
+                        return offlineResponse([
+                            operation('warrior-end', '战士完成托管回合', [phase('turn_end')]),
+                            operation('next-unit', '轮到法师', [phase('turn_start')]),
+                            operation('mage-start', '法师准备行动', turnStart('unit_2')),
+                        ]);
+                    }
+                    assert.equal(prompts, 1);
+                    return offlineResponse([{
+                        type: 'toolCall', id: 'auto-batch', name: 'execute_operations', arguments: { operations: [
+                            { name: '当前操作', calls: [
+                                move('unit_1', 4, 4), apply(change('unit_1', 'HP', -1)), apply(change('unit_1', 'HP', -1)),
+                            ] },
+                            { name: '后续操作', calls: [phase('turn_end')] },
+                        ] },
+                    }]);
+                },
+            });
+            agent.beforeToolCall = async ({ toolCall }) => {
+                if (toolCall.id !== 'auto-batch/1/2') return;
+                inOperation.resolve();
+                await resumeOperation.promise;
+            };
+            return { agent: attachOperationScheduling(agent) };
+        },
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    context.after(async () => {
+        resumeOperation.resolve();
+        const closed = once(server, 'close');
+        server.close();
+        server.closeAllConnections();
+        await closed;
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const endpoint = `http://127.0.0.1:${address.port}/api/battle`;
+    const post = (path: string, body: object) => fetch(endpoint + path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const start = await post('', { description: '角色托管测试' });
+    assert.equal(start.status, 200);
+    const { battle: initial }: { battle: BattleView } = await start.json();
+    assert.equal(initial.needsPlayerInput, true);
+    assert.deepEqual(initial.aiControlledPlayerUnitIds, []);
+    const toggle = (enabled: boolean) => post('/action', {
+        battleId: initial.battleId, revision: initial.revision,
+        action: { kind: 'setAutoControl', unitId: 'unit_1', enabled },
+    });
+
+    const automaticRun = toggle(true);
+    try {
+        await inOperation.promise;
+        const response = await toggle(false);
+        assert.equal(response.status, 200);
+        const { battle: pending }: { battle: BattleView } = await response.json();
+        assert.equal(pending.busy, true);
+        assert.equal(pending.revision, initial.revision + 2);
+        assert.equal(pending.needsPlayerInput, true);
+        assert.deepEqual(pending.aiControlledPlayerUnitIds, []);
+        assert.deepEqual(pending.units[0]?.position, initial.units[0]?.position);
+    } finally {
+        resumeOperation.resolve();
+    }
+    const settled = await automaticRun;
+    assert.equal(settled.status, 200);
+    const { battle: final }: { battle: BattleView } = await settled.json();
+    assert.deepEqual(final.playerUnitIds, initial.playerUnitIds);
+    assert.deepEqual(final.units[0]?.position, { x: 4, y: 4 });
+    assert.equal(final.units[0]?.resources.HP?.current, 26);
+    assert.equal(final.phase, 'acting');
+    assert.equal(final.needsPlayerInput, true);
+    assert.equal(final.busy, false);
+    assert.equal(final.error, undefined);
+    assert.equal(prompts, 1);
+
+    const restart = await toggle(true);
+    assert.equal(restart.status, 200);
+    const { battle: next }: { battle: BattleView } = await restart.json();
+    assert.deepEqual(next.aiControlledPlayerUnitIds, ['unit_1']);
+    assert.equal(next.currentUnitId, 'unit_2');
+    assert.equal(next.phase, 'acting');
+    assert.equal(next.needsPlayerInput, true);
+    assert.equal(next.error, undefined);
+    assert.equal(prompts, 2);
+});
+
 const roleCard = `山谷决斗。使用 valley，伊芙先手。
 伊芙（玩家，旅人阵营），站在 (25,29)。力量 16、敏捷 12、体质 14、智力 10、感知 11、魅力 10。HP 24、MP 6、AC 15、移动 4 格。头像标签：精灵、羽毛披肩。
 火焰斩是主动技能，消耗 1 动作和 2 MP，攻击 1 格内一名敌人。命中检定 1d20+5，命中造成 1d8+3 火焰伤害。
@@ -399,7 +508,8 @@ test('角色卡开局在 valley 装配技能、物品、装备和状态并进入
                             { kind: 'catalog', definitionId: 'flame-sword' },
                         ],
                         initialBuffs: [
-                            { kind: 'catalog', definitionId: 'slowed', remainingRounds: initialSlowRounds,
+                            { name: '减速', description: '回合开始时移动额度减少。', remainingRounds: initialSlowRounds,
+                                effect: '移动额度刷新后，将本回合 MOVE 限制为至多 2。',
                                 stacks: 2, maxStacks: 4, category: 'debuff', sourceType: 'physical' },
                             { kind: 'custom', name: '追踪印记', description: '守卫施加的印记。', sourceUnitKey: 'guard',
                                 remainingRounds: null, effect: '守卫能辨认伊芙的脚印。', specialRules: '战斗结束时解除。',
@@ -428,6 +538,7 @@ test('角色卡开局在 valley 装配技能、物品、装备和状态并进入
                             id: portraitKey, name: portraitName, description: portraitDescription, tags,
                         })));
                         assert.match(systemPrompt, /"healing-potion".*恢复饮用者20点HP/);
+                        assert.doesNotMatch(systemPrompt, /"buffs":/);
                         const playerMessage = modelContext.messages.find(message => message.role === 'user');
                         assert.ok(JSON.stringify(playerMessage?.content).includes('1d8+3'));
                         if (submitted) return offlineResponse([]);
@@ -446,7 +557,7 @@ test('角色卡开局在 valley 装配技能、物品、装备和状态并进入
             assert.equal(player.buffInstance[1]?.sourceId, guard.id);
             assert.equal(player.buffInstance[1]?.specialRules.get('特殊规则'), '战斗结束时解除。');
             const batches = [
-                [operation('first-turn', '伊芙准备行动', [phase('turn_start')])],
+                [operation('first-turn', '伊芙准备行动', [phase('acting')])],
                 [{ type: 'toolCall', name: 'get_units', id: 'skill-rules', arguments: { ids: ['unit_1'], sections: ['skills'] } }],
                 [{ type: 'toolCall', name: 'roll_dice', id: 'dice', arguments: { groups: [
                     { id: 'hit', count: 1, sides: 20, modifier: 5 }, { id: 'damage', count: 1, sides: 8, modifier: 3 },
@@ -526,11 +637,13 @@ test('角色卡开局在 valley 装配技能、物品、装备和状态并进入
         [stacks, maxStacks, category, sourceType]), [
         [2, 4, 'debuff', 'physical'], [3, 5, 'special', 'magic'],
     ]);
+    assert.deepEqual(initial.units[0]?.buffs.map(({ iconKey }) => iconKey), ['bolt', 'spark']);
     assert.deepEqual(initial.units[0]?.buffs[1]?.effect, { 效果: '守卫能辨认伊芙的脚印。' });
     assert.deepEqual(initial.units[0]?.buffs[1]?.specialRules, { 特殊规则: '战斗结束时解除。' });
     assert.deepEqual(initial.units[0]?.resources.rage, { name: '怒气', max: 10, current: 2, description: '受击时积累' });
     assert.deepEqual(initial.units[0]?.resources.SHIELD, { name: '护盾', max: 4, current: 4 });
-    assert.equal(initial.units[0]?.resources.MOVE?.current, 2);
+    assert.equal(initial.units[0]?.resources.MOVE?.current, 4);
+    assert.ok(initial.units[0]?.buffs.every(buff => !Object.hasOwn(buff, 'definitionId')));
     assert.equal(initial.units[1]?.teamId, '守卫');
 
     const strike = await post('/action', {

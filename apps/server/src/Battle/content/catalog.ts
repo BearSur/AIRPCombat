@@ -1,4 +1,3 @@
-import type { BuffInstanceOptions } from '../Unit/BuffInstance.js';
 import type { EquipmentOptions } from '../Unit/equipment.js';
 import type { ItemOptions } from '../Unit/item.js';
 import type { SkillOptions } from '../Unit/skill.js';
@@ -25,10 +24,6 @@ type EquipmentDefinition = Omit<EquipmentOptions, 'id' | 'definitionId' | 'isEqu
     readonly specialRules?: RuleText;
 };
 
-type BuffDefinition = Pick<BuffInstanceOptions, 'name' | 'description'> & IconDefinition & {
-    readonly effect: RuleText;
-};
-
 const skills = {
     'longsword-attack': {
         name: '长剑攻击', iconKey: 'sword', type: '主动', description: '挥剑攻击相邻敌人。', target: '一名敌人', range: '1 格',
@@ -48,7 +43,7 @@ const skills = {
         cost: '1 ACTION 和 3 MP；未命中仍消耗', targeting: { mode: 'unit' },
         effect: {
             攻击: '掷 1d20+4 对目标 AC，命中后掷 1d6+2 点火焰伤害。',
-            燃烧: '命中且目标仍存活时添加燃烧：definitionId=burning，remainingRounds=2，sourceId 为法师 ID；所属角色每次 turn_start 受到固定 1 点 HP 伤害，每次 turn_end 轮数减 1，到 0 移除。同来源再次点燃只刷新为 2 轮，不叠加。',
+            燃烧: '命中且目标仍存活时添加燃烧：remainingRounds=2，sourceId 为法师 ID；所属角色每次 turn_start 受到固定 1 点 HP 伤害，每次 turn_end 轮数减 1，到 0 移除。同来源再次点燃只刷新为 2 轮，不叠加。',
         },
     },
     'slow-spell': {
@@ -56,7 +51,7 @@ const skills = {
         cost: '1 ACTION 和 2 MP；抵抗成功仍消耗', targeting: { mode: 'unit' },
         effect: {
             豁免: '目标掷 1d20+1，总值达到 12 则抵抗；否则添加减速。',
-            减速: 'definitionId=slowed，remainingRounds=2，sourceId 为法师 ID；存在时每次 turn_start 只恢复 2 MOVE；每次 turn_end 轮数减 1，到 0 移除。同来源刷新为 2 轮，不叠加。',
+            减速: '添加减速，remainingRounds=2，sourceId 为法师 ID；存在时每次从 turn_start 进入 acting 且移动额度刷新后，由 Agent 将本回合 MOVE 限制为至多 2；每次 turn_end 轮数减 1，到 0 移除。同来源刷新为 2 轮，不叠加。',
         },
     },
     'staff-strike': {
@@ -133,36 +128,13 @@ const equipments = {
 export const contentCatalog: {
     readonly units: Readonly<Record<string, UnitDefinition>> & Readonly<Record<UnitDefinitionId, UnitDefinition>>;
     readonly skills: Readonly<Record<string, SkillDefinition>> & Readonly<Record<keyof typeof skills, SkillDefinition>>;
-    readonly buffs: Readonly<Record<string, BuffDefinition>>;
+    // 开局提示词仍读取该字段。缺省值为 undefined，序列化时自动省略。
+    readonly buffs?: never;
     readonly items: Readonly<Record<string, ItemDefinition>> & Readonly<Record<keyof typeof items, ItemDefinition>>;
     readonly equipments: Readonly<Record<string, EquipmentDefinition>> & Readonly<Record<keyof typeof equipments, EquipmentDefinition>>;
 } = {
     units,
     skills,
-    buffs: {
-        burning: {
-            name: '燃烧', iconKey: 'flame', description: '回合开始时受到火焰伤害。',
-            effect: { 回合开始: '所属角色存活时，每次 turn_start 受到固定 1 点火焰伤害。' },
-        },
-        slowed: {
-            name: '减速', iconKey: 'snow', description: '回合开始时获得的移动力减少。',
-            effect: { 移动力: 'advance_phase 从 turn_start 推进到 acting 时自动将 MOVE 上限限制为 2。' },
-        },
-        defending: {
-            name: '防御姿态', iconKey: 'shield', description: '收紧架势专注防护，等待反击时机。',
-            effect: { 防御: '基础 AC +2（或所受直接伤害减免 25%，向下取整），持续至所属角色下次 turn_start；期间相邻敌方近战攻击未命中或擦伤时，可消耗 1 REACTION 以普攻反击。' },
-        },
-        focused: {
-            name: '专注蓄力', iconKey: 'target', description: '稳住重心凝神蓄力，强化本回合下一次攻击。',
-            effect: { 蓄力: '本回合内下一次攻击检定 +2，命中后最终伤害 +25%（向下取整，至少 +1）；攻击结算后或本回合结束时移除。' },
-        },
-        channeling: {
-            name: '吟唱蓄势',
-            iconKey: 'spark',
-            description: '正在凝聚跨回合技能的力量，准备在下次行动时释放。',
-            effect: { 吟唱: '持续凝聚大招力量，于指定时机释放；期间受到打断反应或强控时吟唱中断。' },
-        },
-    },
     items,
     equipments,
 };

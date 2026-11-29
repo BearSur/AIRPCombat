@@ -8,7 +8,7 @@ function fixture() {
     const encounter = createTestEncounter();
     const flow = new BattleFlow(encounter.world);
     flow.startBattle(encounter.turnOrder);
-    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
     const input = '战士结束回合，法师用火焰术攻击打手，然后结束回合';
     const plan = new PlayerActionPlan(encounter.world, encounter.playerUnitIds, input);
     return { encounter, input, plan };
@@ -88,7 +88,7 @@ test('延迟后旧消息无法通过补登记恢复授权，新消息可以操�
         actions: [{ unitId: 'unit_1', instruction: input }],
     }), /请等待玩家输入/);
     world.battleState.turnIndex = world.battleState.turnOrder.length - 1;
-    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
     assert.equal(plan.allowsCurrentTurn(), false);
     assert.equal(new PlayerActionPlan(world, playerUnitIds, '战士结束回合').allowsCurrentTurn(), true);
 });

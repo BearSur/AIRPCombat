@@ -146,7 +146,7 @@ test('operation 内跨阶段写入整组回滚，跨 operation 可连续推进�
             { tool: 'start_battle', arguments: { turnOrder: ['unit_1'] } }, change('HP', -10),
         ])],
         [operation('start', [{ tool: 'start_battle', arguments: { turnOrder: ['unit_1'] } }]),
-        operation('player-start', [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_start' } }]),
+        operation('player-start', [{ tool: 'advance_phase', arguments: { toPhase: 'acting' } }]),
         operation('next-stage', [change('HP', -10)])],
     ]);
     const originalHook = agent.beforeToolCall;
@@ -179,22 +179,22 @@ test('动态工具预算覆盖 operation 内部调用，超限回滚当前操作
 });
 
 test('一次 execute_operations 数组调用连续完成两个 NPC 的完整回合，到下一玩家前停下且不请求收尾', async () => {
-    const advanceOp = (name: string, expectedPhase: string) => ({
+    const advanceOp = (name: string, toPhase: string) => ({
         name,
-        calls: [{ tool: 'advance_phase', arguments: { expectedPhase } }],
+        calls: [{ tool: 'advance_phase', arguments: { toPhase } }],
     });
     const attackNarration = '哥布林击中了战士，造成 2 点伤害。';
     const { encounter, agent, events, requests } = fixture([[
         batchOperation('npc-round', [
-            advanceOp('mage-end', 'turn_end'),
-            advanceOp('bruiser-start', 'turn_start'),
+            advanceOp('mage-end', 'turn_start'),
+            advanceOp('bruiser-start', 'acting'),
             { name: 'goblin-attack', narration: attackNarration, calls: [change('HP', -2)] },
-            advanceOp('bruiser-acting-end', 'acting'),
-            advanceOp('bruiser-end', 'turn_end'),
-            advanceOp('archer-start', 'turn_start'),
-            advanceOp('archer-acting-end', 'acting'),
-            advanceOp('archer-end', 'turn_end'),
-            advanceOp('warrior-start', 'turn_start'),
+            advanceOp('bruiser-acting-end', 'turn_end'),
+            advanceOp('bruiser-end', 'turn_start'),
+            advanceOp('archer-start', 'acting'),
+            advanceOp('archer-acting-end', 'turn_end'),
+            advanceOp('archer-end', 'turn_start'),
+            advanceOp('warrior-start', 'acting'),
             { name: 'forbidden-player-action', calls: [change('HP', -10)] },
         ]),
     ]]);
@@ -223,8 +223,8 @@ test('一次 execute_operations 数组调用连续完成两个 NPC 的完整回�
 
 test('自动段跳过倒下玩家，战斗结束后也不继续执行或请求收尾', async () => {
     const { encounter, agent, events, requests } = fixture([[
-        operation('downed-player-skip', [{ tool: 'advance_phase', arguments: { expectedPhase: 'acting' } }]),
-        operation('next-unit', [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_end' } }]),
+        operation('downed-player-skip', [{ tool: 'advance_phase', arguments: { toPhase: 'turn_end' } }]),
+        operation('next-unit', [{ tool: 'advance_phase', arguments: { toPhase: 'turn_start' } }]),
         operation('finish', [{ tool: 'finish_battle', arguments: { reason: '离线验证结束' } }]),
         operation('after-finish', [change('HP', 5)]),
     ]]);
@@ -244,8 +244,8 @@ test('自动段跳过倒下玩家，战斗结束后也不继续执行或请求�
 
 test('玩家一条消息授权战士和法师，声明与全部连续操作同回复完成，在下一轮玩家前停下', async () => {
     const playerInput = '战士结束回合，法师用火焰术攻击打手，然后结束回合';
-    const advance = (id: string, expectedPhase: string) => operation(id, [
-        { tool: 'advance_phase', arguments: { expectedPhase } },
+    const advance = (id: string, toPhase: string) => operation(id, [
+        { tool: 'advance_phase', arguments: { toPhase } },
     ]);
     const declaration: ToolCall = { type: 'toolCall', id: 'plan', name: 'declare_player_actions', arguments: {
         actions: [
@@ -255,20 +255,20 @@ test('玩家一条消息授权战士和法师，声明与全部连续操作同�
     } };
     const { encounter, agent, events, requests } = fixture([[
         declaration,
-        advance('warrior-end', 'acting'), advance('next-mage', 'turn_end'),
+        advance('warrior-end', 'turn_end'), advance('next-mage', 'turn_start'),
         operation('mage-start', [
             { tool: 'apply_changes', arguments: { reason: '恢复动作', resourceChanges: [{ unitId: 'unit_2', resource: 'ACTION', delta: 1 }] } },
-            { tool: 'advance_phase', arguments: { expectedPhase: 'turn_start' } },
+            { tool: 'advance_phase', arguments: { toPhase: 'acting' } },
         ]),
         operation('mage-fire', [{ tool: 'apply_changes', arguments: { reason: '已确定的火焰伤害', resourceChanges: [
             { unitId: 'unit_2', resource: 'ACTION', delta: -1, allowPartial: false },
             { unitId: 'unit_2', resource: 'MP', delta: -3, allowPartial: false },
             { unitId: 'unit_3', resource: 'HP', delta: -6 },
         ] } }]),
-        advance('mage-end', 'acting'), advance('next-bruiser', 'turn_end'),
-        advance('bruiser-start', 'turn_start'), advance('bruiser-end', 'acting'), advance('next-archer', 'turn_end'),
-        advance('archer-start', 'turn_start'), advance('archer-end', 'acting'), advance('next-warrior', 'turn_end'),
-        advance('warrior-start', 'turn_start'), operation('unrequested-next-round', [change('HP', -10)]),
+        advance('mage-end', 'turn_end'), advance('next-bruiser', 'turn_start'),
+        advance('bruiser-start', 'acting'), advance('bruiser-end', 'turn_end'), advance('next-archer', 'turn_start'),
+        advance('archer-start', 'acting'), advance('archer-end', 'turn_end'), advance('next-warrior', 'turn_start'),
+        advance('warrior-start', 'acting'), operation('unrequested-next-round', [change('HP', -10)]),
     ]]);
     new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
     encounter.world.battleState.phase = 'acting';
@@ -289,13 +289,13 @@ test('玩家一条消息授权战士和法师，声明与全部连续操作同�
 });
 
 test('同一请求内延迟玩家、完成 NPC 回合后，在该玩家本轮的输入点停下', async () => {
-    const advance = (id: string, expectedPhase: string) => operation(id, [
-        { tool: 'advance_phase', arguments: { expectedPhase } },
+    const advance = (id: string, toPhase: string) => operation(id, [
+        { tool: 'advance_phase', arguments: { toPhase } },
     ]);
     const { encounter, agent, events, requests } = fixture([[
         operation('delay-player', [{ tool: 'delay_turn', arguments: {} }]),
-        advance('npc-start', 'turn_start'), advance('npc-end', 'acting'), advance('next-player', 'turn_end'),
-        advance('player-start', 'turn_start'), operation('unrequested-attack', [change('ACTION', -1)]),
+        advance('npc-start', 'acting'), advance('npc-end', 'turn_end'), advance('next-player', 'turn_start'),
+        advance('player-start', 'acting'), operation('unrequested-attack', [change('ACTION', -1)]),
     ], [
         operation('requested-attack', [change('ACTION', -1)]),
     ]]);
@@ -303,7 +303,7 @@ test('同一请求内延迟玩家、完成 NPC 回合后，在该玩家本轮的
     const { world } = encounter;
     const flow = new BattleFlow(world);
     flow.startBattle(['unit_1', 'unit_3']);
-    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
     const session = new BattleSession(encounter, agent);
     await session.step('战士选择延迟行动');
     assert.equal(requests(), 1);
@@ -329,7 +329,7 @@ test('重排当前角色下标后仍允许在同一 operation 内进行本阶段
     const { world } = encounter;
     const flow = new BattleFlow(world);
     flow.startBattle(encounter.turnOrder);
-    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
     const session = new BattleSession(encounter, agent);
     assert.equal(await session.step('战士调整顺位后行动'), false);
     assert.deepEqual(world.battleState.turnOrder, turnOrder);
@@ -340,9 +340,9 @@ test('重排当前角色下标后仍允许在同一 operation 内进行本阶段
 
 test('只结束当前角色时仍停在法师输入点，不默认授权后续玩家', async () => {
     const { encounter, agent, requests } = fixture([[
-        operation('end-warrior', [{ tool: 'advance_phase', arguments: { expectedPhase: 'acting' } }]),
-        operation('next-mage', [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_end' } }]),
-        operation('mage-start', [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_start' } }]),
+        operation('end-warrior', [{ tool: 'advance_phase', arguments: { toPhase: 'turn_end' } }]),
+        operation('next-mage', [{ tool: 'advance_phase', arguments: { toPhase: 'turn_start' } }]),
+        operation('mage-start', [{ tool: 'advance_phase', arguments: { toPhase: 'acting' } }]),
         operation('unrequested-attack', [change('HP', -10)]),
     ]]);
     new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
@@ -362,12 +362,12 @@ test('操作失败后修正时保留本条消息的玩家计划，不必重新�
     } };
     const { encounter, agent, events } = fixture([
         [declaration, operation('bad-boundary', [
-            { tool: 'advance_phase', arguments: { expectedPhase: 'acting' } },
-            { tool: 'advance_phase', arguments: { expectedPhase: 'turn_end' } },
+            { tool: 'advance_phase', arguments: { toPhase: 'turn_end' } },
+            { tool: 'advance_phase', arguments: { toPhase: 'turn_start' } },
         ])],
-        [operation('warrior-end', [{ tool: 'advance_phase', arguments: { expectedPhase: 'acting' } }]),
-        operation('next-mage', [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_end' } }]),
-        operation('mage-start', [{ tool: 'advance_phase', arguments: { expectedPhase: 'turn_start' } }]),
+        [operation('warrior-end', [{ tool: 'advance_phase', arguments: { toPhase: 'turn_end' } }]),
+        operation('next-mage', [{ tool: 'advance_phase', arguments: { toPhase: 'turn_start' } }]),
+        operation('mage-start', [{ tool: 'advance_phase', arguments: { toPhase: 'acting' } }]),
         operation('mage-action', [{ tool: 'apply_changes', arguments: {
             reason: '验证后续玩家写入已放行', resourceChanges: [{ unitId: 'unit_2', resource: 'MP', delta: -3 }],
         } }])],

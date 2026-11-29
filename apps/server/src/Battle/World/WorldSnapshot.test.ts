@@ -47,7 +47,7 @@ test('真实工具的资源、移动、Buff 和阶段修改均可回滚，已有
     const snapshot = new WorldSnapshot(world);
     assert.equal(JSON.stringify(world), originalWorldJson, '捕获快照不应改变状态或消耗 ID');
     await call('start_battle', { turnOrder: world.units.map(member => member.id) });
-    await call('advance_phase', { expectedPhase: 'turn_start' });
+    await call('advance_phase', { toPhase: 'acting' });
     await call('apply_changes', { reason: '测试伤害', resourceChanges: [{ unitId: unit.id, resource: 'HP', delta: -3 }] });
     await call('move_unit', { unitId: unit.id, x: 0, y: 0 });
     await call('update_buff', { unitId: unit.id, buffId: buff.id, remainingRounds: null });
@@ -73,7 +73,7 @@ test('操作失败回滚重排和延迟，删除原先未定义的延迟记录',
     const [player, second, third, fourth] = turnOrder;
     const flow = new BattleFlow(world);
     flow.startBattle(turnOrder);
-    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
     const state = world.battleState;
     const originalOrder = state.turnOrder;
     const before = { ...state, turnOrder: [...state.turnOrder] };
@@ -82,7 +82,7 @@ test('操作失败回滚重排和延迟，删除原先未定义的延迟记录',
     const result = await tool.execute('snapshot-test', { operations: [{ name: '测试回滚', calls: [
         { tool: 'set_turn_order', arguments: { turnOrder: [second, player, fourth, third] } },
         { tool: 'delay_turn', arguments: {} },
-        { tool: 'advance_phase', arguments: { expectedPhase: 'acting' } },
+        { tool: 'advance_phase', arguments: { toPhase: 'turn_end' } },
     ] }] });
     assert.partialDeepStrictEqual(result.details, {
         status: 'rolled_back',
@@ -97,7 +97,7 @@ test('快照保存延迟列表的内容和引用，恢复后仍可重复回滚',
     const { world, turnOrder } = createTestEncounter();
     const flow = new BattleFlow(world);
     flow.startBattle(turnOrder);
-    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
     flow.delayCurrentTurn();
     const state = world.battleState;
     const delayedUnitIds = state.delayedUnitIds;
@@ -105,7 +105,7 @@ test('快照保存延迟列表的内容和引用，恢复后仍可重复回滚',
         ...state, turnOrder: [...state.turnOrder], delayedUnitIds: [...delayedUnitIds!],
     };
     const snapshot = new WorldSnapshot(world);
-    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
     flow.delayCurrentTurn();
     assert.equal(delayedUnitIds?.length, 2);
     snapshot.restore();
@@ -243,10 +243,41 @@ test('回滚删除通过 update_buff 新增的可选字段，并还原旧叠层�
     assert.equal(JSON.stringify(world), before);
 });
 
+test('回滚恢复无时限的被动状态和原实例引用', async () => {
+    const { world, unit } = fixture();
+    const passive = new BuffInstance({
+        id: world.idGenerator.next('buff'), name: '坚定意志', description: '持续抵抗恐惧。',
+        category: 'passive', remainingRounds: null,
+    });
+    unit.buffInstance.push(passive);
+    const before = JSON.stringify(world);
+    const tool = new ExecuteOperationsTool(world);
+    const result = await tool.execute('snapshot-test', {
+        operations: [{
+            name: '修改被动后故意失败',
+            calls: [
+                { tool: 'update_buff', arguments: {
+                    unitId: unit.id, buffId: passive.id, category: 'debuff', remainingRounds: 1,
+                } },
+                { tool: 'advance_phase', arguments: { toPhase: 'acting' } },
+            ],
+        }],
+    });
+    assert.equal(result.isError, true);
+    assert.partialDeepStrictEqual(result.details, {
+        failedOperation: { failedCall: { index: 2, tool: 'advance_phase' } },
+    });
+    assert.equal(unit.buffInstance[1], passive);
+    assert.equal(passive.category, 'passive');
+    assert.equal(passive.remainingRounds, null);
+    assert.equal(JSON.stringify(world), before);
+});
+
 test('回滚恢复 update_skill_state 写入和 advance_phase 扣减的技能状态', async () => {
     const { world, unit } = fixture();
     const skill = unit.skills[0]!;
     skill.remainingCooldown = 1;
+    skill.maxUses = 3;
     const flow = new BattleFlow(world);
     flow.startBattle([unit.id]);
     const before = JSON.stringify(world);
@@ -254,9 +285,9 @@ test('回滚恢复 update_skill_state 写入和 advance_phase 扣减的技能状
     const tool = new ExecuteOperationsTool(world);
     const calls = [
         { tool: 'update_skill_state', arguments: {
-            unitId: unit.id, skillId: skill.id, remainingCooldown: 3, remainingUses: 2,
+            unitId: unit.id, skillId: skill.id, remainingCooldown: 3, useDelta: -1,
         } },
-        { tool: 'advance_phase', arguments: { expectedPhase: 'turn_start' } },
+        { tool: 'advance_phase', arguments: { toPhase: 'acting' } },
     ];
     const failed = await tool.execute('snapshot-test', {
         operations: [{ name: '推进后故意重复推进', calls: [...calls, calls[1]!] }],
@@ -299,7 +330,7 @@ test('回合开始只刷新当前存活单位并扣减冷却，倒下单位的�
 
     const flow = new BattleFlow(world);
     flow.startBattle([living.id, fallen.id]);
-    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
     assert.equal(readyToTick.remainingCooldown, 0);
     assert.equal(readyToTick.remainingUses, 2);
     assert.equal(alreadyReady.remainingCooldown, 0);
@@ -307,10 +338,10 @@ test('回合开始只刷新当前存活单位并扣减冷却，倒下单位的�
     assert.equal(living.resources.ACTION!.current, 1);
     assert.equal(fallenSkill.remainingCooldown, 2);
 
-    flow.advancePhase('acting');
     flow.advancePhase('turn_end');
+    flow.advancePhase('turn_start');
     assert.equal(flow.currentUnitId, fallen.id);
-    assert.deepEqual(flow.advancePhase('turn_start'), []);
+    assert.deepEqual(flow.advancePhase('acting'), []);
     assert.equal(world.battleState.phase, 'acting');
     assert.equal(fallenSkill.remainingCooldown, 2);
     assert.equal(fallen.resources.ACTION!.current, 0);

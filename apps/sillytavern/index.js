@@ -2343,6 +2343,7 @@ async function launchBattle(setupDescription, messageId) {
         const prepared = await runtime.prepareDestinyBattle(setupDescription, setupFloor, {
             readMessageVariables: readSetupMessageVariables,
             readChatVariables: readSetupChatVariables,
+            userName: context().name1,
         }, controller.signal);
         const activePromptPreset = getActivePromptPreset();
         const match = await runtime.createBattle(

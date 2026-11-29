@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createCustomEncounter, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
+import { getMaxTargets } from '../Battle/Unit/targeting.js';
 import type { ActionTargeting } from '../Battle/Unit/targeting.js';
 import { WorldSnapshot } from '../Battle/World/WorldSnapshot.js';
+import { createTestEncounter } from '../test/fixtures/createTestEncounter.js';
 import { BattlePageSession, parseBattleAction, WebBattleError } from './battlePageSession.js';
 import type { ActionTarget } from './battlePageSession.js';
 
@@ -36,7 +38,7 @@ function createActionFixture(unitOverrides: Partial<UnitInput> = {}, extraUnits:
     assert.ok(player && enemy);
     const flow = new BattleFlow(encounter.world);
     flow.startBattle(encounter.turnOrder);
-    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
     const prompts: string[] = [];
     const session = new BattlePageSession(encounter, {
         agent: {
@@ -100,6 +102,76 @@ test('网页以 400 拒绝不符合延迟条件的请求，且不会请求 Agent
     assert.deepEqual(prompts, []);
 });
 
+test('网页解析托管动作并校验单位 ID 和布尔值', () => {
+    const action = { kind: 'setAutoControl', unitId: 'unit_1', enabled: false };
+    assert.deepEqual(parseBattleAction(action), action);
+    for (const fields of [{ unitId: ' ' }, { unitId: 1 }, { enabled: 'false' }, { enabled: undefined }]) {
+        assert.throws(() => parseBattleAction({ ...action, ...fields }), badRequest('战斗操作类型或参数无效'));
+    }
+});
+
+test('网页独立切换角色托管，忙碌时用旧版本取消并立即同步', async () => {
+    const encounter = createTestEncounter();
+    const [warriorId, mageId] = encounter.playerUnitIds;
+    assert.ok(warriorId && mageId);
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('acting');
+    const prompts: string[] = [];
+    let resumePrompt!: () => void;
+    const promptGate = new Promise<void>(resolve => { resumePrompt = resolve; });
+    const session = new BattlePageSession(encounter, {
+        agent: {
+            state: {}, toolExecution: 'sequential',
+            async prompt(input) {
+                prompts.push(input);
+                await promptGate;
+            },
+            abort() {},
+        },
+    });
+    const syncs: (typeof session.view)[] = [];
+    session.subscribe(event => {
+        if (event.type === 'battle_sync') syncs.push(event.battle);
+    });
+    const { revision } = session.view;
+    const toggle = (unitId: string, enabled: boolean) => session.act(revision, { kind: 'setAutoControl', unitId, enabled });
+
+    await assert.rejects(toggle('unit_3', true), badRequest('角色不属于本场玩家可控角色：unit_3'));
+    await toggle(mageId, true);
+    assert.equal(prompts.length, 0);
+    assert.equal(session.view.needsPlayerInput, true);
+    assert.deepEqual(session.view.aiControlledPlayerUnitIds, [mageId]);
+    assert.deepEqual(session.view.playerUnitIds, [warriorId, mageId]);
+    await toggle(mageId, true);
+    assert.equal(syncs.length, 1);
+    assert.equal(session.view.revision, revision + 1);
+
+    const automaticRun = toggle(warriorId, true);
+    try {
+        assert.equal(prompts.length, 1);
+        assert.doesNotMatch(prompts[0]!, /玩家消息/);
+        assert.deepEqual(session.view.aiControlledPlayerUnitIds, [mageId, warriorId]);
+        assert.equal(session.view.needsPlayerInput, false);
+        assert.equal(session.view.busy, true);
+
+        await toggle(warriorId, false);
+        const cancellation = syncs.at(-1);
+        assert.deepEqual(cancellation, session.view);
+        assert.deepEqual(cancellation?.aiControlledPlayerUnitIds, [mageId]);
+        assert.equal(cancellation?.revision, revision + 3);
+        assert.equal(cancellation?.busy, true);
+        assert.equal(cancellation?.needsPlayerInput, true);
+    } finally {
+        resumePrompt();
+        await automaticRun;
+    }
+    assert.equal(session.view.error, undefined);
+    assert.equal(session.view.busy, false);
+    assert.equal(session.view.needsPlayerInput, true);
+    assert.equal(prompts.length, 1);
+});
+
 test('开局拒绝重复资源键、标准资源冲突和超过上限的当前值', () => {
     const ammo = { key: 'ammo', name: '弹药', current: 1, max: 3 };
     assert.throws(() => createEncounter({ customResources: [ammo, ammo] }), /ammo.*重复/);
@@ -109,11 +181,8 @@ test('开局拒绝重复资源键、标准资源冲突和超过上限的当前�
     assert.throws(() => createEncounter({ customResources: [{ ...ammo, current: 4 }] }), /不能超过 max/);
 });
 
-test('开局拒绝叠层超过上限的目录与自定义状态', () => {
+test('开局拒绝叠层超过上限的自定义状态', () => {
     const invalidStacks = { remainingRounds: 1, stacks: 3, maxStacks: 2 };
-    assert.throws(() => createEncounter({
-        initialBuffs: [{ kind: 'catalog', definitionId: 'slowed', ...invalidStacks }],
-    }), /stacks 不能超过 maxStacks/);
     assert.throws(() => createEncounter({
         initialBuffs: [{ kind: 'custom', name: '灼烧', description: '燃烧', effect: '扣血', ...invalidStacks }],
     }), /stacks 不能超过 maxStacks/);
@@ -151,7 +220,7 @@ test('防御和撤退校验 ACTION，并将各自的扣费和结算规则交给 
     action.current = 1;
     await act('defend');
     await act('retreat');
-    assert.match(prompts[0] ?? '', /扣除 1 ACTION.*add_buff.*definitionId=defending.*remainingRounds: 1.*turn_start.*保持当前回合/);
+    assert.match(prompts[0] ?? '', /扣除 1 ACTION.*add_buff.*防御姿态.*category: 'buff'.*remainingRounds: 1.*turn_start.*保持当前回合/);
     assert.match(prompts[1] ?? '', /扣除 1 ACTION.*ZOC.*周围无存活敌方.*脱离战斗.*敏捷最高.*1d20 \+ 敏捷调整值.*保持当前回合.*finish_battle/);
 });
 
@@ -173,7 +242,7 @@ test('蓄力要求附赠动作和未消耗移动，允许缺少 MOVE 的单位�
     await act('focus');
     assert.equal(prompts.length, 2);
     for (const prompt of prompts) {
-        assert.match(prompt, /扣除 1 BONUS_ACTION.*剩余 MOVE 扣至 0.*add_buff.*definitionId=focused.*remainingRounds: 1.*保持当前回合/);
+        assert.match(prompt, /扣除 1 BONUS_ACTION.*剩余 MOVE 扣至 0.*add_buff.*专注蓄力.*category: 'buff'.*remainingRounds: 1.*保持当前回合/);
     }
 });
 
@@ -217,7 +286,7 @@ test('基础战术动作的指令支持只有剩余次数的技能，并保留�
 
 type AreaTargeting = Extract<ActionTargeting, { mode: 'area' | 'self' }>;
 
-function areaSkill(targeting: AreaTargeting): UnitInput['skills'][number] {
+function targetedSkill(targeting: ActionTargeting): UnitInput['skills'][number] {
     return {
         name: '范围法术', type: '主动', description: '影响覆盖区内的角色',
         target: '范围内角色', range: '格子', cost: '1 ACTION', effect: '造成伤害', targeting,
@@ -232,7 +301,7 @@ const areaUnits = [
 ];
 
 function createAreaFixture(targeting: AreaTargeting) {
-    const fixture = createActionFixture({ skills: [areaSkill(targeting)] }, areaUnits);
+    const fixture = createActionFixture({ skills: [targetedSkill(targeting)] }, areaUnits);
     for (const row of fixture.world.battleMap.grids) {
         for (const grid of row) grid.height = 0;
     }
@@ -295,7 +364,7 @@ test('点选范围中心的旧式圆形保持原有说明，环形移除圆心�
 
 test('开局 Schema 接受所有范围配置并拒绝不合法的字段值', () => {
     const { check } = compile(customEncounterSchema);
-    const accepts = (targeting: AreaTargeting) => check(encounterInput({ skills: [areaSkill(targeting)] }));
+    const accepts = (targeting: AreaTargeting) => check(encounterInput({ skills: [targetedSkill(targeting)] }));
     assert.equal(accepts({ mode: 'area', radius: 1 }), true);
     assert.equal(accepts({ mode: 'self', shape: 'ring', radius: 2, innerRadius: 1 }), true);
     assert.equal(accepts({ mode: 'area', shape: 'line', radius: 3, width: 3, origin: 'target' }), true);
@@ -314,7 +383,7 @@ test('开局拒绝非法技能和物品范围，并说明出错字段', () => {
         [{ mode: 'area', shape: 'cone', radius: 2, angleDegrees: 0 }, /angleDegrees 必须大于 0/],
         [{ mode: 'area', shape: 'sector', radius: 2, angleDegrees: 361 }, /angleDegrees.*不超过 360 度/],
     ] as const) {
-        assert.throws(() => createEncounter({ skills: [areaSkill(targeting)] }), message);
+        assert.throws(() => createEncounter({ skills: [targetedSkill(targeting)] }), message);
     }
     assert.throws(() => createEncounter({
         items: [{
@@ -328,7 +397,7 @@ test('WorldSnapshot 恢复技能和物品的范围配置，且运行时配置独
     const targeting = { mode: 'area', shape: 'line', radius: 2, width: 3, origin: 'target' } as const;
     const input = { ...targeting, radius: 2 };
     const { world } = createEncounter({
-        skills: [areaSkill(input)],
+        skills: [targetedSkill(input)],
         items: [{ kind: 'custom', name: '范围道具', description: '影响覆盖区', targeting: input }],
     });
     const { skills: [skill], items: [item] } = world.units[0]!;
@@ -343,4 +412,112 @@ test('WorldSnapshot 恢复技能和物品的范围配置，且运行时配置独
     snapshot.restore();
     assert.deepEqual(skill.targeting, targeting);
     assert.deepEqual(item.targeting, targeting);
+});
+
+test('开局校验离散选靶字段，并透传技能和物品的配置', () => {
+    const unit = { mode: 'unit', maxTargets: 3, allowDuplicate: true } as const;
+    const cell = { mode: 'cell', maxTargets: 2, allowDuplicate: false } as const;
+    const item = { kind: 'custom', name: '落点道具', description: '可指定两格', targeting: cell } as const;
+    const input = encounterInput({ skills: [targetedSkill(unit)], items: [item] });
+    const { check } = compile(customEncounterSchema);
+    assert.ok(check(input));
+    const [actor] = createCustomEncounter(input).world.units;
+    assert.deepEqual(actor?.skills[0]?.targeting, unit);
+    assert.deepEqual(actor?.items[0]?.targeting, cell);
+    assert.equal(getMaxTargets(unit), 3);
+    assert.equal(getMaxTargets({ mode: 'unit' }), 1);
+    assert.equal(getMaxTargets({ mode: 'area', radius: 2 }), 1);
+
+    const skill = input.units[0]!.skills[0]!;
+    skill.targeting = { mode: 'unit', allowDuplicate: true };
+    assert.ok(check(input));
+    assert.equal(getMaxTargets(skill.targeting), 1);
+
+    for (const maxTargets of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+        skill.targeting = { ...unit, maxTargets };
+        assert.equal(check(input), false);
+        assert.throws(() => createCustomEncounter(input), /maxTargets 必须是正整数/);
+    }
+    skill.targeting = unit;
+    for (const targeting of [
+        { ...cell, maxTargets: 0 },
+        { ...cell, allowDuplicate: 'true' as unknown as boolean },
+    ]) {
+        input.units[0]!.items = [{ ...item, targeting }];
+        assert.equal(check(input), false);
+        assert.throws(() => createCustomEncounter(input), /物品「落点道具」.*(?:maxTargets|allowDuplicate)/);
+    }
+});
+
+test('网页解析多目标列表，拒绝空列表、空 ID 和非法坐标', () => {
+    const parse = (target: unknown) => parseBattleAction({ kind: 'skill', skillId: 'skill_1', target });
+    for (const target of [
+        { kind: 'units', unitIds: ['unit_2', 'unit_2', 'unit_3'] },
+        { kind: 'cells', cells: [{ x: 1, y: 2 }, { x: 1, y: 2 }] },
+    ]) {
+        assert.deepEqual(parse(target), { kind: 'skill', skillId: 'skill_1', target });
+    }
+    for (const target of [
+        { kind: 'units', unitIds: [] },
+        { kind: 'units', unitIds: [' '] },
+        { kind: 'cells', cells: [] },
+        { kind: 'cells', cells: [{ x: 1.5, y: 0 }] },
+        { kind: 'cells', cells: [{ x: 1, y: '2' }] },
+    ]) {
+        assert.throws(() => parse(target), badRequest('目标参数 target 类型或字段无效'));
+    }
+});
+
+test('单位多选按数量和存活状态校验，并将重复次数交给 Agent', async () => {
+    const base = targetedSkill({ mode: 'unit' });
+    const { player, enemy, world, session, prompts } = createActionFixture({ skills: [
+        { ...base, name: '魔法飞弹', targeting: { mode: 'unit', maxTargets: 3, allowDuplicate: true } },
+        { ...base, name: '双目标法术', targeting: { mode: 'unit', maxTargets: 2 } },
+        { ...base, name: '单目标法术', targeting: { mode: 'unit' } },
+    ] }, areaUnits);
+    const second = world.units[2]!;
+    const dead = world.units.find(unit => unit.name === '倒下')!;
+    const cast = (skillIndex: number, target: ActionTarget) => session.act(session.view.revision,
+        parseBattleAction({ kind: 'skill', skillId: player.skills[skillIndex]!.id, target }));
+    const units = (...unitIds: string[]): ActionTarget => ({ kind: 'units', unitIds });
+    await assert.rejects(cast(0, units(enemy.id, enemy.id, enemy.id, second.id)), badRequest('该技能或物品必须选择 1 至 3 个目标'));
+    await assert.rejects(cast(1, units(enemy.id, enemy.id)), badRequest('该技能不能重复选择同一目标'));
+    await assert.rejects(cast(0, units(enemy.id, dead.id)), badRequest('目标单位不存在或已倒下'));
+    await assert.rejects(cast(0, units(enemy.id, '不存在')), badRequest('目标单位不存在或已倒下'));
+    await assert.rejects(cast(2, units(enemy.id, second.id)), badRequest('该技能或物品必须选择 1 至 1 个目标'));
+    assert.equal(prompts.length, 0);
+
+    await cast(0, units(enemy.id, second.id, enemy.id));
+    await cast(1, units(second.id, enemy.id));
+    await cast(0, units(enemy.id));
+    await cast(2, { kind: 'unit', unitId: enemy.id });
+    assert.ok(prompts[0]?.includes(`对 守卫（${enemy.id}）×2、前方（${second.id}）×1使用「魔法飞弹」`));
+    assert.ok(prompts[1]?.includes(`对 前方（${second.id}）、守卫（${enemy.id}）使用「双目标法术」`));
+    assert.ok(prompts[2]?.includes(`对 守卫（${enemy.id}）使用「魔法飞弹」`));
+    assert.ok(prompts[3]?.includes(`对守卫（${enemy.id}）使用「单目标法术」`));
+});
+
+test('空地多选校验地图边界、占位和重复坐标，倒下单位所在格仍可选择', async () => {
+    const item = { kind: 'custom', name: '投掷物', description: '指定空地' } as const;
+    const { player, session, prompts } = createActionFixture({ items: [
+        { ...item, targeting: { mode: 'cell', maxTargets: 3, allowDuplicate: true } },
+        { ...item, targeting: { mode: 'cell', maxTargets: 2 } },
+    ] }, areaUnits);
+    const use = (index: number, target: ActionTarget) => session.act(session.view.revision,
+        parseBattleAction({ kind: 'item', itemId: player.items[index]!.id, target }));
+    const cells = (...positions: Array<[number, number]>): ActionTarget => ({
+        kind: 'cells', cells: positions.map(([x, y]) => ({ x, y })),
+    });
+    await assert.rejects(use(1, cells([0, 0], [0, 1], [0, 2])), badRequest('该技能或物品必须选择 1 至 2 个目标'));
+    await assert.rejects(use(1, cells([0, 0], [0, 0])), badRequest('该技能不能重复选择同一目标'));
+    await assert.rejects(use(0, cells([0, 0], [-1, 0])), badRequest('目标坐标超出地图范围'));
+    await assert.rejects(use(0, cells([0, 0], [2, 1])), badRequest('目标格已有存活单位'));
+    assert.deepEqual(prompts, []);
+
+    await use(0, cells([0, 0], [0, 0], [3, 2]));
+    await use(1, cells([0, 0], [3, 2]));
+    await use(1, { kind: 'cell', x: 0, y: 0 });
+    assert.match(prompts[0] ?? '', /向空地位置 \(0, 0\)（高度 [^)]+?）×2、\(3, 2\)（高度 [^)]+?）×1使用物品/);
+    assert.match(prompts[1] ?? '', /向空地位置 \(0, 0\)（高度 [^)]+?）、\(3, 2\)（高度 [^)]+?）使用物品/);
+    assert.match(prompts[2] ?? '', /向空地位置 \(0, 0\)（高度 [^)]+?）使用物品/);
 });

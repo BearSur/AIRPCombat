@@ -1,6 +1,12 @@
 import type { BattlePhase } from './BattleState.js';
 import type { World } from './World/World.js';
 
+const nextTurnPhase = {
+    turn_start: 'acting',
+    acting: 'turn_end',
+    turn_end: 'turn_start',
+} as const;
+
 // 推进回合并管理行动顺序；技能判定、效果结算和胜负判断由 Agent 负责。
 export class BattleFlow {
     private readonly world: World;
@@ -116,21 +122,25 @@ export class BattleFlow {
         };
     }
 
-    // 仅在当前阶段符合预期时前进一步，每次停在新的阶段等待结算。
-    advancePhase(expectedPhase: BattlePhase) {
+    // 校验目标阶段后前进一步，每次停在新的阶段等待结算。
+    advancePhase(toPhase: BattlePhase) {
         const state = this.world.battleState;
-        if (state.phase !== expectedPhase) {
-            throw new Error('当前阶段为 ' + state.phase + '，与预期阶段 ' + expectedPhase + ' 不符');
+        if (state.phase === 'preparing' || state.phase === 'finished') {
+            throw new Error('准备或结束阶段不能推进回合');
+        }
+        const nextPhase = nextTurnPhase[state.phase];
+        if (toPhase !== nextPhase) {
+            throw new Error(`当前阶段为 ${state.phase}，下一步目标阶段应为 ${nextPhase}，不能推进到 ${toPhase}`);
         }
 
         switch (state.phase) {
             case 'turn_start': {
                 const resourceChanges = this.refreshTurnStart();
-                state.phase = 'acting';
+                state.phase = toPhase;
                 return resourceChanges;
             }
             case 'acting':
-                state.phase = 'turn_end';
+                state.phase = toPhase;
                 return;
             case 'turn_end': {
                 if (state.turnIndex === null || !state.turnOrder[state.turnIndex]) {
@@ -144,11 +154,9 @@ export class BattleFlow {
                 } else {
                     state.turnIndex = nextTurnIndex;
                 }
-                state.phase = 'turn_start';
+                state.phase = toPhase;
                 return;
             }
-            default:
-                throw new Error('准备或结束阶段不能推进回合');
         }
     }
 
@@ -163,11 +171,8 @@ export class BattleFlow {
                 if (cooldown > 0) skill.remainingCooldown = cooldown - 1;
             }
         }
-        const speedCells = unit.stats.speedCells;
-        const slowed = unit.buffInstance.some(buff => buff.definitionId === 'slowed' && buff.remainingRounds !== 0);
-        const moveBudget = slowed ? Math.min(speedCells, 2) : speedCells;
         const resourceChanges = [];
-        for (const [resource, max] of [['ACTION', 1], ['BONUS_ACTION', 1], ['REACTION', 1], ['MOVE', moveBudget]] as const) {
+        for (const [resource, max] of [['ACTION', 1], ['BONUS_ACTION', 1], ['REACTION', 1], ['MOVE', unit.stats.speedCells]] as const) {
             const value = unit.resources[resource];
             if (!value || (value.current === max && value.max === max)) continue;
             const before = value.current;
