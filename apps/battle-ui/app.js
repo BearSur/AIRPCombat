@@ -7,6 +7,7 @@ const HEIGHT_MAP_RADIUS = 2;
 const HEIGHT_MAP_DEFAULT_OPACITY = 0.65;
 const HEIGHT_MAP_MIN_OPACITY = 0.1;
 const HEIGHT_MAP_OPACITY_KEY = 'airpcombat.heightMap.opacity';
+const HEIGHT_MAP_SHOW_NEARBY_KEY = 'airpcombat.heightMap.showNearby';
 const AI_PILL_OPEN_KEY = 'airpcombat.aiPill.open';
 const INTRO_LAST_BATTLE_KEY = 'airpcombat.intro.lastBattleId';
 const BATTLE_INTRO_DELAY_MS = 500;
@@ -15,11 +16,12 @@ const PILL_TITLE_THROTTLE_MS = 400;
 const PILL_COMPACT_LINGER_MS = 1200;
 const PILL_FADE_OUT_MS = 240;
 const TABS = [
-  ['skills', '技能'], ['items', '物品'], ['equipments', '装备'], ['buffs', '状态'],
+  ['skills', '技能'], ['items', '物品'], ['equipments', '装备'], ['buffs', '效果'],
 ];
 const DEFAULT_ICONS = { skills: 'spark', items: 'potion', equipments: 'armor', buffs: 'bolt' };
 const STANDARD_RESOURCES = new Set(['HP', 'MP', 'SP', 'MOVE', 'ACTION', 'BONUS_ACTION', 'REACTION', 'SHIELD']);
-const BUFF_CATEGORIES = { buff: '增益', debuff: '减益', special: '特殊' };
+const BUFF_CATEGORIES = { buff: '增益', debuff: '减益', passive: '被动', special: '特殊' };
+const BUFF_CATEGORY_ICONS = { buff: 'shield', debuff: 'flame', passive: 'sun', special: 'spark' };
 const BUFF_SOURCES = { physical: '物理', magic: '魔法', mental: '精神', environment: '环境' };
 const STATS = [
   ['strength', '力量'], ['dexterity', '敏捷'], ['constitution', '体质'],
@@ -34,6 +36,8 @@ const html = value => String(value ?? '').replace(/[&<>"']/g, char => ({
 const own = (table, key) => Object.hasOwn(table, key) ? table[key] : undefined;
 const icon = (key, fallback = 'spark') =>
   `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${own(ICONS, key) ?? ICONS[fallback]}</svg>`;
+const buffIconKey = buff => own(ICONS, buff.iconKey) ? buff.iconKey
+  : own(BUFF_CATEGORY_ICONS, buff.category) ?? DEFAULT_ICONS.buffs;
 const resource = (unit, key) => unit.resources[key] ?? { current: 0, max: 0 };
 const fraction = ({ current, max }) => max > 0 ? clamp(current / max, 0, 1) : 0;
 const alive = unit => resource(unit, 'HP').current > 0;
@@ -165,6 +169,24 @@ function saveHeightMapOpacity(opacity) {
   }
 }
 
+function loadHeightMapShowNearby() {
+  try {
+    return localStorage.getItem(HEIGHT_MAP_SHOW_NEARBY_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+function setHeightMapShowNearby(showNearby) {
+  ui.heightMap.showNearby = showNearby;
+  try {
+    localStorage.setItem(HEIGHT_MAP_SHOW_NEARBY_KEY, String(showNearby));
+  } catch {
+    // 禁用本地存储时仍可在当前页面切换。
+  }
+  renderHeightLabels();
+}
+
 const ui = {
   battle: null,
   loading: true,
@@ -175,6 +197,7 @@ const ui = {
   page: 0,
   pages: 1,
   selectedAction: null, // { kind: 'skill' | 'item', id: string }
+  multiTargets: [],
   hoveredCell: null,
   dockInspectId: null,
   logOpen: false,
@@ -185,6 +208,7 @@ const ui = {
   heightMap: {
     enabled: false,
     opacity: loadHeightMapOpacity(),
+    showNearby: loadHeightMapShowNearby(),
   },
   cam: { x: 0, y: 0, scale: 1 },
   ai: {
@@ -196,9 +220,11 @@ const ui = {
     actorId: null,
     startedAt: 0,
     elapsedSec: 0,
-    thinking: '',
-    text: '',
-    items: [], // { id, toolName, label, status: 'plan'|'running'|'playing'|'done'|'err', summary? }
+    runs: [], // { id, scope, label, startedAt, elapsedSec, error, entries: [{ kind: 'think'|'tool'|'text', ... }] }
+    currentRunId: null,
+    nextRunSeq: 0,
+    nextEntrySeq: 0,
+    pinnedToBottom: true,
     compactTitle: '',
     compactKind: '',
     lastTitleAt: 0,
@@ -213,6 +239,7 @@ let cellHeight = 60;
 let renderedHeightSignature = '';
 let portraitFiles = new Map();
 let aiElapsedTimer = null;
+let aiTypewriterRaf = null;
 let pillTitleTimer = null;
 let pillDismissTimer = null;
 let pillFadeTimer = null;
@@ -223,7 +250,8 @@ const animatingUnitIds = new Set();
 
 const findUnit = id => ui.battle?.units.find(unit => unit.id === id);
 const currentUnit = () => findUnit(ui.battle?.currentUnitId);
-const isPlayer = unit => ui.battle.playerUnitIds.includes(unit.id);
+const isPlayer = unit => Boolean(unit && ui.battle?.playerUnitIds?.includes(unit.id));
+const isAutoControlled = unit => Boolean(unit && ui.battle?.aiControlledPlayerUnitIds?.includes(unit.id));
 function unitRelation(unit) {
   if (!unit || !ui.battle) return 'foe';
   if (isPlayer(unit)) return 'player';
@@ -239,7 +267,8 @@ const activeControlUnit = () => {
   const players = ui.battle?.units.filter(isPlayer) ?? [];
   return now && isPlayer(now) ? now : players.find(alive) ?? players[0];
 };
-const canAct = () => !ui.loading && !ui.playing && !ui.battle?.busy && ui.battle?.needsPlayerInput;
+const canAct = () => !ui.loading && !ui.playing && !ui.battle?.busy
+  && Boolean(ui.battle?.needsPlayerInput) && !isAutoControlled(currentUnit());
 
 function delayTurnUnavailableReason() {
   if (!canAct()) return '当前无法操作';
@@ -406,7 +435,7 @@ function inspectUnitInDock(unitId, { tab } = {}) {
     ui.page = 0;
   } else {
     if (!ui.dockInspectId) ui.prevPlayerTab = ui.tab;
-    ui.selectedAction = null;
+    resetSelectedAction();
     ui.dockInspectId = unit.id;
     ui.tab = tab || 'buffs';
     ui.page = 0;
@@ -444,6 +473,10 @@ function resolveSelectedAction(unit = currentUnit()) {
   };
 }
 
+function isMultiTarget(targeting) {
+  return (targeting?.mode === 'unit' || targeting?.mode === 'cell') && targeting.maxTargets > 1;
+}
+
 function submitSelectedAction(target) {
   const unit = currentUnit();
   const selected = resolveSelectedAction(unit);
@@ -457,12 +490,52 @@ function submitSelectedAction(target) {
   }
 }
 
+function multiTargetKey(target) {
+  return target.kind === 'unit' ? target.unitId : `${target.x},${target.y}`;
+}
+
+function renderMultiTargetSelection() {
+  const hint = $('#dock .multi-target-hint');
+  if (hint) {
+    hint.querySelector('[data-target-count]').textContent = ui.multiTargets.length;
+    for (const button of hint.querySelectorAll('button')) button.disabled = ui.multiTargets.length === 0;
+  }
+  renderOverlay();
+}
+
+function pickMultiTarget(target, { maxTargets, allowDuplicate }) {
+  const key = multiTargetKey(target);
+  const index = ui.multiTargets.findIndex(pick => multiTargetKey(pick) === key);
+  if (!allowDuplicate && index !== -1) {
+    ui.multiTargets.splice(index, 1);
+  } else if (ui.multiTargets.length < maxTargets) {
+    ui.multiTargets.push(target);
+  } else {
+    return;
+  }
+  renderMultiTargetSelection();
+}
+
+function submitMultiTargets() {
+  const selected = resolveSelectedAction();
+  if (!isMultiTarget(selected?.targeting) || ui.multiTargets.length === 0) return;
+  const target = selected.targeting.mode === 'unit'
+    ? { kind: 'units', unitIds: ui.multiTargets.map(pick => pick.unitId) }
+    : { kind: 'cells', cells: ui.multiTargets.map(({ x, y }) => ({ x, y })) };
+  submitSelectedAction(target);
+}
+
 function clickCell(cell) {
   if (!inMap(cell)) return;
   const unit = unitAt(cell);
   const selected = canAct() ? resolveSelectedAction() : null;
   if (selected) {
     const { mode } = selected.targeting;
+    if (isMultiTarget(selected.targeting)) {
+      if (mode === 'unit' && unit) pickMultiTarget({ kind: 'unit', unitId: unit.id }, selected.targeting);
+      if (mode === 'cell' && !unit) pickMultiTarget({ kind: 'cell', x: cell.x, y: cell.y }, selected.targeting);
+      return;
+    }
     if (mode === 'unit') {
       if (unit) submitSelectedAction({ kind: 'unit', unitId: unit.id });
       return;
@@ -510,9 +583,14 @@ function actionAvailable(unit, kind, entry) {
   return true;
 }
 
+function resetSelectedAction() {
+  ui.selectedAction = null;
+  ui.multiTargets = [];
+}
+
 function clearSelectedAction() {
   if (!ui.selectedAction) return;
-  ui.selectedAction = null;
+  resetSelectedAction();
   hideTip();
   renderDock();
   renderOverlay();
@@ -532,7 +610,8 @@ function selectAction(kind, id) {
     return;
   }
   const isSame = ui.selectedAction?.kind === kind && ui.selectedAction?.id === id;
-  ui.selectedAction = isSame ? null : { kind, id };
+  resetSelectedAction();
+  if (!isSame) ui.selectedAction = { kind, id };
   hideTip();
   renderDock();
   renderOverlay();
@@ -540,8 +619,10 @@ function selectAction(kind, id) {
 
 function applyBattle(battle) {
   const isNewBattle = battle && ui.battle?.battleId !== battle.battleId;
-  const changedTurn = ui.battle?.currentUnitId !== battle?.currentUnitId;
+  const switchedBattle = Boolean(battle && ui.battle?.battleId && ui.battle.battleId !== battle.battleId);
+  const changedTurn = ui.battle?.currentUnitId !== battle?.currentUnitId || ui.battle?.round !== battle?.round;
   ui.battle = battle;
+  if (switchedBattle) resetAiHistory();
   if (isNewBattle) {
     mapWidth = battle.width * CELL_WIDTH;
     mapHeight = mapWidth / battle.map.imageAspectRatio;
@@ -573,7 +654,7 @@ function applyBattle(battle) {
   }
   if (isNewBattle || changedTurn) {
     ui.page = 0;
-    ui.selectedAction = null;
+    resetSelectedAction();
     ui.hoveredCell = null;
     if (ui.dockInspectId) {
       ui.dockInspectId = null;
@@ -616,7 +697,7 @@ async function requestBattle(path = '/api/battle', options) {
 function sendAction(action) {
   if (ui.loading || ui.playing || ui.battle?.busy || !ui.battle) return;
   const { battleId, revision } = ui.battle;
-  ui.selectedAction = null;
+  resetSelectedAction();
   requestBattle('/api/battle/action', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -624,10 +705,46 @@ function sendAction(action) {
   });
 }
 
+async function toggleUnitAutoControl(unitId, enabled) {
+  if (!ui.battle || !unitId) return;
+  const { battleId, revision } = ui.battle;
+  const currentSet = new Set(ui.battle.aiControlledPlayerUnitIds ?? []);
+  if (enabled) currentSet.add(unitId);
+  else currentSet.delete(unitId);
+  ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: [...currentSet] };
+  if (enabled && ui.battle.currentUnitId === unitId) resetSelectedAction();
+  renderParty();
+  renderDock();
+  renderTurn();
+  renderOverlay();
+  try {
+    const response = await fetch('/api/battle/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ battleId, revision, action: { kind: 'setAutoControl', unitId, enabled } }),
+    });
+    const result = await response.json();
+    if (Object.hasOwn(result, 'battle') && result.battle) {
+      if (ui.playing || playbackQueue.length > 0) {
+        pendingFinalBattle = result.battle;
+        if (ui.battle && result.battle.battleId === ui.battle.battleId) {
+          ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: result.battle.aiControlledPlayerUnitIds };
+        }
+      } else {
+        applyBattle(result.battle);
+      }
+    }
+    if (!response.ok) ui.error = result.error ?? '切换 AI 托管失败';
+  } catch {
+    ui.error = '无法连接战斗服务，托管状态切换失败。';
+  }
+  renderBattle();
+}
+
 function buffIcons(unit, limit) {
   const visible = unit.buffs.slice(0, limit);
   const remaining = unit.buffs.length - visible.length;
-  return visible.map(buff => icon(buff.iconKey, DEFAULT_ICONS.buffs)).join('') +
+  return visible.map(buff => icon(buffIconKey(buff))).join('') +
     (remaining ? `<span class="more">+${remaining}</span>` : '');
 }
 
@@ -642,7 +759,8 @@ function renderTokens() {
       token.dataset.unitId = unit.id;
       token.dataset.portraitFile = expectedPortrait;
       token.innerHTML = `<div class="halo"></div><div class="face">${portrait(unit)}</div>
-        <div class="hpb"><i></i></div><div class="shb" hidden><i></i></div><div class="sts"></div>`;
+        <div class="hpb"><i></i></div><div class="shb" hidden><i></i></div><div class="sts"></div>
+        <span class="target-pick-badge" aria-hidden="true" hidden></span>`;
       container.appendChild(token);
     } else if (token.dataset.portraitFile !== expectedPortrait) {
       token.dataset.portraitFile = expectedPortrait;
@@ -799,7 +917,7 @@ function renderHeightLabels() {
     heightLabels.replaceChildren();
     return;
   }
-  const radius = HEIGHT_MAP_RADIUS;
+  const radius = ui.heightMap.showNearby ? HEIGHT_MAP_RADIUS : 0;
   const maxDistSq = radius * radius;
   const parts = [];
   for (let dy = -radius; dy <= radius; dy++) {
@@ -810,37 +928,16 @@ function renderHeightLabels() {
       const y = hoveredCell.y + dy;
       if (!inMap({ x, y })) continue;
 
-      const h = cellHeightAt(x, y);
-      const label = formatHeight(h);
+      const label = formatHeight(cellHeightAt(x, y));
       const isCenter = distSq === 0;
-      const isOuter = distSq >= maxDistSq;
-      const opacity = isCenter ? 1 : isOuter ? 0.74 : 0.90;
-      const baseFont = isCenter ? 17 : isOuter ? 14 : 15.5;
+      const opacity = isCenter ? 1 : 0.8;
+      const baseFont = isCenter ? 20 : 16;
       const fontSize = label.length >= 5 ? baseFont * 0.74 : label.length >= 4 ? baseFont * 0.84 : baseFont;
-      const pillH = isCenter ? 25 : isOuter ? 20 : 22;
-      const pillW = Math.min(CELL_WIDTH - 6, Math.max(pillH + 4, label.length * fontSize * 0.64 + 12));
       const cx = (x + 0.5) * CELL_WIDTH;
       const cy = (y + 0.5) * cellHeight;
 
-      let textFill = '#ebe1cb';
-      let pillFill = isCenter ? 'rgba(20, 17, 14, 0.86)' : 'rgba(18, 15, 12, 0.72)';
-      let pillStroke = isCenter ? 'rgba(235, 225, 203, 0.72)' : 'rgba(235, 225, 203, 0.36)';
-      if (h > 0) {
-        textFill = '#ffe0a3';
-        pillFill = isCenter ? 'rgba(26, 18, 10, 0.88)' : 'rgba(22, 16, 10, 0.76)';
-        pillStroke = isCenter ? 'rgba(240, 194, 108, 0.88)' : 'rgba(228, 178, 92, 0.56)';
-      } else if (h < 0) {
-        textFill = '#b6ddf5';
-        pillFill = isCenter ? 'rgba(10, 18, 28, 0.88)' : 'rgba(10, 17, 25, 0.76)';
-        pillStroke = isCenter ? 'rgba(128, 190, 232, 0.88)' : 'rgba(106, 168, 212, 0.56)';
-      }
-
-      parts.push(`<g class="hm-cell${isCenter ? ' center' : ''}" opacity="${opacity}">` +
-        `<rect class="hm-pill" x="${(cx - pillW / 2).toFixed(1)}" y="${(cy - pillH / 2).toFixed(1)}" ` +
-        `width="${pillW.toFixed(1)}" height="${pillH.toFixed(1)}" rx="${(pillH / 2).toFixed(1)}" ` +
-        `fill="${pillFill}" stroke="${pillStroke}"/>` +
-        `<text class="hm-lbl" x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" ` +
-        `font-size="${fontSize.toFixed(1)}" fill="${textFill}">${html(label)}</text></g>`);
+      parts.push(`<text class="hm-lbl${isCenter ? ' center' : ''}" x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" ` +
+        `font-size="${fontSize.toFixed(1)}" fill="#000000" opacity="${opacity}">${html(label)}</text>`);
     }
   }
   heightLabels.innerHTML = parts.join('');
@@ -956,6 +1053,9 @@ function renderMapTools() {
           <input type="range" class="hm-slider" data-hm-opacity min="${Math.round(HEIGHT_MAP_MIN_OPACITY * 100)}" max="100" step="1"
             value="${pct}" style="--pct:${sliderPct.toFixed(1)}%" aria-label="高度图不透明度">
         </label>
+        <button type="button" class="hm-nearby${ui.heightMap.showNearby ? ' on' : ''}" data-hm-nearby role="switch" aria-checked="${ui.heightMap.showNearby}">
+          <span>显示周边高度</span><i class="hm-switch" aria-hidden="true"></i>
+        </button>
         <div class="hm-legend" aria-hidden="true">
           <div class="hm-bar"></div>
           <div class="hm-ticks"><span>低 (−)</span><span>0</span><span>(+) 高</span></div>
@@ -977,6 +1077,11 @@ function renderMapTools() {
   const settleOpenBtn = container.querySelector('[data-settle-open]');
   if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
   container.querySelector('[data-hm-toggle]').onclick = toggleHeightMap;
+  const nearby = container.querySelector('[data-hm-nearby]');
+  if (nearby) nearby.onclick = () => {
+    setHeightMapShowNearby(!ui.heightMap.showNearby);
+    renderMapTools();
+  };
   const slider = container.querySelector('[data-hm-opacity]');
   if (slider) {
     const pctLabel = container.querySelector('[data-hm-pct]');
@@ -1066,6 +1171,22 @@ function cellRect(x, y, cls, inset = 5, radius = 8) {
   return `<rect class="${cls}" x="${x * CELL_WIDTH + inset}" y="${y * cellHeight + inset}" width="${CELL_WIDTH - inset * 2}" height="${cellHeight - inset * 2}" rx="${radius}"/>`;
 }
 
+function selectedTargetMarkers(targeting) {
+  const markers = new Map();
+  if (!isMultiTarget(targeting)) return markers;
+  for (const [index, target] of ui.multiTargets.entries()) {
+    const key = multiTargetKey(target);
+    const marker = markers.get(key);
+    if (marker) marker.count++;
+    else markers.set(key, { target, index: index + 1, count: 1 });
+  }
+  return markers;
+}
+
+function targetMarkerLabel(marker, targeting) {
+  return targeting.allowDuplicate ? `×${marker.count}` : String(marker.index);
+}
+
 function renderOverlay() {
   const cell = ui.hoveredCell;
   const hoveredUnit = cell && unitAt(cell);
@@ -1073,6 +1194,7 @@ function renderOverlay() {
   const selected = canAct() ? resolveSelectedAction(actor) : null;
   const shapes = [];
   const coveredCellKeys = new Set();
+  const markers = selectedTargetMarkers(selected?.targeting);
 
   if (selected) {
     const { targeting } = selected;
@@ -1103,9 +1225,18 @@ function renderOverlay() {
     shapes.push(cellRect(cell.x, cell.y, 'dest'));
   }
 
+  const mode = selected?.targeting.mode ?? null;
+  if (mode === 'cell') {
+    for (const marker of markers.values()) {
+      const { x, y } = marker.target;
+      shapes.push(cellRect(x, y, 'target-picked'));
+      const labelX = (x + 1) * CELL_WIDTH - 9;
+      const labelY = y * cellHeight + 19;
+      shapes.push(`<text class="target-pick-label" x="${labelX}" y="${labelY}">${targetMarkerLabel(marker, selected.targeting)}</text>`);
+    }
+  }
   overlay.innerHTML = shapes.join('');
 
-  const mode = selected?.targeting.mode ?? null;
   for (const token of $('#tokens').children) {
     const target = findUnit(token.dataset.unitId);
     const isAlive = Boolean(target && alive(target));
@@ -1119,6 +1250,11 @@ function renderOverlay() {
     token.classList.toggle('ally-tgt', highlightAlly);
     token.classList.toggle('aoe-hit', inArea);
     token.classList.toggle('hot', Boolean(target) && (target === hoveredUnit || (mode === 'self' && target === actor)));
+    const marker = isAlive && mode === 'unit' ? markers.get(target.id) : undefined;
+    const badge = token.querySelector('.target-pick-badge');
+    token.classList.toggle('target-picked', Boolean(marker));
+    badge.hidden = !marker;
+    badge.textContent = marker ? targetMarkerLabel(marker, selected.targeting) : '';
   }
 }
 
@@ -1150,11 +1286,31 @@ function renderInitiative() {
     return `<button type="button" class="chip ${sideCls}${unit === now ? ' now' : ''}${unit.id === ui.dockInspectId ? ' inspected' : ''}"
       data-inspect="${html(unit.id)}" title="${html(unit.name)}" aria-label="${html(unit.name)}">${portrait(unit)}${bar('', resource(unit, 'HP'))}</button>`;
   });
-  const label = canAct() ? '你的回合' : '战斗阶段';
+  const label = canAct() ? '你的回合' : isAutoControlled(now) ? 'AI 托管中' : '战斗阶段';
   element.innerHTML = `<div class="ribbon glass"><div class="round"><span>第</span><b>${battle.round}</b><span>轮</span></div>
       ${chips.join('')}</div>
     <div class="turn-cap">${html(now?.name ?? battle.title)}${now ? `<small>${label}</small>` : ''}</div>`;
   bindUnitControls(element);
+}
+
+function autoControlButtonHtml(unit, compact = false) {
+  if (!isPlayer(unit) || !alive(unit) || ui.battle?.phase === 'finished') return '';
+  const enabled = isAutoControlled(unit);
+  const label = enabled ? '托管中' : compact ? 'AI' : 'AI 托管';
+  const title = enabled ? `点击取消 ${unit.name} 的 AI 托管，恢复手动操控` : `点击让 AI 接管 ${unit.name} 的行动`;
+  return `<button type="button" class="auto-toggle${enabled ? ' on' : ''}${compact ? ' compact' : ''}" data-auto-toggle="${html(unit.id)}" aria-pressed="${enabled}" title="${html(title)}"><i class="auto-dot" aria-hidden="true"></i><span>${label}</span></button>`;
+}
+
+function bindAutoControlButtons(container) {
+  for (const button of container.querySelectorAll('[data-auto-toggle]')) {
+    button.onclick = event => {
+      event.stopPropagation();
+      const unitId = button.dataset.autoToggle;
+      const unit = findUnit(unitId);
+      if (!unit) return;
+      void toggleUnitAutoControl(unitId, !isAutoControlled(unit));
+    };
+  }
 }
 
 function renderParty() {
@@ -1167,29 +1323,36 @@ function renderParty() {
     const isNow = unit === currentUnit();
     const isAlive = alive(unit);
     const isInspected = unit.id === ui.dockInspectId;
+    const isAuto = isAutoControlled(unit);
     const visibleBuffs = unit.buffs.slice(0, 8);
     const extraBuffs = unit.buffs.length - visibleBuffs.length;
     const buffsHtml = unit.buffs.length
       ? `<div class="party-buffs">${visibleBuffs.map((buff, buffIndex) => {
-        const rounds = buff.remainingRounds !== null && buff.remainingRounds !== undefined
-          ? `<sup>${html(buff.remainingRounds)}</sup>` : '';
-        return `<span class="party-buff" data-party-unit="${unitIndex}" data-party-buff="${buffIndex}" title="${html(buff.name)}">${icon(buff.iconKey, DEFAULT_ICONS.buffs)}${rounds}</span>`;
+        const badge = buff.category === 'passive'
+          ? (buff.stacks > 1 ? `×${buff.stacks}` : undefined)
+          : buff.remainingRounds;
+        const badgeHtml = badge == null ? '' : `<sup>${html(badge)}</sup>`;
+        return `<span class="party-buff${buff.category === 'passive' ? ' passive' : buff.category === 'debuff' ? ' bad' : ''}" data-party-unit="${unitIndex}" data-party-buff="${buffIndex}" title="${html(buff.name)}">${icon(buffIconKey(buff))}${badgeHtml}</span>`;
       }).join('')}${extraBuffs > 0 ? `<span class="party-buff more">+${extraBuffs}</span>` : ''}</div>`
       : '';
-    return `<div class="party-row${isNow ? ' now' : ''}${isAlive ? '' : ' down'}">
-      <button type="button" class="party-card${isNow ? ' now' : ''}${isInspected ? ' inspected' : ''}${isAlive ? '' : ' down'}" data-inspect="${html(unit.id)}" aria-label="${html(unit.name)}">
+    return `<div class="party-row${isNow ? ' now' : ''}${isAlive ? '' : ' down'}${isAuto ? ' auto-ai' : ''}">
+      <button type="button" class="party-card${isNow ? ' now' : ''}${isInspected ? ' inspected' : ''}${isAlive ? '' : ' down'}${isAuto ? ' auto-ai' : ''}" data-inspect="${html(unit.id)}" aria-label="${html(unit.name)}">
         <div class="party-frame" style="--lost-pct:${lostPct}">
           ${portrait(unit)}
           ${lostPct > 0 && isAlive ? '<div class="dmg-wash" aria-hidden="true"></div>' : ''}
         </div>
       </button>
       <div class="party-aside">
-        <span class="party-nm">${html(unit.name)}</span>
+        <div class="party-head">
+          <span class="party-nm">${html(unit.name)}</span>
+          ${autoControlButtonHtml(unit, true)}
+        </div>
         ${buffsHtml}
       </div>
     </div>`;
   }).join('');
   bindUnitControls(element);
+  bindAutoControlButtons(element);
   for (const badge of element.querySelectorAll('[data-party-buff]')) {
     const unit = players[Number(badge.dataset.partyUnit)];
     const buff = unit?.buffs[Number(badge.dataset.partyBuff)];
@@ -1234,27 +1397,32 @@ function renderResources(unit) {
   const move = resource(unit, 'MOVE');
   const meter = (kind, value) => `<div class="${kind.toLowerCase()}" data-resource="${kind}"><small>${kind}</small><b>${value.current}</b><span>/ ${value.max}</span></div>`;
   const shieldCount = shield.current > 0
-    ? `<div class="shield" data-resource="SHIELD"><small>盾</small><b>${shield.current}</b></div>` : '';
-  const extra = Object.entries(unit.resources)
-    .filter(([key]) => !STANDARD_RESOURCES.has(key))
-    .map(([key, value]) => `<span data-resource="${html(key)}" title="${html(value.description ?? value.name)}">${html(value.name)} <b>${value.current}/${value.max}</b></span>`)
-    .join('');
-  return `<div class="info"><div class="nm">${html(unit.name)}</div>
+    ? `<div class="shield" data-resource="SHIELD" title="临时护盾 ${shield.current}"><small class="sh-ic">${icon('shield')}</small><b>${shield.current}</b></div>` : '';
+  return `<div class="info">
+    <div class="nm-row"><div class="nm" title="${html(unit.name)}">${html(unit.name)}</div>${autoControlButtonHtml(unit, true)}</div>
     <div class="res">${meter('HP', hp)}${meter('MP', mp)}${meter('SP', sp)}${shieldCount}</div>
-    ${extra ? `<div class="extra-res">${extra}</div>` : ''}
-    <div class="eco"><div class="e${action.current <= 0 ? ' used' : ''}"><span>动作</span><b data-resource="ACTION">${action.current}</b></div>
-    <div class="e${bonusAction.current <= 0 ? ' used' : ''}"><span>附赠</span><b data-resource="BONUS_ACTION">${bonusAction.current}</b></div>
-    <div class="e react${reaction.current <= 0 ? ' used' : ''}"><span>反应</span><b data-resource="REACTION">${reaction.current}</b></div>
-    <div class="mv"><span>移动 <b data-resource="MOVE">${move.current}</b> 格</span>${bar('', move)}</div></div></div>`;
+    <div class="eco">
+      <div class="e${action.current <= 0 ? ' used' : ''}"><span>动作</span><b data-resource="ACTION">${action.current}</b></div>
+      <div class="e${bonusAction.current <= 0 ? ' used' : ''}"><span>附赠</span><b data-resource="BONUS_ACTION">${bonusAction.current}</b></div>
+      <div class="e react${reaction.current <= 0 ? ' used' : ''}"><span>反应</span><b data-resource="REACTION">${reaction.current}</b></div>
+    </div>
+    <div class="mv"><div class="mv-head"><span>移动力</span><b data-resource="MOVE">${move.current}<span>/${move.max}</span></b></div>${bar('', move)}</div>
+  </div>`;
 }
 
-function deckSlots(unit) {
-  const entries = unit[ui.tab];
-  const stats = ui.tab === 'buffs'
-    ? STATS.map(([key, label]) => ({ stat: label, value: unit.stats[key] }))
-    : [];
-  if (stats.length) stats.push(null);
-  const slots = [...stats, ...entries];
+function extraResourceSlots(unit) {
+  return Object.entries(unit.resources)
+    .filter(([key]) => !STANDARD_RESOURCES.has(key))
+    .map(([key, value]) => ({ ...value, key, extraResource: true }));
+}
+
+function deckSlots(unit, extraResources) {
+  const slots = ui.tab === 'buffs' ? [
+    ...STATS.map(([key, label]) => ({ stat: label, value: unit.stats[key] })),
+    ...extraResources,
+    ...unit.buffs.filter(buff => buff.category === 'passive'),
+    ...unit.buffs.filter(buff => buff.category !== 'passive'),
+  ] : unit[ui.tab];
   ui.pages = Math.max(1, Math.ceil(slots.length / PAGE_SIZE));
   ui.page = clamp(ui.page, 0, ui.pages - 1);
   const visible = slots.slice(ui.page * PAGE_SIZE, (ui.page + 1) * PAGE_SIZE);
@@ -1264,6 +1432,11 @@ function deckSlots(unit) {
 
 function targetingLabel(targeting) {
   if (!targeting) return undefined;
+  if (isMultiTarget(targeting)) {
+    const type = targeting.mode === 'unit' ? '个角色' : '个空地格子';
+    const repeat = targeting.allowDuplicate ? '（可重复指定）' : '';
+    return `最多 ${targeting.maxTargets} ${type}${repeat}`;
+  }
   switch (targeting.mode) {
     case 'unit': return '指向角色';
     case 'cell': return '空地落点';
@@ -1286,12 +1459,17 @@ function targetingLabel(targeting) {
 function slotHTML(entry, index, unit, isInspecting = false) {
   if (!entry) return '<div class="slot empty"></div>';
   if (entry.stat) return `<div class="slot stat"><small>${entry.stat}</small><b>${entry.value}</b></div>`;
+  if (entry.extraResource) {
+    return `<div class="slot readonly extra-resource" data-slot="${index}" data-resource="${html(entry.key)}" tabindex="0" aria-label="${html(entry.name)}">
+      <span class="nm">${html(entry.name)}</span><b>${entry.current}/${entry.max}</b></div>`;
+  }
   const isEquipment = ui.tab === 'equipments';
   const isBuff = ui.tab === 'buffs';
+  const isPassive = isBuff && entry.category === 'passive';
   const actionKind = ui.tab === 'skills' ? 'skill' : ui.tab === 'items' ? 'item' : isEquipment ? 'equipment' : null;
   const cooling = actionKind === 'skill' && (entry.remainingCooldown ?? 0) > 0;
   const exhausted = actionKind === 'skill' && entry.remainingUses === 0;
-  const duration = entry.remainingRounds === null ? '—' : entry.remainingRounds;
+  const duration = isPassive ? undefined : entry.remainingRounds === null ? '—' : entry.remainingRounds;
   let badge = isEquipment ? (entry.isEquipped ? '穿' : undefined) : (entry.count ?? duration);
   if (isBuff && entry.stacks > 1) badge = `×${entry.stacks}`;
   if (cooling) {
@@ -1299,12 +1477,13 @@ function slotHTML(entry, index, unit, isInspecting = false) {
   } else if (actionKind === 'skill' && entry.remainingUses !== undefined) {
     badge = entry.maxUses === undefined ? `${entry.remainingUses}` : `${entry.remainingUses}/${entry.maxUses}`;
   }
-  const iconKey = own(ICONS, entry.iconKey) ? entry.iconKey : DEFAULT_ICONS[ui.tab];
+  const iconKey = isBuff ? buffIconKey(entry)
+    : (own(ICONS, entry.iconKey) ? entry.iconKey : DEFAULT_ICONS[ui.tab]);
   const selected = !isInspecting && Boolean(actionKind)
     && ui.selectedAction?.kind === actionKind && ui.selectedAction?.id === entry.id;
   const readonly = isInspecting || !actionKind;
   const equipCls = isEquipment ? (entry.isEquipped ? ' equipped' : ' unequipped') : '';
-  const buffCls = isBuff ? (entry.category === 'debuff' ? ' st bad' : ' st') : '';
+  const buffCls = isBuff ? (isPassive ? ' st passive' : entry.category === 'debuff' ? ' st bad' : ' st') : '';
   const skillCls = `${cooling ? ' cooling' : ''}${exhausted ? ' exhausted' : ''}`;
   const classes = `slot${readonly ? ' readonly' : ''}${equipCls}${buffCls}${skillCls}${selected ? ' sel' : ''}`;
   const content = `${icon(iconKey)}<span class="nm">${html(entry.name)}</span>
@@ -1333,7 +1512,8 @@ function slotTip(entry, { canToggleEquip = false } = {}) {
     cooldownLabel, usesLabel,
     entry.isEquipped === undefined ? undefined : entry.isEquipped ? '已穿戴' : '未穿戴',
     entry.count === undefined ? undefined : `持有 ${entry.count}`,
-    entry.remainingRounds === undefined ? undefined
+    entry.extraResource ? `当前 ${entry.current} / 上限 ${entry.max}` : undefined,
+    entry.category === 'passive' || entry.remainingRounds === undefined ? undefined
       : entry.remainingRounds === null ? '持续时间依效果决定' : `剩余 ${entry.remainingRounds} 回合`,
     own(BUFF_CATEGORIES, entry.category), own(BUFF_SOURCES, entry.sourceType), stackLabel,
   ].filter(Boolean);
@@ -1366,7 +1546,7 @@ function selectTab(tab) {
     return;
   }
   ui.prevPlayerTab = tab;
-  ui.selectedAction = null;
+  resetSelectedAction();
   hideTip();
   renderDock();
   renderOverlay();
@@ -1402,6 +1582,19 @@ function renderSelectedHint(selected) {
   return `<span>选择目标（角色或空地）· <b>${name}</b></span><button type="button" class="hint-cast-btn" data-cast-self>对自己使用</button>`;
 }
 
+function renderMultiTargetHint(selected) {
+  const count = ui.multiTargets.length;
+  const disabled = count && canAct() ? '' : ' disabled';
+  return `<div class="multi-target-hint glass">
+    <span aria-live="polite">选择目标（已选 <span data-target-count>${count}</span>/${selected.targeting.maxTargets}）· <b>${html(selected.entry.name)}</b></span>
+    <div class="multi-target-controls">
+      <button type="button" class="hint-cast-btn" data-cast-multi${disabled}>确认施放</button>
+      <button type="button" data-undo-target${disabled}>撤销</button>
+      <button type="button" data-clear-targets${disabled}>清空</button>
+    </div>
+  </div>`;
+}
+
 function renderDock() {
   const dock = $('#dock');
   const active = activeControlUnit();
@@ -1412,17 +1605,21 @@ function renderDock() {
     dock.replaceChildren();
     return;
   }
-  const slots = deckSlots(unit);
+  const extraResources = extraResourceSlots(unit);
+  const slots = deckSlots(unit, extraResources);
   const tabs = TABS.map(([key, label]) => `<button type="button" class="tab${ui.tab === key ? ' on' : ''}" data-tab="${key}"
-    aria-pressed="${ui.tab === key}">${label}<sup>${unit[key].length}</sup></button>`).join('');
+    aria-pressed="${ui.tab === key}">${label}<sup>${unit[key].length + (key === 'buffs' ? extraResources.length : 0)}</sup></button>`).join('');
   const selected = !isInspecting ? resolveSelectedAction(unit) : null;
+  const multi = isMultiTarget(selected?.targeting);
   const pager = ui.pages > 1 ? `<span class="pager">
     <button type="button" data-page="-1" class="pg-btn" aria-label="上一页"${ui.page === 0 ? ' disabled' : ''}>${icon('chevL')}</button>
     <span>${ui.page + 1}/${ui.pages}</span>
     <button type="button" data-page="1" class="pg-btn" aria-label="下一页"${ui.page === ui.pages - 1 ? ' disabled' : ''}>${icon('chevR')}</button></span>` : '';
   const hintHtml = isInspecting
     ? '<span>只读查看 · 悬停看详情 · <b>右键 / ESC</b> 返回</span>'
-    : renderSelectedHint(selected);
+    : isAutoControlled(unit)
+      ? '<span><b>AI 托管中</b> · 点击名称旁开关可随时恢复手动</span>'
+      : multi ? '' : renderSelectedHint(selected);
   const delayReason = isInspecting ? '' : delayTurnUnavailableReason();
   const endHtml = isInspecting
     ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="返回当前行动角色（ESC / 右键）">
@@ -1432,10 +1629,11 @@ function renderDock() {
       <button type="button" class="delaybtn" data-delay-turn title="${html(delayReason || '移至本轮末尾')}"${delayReason ? ' disabled' : ''}>
         ${icon('whirl')}<span>延迟行动</span></button>`;
   const inspectCls = isInspecting ? ` inspecting inspect-${unitRelation(unit)}` : '';
-  dock.innerHTML = `<div class="capsule glass${inspectCls}">${renderMedal(unit, isInspecting)}${renderResources(unit)}<div class="sep"></div>
+  dock.innerHTML = `${multi ? renderMultiTargetHint(selected) : ''}<div class="capsule glass${inspectCls}">${renderMedal(unit, isInspecting)}${renderResources(unit)}<div class="sep"></div>
     <div class="deck"><div class="tabs">${tabs}<div class="hint">${hintHtml}</div>${pager}</div>
       <div class="grid">${slots.map((entry, index) => slotHTML(entry, index, unit, isInspecting)).join('')}</div></div>
     <div class="endwrap">${endHtml}</div></div>`;
+  bindAutoControlButtons(dock);
   for (const tab of dock.querySelectorAll('[data-tab]')) {
     tab.onclick = () => selectTab(tab.dataset.tab);
   }
@@ -1458,6 +1656,17 @@ function renderDock() {
   }
   const castSelfBtn = dock.querySelector('[data-cast-self]');
   if (castSelfBtn) castSelfBtn.onclick = () => submitSelectedAction({ kind: 'self' });
+  if (multi) {
+    dock.querySelector('[data-cast-multi]').onclick = submitMultiTargets;
+    dock.querySelector('[data-undo-target]').onclick = () => {
+      ui.multiTargets.pop();
+      renderMultiTargetSelection();
+    };
+    dock.querySelector('[data-clear-targets]').onclick = () => {
+      ui.multiTargets = [];
+      renderMultiTargetSelection();
+    };
+  }
   const endBtn = dock.querySelector('[data-end-turn]');
   if (endBtn) endBtn.onclick = endTurn;
   const delayBtn = dock.querySelector('[data-delay-turn]');
@@ -1537,7 +1746,117 @@ function renderLog() {
   bindUnitControls(log);
 }
 
-/* ==================== AI 紧凑灵动胶囊 + 透视卡 ==================== */
+/* ==================== AI 紧凑灵动胶囊 + 完整思考时间线 ==================== */
+function resetAiHistory() {
+  stopAiClock();
+  stopAiTypewriter();
+  clearPillDismissTimers();
+  clearTimeout(pillTitleTimer);
+  pillTitleTimer = null;
+  ui.ai.active = false;
+  ui.ai.settled = false;
+  ui.ai.fading = false;
+  ui.ai.lastError = '';
+  ui.ai.runs = [];
+  ui.ai.currentRunId = null;
+  ui.ai.pinnedToBottom = true;
+  ui.ai.compactTitle = '';
+  ui.ai.compactKind = '';
+  ui.ai.pendingTitle = null;
+  const timeline = $('#ai-pill-wrap [data-pill-timeline]');
+  if (timeline) timeline.replaceChildren();
+  renderAiPill();
+}
+
+function currentAiRun() {
+  if (ui.ai.currentRunId !== null) {
+    const found = ui.ai.runs.find(run => run.id === ui.ai.currentRunId);
+    if (found) return found;
+  }
+  return ui.ai.runs.at(-1) ?? null;
+}
+
+function ensureAiRun(scope = 'battle', label = '', actorId = null) {
+  let run = currentAiRun();
+  if (run && ui.ai.active) return run;
+  const id = ++ui.ai.nextRunSeq;
+  const round = ui.battle?.round;
+  const actor = actorId ? findUnit(actorId) : currentUnit();
+  const autoTitle = scope === 'setup'
+    ? '构建战场'
+    : round > 0 && actor
+      ? `第 ${round} 轮 · ${actor.name}`
+      : round > 0
+        ? `第 ${round} 轮`
+        : label || '战斗结算';
+  run = {
+    id,
+    scope,
+    label: label || autoTitle,
+    meta: scope === 'setup' ? '开局准备' : (round > 0 ? `第 ${round} 轮` : '结算'),
+    startedAt: performance.now(),
+    elapsedSec: 0,
+    error: '',
+    entries: [],
+  };
+  ui.ai.runs.push(run);
+  ui.ai.currentRunId = id;
+  return run;
+}
+
+function findAiToolEntry(toolCallId) {
+  for (let i = ui.ai.runs.length - 1; i >= 0; i--) {
+    const entry = ui.ai.runs[i].entries.find(candidate => candidate.kind === 'tool' && candidate.toolCallId === toolCallId);
+    if (entry) return entry;
+  }
+  return null;
+}
+
+function stopAiTypewriter() {
+  if (aiTypewriterRaf !== null) {
+    cancelAnimationFrame(aiTypewriterRaf);
+    aiTypewriterRaf = null;
+  }
+}
+
+function flushAiTypewriter(run = currentAiRun()) {
+  if (!run) return;
+  let changed = false;
+  for (const entry of run.entries) {
+    if ((entry.kind === 'think' || entry.kind === 'text') && entry.shownLen < entry.text.length) {
+      entry.shownLen = entry.text.length;
+      changed = true;
+    }
+  }
+  if (changed) syncAiTimelineDom();
+}
+
+function scheduleAiTypewriter() {
+  if (aiTypewriterRaf !== null) return;
+  aiTypewriterRaf = requestAnimationFrame(() => {
+    aiTypewriterRaf = null;
+    let hasMore = false;
+    let progressed = false;
+    for (const run of ui.ai.runs) {
+      for (const entry of run.entries) {
+        if (entry.kind !== 'think' && entry.kind !== 'text') continue;
+        const remaining = entry.text.length - entry.shownLen;
+        if (remaining <= 0) continue;
+        // 短段逐字呈现，大块到达时自适应提速避免长思考积压卡顿。
+        const step = remaining > 240 ? Math.ceil(remaining / 10)
+          : remaining > 80 ? Math.ceil(remaining / 14)
+          : remaining > 24 ? 4
+          : 2;
+        entry.shownLen = Math.min(entry.text.length, entry.shownLen + step);
+        progressed = true;
+        if (entry.shownLen < entry.text.length) hasMore = true;
+      }
+    }
+    if (progressed) syncAiTimelineDom();
+    if (hasMore) scheduleAiTypewriter();
+  });
+}
+
 function startAiClock() {
   if (aiElapsedTimer) return;
   if (!ui.ai.startedAt) ui.ai.startedAt = performance.now();
@@ -1547,8 +1866,12 @@ function startAiClock() {
       return;
     }
     ui.ai.elapsedSec = (performance.now() - ui.ai.startedAt) / 1000;
+    const run = currentAiRun();
+    if (run) run.elapsedSec = ui.ai.elapsedSec;
     const el = $('#ai-pill-wrap .elapsed');
     if (el) el.textContent = `${ui.ai.elapsedSec.toFixed(1)}s`;
+    const runTimeEl = run ? $(`#ai-pill-wrap [data-run-id="${run.id}"] .run-time`) : null;
+    if (runTimeEl && run) runTimeEl.textContent = `${run.elapsedSec.toFixed(1)}s`;
   }, 100);
 }
 
@@ -1601,26 +1924,14 @@ function dismissAiPill() {
   clearPillDismissTimers();
   clearTimeout(pillTitleTimer);
   pillTitleTimer = null;
-  ui.ai.settled = false;
+  ui.pillOpen = false;
+  saveAiPillOpen(false);
   ui.ai.pendingTitle = null;
   renderAiPill();
 }
 
 function scheduleCompactPillDismiss() {
   clearPillDismissTimers();
-  pillDismissTimer = setTimeout(() => {
-    pillDismissTimer = null;
-    if (!ui.ai.settled || ui.pillOpen || ui.ai.active || ui.playing) return;
-    ui.ai.fading = true;
-    renderAiPill();
-    pillFadeTimer = setTimeout(() => {
-      pillFadeTimer = null;
-      if (!ui.ai.settled || ui.pillOpen || ui.ai.active || ui.playing) return;
-      ui.ai.settled = false;
-      ui.ai.fading = false;
-      renderAiPill();
-    }, PILL_FADE_OUT_MS);
-  }, PILL_COMPACT_LINGER_MS);
 }
 
 function finishAiPillIfIdle() {
@@ -1629,7 +1940,13 @@ function finishAiPillIfIdle() {
   clearTimeout(pillTitleTimer);
   pillTitleTimer = null;
   ui.ai.pendingTitle = null;
-  const hasContent = Boolean(ui.ai.thinking || ui.ai.items.length > 0 || ui.ai.text);
+  const run = currentAiRun();
+  if (run) {
+    run.elapsedSec = ui.ai.elapsedSec || run.elapsedSec;
+    run.error = ui.ai.lastError;
+    flushAiTypewriter(run);
+  }
+  const hasContent = ui.ai.runs.some(candidate => candidate.entries.length > 0);
   if (!hasContent) {
     ui.ai.settled = false;
     renderAiPill();
@@ -1640,96 +1957,208 @@ function finishAiPillIfIdle() {
   ui.ai.compactTitle = ui.ai.lastError ? '✕ 结算中断' : '✓ 结算完成';
   ui.ai.compactKind = ui.ai.lastError ? 'err' : 'idle';
   renderAiPill();
-  if (!ui.pillOpen) {
-    scheduleCompactPillDismiss();
+}
+
+function ensureAiPillShell(wrap) {
+  if (wrap.dataset.shellReady === '1') return;
+  wrap.dataset.shellReady = '1';
+  wrap.innerHTML = `<div class="ai-pill">
+      <button type="button" class="ai-pill-main" data-pill-toggle aria-expanded="false">
+        <i class="ai-dot" data-pill-dot></i>
+        <span class="stage" data-pill-stage></span>
+        <span class="elapsed" data-pill-elapsed></span>
+        <span class="chev">${icon('chevR')}</span>
+      </button>
+      <button type="button" class="ai-skip-btn" data-skip-playback hidden>跳过</button>
+      <button type="button" class="ai-dismiss-btn" data-pill-dismiss aria-label="收起记录面板" title="收起面板" hidden>✕</button>
+    </div>
+    <div class="ai-pill-drawer" data-pill-drawer>
+      <div class="pill-timeline" data-pill-timeline></div>
+      <button type="button" class="ai-scroll-bottom" data-pill-scroll-bottom hidden>↓ 回到底部</button>
+    </div>`;
+
+  const drawer = wrap.querySelector('[data-pill-drawer]');
+  const jumpBtn = wrap.querySelector('[data-pill-scroll-bottom]');
+
+  drawer.addEventListener('scroll', () => {
+    const gap = drawer.scrollHeight - drawer.scrollTop - drawer.clientHeight;
+    ui.ai.pinnedToBottom = gap <= 28;
+    jumpBtn.hidden = ui.ai.pinnedToBottom;
+  }, { passive: true });
+
+  jumpBtn.onclick = () => {
+    ui.ai.pinnedToBottom = true;
+    jumpBtn.hidden = true;
+    drawer.scrollTo({ top: drawer.scrollHeight, behavior: 'smooth' });
+  };
+
+  wrap.querySelector('[data-pill-toggle]').onclick = () => {
+    const nextOpen = !ui.pillOpen;
+    ui.pillOpen = nextOpen;
+    saveAiPillOpen(nextOpen);
+    clearPillDismissTimers();
+    renderAiPill();
+    if (nextOpen) {
+      ui.ai.pinnedToBottom = true;
+      jumpBtn.hidden = true;
+      requestAnimationFrame(() => {
+        drawer.scrollTop = drawer.scrollHeight;
+      });
+    }
+  };
+  wrap.querySelector('[data-skip-playback]').onclick = skipPlayback;
+  wrap.querySelector('[data-pill-dismiss]').onclick = dismissAiPill;
+}
+
+function syncAiTimelineDom() {
+  const wrap = $('#ai-pill-wrap');
+  if (!wrap || wrap.dataset.shellReady !== '1') return;
+  const timeline = wrap.querySelector('[data-pill-timeline]');
+  const drawer = wrap.querySelector('[data-pill-drawer]');
+  const jumpBtn = wrap.querySelector('[data-pill-scroll-bottom]');
+  if (!timeline || !drawer) return;
+
+  if (ui.ai.runs.length === 0) {
+    if (!timeline.querySelector('.pill-empty')) {
+      timeline.innerHTML = '<div class="pill-ev pill-empty"><div class="ev-tx">正在等待模型响应…</div></div>';
+    }
+    return;
+  }
+  const emptyNode = timeline.querySelector('.pill-empty');
+  if (emptyNode) emptyNode.remove();
+
+  const activeRun = ui.ai.active ? currentAiRun() : null;
+  const activeLastEntry = activeRun?.entries.at(-1) ?? null;
+
+  for (const run of ui.ai.runs) {
+    let runEl = timeline.querySelector(`[data-run-id="${run.id}"]`);
+    if (!runEl) {
+      runEl = document.createElement('section');
+      runEl.className = 'pill-run';
+      runEl.dataset.runId = String(run.id);
+      runEl.innerHTML = `<header class="pill-run-h"><span class="run-ttl"></span><span class="run-time"></span></header><div class="pill-run-body"></div>`;
+      timeline.appendChild(runEl);
+    }
+    runEl.classList.toggle('active', activeRun?.id === run.id);
+    runEl.querySelector('.run-ttl').textContent = run.label;
+    runEl.querySelector('.run-time').textContent = run.elapsedSec > 0 ? `${run.elapsedSec.toFixed(1)}s` : '';
+
+    const bodyEl = runEl.querySelector('.pill-run-body');
+    if (run.entries.length === 0 && activeRun?.id === run.id) {
+      if (!bodyEl.querySelector('.pill-wait')) {
+        bodyEl.innerHTML = '<div class="pill-ev pill-wait"><div class="ev-tx">正在思考与推演…</div></div>';
+      }
+      continue;
+    }
+    const waitNode = bodyEl.querySelector('.pill-wait');
+    if (waitNode) waitNode.remove();
+
+    for (const entry of run.entries) {
+      let entryEl = bodyEl.querySelector(`[data-entry-id="${entry.id}"]`);
+      if (entry.kind === 'think') {
+        if (!entryEl) {
+          entryEl = document.createElement('div');
+          entryEl.className = 'pill-think-block';
+          entryEl.dataset.entryId = entry.id;
+          entryEl.innerHTML = `<div class="think-head"><span class="ai-tag think">思考</span></div><div class="think-body"><span class="think-text"></span><span class="ai-caret" hidden></span></div>`;
+          bodyEl.appendChild(entryEl);
+        }
+        const textNode = entryEl.querySelector('.think-text');
+        const nextText = entry.text.slice(0, entry.shownLen);
+        if (textNode.textContent !== nextText) textNode.textContent = nextText;
+        const streaming = activeLastEntry?.id === entry.id || entry.shownLen < entry.text.length;
+        entryEl.classList.toggle('streaming', streaming);
+        entryEl.querySelector('.ai-caret').hidden = !streaming;
+      } else if (entry.kind === 'text') {
+        if (!entryEl) {
+          entryEl = document.createElement('div');
+          entryEl.className = 'pill-ev pill-reply';
+          entryEl.dataset.entryId = entry.id;
+          entryEl.innerHTML = `<span class="ai-tag text">回复</span><div class="ev-tx"><span class="reply-text"></span><span class="ai-caret" hidden></span></div>`;
+          bodyEl.appendChild(entryEl);
+        }
+        const textNode = entryEl.querySelector('.reply-text');
+        const nextText = entry.text.slice(0, entry.shownLen);
+        if (textNode.textContent !== nextText) textNode.textContent = nextText;
+        const streaming = activeLastEntry?.id === entry.id || entry.shownLen < entry.text.length;
+        entryEl.querySelector('.ai-caret').hidden = !streaming;
+      } else if (entry.kind === 'tool') {
+        const { tag, cls } = pillTagForTool(entry.toolName);
+        const isErr = entry.status === 'err';
+        const isCur = entry.status === 'plan' || entry.status === 'running' || entry.status === 'playing';
+        const stateText = entry.status === 'plan' ? '拟定中…'
+          : entry.status === 'running' ? '执行中…'
+          : entry.status === 'playing' ? '⚔ 演出中'
+          : entry.status === 'err' ? '✕ 回滚'
+          : '✓';
+        const stateCls = entry.status === 'done' ? 'ok' : isErr ? 'err' : entry.status === 'playing' ? 'play' : '';
+        if (!entryEl) {
+          entryEl = document.createElement('div');
+          entryEl.className = 'pill-ev';
+          entryEl.dataset.entryId = entry.id;
+          entryEl.innerHTML = `<span class="ai-tag"></span><div class="ev-tx"><b></b><div class="ev-sub" hidden></div></div><span class="ev-st"></span>`;
+          bodyEl.appendChild(entryEl);
+        }
+        entryEl.className = `pill-ev${isCur ? ' cur' : ''}${isErr ? ' err' : ''}`;
+        const tagEl = entryEl.querySelector('.ai-tag');
+        tagEl.className = `ai-tag ${isErr ? 'err' : cls}`;
+        tagEl.textContent = tag;
+        entryEl.querySelector('.ev-tx b').textContent = entry.label;
+        const subEl = entryEl.querySelector('.ev-sub');
+        subEl.hidden = !entry.summary;
+        if (entry.summary) subEl.textContent = entry.summary;
+        const stEl = entryEl.querySelector('.ev-st');
+        stEl.className = `ev-st ${stateCls}`;
+        stEl.textContent = stateText;
+      }
+    }
+  }
+
+  if (ui.pillOpen && ui.ai.pinnedToBottom) {
+    drawer.scrollTop = drawer.scrollHeight;
+    if (jumpBtn) jumpBtn.hidden = true;
+  } else if (ui.pillOpen && jumpBtn) {
+    const gap = drawer.scrollHeight - drawer.scrollTop - drawer.clientHeight;
+    jumpBtn.hidden = gap <= 28;
   }
 }
 
 function renderAiPill() {
   const wrap = $('#ai-pill-wrap');
   if (!wrap) return;
-  const visible = ui.ai.active || ui.playing || ui.ai.settled || Boolean(ui.battle?.busy);
+  const hasHistory = ui.ai.runs.some(run => run.entries.length > 0);
+  const isLive = ui.ai.active || ui.playing || Boolean(ui.battle?.busy);
+  const visible = isLive || ui.ai.settled || hasHistory;
   wrap.hidden = !visible;
   if (!visible) {
-    wrap.classList.remove('fading');
+    wrap.classList.remove('fading', 'idle-dock');
     return;
   }
 
+  ensureAiPillShell(wrap);
+  const isIdleDock = !isLive && !ui.pillOpen && hasHistory;
   wrap.classList.toggle('open', ui.pillOpen);
   wrap.classList.toggle('fading', ui.ai.fading);
-  const titleText = ui.ai.compactTitle || (ui.ai.scope === 'setup' ? '正在构建战场…' : 'AI 正在结算…');
-  const skipBtn = ui.playing
-    ? '<button type="button" class="ai-skip-btn" data-skip-playback>跳过</button>'
-    : '';
-  const dismissBtn = ui.ai.settled && ui.pillOpen && !ui.ai.active && !ui.playing
-    ? '<button type="button" class="ai-dismiss-btn" data-pill-dismiss aria-label="关闭本轮面板" title="关闭（保留下次展开习惯）">✕</button>'
-    : '';
+  wrap.classList.toggle('idle-dock', isIdleDock);
 
-  const hasItems = ui.ai.items.length > 0;
-  const thinkHtml = ui.ai.thinking
-    ? `<div class="pill-think${hasItems ? ' compact' : ''}" data-pill-think>${html(ui.ai.thinking.slice(-1400))}${ui.ai.active && !hasItems ? '<span class="ai-caret"></span>' : ''}</div>`
-    : '';
+  const runCount = ui.ai.runs.filter(run => run.entries.length > 0).length;
+  const titleText = isIdleDock
+    ? `AI 思考记录（${runCount}）`
+    : (ui.ai.compactTitle || (ui.ai.scope === 'setup' ? '正在构建战场…' : 'AI 正在结算…'));
+  const dotKind = isIdleDock ? 'idle' : (ui.ai.compactKind || '');
 
-  const listHtml = ui.ai.items.map(item => {
-    const { tag, cls } = pillTagForTool(item.toolName);
-    const isErr = item.status === 'err';
-    const isCur = item.status === 'plan' || item.status === 'running' || item.status === 'playing';
-    const stateText = item.status === 'plan' ? '拟定中…'
-      : item.status === 'running' ? '执行中…'
-      : item.status === 'playing' ? '⚔ 演出中'
-      : item.status === 'err' ? '✕ 回滚'
-      : '✓';
-    const stateCls = item.status === 'done' ? 'ok' : isErr ? 'err' : item.status === 'playing' ? 'play' : '';
-    return `<div class="pill-ev${isCur ? ' cur' : ''}${isErr ? ' err' : ''}">
-      <span class="ai-tag ${isErr ? 'err' : cls}">${tag}</span>
-      <div class="ev-tx"><b>${html(item.label)}</b>${item.summary ? `<div class="ev-sub">${html(item.summary)}</div>` : ''}</div>
-      <span class="ev-st ${stateCls}">${stateText}</span>
-    </div>`;
-  }).join('');
+  const toggleBtn = wrap.querySelector('[data-pill-toggle]');
+  toggleBtn.setAttribute('aria-expanded', String(ui.pillOpen));
+  toggleBtn.title = ui.pillOpen ? '点击收起 AI 思考记录' : '点击展开查看全部 AI 思考与操作记录';
+  wrap.querySelector('[data-pill-dot]').className = `ai-dot ${dotKind}`;
+  wrap.querySelector('[data-pill-stage]').textContent = titleText;
+  const elapsedEl = wrap.querySelector('[data-pill-elapsed]');
+  elapsedEl.textContent = isLive || ui.ai.elapsedSec > 0 ? `${ui.ai.elapsedSec.toFixed(1)}s` : '';
+  elapsedEl.hidden = isIdleDock;
+  wrap.querySelector('[data-skip-playback]').hidden = !ui.playing;
+  wrap.querySelector('[data-pill-dismiss]').hidden = !ui.pillOpen;
 
-  const textHtml = ui.ai.text
-    ? `<div class="pill-ev"><span class="ai-tag text">回复</span><div class="ev-tx">${html(ui.ai.text)}</div></div>`
-    : '';
-
-  const emptyHint = !thinkHtml && !listHtml && !textHtml
-    ? '<div class="pill-ev"><div class="ev-tx">正在等待模型响应…</div></div>'
-    : '';
-
-  wrap.innerHTML = `<div class="ai-pill">
-      <button type="button" class="ai-pill-main" data-pill-toggle aria-expanded="${ui.pillOpen}" title="${ui.ai.settled && ui.pillOpen ? '点击收起并关闭' : '点击展开/收起 AI 实时思考与操作'}">
-        <i class="ai-dot ${html(ui.ai.compactKind || '')}"></i>
-        <span class="stage">${html(titleText)}</span>
-        <span class="elapsed">${ui.ai.elapsedSec.toFixed(1)}s</span>
-        <span class="chev">${icon('chevR')}</span>
-      </button>${skipBtn}${dismissBtn}
-    </div>
-    <div class="ai-pill-drawer" data-pill-drawer>${thinkHtml}<div class="pill-timeline">${listHtml}${textHtml}${emptyHint}</div></div>`;
-
-  wrap.querySelector('[data-pill-toggle]').onclick = () => {
-    const nextOpen = !ui.pillOpen;
-    ui.pillOpen = nextOpen;
-    saveAiPillOpen(nextOpen);
-    if (nextOpen) {
-      // 缓冲期间点开，取消倒计时转为稳态驻留。
-      clearPillDismissTimers();
-      renderAiPill();
-    } else if (ui.ai.settled && !ui.ai.active && !ui.playing) {
-      // 已结算完毕的展开态，点收起直接消失。
-      dismissAiPill();
-    } else {
-      renderAiPill();
-    }
-  };
-  const skip = wrap.querySelector('[data-skip-playback]');
-  if (skip) skip.onclick = skipPlayback;
-  const dismiss = wrap.querySelector('[data-pill-dismiss]');
-  if (dismiss) dismiss.onclick = dismissAiPill;
-  if (ui.pillOpen) {
-    const thinkBox = wrap.querySelector('[data-pill-think]');
-    if (thinkBox) thinkBox.scrollTop = thinkBox.scrollHeight;
-    const drawer = wrap.querySelector('[data-pill-drawer]');
-    if (drawer) drawer.scrollTop = drawer.scrollHeight;
-  }
+  syncAiTimelineDom();
 }
 
 /* ==================== 演出队列 + 8 方向 7 种移动特效 ==================== */
@@ -2366,7 +2795,7 @@ async function drainPlaybackQueue() {
     while (playbackQueue.length > 0) {
       const op = playbackQueue.shift();
       const hasVisual = operationHasVisualBeat(op);
-      const item = ui.ai.items.find(candidate => candidate.id === op.toolCallId);
+      const item = findAiToolEntry(op.toolCallId);
       if (item) item.status = 'playing';
 
       // 切换行动者边界：先平滑移动镜头对准新行动者，并保证足够的换人呼吸停顿。
@@ -2426,8 +2855,10 @@ function skipPlayback() {
   if (!pendingFinalBattle && lastQueued?.snapshot) {
     pendingFinalBattle = lastQueued.snapshot;
   }
-  for (const item of ui.ai.items) {
-    if (item.status === 'playing') item.status = 'done';
+  for (const run of ui.ai.runs) {
+    for (const item of run.entries) {
+      if (item.kind === 'tool' && item.status === 'playing') item.status = 'done';
+    }
   }
   clearMoveTrail();
   animatingUnitIds.clear();
@@ -2448,59 +2879,98 @@ function handleStreamEvent(event) {
   if (!event || typeof event !== 'object') return;
   if (event.type === 'activity_start') {
     clearPillDismissTimers();
+    const prevRun = currentAiRun();
+    if (prevRun) flushAiTypewriter(prevRun);
+    ui.ai.active = false;
+    const scope = event.scope || 'battle';
+    const actorId = event.actorId ?? ui.battle?.currentUnitId ?? null;
+    ensureAiRun(scope, event.label || '', actorId);
     ui.ai.active = true;
     ui.ai.settled = false;
     ui.ai.lastError = '';
-    ui.ai.scope = event.scope || 'battle';
-    ui.ai.actorId = event.actorId ?? ui.battle?.currentUnitId ?? null;
+    ui.ai.scope = scope;
+    ui.ai.actorId = actorId;
     ui.ai.startedAt = performance.now();
     ui.ai.elapsedSec = 0;
-    ui.ai.thinking = '';
-    ui.ai.text = '';
-    ui.ai.items = [];
     startAiClock();
     setCompactPillTitle(event.label || 'AI 思考中…', '', true);
     return;
   }
   if (event.type === 'thinking_delta') {
+    if (!event.delta) return;
+    const run = ensureAiRun(event.scope || ui.ai.scope || 'battle', '', ui.ai.actorId);
     if (!ui.ai.active) {
       clearPillDismissTimers();
       ui.ai.active = true;
       ui.ai.settled = false;
-      ui.ai.startedAt = performance.now();
+      ui.ai.startedAt = run.startedAt;
       startAiClock();
     }
-    ui.ai.thinking += event.delta;
-    if (ui.ai.items.length === 0) {
+    const last = run.entries.at(-1);
+    if (last && last.kind === 'think') {
+      last.text += event.delta;
+    } else {
+      run.entries.push({
+        kind: 'think',
+        id: `e-${++ui.ai.nextEntrySeq}`,
+        text: event.delta,
+        shownLen: 0,
+      });
+    }
+    const hasTools = run.entries.some(entry => entry.kind === 'tool');
+    if (!hasTools) {
       setCompactPillTitle(event.scope === 'setup' ? 'AI 构建战场中…' : 'AI 思考中…', '');
     } else {
       renderAiPill();
     }
+    scheduleAiTypewriter();
     return;
   }
   if (event.type === 'text_delta') {
-    ui.ai.text += event.delta;
+    if (!event.delta) return;
+    const run = ensureAiRun(event.scope || ui.ai.scope || 'battle', '', ui.ai.actorId);
+    const last = run.entries.at(-1);
+    if (last && last.kind === 'text') {
+      last.text += event.delta;
+    } else {
+      run.entries.push({
+        kind: 'text',
+        id: `e-${++ui.ai.nextEntrySeq}`,
+        text: event.delta,
+        shownLen: 0,
+      });
+    }
     setCompactPillTitle('撰写回复中…', 'text');
+    scheduleAiTypewriter();
     return;
   }
   if (event.type === 'tool_plan' || event.type === 'tool_start') {
+    const run = ensureAiRun(event.scope || ui.ai.scope || 'battle', '', ui.ai.actorId);
     if (!ui.ai.active) {
       clearPillDismissTimers();
       ui.ai.active = true;
       ui.ai.settled = false;
-      ui.ai.startedAt = performance.now();
+      ui.ai.startedAt = run.startedAt;
       startAiClock();
     }
-    let item = ui.ai.items.find(candidate => candidate.id === event.toolCallId);
+    flushAiTypewriter(run);
+    let item = run.entries.find(candidate => candidate.kind === 'tool' && candidate.toolCallId === event.toolCallId);
     if (!item) {
-      item = { id: event.toolCallId, toolName: event.toolName, label: event.label, status: event.type === 'tool_plan' ? 'plan' : 'running' };
-      ui.ai.items.push(item);
+      item = {
+        kind: 'tool',
+        id: `e-${++ui.ai.nextEntrySeq}`,
+        toolCallId: event.toolCallId,
+        toolName: event.toolName,
+        label: event.label,
+        status: event.type === 'tool_plan' ? 'plan' : 'running',
+      };
+      run.entries.push(item);
     } else {
       item.label = event.label;
       if (event.type === 'tool_start' && item.status === 'plan') item.status = 'running';
     }
     const kind = event.toolName === 'roll_dice' ? 'dice' : event.toolName === 'execute_operations' ? 'exec' : '';
-    const opCount = ui.ai.items.filter(candidate => candidate.toolName === 'execute_operations').length;
+    const opCount = run.entries.filter(candidate => candidate.kind === 'tool' && candidate.toolName === 'execute_operations').length;
     const shortTitle = event.toolName === 'roll_dice'
       ? '🎲 掷骰判定'
       : event.toolName === 'execute_operations'
@@ -2510,7 +2980,7 @@ function handleStreamEvent(event) {
     return;
   }
   if (event.type === 'tool_end') {
-    const item = ui.ai.items.find(candidate => candidate.id === event.toolCallId);
+    const item = findAiToolEntry(event.toolCallId);
     if (item) {
       item.summary = event.summary;
       if (event.isError) {
