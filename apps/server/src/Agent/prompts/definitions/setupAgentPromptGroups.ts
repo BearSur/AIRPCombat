@@ -75,13 +75,13 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 id: 'resources',
                 name: '初始资源与消耗',
                 enabled: true,
-                content: '为每个角色提交 mp 和 sp，并保留输入给定的数值。资源只给出上限时，初始值等于上限。缺失数值时按角色的魔力和体能补充；不会施法的角色可以有 0 MP。若角色卡包含开局护盾（SHIELD）或专属资源（如怒气、剑意、弹药），填入 customResources。技能的 cost 必须写清动作类型与资源消耗（如「1 ACTION，2 MP」「1 BONUS_ACTION」「1 REACTION」）；主动技能未写明动作消耗时默认填 1 ACTION；只有不消耗动作与资源的自由触发技才写「无」（常驻被动请放进 initialBuffs）。',
+                content: '为每个角色提交 mp 和 sp，并保留输入给定的数值。资源只给出上限时，初始值等于上限。缺失数值时按角色的魔力和体能补充；不会施法的角色可以有 0 MP。若角色卡包含开局护盾（SHIELD）或专属资源（如怒气、剑意、弹药），填入 customResources。技能的 cost 仅写标准的动作类型与资源消耗（如「1 ACTION，2 MP」「1 BONUS_ACTION」「1 REACTION」「无」），不要混入「+ 1攻击」等非标准槽位；若有条件免消耗或自动触发等特例，写入 specialRules 而非塞进 cost。主动技能未写明动作消耗时默认填 1 ACTION；只有不消耗动作与资源的自由触发技才写「无」（常驻被动请放进 initialBuffs）。',
             },
             {
                 id: 'basic_skills',
                 name: '基础技能',
                 enabled: true,
-                content: '为每个角色确定一个基础普攻并标记 kind=basicAttack：若角色已有不消耗 MP/SP 的常规武器或徒手攻击，直接将其标记为 kind=basicAttack，不要再额外重复生成新的普攻；仅在完全缺少常规攻击时，按其武器或徒手方式补一个。普攻消耗 1 ACTION、0 MP、0 SP，必须写明目标、射程格数、命中检定、伤害骰和 targeting。标准的疾跑（dash）、防御（defend）、蓄力（focus）与撤退（retreat）均由系统自动补齐，无需重复提交（仅在角色卡明确定义了专属名称时标记对应 kind）。其他技能省略 kind。',
+                content: '为每个角色确定一个基础普攻并标记 kind=basicAttack：若角色已有不消耗 MP/SP 的常规武器或徒手攻击，直接将其标记为 kind=basicAttack，不要再额外重复生成新的普攻；仅在完全缺少常规攻击时，按其武器或徒手方式补一个。普攻消耗 1 ACTION、0 MP、0 SP，必须写明目标、射程格数、命中检定、伤害（伤害骰或按角色卡的固定数值）和 targeting。标准的疾跑（dash）、防御（defend）、蓄力（focus）与撤退（retreat）均由系统自动补齐，无需重复提交（仅在角色卡明确定义了专属名称时标记对应 kind）。其他技能省略 kind。',
             },
         ],
     },
@@ -128,6 +128,26 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
 - 「本场情况」用于补充初始站位、先手、战前已发生的动作或临时状态。
 - 「头像」标注为「由程序绑定」的单位留空 portraitKey；标注为「从本地素材选取」的单位按外貌特征从本地头像库挑选。
 - 同样严格执行战斗相关性过滤与被动归类：排除纯生活/社交技能与无数值任务文书杂物，保留所有带数值或恢复效果的食品与消耗品，常驻被动写入 initialBuffs（category="passive"、remainingRounds=null）。
+                `.trim(),
+            },
+            {
+                id: 'destiny_rules_translation',
+                name: '命定之诗词条与数值折算',
+                enabled: true,
+                content: `
+处理命定之诗角色卡与 MVU 数据时，按下列口径统一折算（减少战斗结算心算负担，消除歧义）：
+
+- **五维属性与缺失项**：原卡属性为力量/敏捷/体质/智力/精神五维，其中「精神」映射至 wisdom；原卡未提供「魅力」时，charisma 固定填默认值 10，不必现编。
+- **AC 与千级防御极简折档**：
+  - armorClass 仅用于 D20 命中/擦伤/暴击判定，统一按「10 + 敏捷调整值」填（穿重甲或具高闪避特性酌情 +1～3，整体控制在 10～18），绝不照抄几百上千的原版防御点数。
+  - **不再沿用原版「防御 / (防御 + 2000)」除法公式**，也不把零散防御数值拆在多件装备里让裁判 AI 现场累加；直接按角色总防御一次性折算为 **1 条整十减伤档**写入常驻被动（category="passive"、remainingRounds=null，如「护甲减伤 30%」）：总防御约 250 左右 → 10%、约 500 → 20%、约 1000 → 30%、约 1500 → 40%、2000 及以上 → 50%（封顶）。
+- **固定威力伤害与占比消歧**：直接保留原卡的固定点数伤害或威力数值（如「命中后造成 7200 点物理伤害」），不必把千级伤害硬编成伤害骰；注意标签里的「威力: N」是固定伤害加项，旁边的「100% 能量伤害」指**伤害类型占比**而非「100% 攻击力」。
+- **行动槽统一**：原版「消耗: 攻击」与「消耗: 动作」统一映射到本系统的 1 ACTION（轻量辅助或姿态切换可映射为 1 BONUS_ACTION），绝不写成「1 ACTION + 1攻击」。
+- **范围双文法与距离档位**：
+  - 纯数字写法（如「范围:3」「范围:5」）在原版指**最多索敌 N 个目标**，一律填 targeting={ mode: "unit", maxTargets: N }，不要误当成半径 N 格。
+  - 形状组合写法（如「中程(4)+圆(敌方)」「近程(2)+扇(敌方)」）填 targeting={ mode: "area", shape: "circle"/"sector", radius: ... }。
+  - 距离档位固定折算为棋盘格数：贴身(0)=1 格、近程=2～3 格、中程=4～6 格、远程=7～10 格、超距/层次=全场（视野内）；不把括号内序号直接当半径。
+- **被动、变身、权能与冷却**：类型为「被动」「被动(强制触发)」及「登神长阶」里的常驻要素写入 initialBuffs（category="passive"、remainingRounds=null）；需要主动开启的权能、变身/形态转换、领域写入 skills。原文未写冷却回合时**不要凭空发明 cooldownRounds**；原文写明「每场战斗限用 N 次」的准确填入 maxUses。
                 `.trim(),
             },
         ],
