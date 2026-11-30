@@ -705,18 +705,22 @@ function sendAction(action) {
   });
 }
 
+let pendingAutoControlCount = 0;
+
 async function toggleUnitAutoControl(unitId, enabled) {
   if (!ui.battle || !unitId) return;
   const { battleId, revision } = ui.battle;
-  const currentSet = new Set(ui.battle.aiControlledPlayerUnitIds ?? []);
+  const previousIds = [...(ui.battle.aiControlledPlayerUnitIds ?? [])];
+  const currentSet = new Set(previousIds);
   if (enabled) currentSet.add(unitId);
   else currentSet.delete(unitId);
   ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: [...currentSet] };
   if (enabled && ui.battle.currentUnitId === unitId) resetSelectedAction();
   renderParty();
   renderDock();
-  renderTurn();
+  renderInitiative();
   renderOverlay();
+  pendingAutoControlCount += 1;
   try {
     const response = await fetch('/api/battle/action', {
       method: 'POST',
@@ -725,18 +729,30 @@ async function toggleUnitAutoControl(unitId, enabled) {
     });
     const result = await response.json();
     if (Object.hasOwn(result, 'battle') && result.battle) {
-      if (ui.playing || playbackQueue.length > 0) {
-        pendingFinalBattle = result.battle;
-        if (ui.battle && result.battle.battleId === ui.battle.battleId) {
-          ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: result.battle.aiControlledPlayerUnitIds };
+      const sameBattle = ui.battle && result.battle.battleId === ui.battle.battleId;
+      const isStale = sameBattle && typeof ui.battle.revision === 'number'
+        && typeof result.battle.revision === 'number' && result.battle.revision < ui.battle.revision;
+      if (!isStale) {
+        if (ui.playing || playbackQueue.length > 0) {
+          pendingFinalBattle = result.battle;
+          if (sameBattle) {
+            ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: result.battle.aiControlledPlayerUnitIds };
+          }
+        } else {
+          applyBattle(result.battle);
         }
-      } else {
-        applyBattle(result.battle);
       }
+    } else if (!response.ok && ui.battle?.battleId === battleId) {
+      ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: previousIds };
     }
     if (!response.ok) ui.error = result.error ?? '切换 AI 托管失败';
   } catch {
+    if (ui.battle?.battleId === battleId) {
+      ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: previousIds };
+    }
     ui.error = '无法连接战斗服务，托管状态切换失败。';
+  } finally {
+    pendingAutoControlCount = Math.max(0, pendingAutoControlCount - 1);
   }
   renderBattle();
 }
@@ -2815,7 +2831,14 @@ async function drainPlaybackQueue() {
       }
       await playActorActionAnimation(op, token, () => {
         if (op.snapshot) {
-          applyBattle(op.snapshot);
+          let snapshot = op.snapshot;
+          if (pendingAutoControlCount > 0 && ui.battle?.battleId === snapshot.battleId) {
+            snapshot = { ...snapshot, aiControlledPlayerUnitIds: ui.battle.aiControlledPlayerUnitIds };
+          } else if (pendingFinalBattle && pendingFinalBattle.battleId === snapshot.battleId
+            && (pendingFinalBattle.revision ?? 0) >= (snapshot.revision ?? 0)) {
+            snapshot = { ...snapshot, aiControlledPlayerUnitIds: pendingFinalBattle.aiControlledPlayerUnitIds };
+          }
+          applyBattle(snapshot);
           renderBattle();
         }
         playOperationFeedback(op);
@@ -3011,6 +3034,12 @@ function handleStreamEvent(event) {
     if (!event.battle) return;
     if (ui.playing || playbackQueue.length > 0) {
       pendingFinalBattle = event.battle;
+      if (ui.battle && event.battle.battleId === ui.battle.battleId && pendingAutoControlCount === 0) {
+        ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: event.battle.aiControlledPlayerUnitIds };
+        renderParty();
+        renderDock();
+        renderInitiative();
+      }
     } else {
       applyBattle(event.battle);
       renderBattle();
