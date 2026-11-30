@@ -489,6 +489,7 @@ export class BattlePageSession {
     private finalReply: string | undefined;
     private operationFailure: string | undefined;
     private operationBaseline: OperationBaseline | undefined;
+    private operationStartRound: number | undefined;
     private closePromise: Promise<void> | undefined;
 
     constructor(private readonly encounter: Encounter, private readonly runtime: WebBattleRuntime) {
@@ -500,6 +501,7 @@ export class BattlePageSession {
                 const details = event.partialResult?.details;
                 if (details?.operationEvent === 'operation_start') {
                     this.operationBaseline = captureOperationBaseline(encounter.world.units, this.flow.currentUnitId);
+                    this.operationStartRound = encounter.world.battleState.round;
                 } else if (details?.operationEvent === 'operation_committed') {
                     const baseline = this.operationBaseline;
                     this.operationBaseline = undefined;
@@ -513,8 +515,14 @@ export class BattlePageSession {
                         ? details.narration.trim()
                         : undefined;
                     const narration: BattleNarration | undefined = rawNarration
-                        ? { text: rawNarration, actorId: actorId ?? undefined, tone }
+                        ? {
+                            text: rawNarration,
+                            actorId: actorId ?? undefined,
+                            tone,
+                            round: this.operationStartRound ?? encounter.world.battleState.round,
+                        }
                         : undefined;
+                    this.operationStartRound = undefined;
                     if (narration) {
                         this.pushNarration(narration);
                         this.stepCommittedNarrationCount += 1;
@@ -542,6 +550,7 @@ export class BattlePageSession {
             forwardActivity(event);
             if (event.type === 'tool_execution_end' && event.toolName === 'execute_operations') {
                 this.operationBaseline = undefined;
+                this.operationStartRound = undefined;
                 const details = event.result.details;
                 const failedError = typeof details?.failedOperation?.error === 'string'
                     ? details.failedOperation.error
@@ -647,6 +656,7 @@ export class BattlePageSession {
         this.pushNarration({
             text: `战斗提前结算：${reason}`,
             tone: 'normal',
+            round: this.encounter.world.battleState.round,
         });
         this.revision += 1;
         this.emit({ type: 'battle_sync', battle: this.view });
@@ -860,6 +870,7 @@ export class BattlePageSession {
                     text: this.finalReply,
                     actorId: this.flow.currentUnitId ?? undefined,
                     tone: 'normal',
+                    round: this.encounter.world.battleState.round,
                 });
             }
         }

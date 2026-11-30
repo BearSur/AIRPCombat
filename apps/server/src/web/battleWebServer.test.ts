@@ -190,7 +190,7 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
     const { battle: moved }: { battle: BattleView } = await (await pendingMove).json();
     assert.equal(moved.units[0]?.position.x, 4);
     assert.equal(moved.units[0]?.resources.MOVE?.current, 3);
-    assert.deepEqual(moved.narrations.at(-1), { text: '战士前进一格', actorId: 'unit_1', tone: 'normal' });
+    assert.deepEqual(moved.narrations.at(-1), { text: '战士前进一格', actorId: 'unit_1', tone: 'normal', round: 1 });
     assert.equal((await submit(initial, { kind: 'endTurn' })).status, 409);
 
     const strike = await submit(moved, { kind: 'skill', skillId: 'skill_1', target: { kind: 'unit', unitId: 'unit_3' } });
@@ -199,8 +199,8 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
     assert.equal(attacked.units[2]?.resources.HP?.current, 13);
     assert.equal(attacked.units[0]?.resources.ACTION?.current, 0);
     assert.deepEqual(attacked.narrations.slice(-2), [
-        { text: '战士前进一格', actorId: 'unit_1', tone: 'normal' },
-        { text: '战士击中哥布林打手', actorId: 'unit_1', tone: 'dmg' },
+        { text: '战士前进一格', actorId: 'unit_1', tone: 'normal', round: 1 },
+        { text: '战士击中哥布林打手', actorId: 'unit_1', tone: 'dmg', round: 1 },
     ]);
 
     const { battle: next }: { battle: BattleView } = await (await submit(attacked, { kind: 'endTurn' })).json();

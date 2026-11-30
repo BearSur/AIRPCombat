@@ -7,6 +7,7 @@ export interface BattleNarration {
     text: string;
     actorId?: string;
     tone: NarrationTone;
+    round?: number;
 }
 
 export interface ResourceDeltaRecord {

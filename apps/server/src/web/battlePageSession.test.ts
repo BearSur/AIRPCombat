@@ -1,6 +1,8 @@
+import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { compile } from '@earendil-works/pi-schema';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { ExecuteOperationsTool } from '../Agent/tools/ExecuteOperationsTool.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createCustomEncounter, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
 import { getMaxTargets } from '../Battle/Unit/targeting.js';
@@ -58,6 +60,117 @@ function createActionFixture(unitOverrides: Partial<UnitInput> = {}, extraUnits:
 function badRequest(message: string) {
     return (error: unknown) => error instanceof WebBattleError && error.status === 400 && error.message === message;
 }
+
+function createRoundEndFixture() {
+    const encounter = createEncounter();
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('acting');
+    flow.advancePhase('turn_end');
+    flow.advancePhase('turn_start');
+    flow.advancePhase('acting');
+    flow.advancePhase('turn_end');
+    return { encounter, flow };
+}
+
+test('已提交操作的日志记录开始轮次，跨轮时快照同时反映最新轮次', async () => {
+    const { encounter } = createRoundEndFixture();
+    const tool = new ExecuteOperationsTool(encounter.world);
+    let emit: (event: AgentEvent) => void;
+    const session = new BattlePageSession(encounter, {
+        agent: {
+            state: {}, toolExecution: 'sequential',
+            subscribe(listener) { emit = listener; return () => {}; },
+            async prompt() {
+                const toolCallId = 'advance-round';
+                const toolName = tool.name;
+                const args = {
+                    operations: [
+                        {
+                            name: '结束本轮', narration: '守卫结束行动。',
+                            calls: [{ tool: 'advance_phase', arguments: { toPhase: 'turn_start' } }],
+                        },
+                        {
+                            name: '准备行动', narration: '旅人准备行动。',
+                            calls: [{ tool: 'advance_phase', arguments: { toPhase: 'acting' } }],
+                        },
+                    ],
+                };
+                const result = await tool.execute(toolCallId, args, undefined, partialResult => {
+                    emit({ type: 'tool_execution_update', toolCallId, toolName, args, partialResult });
+                });
+                emit({ type: 'tool_execution_end', toolCallId, toolName, result, isError: result.isError ?? false });
+            },
+            abort() {},
+        },
+    });
+    const committedRounds: { narration: number | undefined; snapshotNarration: number | undefined; snapshot: number }[] = [];
+    session.subscribe(event => {
+        if (event.type === 'operation_committed') {
+            committedRounds.push({
+                narration: event.narration?.round,
+                snapshotNarration: event.snapshot.narrations.at(-1)?.round,
+                snapshot: event.snapshot.round,
+            });
+        }
+    });
+
+    await session.start();
+
+    assert.equal(session.view.error, undefined);
+    assert.deepEqual(committedRounds, [
+        { narration: 1, snapshotNarration: 1, snapshot: 2 },
+        { narration: 2, snapshotNarration: 2, snapshot: 2 },
+    ]);
+    assert.deepEqual(session.view.narrations.map(({ text, round }) => ({ text, round })), [
+        { text: '守卫结束行动。', round: 1 },
+        { text: '旅人准备行动。', round: 2 },
+    ]);
+});
+
+test('没有已提交操作日志时，最终回复记录结算后的轮次', async () => {
+    const { encounter, flow } = createRoundEndFixture();
+    let emit: (event: AgentEvent) => void;
+    const session = new BattlePageSession(encounter, {
+        agent: {
+            state: {}, toolExecution: 'sequential',
+            subscribe(listener) { emit = listener; return () => {}; },
+            async prompt() {
+                flow.advancePhase('turn_start');
+                flow.advancePhase('acting');
+                emit({
+                    type: 'message_end',
+                    message: {
+                        role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'offline', timestamp: 0,
+                        stopReason: 'stop', content: [{ type: 'text', text: '旅人可以行动了。' }],
+                        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+                            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+                    },
+                });
+            },
+            abort() {},
+        },
+    });
+
+    await session.start();
+
+    assert.equal(session.view.error, undefined);
+    assert.deepEqual(session.view.narrations, [
+        { text: '旅人可以行动了。', actorId: encounter.playerUnitIds[0], tone: 'normal', round: 2 },
+    ]);
+});
+
+test('提前结算的日志记录当前轮次', async () => {
+    const { session, world } = createActionFixture();
+    world.battleState.round = 3;
+
+    await session.act(session.view.revision, { kind: 'settle', reason: '双方停手' });
+
+    assert.equal(session.view.phase, 'finished');
+    assert.deepEqual(session.view.narrations, [
+        { text: '战斗提前结算：双方停手', tone: 'normal', round: 3 },
+    ]);
+});
 
 test('网页解析延迟行动并生成仅调用 delay_turn 的玩家指令，状态返回独立列表', async () => {
     const { session, prompts, player, enemy, world } = createActionFixture();

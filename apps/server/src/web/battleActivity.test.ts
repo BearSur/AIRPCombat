@@ -192,6 +192,7 @@ test('BattlePageSession 实时发布思考流、增量操作名、结构化演�
         text: '[[unit_1]] 闪现贴近并斩伤 [[unit_3]]。',
         actorId: 'unit_1',
         tone: 'dmg',
+        round: 1,
     });
     assert.equal(committed.snapshot.busy, true);
 
