@@ -95,7 +95,7 @@ const INTRO_LAST_BATTLE_KEY = 'airpcombat.intro.lastBattleId';
 const BATTLE_INTRO_DELAY_MS = 500;
 const BATTLE_INTRO_DURATION_MS = 2550;
 const PILL_TITLE_THROTTLE_MS = 400;
-const PILL_COMPACT_LINGER_MS = 1200;
+const PILL_COMPACT_LINGER_MS = 1800;
 const PILL_FADE_OUT_MS = 240;
 const TABS = [
   ['skills', '技能'], ['items', '物品'], ['equipments', '装备'], ['buffs', '效果'],
@@ -1908,8 +1908,10 @@ function ensureAiRun(scope = 'battle', label = '', actorId = null) {
     error: '',
     entries: [],
   };
-  ui.ai.runs.push(run);
+  ui.ai.runs = [run];
   ui.ai.currentRunId = id;
+  const timeline = $('#ai-pill-wrap [data-pill-timeline]');
+  if (timeline) timeline.replaceChildren();
   return run;
 }
 
@@ -2033,14 +2035,28 @@ function dismissAiPill() {
   clearPillDismissTimers();
   clearTimeout(pillTitleTimer);
   pillTitleTimer = null;
-  ui.pillOpen = false;
-  saveAiPillOpen(false);
+  ui.ai.settled = false;
+  ui.ai.fading = false;
   ui.ai.pendingTitle = null;
   renderAiPill();
 }
 
 function scheduleCompactPillDismiss() {
   clearPillDismissTimers();
+  if (!ui.ai.settled || ui.pillOpen || ui.ai.active || ui.playing || playbackQueue.length > 0) return;
+  pillDismissTimer = setTimeout(() => {
+    pillDismissTimer = null;
+    if (!ui.ai.settled || ui.pillOpen || ui.ai.active || ui.playing || playbackQueue.length > 0) return;
+    ui.ai.fading = true;
+    renderAiPill();
+    pillFadeTimer = setTimeout(() => {
+      pillFadeTimer = null;
+      if (!ui.ai.settled || ui.pillOpen || ui.ai.active || ui.playing || playbackQueue.length > 0) return;
+      ui.ai.settled = false;
+      ui.ai.fading = false;
+      renderAiPill();
+    }, PILL_FADE_OUT_MS);
+  }, PILL_COMPACT_LINGER_MS);
 }
 
 function finishAiPillIfIdle() {
@@ -2066,6 +2082,9 @@ function finishAiPillIfIdle() {
   ui.ai.compactTitle = ui.ai.lastError ? '✕ 结算中断' : '✓ 结算完成';
   ui.ai.compactKind = ui.ai.lastError ? 'err' : 'idle';
   renderAiPill();
+  if (!ui.pillOpen) {
+    scheduleCompactPillDismiss();
+  }
 }
 
 function ensureAiPillShell(wrap) {
@@ -2113,10 +2132,16 @@ function ensureAiPillShell(wrap) {
       requestAnimationFrame(() => {
         drawer.scrollTop = drawer.scrollHeight;
       });
+    } else if (ui.ai.settled && !ui.ai.active && !ui.playing && playbackQueue.length === 0) {
+      scheduleCompactPillDismiss();
     }
   };
   wrap.querySelector('[data-skip-playback]').onclick = skipPlayback;
-  wrap.querySelector('[data-pill-dismiss]').onclick = dismissAiPill;
+  wrap.querySelector('[data-pill-dismiss]').onclick = () => {
+    ui.pillOpen = false;
+    saveAiPillOpen(false);
+    dismissAiPill();
+  };
 }
 
 function syncAiTimelineDom() {
@@ -2235,9 +2260,8 @@ function syncAiTimelineDom() {
 function renderAiPill() {
   const wrap = $('#ai-pill-wrap');
   if (!wrap) return;
-  const hasHistory = ui.ai.runs.some(run => run.entries.length > 0);
   const isLive = ui.ai.active || ui.playing || Boolean(ui.battle?.busy);
-  const visible = isLive || ui.ai.settled || hasHistory;
+  const visible = isLive || ui.ai.settled;
   wrap.hidden = !visible;
   if (!visible) {
     wrap.classList.remove('fading', 'idle-dock');
@@ -2245,27 +2269,23 @@ function renderAiPill() {
   }
 
   ensureAiPillShell(wrap);
-  const isIdleDock = !isLive && !ui.pillOpen && hasHistory;
   wrap.classList.toggle('open', ui.pillOpen);
   wrap.classList.toggle('fading', ui.ai.fading);
-  wrap.classList.toggle('idle-dock', isIdleDock);
+  wrap.classList.remove('idle-dock');
 
-  const runCount = ui.ai.runs.filter(run => run.entries.length > 0).length;
-  const titleText = isIdleDock
-    ? `AI 思考记录（${runCount}）`
-    : (ui.ai.compactTitle || (ui.ai.scope === 'setup' ? '正在构建战场…' : 'AI 正在结算…'));
-  const dotKind = isIdleDock ? 'idle' : (ui.ai.compactKind || '');
+  const titleText = ui.ai.compactTitle || (ui.ai.scope === 'setup' ? '正在构建战场…' : 'AI 正在结算…');
+  const dotKind = ui.ai.compactKind || '';
 
   const toggleBtn = wrap.querySelector('[data-pill-toggle]');
   toggleBtn.setAttribute('aria-expanded', String(ui.pillOpen));
-  toggleBtn.title = ui.pillOpen ? '点击收起 AI 思考记录' : '点击展开查看全部 AI 思考与操作记录';
+  toggleBtn.title = ui.pillOpen ? '点击折叠思考条（结算后自动隐藏）' : '点击展开查看本次 AI 完整思考与操作';
   wrap.querySelector('[data-pill-dot]').className = `ai-dot ${dotKind}`;
   wrap.querySelector('[data-pill-stage]').textContent = titleText;
   const elapsedEl = wrap.querySelector('[data-pill-elapsed]');
   elapsedEl.textContent = isLive || ui.ai.elapsedSec > 0 ? `${ui.ai.elapsedSec.toFixed(1)}s` : '';
-  elapsedEl.hidden = isIdleDock;
+  elapsedEl.hidden = false;
   wrap.querySelector('[data-skip-playback]').hidden = !ui.playing;
-  wrap.querySelector('[data-pill-dismiss]').hidden = !ui.pillOpen;
+  wrap.querySelector('[data-pill-dismiss]').hidden = !ui.pillOpen && !ui.ai.settled;
 
   syncAiTimelineDom();
 }
@@ -2995,14 +3015,16 @@ function handleStreamEvent(event) {
   if (!event || typeof event !== 'object') return;
   if (event.type === 'activity_start') {
     clearPillDismissTimers();
-    const prevRun = currentAiRun();
-    if (prevRun) flushAiTypewriter(prevRun);
+    stopAiTypewriter();
     ui.ai.active = false;
+    ui.ai.runs = [];
+    ui.ai.currentRunId = null;
     const scope = event.scope || 'battle';
     const actorId = event.actorId ?? ui.battle?.currentUnitId ?? null;
     ensureAiRun(scope, event.label || '', actorId);
     ui.ai.active = true;
     ui.ai.settled = false;
+    ui.ai.pinnedToBottom = true;
     ui.ai.lastError = '';
     ui.ai.scope = scope;
     ui.ai.actorId = actorId;
