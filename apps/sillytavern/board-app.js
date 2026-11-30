@@ -857,7 +857,9 @@ function renderTokens() {
       token.dataset.unitId = unit.id;
       token.dataset.portraitFile = expectedPortrait;
       token.innerHTML = `<div class="halo"></div><div class="face">${portrait(unit)}</div>
-        <div class="hpb"><i></i></div><div class="shb" hidden><i></i></div><div class="sts"></div>
+        <div class="hpb"><div class="hpb-inner"><i class="hp-fill"></i></div>
+          <div class="sh-shell" hidden></div><span class="sh-mark" aria-hidden="true" hidden>${icon('shield')}</span></div>
+        <div class="sts"></div>
         <span class="target-pick-badge" aria-hidden="true" hidden></span>`;
       container.appendChild(token);
     } else if (token.dataset.portraitFile !== expectedPortrait) {
@@ -865,21 +867,29 @@ function renderTokens() {
       token.querySelector('.face').innerHTML = portrait(unit);
     }
     existing.delete(unit.id);
+    const hp = resource(unit, 'HP');
+    const shield = resource(unit, 'SHIELD');
+    const hasShield = shield.current > 0;
     if (!animatingUnitIds.has(unit.id)) {
       const { x, y } = unit.position;
       const relation = unitRelation(unit);
       const sideCls = relation === 'foe' ? 'foe' : relation === 'ally-ai' ? 'ally ally-ai' : 'ally';
       token.dataset.x = x;
       token.dataset.y = y;
-      token.className = `token ${sideCls}${unit === currentUnit() ? ' now' : ''}${unit.id === ui.dockInspectId ? ' inspected' : ''}${alive(unit) ? '' : ' dead'}`;
+      token.className = `token ${sideCls}${unit === currentUnit() ? ' now' : ''}${unit.id === ui.dockInspectId ? ' inspected' : ''}${alive(unit) ? '' : ' dead'}${hasShield ? ' has-shield' : ''}`;
       token.style.left = `${(x + .5) * CELL_WIDTH}px`;
       token.style.top = `${(y + .5) * cellHeight}px`;
+    } else {
+      token.classList.toggle('has-shield', hasShield);
     }
-    token.querySelector('.hpb i').style.setProperty('--v', fraction(resource(unit, 'HP')));
-    const shield = resource(unit, 'SHIELD');
-    const shieldBar = token.querySelector('.shb');
-    shieldBar.hidden = shield.current <= 0;
-    shieldBar.style.setProperty('--v', fraction(shield));
+    token.querySelector('.hpb .hp-fill').style.setProperty('--v', fraction(hp));
+    const shieldRatio = hasShield ? Math.min(1, shield.current / Math.max(1, hp.current)) : 0;
+    const shieldShell = token.querySelector('.hpb .sh-shell');
+    const shieldMark = token.querySelector('.hpb .sh-mark');
+    shieldShell.hidden = !hasShield;
+    shieldShell.classList.toggle('partial', hasShield && shieldRatio < 1);
+    shieldShell.style.setProperty('--sv', shieldRatio);
+    shieldMark.hidden = !hasShield;
     token.querySelector('.sts').innerHTML = buffIcons(unit, 4);
   }
   for (const token of existing.values()) token.remove();
@@ -1477,28 +1487,29 @@ function renderMedal(unit, isInspecting = false) {
   const levelHtml = Number.isInteger(unit.level) && unit.level > 0
     ? `<span class="lvl" title="等级 ${unit.level}">${unit.level}</span>`
     : '';
+  const shield = resource(unit, 'SHIELD');
+  const shieldHtml = shield.current > 0
+    ? `<span class="shield-badge" data-resource="SHIELD" title="临时护盾 ${shield.current}（优先吸收直接伤害）">${icon('shield')}<span>${shield.current}</span></span>`
+    : '';
   return `<div class="medal">
     <div class="medal-frame${isAlive ? '' : ' down'}" style="--lost-pct:${lostPct}">
       ${portrait(unit)}
       ${lostPct > 0 && isAlive ? '<div class="dmg-wash" aria-hidden="true"></div>' : ''}
-    </div>${levelHtml}${badgeHtml}</div>`;
+    </div>${levelHtml}${shieldHtml}${badgeHtml}</div>`;
 }
 
 function renderResources(unit) {
   const hp = resource(unit, 'HP');
   const mp = resource(unit, 'MP');
   const sp = resource(unit, 'SP');
-  const shield = resource(unit, 'SHIELD');
   const action = resource(unit, 'ACTION');
   const bonusAction = resource(unit, 'BONUS_ACTION');
   const reaction = resource(unit, 'REACTION');
   const move = resource(unit, 'MOVE');
   const meter = (kind, value) => `<div class="${kind.toLowerCase()}" data-resource="${kind}"><small>${kind}</small><b>${value.current}</b><span>/ ${value.max}</span></div>`;
-  const shieldCount = shield.current > 0
-    ? `<div class="shield" data-resource="SHIELD" title="临时护盾 ${shield.current}"><small class="sh-ic">${icon('shield')}</small><b>${shield.current}</b></div>` : '';
   return `<div class="info">
     <div class="nm-row"><div class="nm" title="${html(unit.name)}">${html(unit.name)}</div>${autoControlButtonHtml(unit, true)}</div>
-    <div class="res">${meter('HP', hp)}${meter('MP', mp)}${meter('SP', sp)}${shieldCount}</div>
+    <div class="res">${meter('HP', hp)}${meter('MP', mp)}${meter('SP', sp)}</div>
     <div class="eco">
       <div class="e${action.current <= 0 ? ' used' : ''}"><span>动作</span><b data-resource="ACTION">${action.current}</b></div>
       <div class="e${bonusAction.current <= 0 ? ' used' : ''}"><span>附赠</span><b data-resource="BONUS_ACTION">${bonusAction.current}</b></div>
