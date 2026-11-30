@@ -1,0 +1,931 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>战斗 HUD 视觉优化交互原型（#1 / #4 / #5 / #7）</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  /* ============ 原型背景舞台 ============ */
+  body { background: #090807; }
+  .proto-stage {
+    position: fixed; inset: 0; overflow: hidden;
+    background: #0c0a08;
+  }
+  .proto-map {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; filter: brightness(.72) contrast(1.04);
+    pointer-events: none;
+  }
+  .proto-grid {
+    position: absolute; inset: 0; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(235, 225, 203, .08) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(235, 225, 203, .08) 1px, transparent 1px);
+    background-size: 64px 64px;
+    mask-image: radial-gradient(ellipse at center, rgba(0,0,0,.95) 35%, transparent 90%);
+  }
+
+  /* ============ #7 顶部先攻条：轮次切换竖线分割 ============ */
+  .ribbon .round-sep {
+    position: relative;
+    flex: none;
+    align-self: stretch;
+    width: 1px;
+    margin: 5px 5px;
+    background: linear-gradient(
+      180deg,
+      rgba(217, 181, 108, .12),
+      rgba(217, 181, 108, .92) 32%,
+      rgba(217, 181, 108, .92) 68%,
+      rgba(217, 181, 108, .12)
+    );
+    box-shadow: 0 0 8px rgba(217, 181, 108, .45);
+  }
+  .ribbon .round-sep::before {
+    content: attr(data-next-round);
+    position: absolute;
+    left: 50%;
+    top: -11px;
+    transform: translateX(-50%);
+    padding: 0 4px;
+    border-radius: 99px;
+    background: rgba(15, 13, 11, .92);
+    border: 1px solid rgba(217, 181, 108, .5);
+    font: 600 9px/1.35 var(--num);
+    letter-spacing: .04em;
+    color: var(--gold);
+    white-space: nowrap;
+  }
+  /* 无标签极简竖线变体（可在控制台切换对比） */
+  .ribbon.sep-plain .round-sep::before { display: none; }
+  .ribbon.sep-plain .round-sep { margin: 4px 4px; width: 1.5px; }
+  /* 下一轮棋子略微降亮，强化本轮 / 下轮层次 */
+  .ribbon .chip.next-round { opacity: .76; }
+  .ribbon .chip.next-round:hover { opacity: 1; }
+
+  /* ============ #5 底部信息栏：恢复为头像右上角护盾角标 + 头像底部居中等级 ============ */
+  .medal .shield-badge {
+    position: absolute;
+    right: 2px;
+    top: 6px;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 24px;
+    padding: 0 8px 0 6px;
+    border-radius: 99px;
+    background: linear-gradient(180deg, rgba(18, 34, 48, .92), rgba(10, 20, 30, .94));
+    box-shadow:
+      inset 0 0 0 1px rgba(166, 223, 255, .68),
+      0 0 12px rgba(130, 212, 255, .36),
+      0 3px 8px rgba(0, 0, 0, .72);
+    color: var(--shield);
+    font: 700 12px/1 var(--num);
+    letter-spacing: .02em;
+    pointer-events: auto;
+    cursor: default;
+    transition: transform .18s ease, box-shadow .18s ease;
+  }
+  .medal .shield-badge:hover {
+    transform: translateY(-1px);
+    box-shadow:
+      inset 0 0 0 1px rgba(196, 236, 255, .9),
+      0 0 16px rgba(130, 212, 255, .58),
+      0 4px 10px rgba(0, 0, 0, .78);
+  }
+  .medal .shield-badge .ic {
+    width: 12px;
+    height: 12px;
+    color: var(--shield);
+    fill: rgba(166, 223, 255, .28);
+    flex: none;
+  }
+  .medal .shield-badge[hidden] { display: none; }
+  .capsule.inspecting .medal .shield-badge {
+    right: auto;
+    left: 2px;
+  }
+
+  /* ============ #5 棋盘棋子：外部蓝色护盾壳包裹血条 + 内部微透明 ============ */
+  .proto-tokens {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .proto-tokens .token { pointer-events: auto; cursor: pointer; }
+  .proto-tokens .token .face { overflow: hidden; }
+  .proto-tokens .token .face .por { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .proto-tokens .token.has-shield .face {
+    box-shadow:
+      0 0 0 1.5px rgba(140, 212, 252, .85),
+      0 3px 8px rgba(0, 0, 0, .72);
+  }
+  .proto-tokens .token.has-shield.now .face {
+    box-shadow:
+      0 0 0 2px var(--gold),
+      0 0 0 3.5px rgba(140, 212, 252, .62),
+      0 3px 8px rgba(0, 0, 0, .72);
+  }
+  /* 血条容器（保持原 4px 利落厚度，overflow: visible 以便细护盾壳贴身包裹） */
+  .proto-tokens .token .hpb {
+    position: absolute;
+    left: 7px;
+    right: 7px;
+    bottom: -9px;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(0, 0, 0, .74);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .82);
+    overflow: visible;
+  }
+  .proto-tokens .token .hpb-inner {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    overflow: hidden;
+  }
+  .proto-tokens .token .hpb i.hp-fill {
+    display: block;
+    height: 100%;
+    width: calc(var(--v) * 100%);
+    background: var(--hp);
+    transition: width .25s ease;
+  }
+  /* 核心：纤细清晰的外部蓝色护盾壳（无模糊发光）+ 微冷蓝滤镜 */
+  .proto-tokens .token .hpb .sh-shell {
+    position: absolute;
+    top: -1.5px;
+    bottom: -1.5px;
+    left: -1.5px;
+    width: calc(var(--sv, 0) * (100% + 3px));
+    min-width: 5px;
+    border-radius: 3px;
+    border: 1px solid #7fd4ff;
+    background-color: rgba(82, 186, 255, .28);
+    backdrop-filter: saturate(.88) hue-rotate(-14deg);
+    -webkit-backdrop-filter: saturate(.88) hue-rotate(-14deg);
+    pointer-events: none;
+    transition: width .22s ease, opacity .2s ease;
+    box-sizing: border-box;
+  }
+  /* 非全包裹时去掉右侧竖线，自然敞开露出右边原始血条 */
+  .proto-tokens .token .hpb .sh-shell.partial {
+    border-right: none;
+    border-radius: 3px 0 0 3px;
+  }
+  .proto-tokens .token .hpb .sh-shell[hidden] { display: none; }
+  /* 有护盾时血条左侧的紧凑小护盾标（无模糊发光，仅保留极细暗影防融底） */
+  .proto-tokens .token .hpb .sh-mark {
+    position: absolute;
+    left: -10px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 9px;
+    height: 9px;
+    display: grid;
+    place-items: center;
+    color: #8fdcff;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .9));
+    pointer-events: none;
+    z-index: 2;
+  }
+  .proto-tokens .token .hpb .sh-mark .ic {
+    width: 9px;
+    height: 9px;
+    fill: rgba(127, 212, 255, .32);
+    stroke-width: 2;
+  }
+  .proto-tokens .token .hpb .sh-mark[hidden] { display: none; }
+  .proto-tokens .token .sh-cap {
+    position: absolute;
+    left: 50%;
+    bottom: -23px;
+    transform: translateX(-50%);
+    font: 600 9.5px/1 var(--num);
+    color: var(--shield);
+    text-shadow: 0 1px 3px #000, 0 0 6px rgba(120, 208, 255, .55);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .proto-tokens .token .sh-cap[hidden] { display: none; }
+
+  /* ============ #1 博德之门 3 风格战斗日志富文本着色 ============ */
+  #log { width: 344px; }
+  .le .tx .lg-skill {
+    color: var(--gold);
+    font-weight: 500;
+  }
+  .le .tx .lg-buff {
+    color: #c8aff7;
+    padding: 0 3px;
+    border-radius: 4px;
+    background: rgba(171, 134, 232, .12);
+  }
+  .le .tx .lg-dmg {
+    color: #ff9a85;
+    font: 600 12.5px var(--num);
+  }
+  .le .tx .lg-crit {
+    color: #ffd57a;
+    font-weight: 700;
+    text-shadow: 0 0 8px rgba(240, 164, 98, .55);
+  }
+  .le .tx .lg-heal {
+    color: #9fe39a;
+    font: 600 12.5px var(--num);
+  }
+  .le .tx .lg-shield {
+    color: var(--shield);
+    font: 600 12.5px var(--num);
+  }
+  .le .tx .lg-miss {
+    color: var(--bone-3);
+    font-style: italic;
+  }
+  .le .tx .lg-down {
+    color: #ff7f6e;
+    font-weight: 700;
+  }
+  /* 日志里的轻量轮次小标签（不用横线，与左侧竖条自然贴合） */
+  .le-round-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin: 5px 0 1px 2px;
+    padding: 1px 7px 1px 6px;
+    border-left: 2px solid rgba(217, 181, 108, .72);
+    font: 600 10px/1.4 var(--serif);
+    letter-spacing: .12em;
+    color: rgba(217, 181, 108, .86);
+    background: linear-gradient(90deg, rgba(217, 181, 108, .12), transparent);
+    align-self: flex-start;
+  }
+  .le-round-tag:first-child { margin-top: 1px; }
+
+  /* 角色链接微调 */
+  .unit-ref {
+    display: inline;
+    padding: 0 2px;
+    border-radius: 4px;
+    font-weight: 600;
+    color: #f3dfad;
+    background: transparent;
+    cursor: pointer;
+  }
+  .unit-ref.foe { color: #f59c8e; }
+  .unit-ref.ally-ai { color: #8ad8b3; }
+  .unit-ref:hover { text-decoration: underline; }
+
+  /* ============ 原型验收控制台（悬浮在左下角，可折叠） ============ */
+  .proto-panel {
+    position: fixed;
+    left: 16px;
+    bottom: 16px;
+    width: 286px;
+    border-radius: 14px;
+    background: rgba(16, 14, 12, .9);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .35), 0 14px 36px rgba(0, 0, 0, .65);
+    color: var(--bone);
+    z-index: 40;
+    pointer-events: auto;
+    overflow: hidden;
+    font-size: 12px;
+  }
+  .proto-panel-h {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+    user-select: none;
+  }
+  .proto-panel-h strong {
+    font: 600 12.5px var(--serif);
+    color: var(--gold);
+    letter-spacing: .08em;
+  }
+  .proto-panel-h span { font-size: 10.5px; color: var(--bone-3); }
+  .proto-panel.collapsed .proto-panel-b { display: none; }
+  .proto-panel-b {
+    padding: 10px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .proto-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(235, 225, 203, .08);
+  }
+  .proto-sec:last-child { padding-bottom: 0; border-bottom: 0; }
+  .proto-sec-t {
+    font-size: 10.5px;
+    color: var(--bone-3);
+    letter-spacing: .06em;
+  }
+  .proto-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .proto-btn {
+    padding: 4px 9px;
+    border-radius: 8px;
+    font-size: 11px;
+    color: var(--bone);
+    background: rgba(235, 225, 203, .08);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .16);
+    cursor: pointer;
+    transition: background .15s, box-shadow .15s;
+  }
+  .proto-btn:hover {
+    background: rgba(217, 181, 108, .18);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .5);
+  }
+  .proto-btn.on {
+    color: var(--gold);
+    background: rgba(217, 181, 108, .18);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .65);
+  }
+  .proto-range {
+    flex: 1;
+    accent-color: var(--shield);
+  }
+  .proto-val {
+    min-width: 44px;
+    text-align: right;
+    font: 600 11px var(--num);
+    color: var(--shield);
+  }
+</style>
+</head>
+<body>
+  <div class="proto-stage">
+    <img class="proto-map" src="assets/maps/valley.webp" alt="">
+    <div class="proto-grid"></div>
+    <div class="proto-tokens" id="proto-tokens"></div>
+  </div>
+
+  <div id="hud">
+    <div class="shade shade-top"></div>
+    <div class="shade shade-bottom"></div>
+    <div class="shade shade-left"></div>
+
+    <div id="initiative"></div>
+    <div id="party"></div>
+    <div id="log"></div>
+    <div id="dock"></div>
+    <div id="ai-pill-wrap" hidden></div>
+  </div>
+
+  <!-- 原型验收控制台 -->
+  <aside class="proto-panel" id="proto-panel">
+    <div class="proto-panel-h" id="proto-panel-toggle">
+      <strong>UI 优化原型验收台</strong>
+      <span id="proto-toggle-hint">点击收起</span>
+    </div>
+    <div class="proto-panel-b">
+      <div class="proto-sec">
+        <div class="proto-sec-t">#7 顶部先攻条 · 轮次竖线分割</div>
+        <div class="proto-row">
+          <button type="button" class="proto-btn" id="btn-next-turn">推进到下一人行动</button>
+          <button type="button" class="proto-btn on" id="btn-sep-label">显示 R2 小标</button>
+        </div>
+      </div>
+
+      <div class="proto-sec">
+        <div class="proto-sec-t">#5 护盾样式（盾≥血全包裹 / 盾&lt;血仅左半包裹 + 左侧小盾标）</div>
+        <div class="proto-row">
+          <span style="font-size:11px;color:var(--bone-2)">护盾</span>
+          <input type="range" class="proto-range" id="shield-slider" min="0" max="18000" step="200" value="7400">
+          <span class="proto-val" id="shield-val">7400</span>
+        </div>
+        <div class="proto-row">
+          <button type="button" class="proto-btn" id="btn-shield-0">清零</button>
+          <button type="button" class="proto-btn" id="btn-shield-mid">半血盾 7400</button>
+          <button type="button" class="proto-btn" id="btn-shield-full">超血全包 16000</button>
+          <button type="button" class="proto-btn" id="btn-toggle-cap">棋子数字</button>
+        </div>
+      </div>
+
+      <div class="proto-sec">
+        <div class="proto-sec-t">#4 思考条（仅本次 + 不截断 + 折叠后 2s 自动隐藏）</div>
+        <div class="proto-row">
+          <button type="button" class="proto-btn" id="btn-ai-sim">模拟一次 AI 思考</button>
+          <button type="button" class="proto-btn" id="btn-ai-sim2">模拟下一次调用（验证清空）</button>
+        </div>
+      </div>
+
+      <div class="proto-sec">
+        <div class="proto-sec-t">#1 博德之门 3 风格战斗日志</div>
+        <div class="proto-row">
+          <button type="button" class="proto-btn" id="btn-log-toggle">展开 / 收起日志</button>
+          <button type="button" class="proto-btn" id="btn-log-add">追加一条新战报</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+<script src="data.js"></script>
+<script>
+'use strict';
+
+const $ = sel => document.querySelector(sel);
+const html = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const icon = key => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[key] || ICONS.spark}</svg>`;
+
+/* ============ 模拟战局数据（含命定之诗级别大数值测试） ============ */
+const state = {
+  round: 1,
+  turnIndex: 1, // 默认轮到第 2 个角色行动，这样顶部先攻条能立刻看到「本轮剩余 | 下一轮」竖线
+  sepWithLabel: true,
+  showTokenShieldNum: false,
+  logOpen: true,
+  units: [
+    {
+      id: 'unit_1', name: '白露', team: 'ally', player: true, level: 48,
+      portrait: 'assets/portraits/garion-0076.png',
+      pos: { x: 42, y: 46 },
+      hp: { current: 14800, max: 16000 },
+      mp: { current: 7700, max: 9200 },
+      sp: { current: 8600, max: 11200 },
+      shield: { current: 7400, max: 16000 },
+      action: 1, bonus: 1, reaction: 1, move: { current: 6, max: 6 },
+      buffs: ['极境突破', '黑闪领域'],
+    },
+    {
+      id: 'unit_2', name: '艾琳', team: 'ally', player: true, level: 44,
+      portrait: 'assets/portraits/garion-0032.png',
+      pos: { x: 35, y: 54 },
+      hp: { current: 9400, max: 10500 },
+      mp: { current: 6800, max: 8000 },
+      sp: { current: 4200, max: 5000 },
+      shield: { current: 1800, max: 6000 },
+      action: 1, bonus: 1, reaction: 1, move: { current: 5, max: 5 },
+      buffs: ['星辉庇护'],
+    },
+    {
+      id: 'unit_3', name: '黑甲统领', team: 'foe', player: false, level: 50,
+      portrait: 'assets/portraits/garion-0091.png',
+      pos: { x: 56, y: 42 },
+      hp: { current: 11200, max: 22000 },
+      mp: { current: 2400, max: 4000 },
+      sp: { current: 5100, max: 9000 },
+      shield: { current: 4800, max: 8000 },
+      action: 1, bonus: 1, reaction: 1, move: { current: 5, max: 5 },
+      buffs: ['铁壁'],
+    },
+    {
+      id: 'unit_4', name: '枯骨祭司', team: 'foe', player: false, level: 45,
+      portrait: 'assets/portraits/garion-0046.png',
+      pos: { x: 63, y: 52 },
+      hp: { current: 7800, max: 11000 },
+      mp: { current: 6200, max: 9500 },
+      sp: { current: 2100, max: 3000 },
+      shield: { current: 0, max: 0 },
+      action: 1, bonus: 1, reaction: 1, move: { current: 4, max: 4 },
+      buffs: ['暗影帷幕'],
+    },
+  ],
+  narrations: [
+    { round: 1, actorId: 'unit_1', tone: 'normal', text: '[[unit_1]] 激活了【危险溢流·极境黑闪】，获得了「极境突破」（3 轮）。' },
+    { round: 1, actorId: 'unit_1', tone: 'dmg', text: '[[unit_1]] 用【黑闪八连拳】击中了 [[unit_3]]，造成 7200 点物理伤害（暴击！），并震碎了「铁壁」。' },
+    { round: 1, actorId: 'unit_3', tone: 'dmg', text: '[[unit_3]] 挥出【裂地重斩】，[[unit_1]] 的护盾吸收了 2400 点伤害，仍受到 1200 点斩击伤害。' },
+    { round: 1, actorId: 'unit_2', tone: 'heal', text: '[[unit_2]] 施放【星辉祷言】，为 [[unit_1]] 恢复了 1500 点生命值，并赋予 3600 点护盾。' },
+    { round: 1, actorId: 'unit_4', tone: 'miss', text: '[[unit_4]] 对 [[unit_2]] 施放了【蚀骨箭】，但未命中。' },
+    { round: 2, actorId: 'unit_1', tone: 'dmg', text: '[[unit_1]] 的【黑闪铁拳】擦伤了 [[unit_3]]，造成 1850 点物理伤害。' },
+    { round: 2, actorId: 'unit_3', tone: 'react', text: '[[unit_3]] 触发反击，用【盾击】击退了 [[unit_1]]，附加了「失衡」（1 轮）。' },
+  ],
+  extraLogs: [
+    { round: 2, actorId: 'unit_2', tone: 'dmg', text: '[[unit_2]] 用【月弧星坠】击中了 [[unit_4]]，造成 4100 点奥术伤害，附加了「灼烧」（2 轮）。' },
+    { round: 2, actorId: 'unit_4', tone: 'death', text: '[[unit_4]] 受到 900 点火焰伤害，倒下了。' },
+    { round: 3, actorId: 'unit_1', tone: 'dmg', text: '[[unit_1]] 冲锋贴近并以【黑闪八连拳】终结了 [[unit_3]]，造成 8400 点物理伤害（暴击！）。' },
+  ],
+  extraLogIdx: 0,
+};
+
+const findUnit = id => state.units.find(u => u.id === id);
+const currentUnit = () => state.units[state.turnIndex];
+
+/* ============ #7 顶部先攻条渲染（带竖线轮次分割） ============ */
+function renderInitiative() {
+  const order = state.units;
+  const start = state.turnIndex;
+  const currentRoundUnits = order.slice(start);
+  const nextRoundUnits = order.slice(0, start);
+  const now = currentUnit();
+
+  const chipHtml = (u, isNextRound) => {
+    const side = u.team === 'foe' ? 'foe' : 'ally';
+    const ratio = Math.max(0, Math.min(1, u.hp.current / Math.max(1, u.hp.max)));
+    return `<button type="button" class="chip ${side}${u === now ? ' now' : ''}${isNextRound ? ' next-round' : ''}" title="${html(u.name)}${isNextRound ? `（第 ${state.round + 1} 轮）` : `（第 ${state.round} 轮）`}">
+      <img class="por" src="${u.portrait}" alt="">
+      <div class="bar"><i style="--v:${ratio}"></i></div>
+    </button>`;
+  };
+
+  // 仅当队列中同时存在「本轮剩余」与「下一轮首位」时，在两者交界处插入一条竖线！
+  const sepHtml = nextRoundUnits.length > 0
+    ? `<span class="round-sep" data-next-round="R${state.round + 1}" title="第 ${state.round + 1} 轮开始" aria-hidden="true"></span>`
+    : '';
+
+  $('#initiative').innerHTML = `
+    <div class="ribbon glass${state.sepWithLabel ? '' : ' sep-plain'}">
+      <div class="round"><span>第</span><b>${state.round}</b><span>轮</span></div>
+      ${currentRoundUnits.map(u => chipHtml(u, false)).join('')}
+      ${sepHtml}
+      ${nextRoundUnits.map(u => chipHtml(u, true)).join('')}
+    </div>
+    <div class="turn-cap">${html(now.name)}<small>${now.player ? '你的回合' : '敌方行动'}</small></div>
+  `;
+}
+
+/* ============ #5 棋盘棋子渲染（血条内冰蓝半透明护盾覆层） ============ */
+function renderTokens() {
+  const now = currentUnit();
+  $('#proto-tokens').innerHTML = state.units.map(u => {
+    const side = u.team === 'foe' ? 'foe' : 'ally';
+    const hpRatio = Math.max(0, Math.min(1, u.hp.current / Math.max(1, u.hp.max)));
+    const hasShield = u.shield.current > 0;
+    // 盾值 >= 当前血量时全包裹（100%）；盾值 < 当前血量时仅包裹左侧对应比例，右侧完全不显示
+    const shieldRatio = hasShield
+      ? Math.min(1, u.shield.current / Math.max(1, u.hp.current))
+      : 0;
+    const isPartial = hasShield && shieldRatio < 1;
+    return `<div class="token ${side}${u === now ? ' now' : ''}${hasShield ? ' has-shield' : ''}"
+        style="left:${u.pos.x}%;top:${u.pos.y}%;" title="${html(u.name)} · HP ${u.hp.current}/${u.hp.max}${hasShield ? ` · 护盾 ${u.shield.current}` : ''}">
+      <div class="halo"></div>
+      <div class="face"><img class="por" src="${u.portrait}" alt=""></div>
+      <div class="hpb">
+        <div class="hpb-inner"><i class="hp-fill" style="--v:${hpRatio}"></i></div>
+        <div class="sh-shell${isPartial ? ' partial' : ''}" style="--sv:${shieldRatio}"${hasShield ? '' : ' hidden'}></div>
+        <span class="sh-mark" aria-hidden="true"${hasShield ? '' : ' hidden'}>${icon('shield')}</span>
+      </div>
+      <div class="sh-cap"${hasShield && state.showTokenShieldNum ? '' : ' hidden'}>+${u.shield.current}</div>
+    </div>`;
+  }).join('');
+}
+
+/* ============ #5 底部操作坞渲染（方案 A：头像右上角冰蓝护盾角标） ============ */
+function renderDock() {
+  const u = state.units[0]; // 始终展示主角大数值 + 护盾效果
+  const hpRatio = u.hp.current / Math.max(1, u.hp.max);
+  const lostPct = ((1 - hpRatio) * 100).toFixed(1);
+  const hasShield = u.shield.current > 0;
+  const meter = (cls, label, res) =>
+    `<div class="${cls}"><small>${label}</small><b>${res.current}</b><span>/ ${res.max}</span></div>`;
+
+  const mockSkills = [
+    { name: '黑闪铁拳', ic: 'sword' },
+    { name: '黑闪八连拳', ic: 'bolt' },
+    { name: '极境黑闪', ic: 'flame' },
+    { name: '疾跑', ic: 'boots' },
+    { name: '防御', ic: 'shield' },
+    { name: '蓄力', ic: 'target' },
+    { name: '撤退', ic: 'back' },
+    null,
+  ];
+
+  $('#dock').innerHTML = `
+    <div class="capsule glass">
+      <div class="medal">
+        <div class="medal-frame" style="--lost-pct:${lostPct}">
+          <img class="por" src="${u.portrait}" alt="">
+          ${Number(lostPct) > 0 ? '<div class="dmg-wash"></div>' : ''}
+        </div>
+        <span class="lvl" title="等级 ${u.level}">${u.level}</span>
+        <span class="shield-badge" title="临时护盾 ${u.shield.current}（优先吸收直接伤害）"${hasShield ? '' : ' hidden'}>
+          ${icon('shield')}<span>${u.shield.current}</span>
+        </span>
+      </div>
+      <div class="info">
+        <div class="nm-row">
+          <div class="nm">${html(u.name)}</div>
+          <button type="button" class="auto-toggle compact"><i class="auto-dot"></i><span>AI</span></button>
+        </div>
+        <div class="res">
+          ${meter('hp', 'HP', u.hp)}
+          ${meter('mp', 'MP', u.mp)}
+          ${meter('sp', 'SP', u.sp)}
+        </div>
+        <div class="eco">
+          <div class="e"><span>动作</span><b>${u.action}</b></div>
+          <div class="e"><span>附赠</span><b>${u.bonus}</b></div>
+          <div class="e react"><span>反应</span><b>${u.reaction}</b></div>
+        </div>
+        <div class="mv">
+          <div class="mv-head"><span>移动力</span><b>${u.move.current}<span>/${u.move.max}</span></b></div>
+          <div class="bar"><i style="--v:1"></i></div>
+        </div>
+      </div>
+      <div class="sep"></div>
+      <div class="deck">
+        <div class="tabs">
+          <button type="button" class="tab on">技能<sup>7</sup></button>
+          <button type="button" class="tab">物品<sup>3</sup></button>
+          <button type="button" class="tab">装备<sup>4</sup></button>
+          <button type="button" class="tab">状态<sup>2</sup></button>
+          <div class="hint"><span>棋子血条由外包蓝色护盾壳环绕，内部保持透明可见血量</span></div>
+        </div>
+        <div class="grid">
+          ${mockSkills.map(s => s
+            ? `<button type="button" class="slot">${icon(s.ic)}<span class="nm">${html(s.name)}</span></button>`
+            : '<div class="slot empty"></div>').join('')}
+        </div>
+      </div>
+      <div class="endwrap">
+        <button type="button" class="endbtn">${icon('hourglass')}<span>结束回合</span><kbd>SPACE</kbd></button>
+        <button type="button" class="delaybtn">${icon('whirl')}<span>延迟行动</span></button>
+      </div>
+    </div>
+  `;
+}
+
+/* ============ #1 博德之门 3 风格战斗日志富文本着色 ============ */
+function formatBg3Narration(rawText) {
+  let out = html(rawText);
+  // 1. 角色 [[unit_id]] -> 阵营色徽章
+  out = out.replace(/\[\[(unit_\d+)\]\]/g, (_, id) => {
+    const u = findUnit(id);
+    if (!u) return id;
+    const cls = u.team === 'foe' ? ' foe' : '';
+    return `<button type="button" class="unit-ref${cls}">${html(u.name)}</button>`;
+  });
+  // 2. 技能 / 物品 【...】 -> 金色高亮
+  out = out.replace(/【([^】]+)】/g, '<span class="lg-skill">【$1】</span>');
+  // 3. 状态 / Buff 「...」 -> 紫色标签
+  out = out.replace(/「([^」]+)」/g, '<span class="lg-buff">「$1」</span>');
+  // 4. 暴击高亮
+  out = out.replace(/（暴击[！!]?）|暴击[！!]?/g, '<span class="lg-crit">$&</span>');
+  // 5. 护盾吸收 / 赋予护盾数值
+  out = out.replace(/(护盾吸收了\s*\d+\s*点伤害|赋予\s*\d+\s*点护盾)/g, '<span class="lg-shield">$1</span>');
+  // 6. 治疗数值
+  out = out.replace(/(恢复了\s*\d+\s*点(?:生命值|法力值|体力值|HP|MP|SP))/g, '<span class="lg-heal">$1</span>');
+  // 7. 伤害数值（排除已包在护盾 span 里的）
+  out = out.replace(/(造成|受到)\s*(\d+\s*点[\u4e00-\u9fa5]{0,4}伤害)/g, '$1 <span class="lg-dmg">$2</span>');
+  // 8. 未命中 / 倒下
+  out = out.replace(/(但未命中|未命中)/g, '<span class="lg-miss">$1</span>');
+  out = out.replace(/(倒下了)/g, '<span class="lg-down">$1</span>');
+  return out;
+}
+
+function renderLog() {
+  const log = $('#log');
+  const entries = state.narrations;
+  let lastRound = null;
+  const rows = [];
+  for (const entry of entries) {
+    if (entry.round !== lastRound) {
+      lastRound = entry.round;
+      rows.push(`<div class="le-round-tag">第 ${entry.round} 轮</div>`);
+    }
+    const actor = findUnit(entry.actorId);
+    const toneCls = entry.tone && entry.tone !== 'normal' ? ` t-${entry.tone}` : '';
+    const whoCls = actor?.team === 'foe' ? ' foe' : '';
+    const whoHtml = actor
+      ? `<span class="who${whoCls}"><img class="por" src="${actor.portrait}" alt=""></span>`
+      : `<i class="who mark">${icon('spark')}</i>`;
+    rows.push(`<div class="le${toneCls}">${whoHtml}<span class="tx">${formatBg3Narration(entry.text)}</span></div>`);
+  }
+  log.className = `glass${state.logOpen ? ' open' : ''}`;
+  log.innerHTML = `
+    <button type="button" class="log-h" aria-expanded="${state.logOpen}">
+      <span class="ttl">${icon('scroll')}战斗记录</span>
+      <small>${entries.length} 条</small>
+      <span class="tg">${icon('chevR')}</span>
+    </button>
+    <div class="log-b">${rows.join('')}</div>
+  `;
+  const body = log.querySelector('.log-b');
+  body.scrollTop = body.scrollHeight;
+  log.querySelector('.log-h').onclick = () => {
+    state.logOpen = !state.logOpen;
+    renderLog();
+  };
+}
+
+/* ============ #4 思考条原型（仅本次 AI 调用 + 不截断 + 折叠后 2s 自动隐藏） ============ */
+const pill = {
+  active: false,
+  settled: false,
+  open: false,
+  fading: false,
+  title: '',
+  kind: '',
+  elapsed: 0,
+  entries: [],
+  simTimer: null,
+  clockTimer: null,
+  dismissTimer: null,
+  fadeTimer: null,
+  simRunNo: 0,
+};
+
+function clearPillTimers() {
+  clearTimeout(pill.dismissTimer);
+  clearTimeout(pill.fadeTimer);
+  pill.dismissTimer = null;
+  pill.fadeTimer = null;
+  pill.fading = false;
+}
+
+function schedulePillAutoHide() {
+  clearPillTimers();
+  if (pill.open || pill.active || !pill.settled) return;
+  pill.dismissTimer = setTimeout(() => {
+    pill.dismissTimer = null;
+    if (pill.open || pill.active || !pill.settled) return;
+    pill.fading = true;
+    renderAiPill();
+    pill.fadeTimer = setTimeout(() => {
+      pill.fadeTimer = null;
+      if (pill.open || pill.active || !pill.settled) return;
+      pill.settled = false;
+      pill.fading = false;
+      renderAiPill();
+    }, 320);
+  }, 2000);
+}
+
+function renderAiPill() {
+  const wrap = $('#ai-pill-wrap');
+  const visible = pill.active || pill.settled;
+  wrap.hidden = !visible;
+  if (!visible) {
+    wrap.classList.remove('open', 'fading');
+    return;
+  }
+  wrap.classList.toggle('open', pill.open);
+  wrap.classList.toggle('fading', pill.fading);
+
+  const entriesHtml = pill.entries.map(e => {
+    if (e.kind === 'think') {
+      return `<div class="pill-think-block${pill.active ? ' streaming' : ''}">
+        <div class="think-head"><span class="ai-tag think">思考（完整内容 · 不截断）</span></div>
+        <div class="think-body">${html(e.text)}${pill.active ? '<span class="ai-caret"></span>' : ''}</div>
+      </div>`;
+    }
+    return `<div class="pill-ev${e.status === 'running' ? ' cur' : ''}">
+      <span class="ai-tag ${e.cls}">${html(e.tag)}</span>
+      <div class="ev-tx"><b>${html(e.label)}</b>${e.sub ? `<div class="ev-sub">${html(e.sub)}</div>` : ''}</div>
+      <span class="ev-st ${e.status === 'done' ? 'ok' : ''}">${e.status === 'done' ? '✓' : '执行中…'}</span>
+    </div>`;
+  }).join('');
+
+  wrap.innerHTML = `
+    <div class="ai-pill">
+      <button type="button" class="ai-pill-main" id="pill-toggle" aria-expanded="${pill.open}">
+        <i class="ai-dot ${pill.kind}"></i>
+        <span class="stage">${html(pill.title)}</span>
+        <span class="elapsed">${pill.elapsed.toFixed(1)}s</span>
+        <span class="chev">${icon('chevR')}</span>
+      </button>
+      <button type="button" class="ai-dismiss-btn" id="pill-close" title="关闭"${pill.open ? '' : ' hidden'}>✕</button>
+    </div>
+    <div class="ai-pill-drawer" id="pill-drawer">
+      <div class="pill-timeline">${entriesHtml}</div>
+    </div>
+  `;
+
+  const drawer = $('#pill-drawer');
+  if (pill.open && drawer) drawer.scrollTop = drawer.scrollHeight;
+
+  $('#pill-toggle').onclick = () => {
+    pill.open = !pill.open;
+    clearPillTimers();
+    renderAiPill();
+    // 结算完成后，点击折叠即启动 2 秒自动隐藏
+    if (!pill.open && pill.settled && !pill.active) {
+      schedulePillAutoHide();
+    }
+  };
+  const closeBtn = $('#pill-close');
+  if (closeBtn) {
+    closeBtn.onclick = () => {
+      clearPillTimers();
+      pill.open = false;
+      pill.settled = false;
+      renderAiPill();
+    };
+  }
+}
+
+function runAiSimulation(variant = 1) {
+  clearInterval(pill.simTimer);
+  clearInterval(pill.clockTimer);
+  clearPillTimers();
+  pill.simRunNo += 1;
+
+  // 只保留本次调用，清空上一次记录！
+  pill.active = true;
+  pill.settled = false;
+  pill.fading = false;
+  pill.elapsed = 0;
+  pill.title = `AI 思考中…（第 ${pill.simRunNo} 次调用）`;
+  pill.kind = '';
+  pill.entries = [{ kind: 'think', text: '' }];
+  renderAiPill();
+
+  const longThink = variant === 1
+    ? `【第 ${pill.simRunNo} 次调用 · 完整思考不截断演示】\n当前轮到黑甲统领行动。先核对双方位置与高度：白露位于 (4, 6)，有 3600 点临时护盾与「极境突破」；艾琳位于 (3, 5)，距离 2 格。黑甲统领有 1 ACTION、5 格移动力。\n如果先移动 1 格贴近白露，再用【裂地重斩】（半径 2 格扇形），调用范围查询确认可同时覆盖白露与艾琳。同时本轮把命中检定 1d20+9 与伤害检定一起投出，减少一次模型往返。\n注意：白露当前护盾优先吸收直接伤害，护盾击破后的溢出伤害再扣减 HP；若触发擦伤则伤害减半且不附加失衡状态。这段文本故意写得很长，用来验证展开后小框里完整显示、可以自由滚动阅读，而不会像以前那样被截断成最后 1400 字……\n检查完毕，准备同时调用范围查询与掷骰工具。`
+    : `【第 ${pill.simRunNo} 次调用 · 新调用已清空旧内容】\n可以看到上一次的思考记录已经完全清空，思考条只展示本次 AI 结算。\n枯骨祭司保持高地优势，选择对艾琳施放【蚀骨箭】，命中判定 1d20+7，投掷完毕后单批提交 execute_operations 并推进到下一位角色。`;
+
+  const startedAt = performance.now();
+  pill.clockTimer = setInterval(() => {
+    pill.elapsed = (performance.now() - startedAt) / 1000;
+    const el = $('#ai-pill-wrap .elapsed');
+    if (el) el.textContent = `${pill.elapsed.toFixed(1)}s`;
+  }, 100);
+
+  let idx = 0;
+  pill.simTimer = setInterval(() => {
+    idx += 18;
+    pill.entries[0].text = longThink.slice(0, idx);
+    if (idx === 180) {
+      pill.title = '🎲 范围核对 & 掷骰判定';
+      pill.kind = 'dice';
+      pill.entries.push({ kind: 'tool', tag: '查询', cls: 'tool', label: '核对【裂地重斩】覆盖目标', sub: '覆盖：白露、艾琳', status: 'done' });
+      pill.entries.push({ kind: 'tool', tag: '掷骰', cls: 'dice', label: '投掷命中与伤害骰', sub: 'hit=22, dmg=3600', status: 'done' });
+    }
+    if (idx >= longThink.length) {
+      clearInterval(pill.simTimer);
+      clearInterval(pill.clockTimer);
+      pill.entries.push({ kind: 'tool', tag: '操作', cls: 'exec', label: '执行 · 裂地重斩并结束回合', sub: '护盾 -2400，HP -1200', status: 'done' });
+      pill.active = false;
+      pill.settled = true;
+      pill.title = '✓ 结算完成（折叠态 2 秒后自动隐藏）';
+      pill.kind = 'idle';
+      renderAiPill();
+      if (!pill.open) schedulePillAutoHide();
+      return;
+    }
+    renderAiPill();
+  }, 45);
+}
+
+/* ============ 控制台交互绑定 ============ */
+$('#proto-panel-toggle').onclick = () => {
+  const collapsed = $('#proto-panel').classList.toggle('collapsed');
+  $('#proto-toggle-hint').textContent = collapsed ? '点击展开' : '点击收起';
+};
+
+$('#btn-next-turn').onclick = () => {
+  state.turnIndex = (state.turnIndex + 1) % state.units.length;
+  if (state.turnIndex === 0) state.round += 1;
+  renderInitiative();
+  renderTokens();
+};
+
+$('#btn-sep-label').onclick = event => {
+  state.sepWithLabel = !state.sepWithLabel;
+  event.currentTarget.classList.toggle('on', state.sepWithLabel);
+  renderInitiative();
+};
+
+function setLeadShield(val) {
+  state.units[0].shield.current = val;
+  $('#shield-slider').value = String(val);
+  $('#shield-val').textContent = String(val);
+  renderDock();
+  renderTokens();
+}
+$('#shield-slider').oninput = e => setLeadShield(Number(e.target.value));
+$('#btn-shield-0').onclick = () => setLeadShield(0);
+$('#btn-shield-mid').onclick = () => setLeadShield(7400);
+$('#btn-shield-full').onclick = () => setLeadShield(16000);
+$('#btn-toggle-cap').onclick = e => {
+  state.showTokenShieldNum = !state.showTokenShieldNum;
+  e.currentTarget.classList.toggle('on', state.showTokenShieldNum);
+  renderTokens();
+};
+
+$('#btn-ai-sim').onclick = () => runAiSimulation(1);
+$('#btn-ai-sim2').onclick = () => runAiSimulation(2);
+
+$('#btn-log-toggle').onclick = () => {
+  state.logOpen = !state.logOpen;
+  renderLog();
+};
+$('#btn-log-add').onclick = () => {
+  const next = state.extraLogs[state.extraLogIdx % state.extraLogs.length];
+  state.extraLogIdx += 1;
+  state.narrations.push({ ...next });
+  renderLog();
+};
+
+/* ============ 初始渲染 ============ */
+renderInitiative();
+renderTokens();
+renderDock();
+renderLog();
+</script>
+</body>
+</html>
