@@ -765,10 +765,17 @@ export class BattlePageSession {
                     throw new WebBattleError(400, '本回合没有可用的附赠动作');
                 }
                 if (skill.costSpec && !skill.costSpec.conditional) {
-                    const { action: actionCost, resources } = skill.costSpec;
-                    if (actionCost !== undefined && actionCost !== 'NONE'
-                        && (currentUnit.resources[actionCost]?.current ?? 0) < 1) {
-                        throw new WebBattleError(400, `本回合没有可用的${actionCostLabels[actionCost]}`);
+                    const { action: actionCost, actionAmount = 1, resources } = skill.costSpec;
+                    if (actionCost !== undefined && actionCost !== 'NONE') {
+                        const current = currentUnit.resources[actionCost]?.current ?? 0;
+                        if (current < actionAmount) {
+                            throw new WebBattleError(
+                                400,
+                                actionAmount > 1
+                                    ? `「${skill.name}」需要 ${actionAmount} ${actionCostLabels[actionCost]}，当前仅剩 ${current}`
+                                    : `本回合没有可用的${actionCostLabels[actionCost]}`,
+                            );
+                        }
                     }
                     for (const { resource, amount } of resources ?? []) {
                         const current = currentUnit.resources[resource]?.current ?? 0;

@@ -492,6 +492,35 @@ test('结构化消耗校验附赠动作和反应，并将条件消耗交给 Agen
     assert.match(prompts[1] ?? '', /使用「自由施法」/);
 });
 
+test('多动角色每回合恢复到自定义动作上限，并校验多动作消耗 skill.costSpec.actionAmount', async () => {
+    const baseSkill = targetedSkill({ mode: 'unit' });
+    const { player, enemy, prompts, session } = createActionFixture({
+        stats: {
+            strength: 12, dexterity: 14, constitution: 12, intelligence: 10,
+            wisdom: 10, charisma: 10, armorClass: 14, speedCells: 5,
+            actionsPerTurn: 5, bonusActionsPerTurn: 2, reactionsPerRound: 3,
+        },
+        skills: [
+            { ...baseSkill, name: '三动大招', cost: '3 ACTION', costSpec: { action: 'ACTION', actionAmount: 3 } },
+        ],
+    });
+    assert.equal(player.resources.ACTION?.current, 5);
+    assert.equal(player.resources.ACTION?.max, 5);
+    assert.equal(player.resources.BONUS_ACTION?.current, 2);
+    assert.equal(player.resources.REACTION?.current, 3);
+
+    const cast = () => session.act(session.view.revision, {
+        kind: 'skill', skillId: player.skills[0]!.id, target: { kind: 'unit', unitId: enemy.id },
+    });
+    player.resources.ACTION!.current = 2;
+    await assert.rejects(cast(), badRequest('「三动大招」需要 3 动作，当前仅剩 2'));
+    assert.equal(prompts.length, 0);
+
+    player.resources.ACTION!.current = 3;
+    await cast();
+    assert.match(prompts[0] ?? '', /使用「三动大招」/);
+});
+
 test('技能视图透出冷却和次数，冷却中与次数耗尽时拒绝施放', async () => {
     const { player, enemy, prompts, session } = createActionFixture({
         skills: [{

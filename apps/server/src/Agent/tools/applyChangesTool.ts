@@ -29,6 +29,8 @@ function readNewResource(value: unknown, delta: number): Resource | undefined {
     return { name, max, current: 0, ...(description === undefined ? {} : { description }) };
 }
 
+const AUTO_EXPAND_RESOURCES = new Set(['SHIELD', 'ACTION', 'BONUS_ACTION', 'REACTION', 'MOVE']);
+
 class ApplyChangesTool implements AgentTool {
     public name: string;
     public label: string;
@@ -40,7 +42,7 @@ class ApplyChangesTool implements AgentTool {
         this.world = world;
         this.name = 'apply_changes';
         this.label = '提交资源结算';
-        this.description = '一次提交技能或效果引起的资源增减，全部检查通过才写入。可通过 maxDelta 调整上限，通过 createIfMissing 创建缺失资源。SHIELD 支持自动创建和叠加扩容。HP、SHIELD 默认允许扣到 0，其余资源不足默认拒绝整批，可用 allowPartial 覆盖。同角色同资源一批只能出现一次。返回实际变化和剩余值。reason 仅用于解释，不执行规则。';
+        this.description = '一次提交技能或效果引起的资源增减，全部检查通过才写入。可通过 maxDelta 调整上限，通过 createIfMissing 创建缺失资源。SHIELD 支持自动创建和叠加扩容；ACTION、BONUS_ACTION、REACTION、MOVE 支持不设上限地自由增加（正数 delta 超过当前 max 时自动扩容）与一次性扣除多个点（如 delta=-2、-5）。HP、SHIELD 默认允许扣到 0，其余资源不足默认拒绝整批，可用 allowPartial=true 扣至 0。同角色同资源一批只能出现一次。返回实际变化和剩余值。reason 仅用于解释，不执行规则。';
         const parameterProperties = {
             reason: {
                 ...stringParameter,
@@ -147,7 +149,7 @@ class ApplyChangesTool implements AgentTool {
             if (!Number.isFinite(unclampedValue)) {
                 throw new Error('资源计算结果溢出：' + unitId + '/' + resourceKey);
             }
-            if (existing && isShield && maxDelta === undefined && delta > 0 && unclampedValue > max) {
+            if (existing && AUTO_EXPAND_RESOURCES.has(resourceKey) && maxDelta === undefined && delta > 0 && unclampedValue > max) {
                 max = unclampedValue;
             }
             const allowPartial = change.allowPartial ?? (resourceKey === 'HP' || isShield);

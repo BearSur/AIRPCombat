@@ -672,9 +672,15 @@ function actionUnavailableReason(unit, kind, entry) {
       return '本回合没有可用的附赠动作';
     }
     if (entry.costSpec && !entry.costSpec.conditional) {
-      const { action: actionCost, resources } = entry.costSpec;
-      if (actionCost && actionCost !== 'NONE' && resource(unit, actionCost).current < 1) {
-        return `本回合没有可用的${ACTION_COST_LABELS[actionCost] ?? actionCost}`;
+      const { action: actionCost, actionAmount = 1, resources } = entry.costSpec;
+      if (actionCost && actionCost !== 'NONE') {
+        const current = resource(unit, actionCost).current;
+        if (current < actionAmount) {
+          const label = ACTION_COST_LABELS[actionCost] ?? actionCost;
+          return actionAmount > 1
+            ? `${label}不足（需 ${actionAmount}，当前 ${current}）`
+            : `本回合没有可用的${label}`;
+        }
       }
       for (const item of resources ?? []) {
         const current = resource(unit, item.resource).current;
@@ -1539,13 +1545,14 @@ function renderResources(unit) {
   const reaction = resource(unit, 'REACTION');
   const move = resource(unit, 'MOVE');
   const meter = (kind, value) => `<div class="${kind.toLowerCase()}" data-resource="${kind}"><small>${kind}</small><b>${value.current}</b><span>/ ${value.max}</span></div>`;
+  const ecoCount = value => value.max > 1 ? `${value.current}<span>/${value.max}</span>` : `${value.current}`;
   return `<div class="info">
     <div class="nm-row"><div class="nm" title="${html(unit.name)}">${html(unit.name)}</div>${autoControlButtonHtml(unit, true)}</div>
     <div class="res">${meter('HP', hp)}${meter('MP', mp)}${meter('SP', sp)}</div>
     <div class="eco">
-      <div class="e${action.current <= 0 ? ' used' : ''}"><span>动作</span><b data-resource="ACTION">${action.current}</b></div>
-      <div class="e${bonusAction.current <= 0 ? ' used' : ''}"><span>附赠</span><b data-resource="BONUS_ACTION">${bonusAction.current}</b></div>
-      <div class="e react${reaction.current <= 0 ? ' used' : ''}"><span>反应</span><b data-resource="REACTION">${reaction.current}</b></div>
+      <div class="e${action.current <= 0 ? ' used' : ''}"><span>动作</span><b data-resource="ACTION">${ecoCount(action)}</b></div>
+      <div class="e${bonusAction.current <= 0 ? ' used' : ''}"><span>附赠</span><b data-resource="BONUS_ACTION">${ecoCount(bonusAction)}</b></div>
+      <div class="e react${reaction.current <= 0 ? ' used' : ''}"><span>反应</span><b data-resource="REACTION">${ecoCount(reaction)}</b></div>
     </div>
     <div class="mv"><div class="mv-head"><span>移动力</span><b data-resource="MOVE">${move.current}<span>/${move.max}</span></b></div>${bar('', move)}</div>
   </div>`;

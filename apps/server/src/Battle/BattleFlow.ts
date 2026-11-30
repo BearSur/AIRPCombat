@@ -172,7 +172,12 @@ export class BattleFlow {
             }
         }
         const resourceChanges = [];
-        for (const [resource, max] of [['ACTION', 1], ['BONUS_ACTION', 1], ['REACTION', 1], ['MOVE', unit.stats.speedCells]] as const) {
+        for (const [resource, max] of [
+            ['ACTION', unit.stats.actionsPerTurn ?? 1],
+            ['BONUS_ACTION', unit.stats.bonusActionsPerTurn ?? 1],
+            ['REACTION', unit.stats.reactionsPerRound ?? 1],
+            ['MOVE', unit.stats.speedCells],
+        ] as const) {
             const value = unit.resources[resource];
             if (!value || (value.current === max && value.max === max)) continue;
             const before = value.current;

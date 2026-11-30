@@ -75,7 +75,7 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 id: 'resources',
                 name: '初始资源与消耗',
                 enabled: true,
-                content: '为每个角色提交 mp 和 sp，并保留输入给定的数值。资源只给出上限时，初始值等于上限。缺失数值时按角色的魔力和体能补充；不会施法的角色可以有 0 MP。若角色卡包含开局护盾（SHIELD）或专属资源（如怒气、剑意、弹药），填入 customResources。技能的 cost 仅写标准的动作类型与资源消耗（如「1 ACTION，2 MP」「1 BONUS_ACTION」「1 REACTION」「无」），不要混入「+ 1攻击」等非标准槽位；若有条件免消耗或自动触发等特例，写入 specialRules 而非塞进 cost。同时为每个主动技能和反应技能填写结构化 costSpec 供前端与服务端校验：{ action: "ACTION" | "BONUS_ACTION" | "REACTION" | "NONE", resources?: [{ resource: "MP"|"SP"|专属资源键, amount: 正整数 }], conditional?: true }（存在条件免消耗或自动触发时设 conditional=true）。主动技能未写明动作消耗时默认填 1 ACTION；只有不消耗动作与资源的自由触发技才写「无」及 action="NONE"（常驻被动请放进 initialBuffs）。',
+                content: '为每个角色提交 mp 和 sp，并保留输入给定的数值。资源只给出上限时，初始值等于上限。缺失数值时按角色的魔力和体能补充；不会施法的角色可以有 0 MP。若角色卡明确设定每回合多动、多附赠或多反应（如每回合 2 动、3 动或 BOSS 多反应），在 stats 中填写 actionsPerTurn、bonusActionsPerTurn 或 reactionsPerRound（省略默认均为 1，不设上限）。若角色卡包含开局护盾（SHIELD）或专属资源（如怒气、剑意、弹药），填入 customResources。技能的 cost 仅写标准的动作类型与资源消耗（如「1 ACTION，2 MP」「2 ACTION」「1 BONUS_ACTION」「1 REACTION」「无」），不要混入「+ 1攻击」等非标准槽位；若有条件免消耗或自动触发等特例，写入 specialRules 而非塞进 cost。同时为每个主动技能和反应技能填写结构化 costSpec 供前端与服务端校验：{ action: "ACTION" | "BONUS_ACTION" | "REACTION" | "NONE", actionAmount?: 正整数, resources?: [{ resource: "MP"|"SP"|专属资源键, amount: 正整数 }], conditional?: true }（消耗 1 个行动时可省略 actionAmount，消耗多个行动时填写 actionAmount；存在条件免消耗或自动触发时设 conditional=true）。主动技能未写明动作消耗时默认填 1 ACTION；只有不消耗动作与资源的自由触发技才写「无」及 action="NONE"（常驻被动请放进 initialBuffs）。',
             },
             {
                 id: 'basic_skills',

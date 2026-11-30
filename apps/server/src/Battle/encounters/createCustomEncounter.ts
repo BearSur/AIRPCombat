@@ -55,9 +55,10 @@ const skill = obj({
     cost: text,
     costSpec: opt(obj({
         action: opt(oneOf([...actionCostTypes])),
+        actionAmount: opt(positive),
         resources: opt(arr(obj({ resource: text, amount: positive }))),
         conditional: opt(bool()),
-    }, { description: '结构化消耗。action 指定行动类型，resources 列出各资源键和数量，conditional 为真时交由裁判判断消耗。' })),
+    }, { description: '结构化消耗。action 指定行动类型，actionAmount 可选指定消耗数量（默认 1，不设上限），resources 列出各资源键和数量，conditional 为真时交由裁判判断消耗。' })),
     targeting: opt(actionTargeting),
     effect: text,
     specialRules: opt(text),
@@ -108,6 +109,9 @@ export const customEncounterSchema = obj({
             strength: nonnegative, dexterity: nonnegative, constitution: nonnegative,
             intelligence: nonnegative, wisdom: nonnegative, charisma: nonnegative,
             armorClass: nonnegative, speedCells: nonnegative,
+            actionsPerTurn: opt(nonnegative),
+            bonusActionsPerTurn: opt(nonnegative),
+            reactionsPerRound: opt(nonnegative),
         }),
         hp: resource,
         mp: opt(resource),
@@ -362,7 +366,9 @@ export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?
         const { x, y } = definition.position;
         const cell = `${x},${y}`;
         if (!battleMap.grids[y]?.[x]) throw new Error(`「${definition.name}」站位 (${cell}) 超出地图范围`);
-        const resources = createBattleResources(definition.stats.speedCells, definition.hp, definition.mp, definition.sp);
+        const resources = createBattleResources(
+            definition.stats.speedCells, definition.hp, definition.mp, definition.sp, definition.stats,
+        );
         const standardKeys = new Set(Object.keys(resources));
         for (const { key, name, max, current = max, description } of definition.customResources ?? []) {
             if (standardKeys.has(key)) throw new Error(`「${definition.name}」的专属资源键「${key}」与系统资源冲突`);

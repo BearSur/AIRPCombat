@@ -13,6 +13,7 @@ export interface SkillResourceCost {
 
 export interface SkillCostSpec {
     readonly action?: ActionCostType;
+    readonly actionAmount?: number;
     readonly resources?: readonly SkillResourceCost[];
     readonly conditional?: boolean;
 }
@@ -51,9 +52,17 @@ export function cloneSkillCostSpec(costSpec: SkillCostSpec, skillName: string): 
     if (typeof costSpec !== 'object' || costSpec === null || Array.isArray(costSpec)) {
         throw new Error(`${field} 必须是对象`);
     }
-    const { action, resources, conditional } = costSpec;
+    const { action, actionAmount, resources, conditional } = costSpec;
     if (action !== undefined && !actionCostTypes.includes(action)) {
         throw new Error(`${field}.action 必须是 ${actionCostTypes.join('、')} 之一`);
+    }
+    if (actionAmount !== undefined) {
+        if (!Number.isSafeInteger(actionAmount) || actionAmount < 1) {
+            throw new Error(`${field}.actionAmount 必须是大于等于 1 的安全整数`);
+        }
+        if (action === undefined || action === 'NONE') {
+            throw new Error(`${field}.actionAmount 仅在指定了非 NONE 的 action 时可用`);
+        }
     }
     if (conditional !== undefined && typeof conditional !== 'boolean') {
         throw new Error(`${field}.conditional 必须是布尔值`);
@@ -81,6 +90,7 @@ export function cloneSkillCostSpec(costSpec: SkillCostSpec, skillName: string): 
     }
     return Object.freeze({
         ...(action === undefined ? {} : { action }),
+        ...(actionAmount === undefined ? {} : { actionAmount }),
         ...(frozenResources === undefined ? {} : { resources: frozenResources }),
         ...(conditional === undefined ? {} : { conditional }),
     });

@@ -288,3 +288,41 @@ test('开局 Schema 接受技能冷却、限次与自定义吟唱状态，并透
   skill.cooldownRounds = 0;
   assert.equal(validator.check(input), false);
 });
+
+test('角色可配置不设上限的基础每回合行动数，且 costSpec 支持 actionAmount 消耗多个行动', () => {
+  const stats = {
+    strength: 12, dexterity: 18, constitution: 12, intelligence: 10,
+    wisdom: 10, charisma: 10, armorClass: 15, speedCells: 6,
+    actionsPerTurn: 10, bonusActionsPerTurn: 3, reactionsPerRound: 4,
+  };
+  const multiCostSkill = {
+    name: '绝命十连', type: '主动', description: '消耗三个动作倾泻连斩',
+    target: '敌人', range: '1 格', cost: '3 ACTION',
+    costSpec: { action: 'ACTION' as const, actionAmount: 3 },
+    effect: '连续斩击',
+  };
+  const input = {
+    title: '多动测试', mapId: 'camp', units: [
+      { name: '剑圣', teamId: '旅人', controller: 'player' as const, position: { x: 1, y: 1 }, stats, hp: { max: 30 }, skills: [multiCostSkill] },
+      { name: '守卫', teamId: '守卫', controller: 'agent' as const, position: { x: 2, y: 1 },
+        stats: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 },
+        hp: { max: 20 }, skills: [] },
+    ],
+  };
+  const validator = compile(customEncounterSchema);
+  assert.ok(validator.check(input));
+  const { world } = createCustomEncounter(input);
+  const hero = world.units[0]!;
+  assert.equal(hero.resources.ACTION?.max, 10);
+  assert.equal(hero.resources.BONUS_ACTION?.max, 3);
+  assert.equal(hero.resources.REACTION?.max, 4);
+  assert.equal(hero.resources.REACTION?.current, 4);
+  assert.deepEqual(hero.skills[0]?.costSpec, { action: 'ACTION', actionAmount: 3 });
+
+  assert.throws(() => new Skill({
+    id: 'bad_action_amount', name: '非法多动', type: '主动', description: '测试',
+    target: '自身', range: '自身', cost: '无',
+    costSpec: { action: 'NONE', actionAmount: 2 },
+    effect: new Map(),
+  }), /actionAmount 仅在指定了非 NONE/);
+});

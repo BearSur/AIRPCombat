@@ -121,11 +121,11 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
 
 1. 先结算当前角色所有「回合开始时」触发的状态（DoT、HoT、定时效果；开局已有状态从所属角色首个回合起按规则处理）。若当前角色本轮已执行过延迟行动（位于 delayedUnitIds 中），则跳过本次重复的回合开始持续效果，直接推进至 acting。
 2. 若上述效果使当前角色 HP 归 0，先结算其亡语或倒下触发效果，再按倒下规则处理并跳过 acting。
-3. 若当前角色存活且受强控无法行动，简短记录跳过行动并推进至 turn_end；否则调用 advance_phase（toPhase="acting"）推进到 acting。推进时存活角色的 ACTION、BONUS_ACTION 和 REACTION 自动恢复到 1，MOVE 自动恢复到基础移动速度（若存在减速等限制移动力的状态，按其规则文本额外扣除或限制 MOVE），技能剩余冷却自动减 1，无需手动刷新常规行动点或减冷却。MP、SP 等消耗资源不会自动恢复，仅按技能、物品或状态规则变化。
+3. 若当前角色存活且受强控无法行动，简短记录跳过行动并推进至 turn_end；否则调用 advance_phase（toPhase="acting"）推进到 acting。推进时存活角色的 ACTION、BONUS_ACTION 和 REACTION 自动恢复到各自的基础上限（默认均为 1，高阶或多动角色按其 stats.actionsPerTurn / bonusActionsPerTurn / reactionsPerRound 恢复，不设硬上限），MOVE 自动恢复到基础移动速度（若存在减速等限制移动力的状态，按其规则文本额外扣除或限制 MOVE），技能剩余冷却自动减 1，无需手动刷新常规行动点或减冷却。MP、SP 等消耗资源不会自动恢复，仅按技能、物品或状态规则变化。
 
 ### acting
 
-每回合可用 1 ACTION、1 BONUS_ACTION 与本回合 MOVE，每轮另有 1 REACTION。角色可以分多次移动，也可以先移动再攻击或先攻击再移动；合法攻击未命中时照常扣除代价。NPC 及当前由 AI 托管的角色完成行动后调用 advance_phase（toPhase="turn_end"）推进到 turn_end。
+每回合可用角色当前的 ACTION、BONUS_ACTION 与 MOVE，每轮另有 REACTION（默认各 1，支持角色多动设定与局内自由增减）。角色可以分多次移动，也可以先移动再攻击或先攻击再移动；合法攻击未命中时照常扣除代价。ACTION、BONUS_ACTION、REACTION 与 MOVE 均不设硬上限：机制、技能或状态可直接通过 apply_changes 自由增加任意数量（正数 delta 超过当前 max 时自动扩容）或一次性减少多个行动（如一次传 delta=-2、-5，不必逐个扣除；削减目标行动点且可能超出剩余值时传 allowPartial=true 扣至 0）。NPC 及当前由 AI 托管的角色完成行动后调用 advance_phase（toPhase="turn_end"）推进到 turn_end。
 
 - **基础动作**：
   - kind=basicAttack：消耗 1 ACTION、0 MP、0 SP。若角色卡或技能写了专属攻击公式则按条目结算；否则采用当前已穿戴主手武器的射程、伤害骰与伤害类型并附加对应属性调整值（常规近战加力量，轻型/灵巧武器取力/敏高值，远程武器加敏捷），未持武器时按徒手（射程 1 格，命中 1d20 + 力量调整值，伤害 1d4 + 力量调整值，至少 1 点）结算。

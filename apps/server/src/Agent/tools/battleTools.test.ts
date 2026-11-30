@@ -6,6 +6,7 @@ import { BattleMap } from '../../Battle/World/BattleMap.js';
 import { GridPosition } from '../../Battle/World/GridPosition.js';
 import { World } from '../../Battle/World/World.js';
 import { Unit } from '../../Battle/Unit/Unit.js';
+import { createBattleResources } from '../../Battle/Unit/Resource.js';
 import { Equipment } from '../../Battle/Unit/equipment.js';
 import { Item } from '../../Battle/Unit/item.js';
 import { Skill } from '../../Battle/Unit/skill.js';
@@ -477,4 +478,64 @@ test('set_equipment_state 支持切换装备穿戴状态并拒绝未知装备或
 
     await assert.rejects(call('set_equipment_state', { unitId: 'unit_1', equipmentId: 'equipment_999', isEquipped: false }), /不存在/);
     await assert.rejects(call('set_equipment_state', { unitId: 'unit_1', equipmentId: 'equipment_1', isEquipped: 'yes' }), /布尔值/);
+});
+
+test('ACTION/BONUS_ACTION/REACTION/MOVE 支持无上限自动扩容、一次扣减多个行动及按基础上限刷新', async () => {
+    const { world, call } = fixture();
+    const unit = world.units[0]!;
+    unit.resources = createBattleResources(unit.stats.speedCells, { max: 20, current: 10 }, { max: 10, current: 5 });
+    await call('start_battle', { turnOrder: ['unit_1', 'unit_2'] });
+    await call('advance_phase', { toPhase: 'acting' });
+    assert.equal(unit.resources.ACTION?.current, 1);
+
+    // 自由增加行动点（无需 maxDelta，自动扩容不设上限）
+    const surged = await call('apply_changes', {
+        reason: '极速爆发',
+        resourceChanges: [
+            { unitId: 'unit_1', resource: 'ACTION', delta: 9 },
+            { unitId: 'unit_1', resource: 'BONUS_ACTION', delta: 4 },
+            { unitId: 'unit_1', resource: 'REACTION', delta: 3 },
+            { unitId: 'unit_1', resource: 'MOVE', delta: 6 },
+        ],
+    });
+    assert.equal(surged.resourceChanges[0].current, 10);
+    assert.equal(surged.resourceChanges[0].max, 10);
+    assert.equal(unit.resources.BONUS_ACTION?.current, 5);
+    assert.equal(unit.resources.BONUS_ACTION?.max, 5);
+    assert.equal(unit.resources.REACTION?.current, 4);
+    assert.equal(unit.resources.REACTION?.max, 4);
+    assert.equal(unit.resources.MOVE?.current, unit.stats.speedCells + 6);
+    assert.equal(unit.resources.MOVE?.max, unit.stats.speedCells + 6);
+
+    // 一次扣除多个行动
+    const spent = await call('apply_changes', {
+        reason: '连续多动结算',
+        resourceChanges: [
+            { unitId: 'unit_1', resource: 'ACTION', delta: -4 },
+            { unitId: 'unit_1', resource: 'BONUS_ACTION', delta: -3 },
+        ],
+    });
+    assert.equal(spent.resourceChanges[0].current, 6);
+    assert.equal(spent.resourceChanges[1].current, 2);
+
+    // 削减超出剩余时：默认拒绝，allowPartial=true 扣至 0
+    await assert.rejects(call('apply_changes', {
+        reason: '超额扣减',
+        resourceChanges: [{ unitId: 'unit_1', resource: 'ACTION', delta: -7 }],
+    }), /资源不足/);
+    const drained = await call('apply_changes', {
+        reason: '强制削减行动',
+        resourceChanges: [{ unitId: 'unit_1', resource: 'ACTION', delta: -99, allowPartial: true }],
+    });
+    assert.equal(drained.resourceChanges[0].current, 0);
+
+    // 下一轮开始自动恢复到基础上限（默认 1）
+    await call('advance_phase', { toPhase: 'turn_end' });
+    await call('advance_phase', { toPhase: 'turn_start' });
+    await call('advance_phase', { toPhase: 'acting' });
+    await call('advance_phase', { toPhase: 'turn_end' });
+    await call('advance_phase', { toPhase: 'turn_start' });
+    await call('advance_phase', { toPhase: 'acting' });
+    assert.equal(unit.resources.ACTION?.current, 1);
+    assert.equal(unit.resources.ACTION?.max, 1);
 });

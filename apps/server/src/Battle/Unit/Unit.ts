@@ -14,6 +14,9 @@ export interface Stats {
   readonly charisma: number;
   readonly armorClass: number;
   readonly speedCells: number;
+  readonly actionsPerTurn?: number;
+  readonly bonusActionsPerTurn?: number;
+  readonly reactionsPerRound?: number;
 }
 
 export interface UnitOptions {
@@ -53,6 +56,12 @@ export class Unit {
   constructor(options: UnitOptions) {
     if (options.level !== undefined && (!Number.isSafeInteger(options.level) || options.level < 1)) {
       throw new Error('角色等级 level 必须是正整数');
+    }
+    for (const field of ['actionsPerTurn', 'bonusActionsPerTurn', 'reactionsPerRound'] as const) {
+      const value = options.stats[field];
+      if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
+        throw new Error(`角色属性 ${field} 必须是非负整数`);
+      }
     }
     for (const [resourceKey, resource] of Object.entries(options.resources)) {
       if (!Number.isFinite(resource.current) || !Number.isFinite(resource.max)) {
