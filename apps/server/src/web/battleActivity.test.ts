@@ -12,10 +12,15 @@ import {
     deriveNarrationTone,
     deriveOperationActorId,
     extractClosedJsonStringField,
+    formatToolLabel,
 } from './battleActivity.js';
 import type { BattleStreamEvent } from './battleActivity.js';
 import { BattlePageSession } from './battlePageSession.js';
 import type { BattleViewSnapshot } from './battlePageSession.js';
+
+test('范围目标查询在战斗活动流使用中文标签', () => {
+    assert.equal(formatToolLabel('query_area_targets'), '查询范围目标');
+});
 
 test('增量 JSON 字段提取只在引号闭合后返回完整字符串，且忽略嵌套字段', () => {
     assert.equal(extractClosedJsonStringField('{"name": "裂骨', 'name'), undefined);

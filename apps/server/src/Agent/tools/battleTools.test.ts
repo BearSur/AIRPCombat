@@ -409,7 +409,7 @@ test('工具列表唯一且包含已完成的掷骰工具，移动保留基础�
     const { world, tools, call } = fixture();
     assert.equal(new Set(tools.map(tool => tool.name)).size, tools.length);
     assert.deepEqual(createBattleTools(world).map(tool => tool.name).sort(),
-        ['execute_operations', 'get_battle_state', 'get_map_region', 'get_units', 'roll_dice']);
+        ['execute_operations', 'get_battle_state', 'get_map_region', 'get_units', 'query_area_targets', 'roll_dice']);
     assert.equal(tools.some(tool => tool.name === 'roll_dice'), true);
     const move = tools.find(tool => tool.name === 'move_unit')!;
     await assert.rejects(move.execute('test', { unitId: 'unit_1', x: 5, y: 1 }));

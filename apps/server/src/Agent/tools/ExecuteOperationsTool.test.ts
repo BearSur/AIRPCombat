@@ -154,6 +154,7 @@ test('参数错误、未知工具、查询、骰子与嵌套 operation 均拒绝
     const badCalls = [null, {}, { tool: 'move_unit' },
         { ...change('HP', -1), extra: true },
         call('missing', {}), call('get_units', {}), call('roll_dice', { count: 1, sides: 6 }),
+        call('query_area_targets', { actorId: 'unit_1', targeting: { mode: 'self', radius: 1 } }),
         call('execute_operations', singleOp('嵌套', [change('HP', -1)])),
         call('move_unit', { unitId: 'unit_1', x: '无效', y: 1 }),
         call('move_unit', { unitId: 'unit_1', x: 1, y: 1, extra: true }),

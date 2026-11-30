@@ -3,6 +3,7 @@ import { BattleFlow } from '../../Battle/BattleFlow.js';
 import type { Unit } from '../../Battle/Unit/Unit.js';
 import type { World } from '../../Battle/World/World.js';
 import { MapRegionTool } from './MapRegionTool.js';
+import { QueryAreaTargetsTool } from './queryAreaTargetsTool.js';
 import { findUnit, jsonResult, readObject, readString, readStrings, stringParameter } from './toolHelpers.js';
 
 // 可按组读取的数据；基础身份与位置始终返回。
@@ -174,6 +175,7 @@ export function createQueryTools(world: World): AgentTool[] {
         new BattleStateTool(world),
         new UnitsTool(world),
         new MapRegionTool(world),
+        new QueryAreaTargetsTool(world),
     ];
     return tools;
 }

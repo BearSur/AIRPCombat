@@ -135,9 +135,24 @@ test('模型不能直接调用写入工具，公开列表只包含查询、骰�
     const direct: ToolCall = { type: 'toolCall', id: 'direct', name: 'apply_changes', arguments: change('HP', -10).arguments };
     const { encounter, agent } = fixture([[direct, operation('skip', [change('HP', -10)])]]);
     assert.deepEqual(agent.state.tools.map(tool => tool.name).sort(),
-        ['execute_operations', 'get_battle_state', 'get_map_region', 'get_units', 'get_world_state', 'roll_dice']);
+        ['execute_operations', 'get_battle_state', 'get_map_region', 'get_units', 'get_world_state', 'query_area_targets', 'roll_dice']);
     await agent.prompt('验证写入入口');
     assert.equal(encounter.world.units[0]!.resources.HP!.current, 28);
+});
+
+test('范围查询与掷骰可在同一次模型回复中成功执行', async () => {
+    const { encounter, agent, events } = fixture([[
+        {
+            type: 'toolCall', id: 'area', name: 'query_area_targets',
+            arguments: { actorId: 'unit_1', targeting: { mode: 'self', radius: 1 } },
+        },
+        { type: 'toolCall', id: 'dice', name: 'roll_dice', arguments: { count: 1, sides: 6 } },
+    ]]);
+    const before = JSON.stringify(encounter.world);
+    await agent.prompt('查询范围目标并掷骰');
+    const ends = events.filter(event => event.type === 'tool_execution_end');
+    assert.deepEqual(ends.map(event => [event.toolCallId, event.isError]), [['area', false], ['dice', false]]);
+    assert.equal(JSON.stringify(encounter.world), before);
 });
 
 test('operation 内跨阶段写入整组回滚，跨 operation 可连续推进并停在玩家输入点', async () => {

@@ -153,6 +153,7 @@ export function formatToolLabel(toolName: string, args?: unknown): string {
         case 'roll_dice': return '掷骰判定';
         case 'get_world_state': return '读取战场状态';
         case 'get_map_region': return '查询地图地形';
+        case 'query_area_targets': return '查询范围目标';
         case 'get_units': return '查询单位信息';
         case 'get_battle_state': return '查询回合状态';
         case 'declare_player_actions': return '登记玩家行动计划';
