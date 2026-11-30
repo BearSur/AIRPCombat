@@ -51,13 +51,28 @@ export async function prepareEncounter(description: string, {
             if (participants) {
                 const submitted = new Map(input.units.map(unit => [unit.unitKey, unit]));
                 if (submitted.size !== input.units.length || submitted.size !== participants.length) {
-                    throw new Error('请为参战名单中的每个人使用指定的 unitKey 提交一次。');
+                    const expectedKeys = participants.map(person => `${person.key}（${person.name}）`).join('、');
+                    throw new Error(`请为参战名单中的每个人使用指定的 unitKey 提交一次，期望 unitKey：${expectedKeys}。`);
                 }
+                const mismatches: string[] = [];
                 for (const person of participants) {
                     const unit = submitted.get(person.key);
-                    if (!unit || unit.name !== person.name || unit.teamId !== person.teamId || unit.controller !== person.controller) {
-                        throw new Error(`请按参战资料提交「${person.name}」的 unitKey、姓名、teamId 和 controller。`);
+                    if (!unit) {
+                        mismatches.push(`缺少 unitKey="${person.key}"（${person.name}）`);
+                        continue;
                     }
+                    if (unit.name !== person.name) {
+                        mismatches.push(`unitKey="${person.key}" 的 name 应为 "${person.name}"，实际为 "${unit.name}"`);
+                    }
+                    if (unit.teamId !== person.teamId) {
+                        mismatches.push(`「${person.name}」(${person.key}) 的 teamId 应为 "${person.teamId}"，实际为 "${unit.teamId}"`);
+                    }
+                    if (unit.controller !== person.controller) {
+                        mismatches.push(`「${person.name}」(${person.key}) 的 controller 应为 "${person.controller}"，实际为 "${unit.controller}"`);
+                    }
+                }
+                if (mismatches.length > 0) {
+                    throw new Error(`参战资料校验失败：${mismatches.join('；')}。请原样使用参战资料中的字段值。`);
                 }
             }
             const portraitUrls = new Map<string, string>();
