@@ -64,10 +64,58 @@ test('只将开战楼层的参战者战斗资料交给 Agent，并保留临时�
     assert.doesNotMatch(prepared.description, /每个参战者按给出的 unitKey|徽章|任务文书|钱袋|围观者|好感度|不能送入模型的背景|https:\/\//);
 });
 
+test('过滤非战斗背包类型及其斜杠子类型，保留标签标明战斗用途的物品', async () => {
+    const prepared = await prepareDestinyBattle(roster, 1, {
+        readMessageVariables: () => ({ stat_data: { 主角: { 背包: {
+            钢笔: { 类型: '  杂物/文具  ' },
+            收纳盒: { 类型: '杂物/收纳' },
+            矿石: { 类型: '材料/矿石' },
+            钢锭: { 类型: '铸造材料' },
+            通行证: { 类型: '凭证' },
+            书信: { 类型: '文书/信件' },
+            委托物: { 类型: '任务/委托物' },
+            布衣: { 类型: '服装' },
+            斗篷: { 类型: '服装/外套' },
+            礼服: { 类型: '时装' },
+            面具: { 类型: '时装/饰品' },
+            银币: { 类型: '货币/银币' },
+            恢复糖: { 类型: '杂物', 标签: ['恢复'] },
+            回复露: { 类型: '杂物', 标签: '回复' },
+            护符: { 类型: '杂物', 标签: ['护盾'] },
+            火焰瓶: { 类型: '杂物/投掷品', 标签: ['范围伤害'] },
+            磨刀石: { 类型: '杂物', 标签: ['攻击力 +2'] },
+            纪念品: { 类型: '杂物', 标签: ['消耗品', '第 2 批'] },
+        } } } }),
+        readChatVariables: () => ({}),
+    }, new AbortController().signal);
+
+    assert.ok(prepared);
+    const [protagonist] = JSON.parse(prepared.description.split('\n').at(-1)!);
+    assert.deepEqual(Object.keys(protagonist.战斗资料.背包), ['恢复糖', '回复露', '护符', '火焰瓶', '磨刀石']);
+});
+
+test('未绑定头像时按顺序读取首个有效的外貌字段', async () => {
+    for (const [appearanceFields, expected] of [
+        [{ 外貌: '灰发', 外貌特质: '黑发', 外貌描写: '银发', 外观形象: '金发' }, '灰发'],
+        [{ 外貌特质: '黑发', 外貌描写: '银发', 外观形象: '金发' }, '黑发'],
+        [{ 外貌: '  ', 外貌描写: '银发', 外观形象: '金发' }, '银发'],
+        [{ 外貌特质: null, 外貌描写: '', 外观形象: '金发' }, '金发'],
+    ] as const) {
+        const prepared = await prepareDestinyBattle(roster, 1, {
+            readMessageVariables: () => ({ stat_data: { 主角: appearanceFields } }),
+            readChatVariables: () => ({}),
+        }, new AbortController().signal);
+
+        assert.ok(prepared);
+        const [protagonist] = JSON.parse(prepared.description.split('\n').at(-1)!);
+        assert.equal(protagonist.外貌, expected);
+    }
+});
+
 test('名单直接写真名时使用主角档案，并优先读取真名头像', async () => {
     const prepared = await prepareDestinyBattle(roster.replace('- 主角｜', '- 伊澜｜'), 1, {
         readMessageVariables: () => ({ stat_data: {
-            主角: { name: '伊澜', 等级: 12 },
+            主角: { name: '伊澜', 等级: 12, 外观形象: '银发' },
             关系列表: { 伊澜: { 等级: 99 } },
         } }),
         readChatVariables: () => ({ char_info: { profiles: {
@@ -78,7 +126,7 @@ test('名单直接写真名时使用主角档案，并优先读取真名头像',
     assert.equal(prepared?.participants[0]?.name, '伊澜');
     assert.equal(prepared?.participants[0]?.portraitUrl, 'https://example.com/real.webp');
     assert.match(prepared?.description ?? '', /"姓名":"伊澜".*"战斗资料":\{"等级":12\}/);
-    assert.doesNotMatch(prepared?.description ?? '', /"等级":99/);
+    assert.doesNotMatch(prepared?.description ?? '', /"等级":99|"外貌"/);
 });
 
 test('主角档案缺少姓名时依次使用聊天变量、人设名和原名单名', async () => {

@@ -18,7 +18,9 @@ const battleFields = [
     '等级', '生命层级', '种族', '职业', '属性', '生命值', '法力值', '体力值',
     '状态效果', '技能', '装备', '背包', '登神长阶',
 ];
-const inventoryWithoutCombatUse = new Set(['货币', '材料', '身份凭证', '文书道具', '任务道具', '任务物品', '杂物']);
+const inventoryWithoutCombatUse = new Set([
+    '货币', '材料', '身份凭证', '文书道具', '任务道具', '任务物品', '杂物', '凭证', '铸造材料', '服装', '时装',
+]);
 const consumableTypes = new Set(['食品', '食物', '料理', '药剂', '消耗品']);
 const combatEffect = /\b(?:HP|MP|SP)\b|生命值|法力值|体力值|回血|回蓝|回体|属性|伤害|防御|治疗|增益|免疫|解毒/i;
 const recoveryEffect = /(?:恢复|回复|补充)\s*(?:少量|微量|少许|些许|一点|部分|全部|\d|生命|法力|体力|精神)/;
@@ -48,14 +50,22 @@ function inventoryForBattle(value: unknown): unknown {
     if (!inventory) return value;
     return Object.fromEntries(Object.entries(inventory).filter(([, item]) => {
         const type = entry(item, '类型');
-        if (typeof type !== 'string' || !inventoryWithoutCombatUse.has(type.trim())) return true;
-        const text = JSON.stringify(['描述', '说明', '效果'].map(field => entry(item, field)));
-        if (combatEffect.test(text) || recoveryEffect.test(text) || statEffect.test(text)) return true;
+        if (typeof type !== 'string') return true;
+        const category = (type.split('/')[0] ?? '').trim();
+        const isDocumentOrQuestSubtype = /^(?:文书|任务)\s*\//.test(type.trim());
+        if (!inventoryWithoutCombatUse.has(category) && !isDocumentOrQuestSubtype) return true;
+
+        const effectText = JSON.stringify(['描述', '说明', '效果'].map(field => entry(item, field)));
         const tags = entry(item, '标签');
+        const tagText = JSON.stringify(tags ?? null);
+        const combatText = `${effectText} ${tagText}`;
+        if (combatEffect.test(combatText) || recoveryEffect.test(combatText) || statEffect.test(combatText)
+            || /恢复|回复|护盾/.test(tagText)) return true;
+
         const categories = [entry(item, '分类'), entry(item, '类别'), ...(Array.isArray(tags) ? tags : [tags])];
         const isConsumable = categories.some(category =>
             typeof category === 'string' && consumableTypes.has(category.trim()));
-        return isConsumable && consumableEffect.test(text);
+        return isConsumable && consumableEffect.test(effectText);
     }));
 }
 
@@ -184,7 +194,9 @@ export async function prepareDestinyBattle(
         const combatData = data && Object.fromEntries(battleFields
             .filter(field => Object.hasOwn(data, field))
             .map(field => [field, field === '背包' ? inventoryForBattle(data[field]) : data[field]]));
-        const appearance = portraitUrl ? undefined : entry(data, '外貌') ?? entry(data, '外貌特质');
+        const appearance = portraitUrl ? undefined : ['外貌', '外貌特质', '外貌描写', '外观形象']
+            .map(field => entry(data, field))
+            .find(value => value != null && (typeof value !== 'string' || value.trim() !== ''));
         return {
             participant: { key, name, teamId, controller, portraitUrl },
             input: {
