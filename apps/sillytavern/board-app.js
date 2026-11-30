@@ -649,20 +649,44 @@ function clickCell(cell) {
   }
 }
 
+const ACTION_COST_LABELS = { ACTION: '动作', BONUS_ACTION: '附赠动作', REACTION: '反应' };
+
+function actionUnavailableReason(unit, kind, entry) {
+  if (!unit || !entry) return '当前无法操作';
+  if (kind === 'item') return (entry.count ?? 0) > 0 ? '' : '物品数量已耗尽';
+  if (kind === 'equipment') return '';
+  if (kind === 'skill') {
+    if ((entry.remainingCooldown ?? 0) > 0) return `冷却中（剩余 ${entry.remainingCooldown} 回合）`;
+    if (entry.remainingUses === 0) return '本场使用次数已耗尽';
+    if (entry.kind === 'dash' && resource(unit, 'BONUS_ACTION').current <= 0) return '本回合没有可用的附赠动作';
+    if ((entry.kind === 'basicAttack' || entry.kind === 'defend' || entry.kind === 'retreat')
+      && resource(unit, 'ACTION').current <= 0) {
+      return '本回合没有可用的动作';
+    }
+    if (entry.kind === 'focus') {
+      if (resource(unit, 'BONUS_ACTION').current <= 0) return '本回合没有可用的附赠动作';
+      const move = resource(unit, 'MOVE');
+      if (move.current < move.max) return '本回合已移动，无法蓄力';
+    }
+    if (entry.costSpec && !entry.costSpec.conditional) {
+      const { action: actionCost, resources } = entry.costSpec;
+      if (actionCost && actionCost !== 'NONE' && resource(unit, actionCost).current < 1) {
+        return `本回合没有可用的${ACTION_COST_LABELS[actionCost] ?? actionCost}`;
+      }
+      for (const item of resources ?? []) {
+        const current = resource(unit, item.resource).current;
+        if (current < item.amount) {
+          return `${item.resource} 不足（需 ${item.amount}，当前 ${current}）`;
+        }
+      }
+    }
+  }
+  return '';
+}
+
 function actionAvailable(unit, kind, entry) {
   if (!canAct() || !entry) return false;
-  if (kind === 'item') return (entry.count ?? 0) > 0;
-  if (kind === 'equipment') return true;
-  if (kind === 'skill' && ((entry.remainingCooldown ?? 0) > 0 || entry.remainingUses === 0)) return false;
-  if (entry.kind === 'dash') return resource(unit, 'BONUS_ACTION').current > 0;
-  if (entry.kind === 'basicAttack' || entry.kind === 'defend' || entry.kind === 'retreat') {
-    return resource(unit, 'ACTION').current > 0;
-  }
-  if (entry.kind === 'focus') {
-    const move = resource(unit, 'MOVE');
-    return resource(unit, 'BONUS_ACTION').current > 0 && move.current >= move.max;
-  }
-  return true;
+  return actionUnavailableReason(unit, kind, entry) === '';
 }
 
 function resetSelectedAction() {
@@ -1610,7 +1634,7 @@ function slotHTML(entry, index, unit, isInspecting = false) {
   return `<div ${attrs} tabindex="0" aria-label="${html(entry.name)}">${content}</div>`;
 }
 
-function slotTip(entry, { canToggleEquip = false } = {}) {
+function slotTip(entry, { canToggleEquip = false, unavailableReason = '' } = {}) {
   const stackLabel = entry.stacks === undefined
     ? (entry.maxStacks === undefined ? undefined : `最多 ${entry.maxStacks} 层`)
     : `${entry.stacks}${entry.maxStacks === undefined ? '' : `/${entry.maxStacks}`} 层`;
@@ -1632,12 +1656,15 @@ function slotTip(entry, { canToggleEquip = false } = {}) {
     own(BUFF_CATEGORIES, entry.category), own(BUFF_SOURCES, entry.sourceType), stackLabel,
   ].filter(Boolean);
   const rules = [...Object.values(entry.effect ?? {}), ...Object.values(entry.specialRules ?? {})];
+  const unavailableHint = unavailableReason
+    ? `<p class="tt-d" style="color:#ff9a85">不可用：${html(unavailableReason)}</p>`
+    : '';
   const equipHint = canToggleEquip && entry.isEquipped !== undefined
     ? `<p class="tt-d" style="color:var(--gold)">点击选中后可${entry.isEquipped ? '卸下' : '穿戴'}</p>`
     : '';
   return `<div class="tt-h"><b>${html(entry.name)}</b></div>
     <div class="tt-m">${html(detail.join(' · '))}</div><div class="tt-d">${html(entry.description)}</div>
-    ${rules.map(rule => `<p class="tt-d">${html(rule)}</p>`).join('')}${equipHint}`;
+    ${rules.map(rule => `<p class="tt-d">${html(rule)}</p>`).join('')}${unavailableHint}${equipHint}`;
 }
 
 const tip = $('#tip');
@@ -1762,7 +1789,11 @@ function renderDock() {
   for (const slot of dock.querySelectorAll('[data-slot]')) {
     const entry = slots[slot.dataset.slot];
     const canToggleEquip = !isInspecting && canAct() && ui.tab === 'equipments';
-    slot.onmouseenter = slot.onfocus = () => showTip(slot, entry, { canToggleEquip });
+    const actionKind = slot.dataset.actionKind;
+    const unavailableReason = !isInspecting && canAct() && actionKind
+      ? actionUnavailableReason(unit, actionKind, entry)
+      : '';
+    slot.onmouseenter = slot.onfocus = () => showTip(slot, entry, { canToggleEquip, unavailableReason });
     slot.onmouseleave = slot.onblur = hideTip;
     if (!isInspecting && slot.dataset.actionKind && slot.dataset.actionId) {
       slot.onclick = () => selectAction(slot.dataset.actionKind, slot.dataset.actionId);
