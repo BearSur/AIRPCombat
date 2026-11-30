@@ -2,6 +2,7 @@ import type { IdCounters } from '../IdGenerator.js';
 import type { BattleState } from '../BattleState.js';
 import type { Unit } from '../Unit/Unit.js';
 import type { Resource } from '../Unit/Resource.js';
+import { cloneSkillCostSpec } from '../Unit/skill.js';
 import type { Skill } from '../Unit/skill.js';
 import type { Item } from '../Unit/item.js';
 import type { Equipment } from '../Unit/equipment.js';
@@ -41,13 +42,19 @@ function captureRules(rules: Map<string, string>): RestoreAction {
 function captureRuleEntity(entity: RuleEntity): RestoreAction {
     // 技能和物品的 targeting 是冻结的值对象，保存引用即可恢复原配置。
     const savedFields = { ...entity };
+    if ('costSpec' in savedFields && savedFields.costSpec !== undefined) {
+        savedFields.costSpec = cloneSkillCostSpec(savedFields.costSpec, savedFields.name);
+    }
     const restoreEffect = captureRules(entity.effect);
     const restoreSpecialRules = captureRules(entity.specialRules);
     return () => {
         for (const key of Object.keys(entity)) {
             if (!Object.hasOwn(savedFields, key)) Reflect.deleteProperty(entity, key);
         }
-        Object.assign(entity, savedFields);
+        const restoredFields = 'costSpec' in savedFields && savedFields.costSpec !== undefined
+            ? { ...savedFields, costSpec: cloneSkillCostSpec(savedFields.costSpec, savedFields.name) }
+            : savedFields;
+        Object.assign(entity, restoredFields);
         restoreEffect();
         restoreSpecialRules();
     };

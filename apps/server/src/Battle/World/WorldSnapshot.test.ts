@@ -312,6 +312,34 @@ test('回滚恢复 update_skill_state 写入和 advance_phase 扣减的技能状
     assert.equal(Object.hasOwn(skill, 'remainingUses'), false);
 });
 
+test('回滚恢复完整的结构化消耗，每次恢复得到独立冻结的配置', () => {
+    const { world } = createTestEncounter();
+    const mage = world.units[1]!;
+    const skill = mage.skills[0]!;
+    const original = skill.costSpec!;
+    assert.deepEqual(original, { action: 'ACTION', resources: [{ resource: 'MP', amount: 3 }] });
+    const snapshot = new WorldSnapshot(world);
+    skill.costSpec = { action: 'NONE', conditional: true };
+    mage.skills.splice(0, 1);
+
+    let previous = original;
+    for (let index = 0; index < 2; index += 1) {
+        snapshot.restore();
+        assert.equal(mage.skills[0], skill);
+        const { costSpec: restored } = skill.toJSON();
+        assert.ok(restored);
+        assert.deepEqual(restored, original);
+        assert.notEqual(restored, previous);
+        assert.notEqual(restored.resources, previous.resources);
+        assert.notEqual(restored.resources?.[0], previous.resources?.[0]);
+        assert.ok(Object.isFrozen(restored));
+        assert.ok(Object.isFrozen(restored.resources));
+        assert.ok(Object.isFrozen(restored.resources?.[0]));
+        previous = restored;
+        delete skill.costSpec;
+    }
+});
+
 test('回合开始只刷新当前存活单位并扣减冷却，倒下单位的冷却与资源保持原值', () => {
     const { world } = createTestEncounter();
     const [, living, fallen] = world.units;

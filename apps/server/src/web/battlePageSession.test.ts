@@ -359,6 +359,64 @@ test('蓄力要求附赠动作和未消耗移动，允许缺少 MOVE 的单位�
     }
 });
 
+test('技能视图透出结构化消耗，并拒绝动作、MP 或 SP 不足的施放', async () => {
+    const baseSkill = targetedSkill({ mode: 'unit' });
+    const costSpec = {
+        action: 'ACTION' as const,
+        resources: [{ resource: 'MP', amount: 3 }, { resource: 'SP', amount: 2 }],
+    };
+    const { player, enemy, prompts, session } = createActionFixture({
+        mp: { max: 3, current: 2 },
+        sp: { max: 2 },
+        skills: [{ ...baseSkill, name: '火焰术', costSpec }, baseSkill],
+    });
+    const [fire, legacy] = session.view.units[0]!.skills;
+    assert.deepEqual(fire?.costSpec, costSpec);
+    assert.ok(legacy);
+    assert.equal(Object.hasOwn(legacy, 'costSpec'), false);
+    const cast = () => session.act(session.view.revision, {
+        kind: 'skill', skillId: fire!.id, target: { kind: 'unit', unitId: enemy.id },
+    });
+    player.resources.ACTION!.current = 0;
+    await assert.rejects(cast(), badRequest('本回合没有可用的动作'));
+    player.resources.ACTION!.current = 1;
+    await assert.rejects(cast(), badRequest('「火焰术」需要 3 MP，当前仅剩 2'));
+    player.resources.MP!.current = 3;
+    delete player.resources.SP;
+    await assert.rejects(cast(), badRequest('「火焰术」需要 2 SP，当前仅剩 0'));
+    assert.equal(prompts.length, 0);
+    player.resources.SP = { name: '体力', max: 2, current: 2 };
+    await cast();
+    assert.match(prompts[0] ?? '', /使用「火焰术」/);
+});
+
+test('结构化消耗校验附赠动作和反应，并将条件消耗交给 Agent', async () => {
+    const baseSkill = targetedSkill({ mode: 'self' });
+    const { player, prompts, session } = createActionFixture({
+        skills: [
+            { ...baseSkill, name: '迅捷施法', costSpec: { action: 'BONUS_ACTION' } },
+            { ...baseSkill, name: '应急防护', costSpec: { action: 'REACTION' } },
+            { ...baseSkill, name: '条件施法', costSpec: {
+                action: 'BONUS_ACTION', resources: [{ resource: 'MP', amount: 3 }], conditional: true,
+            } },
+            { ...baseSkill, name: '自由施法', costSpec: { action: 'NONE' } },
+        ],
+    });
+    const cast = (index: number) => session.act(session.view.revision, {
+        kind: 'skill', skillId: player.skills[index]!.id, target: { kind: 'self' },
+    });
+    player.resources.BONUS_ACTION!.current = 0;
+    player.resources.REACTION!.current = 0;
+    await assert.rejects(cast(0), badRequest('本回合没有可用的附赠动作'));
+    await assert.rejects(cast(1), badRequest('本回合没有可用的反应'));
+    assert.equal(player.resources.MP?.current, 0);
+    assert.equal(prompts.length, 0);
+    await cast(2);
+    await cast(3);
+    assert.match(prompts[0] ?? '', /使用「条件施法」/);
+    assert.match(prompts[1] ?? '', /使用「自由施法」/);
+});
+
 test('技能视图透出冷却和次数，冷却中与次数耗尽时拒绝施放', async () => {
     const { player, enemy, prompts, session } = createActionFixture({
         skills: [{

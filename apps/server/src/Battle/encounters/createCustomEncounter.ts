@@ -6,7 +6,7 @@ import { BuffInstance, buffCategories, buffSourceTypes } from '../Unit/BuffInsta
 import { Equipment } from '../Unit/equipment.js';
 import { Item } from '../Unit/item.js';
 import { createBattleResources } from '../Unit/Resource.js';
-import { basicSkillKinds, Skill } from '../Unit/skill.js';
+import { actionCostTypes, basicSkillKinds, cloneSkillCostSpec, Skill } from '../Unit/skill.js';
 import { areaOrigins, areaShapes, selfAreaShapes } from '../Unit/targeting.js';
 import type { ActionTargeting } from '../Unit/targeting.js';
 import { Unit } from '../Unit/Unit.js';
@@ -50,6 +50,11 @@ const skill = obj({
     target: text,
     range: text,
     cost: text,
+    costSpec: opt(obj({
+        action: opt(oneOf([...actionCostTypes])),
+        resources: opt(arr(obj({ resource: text, amount: positive }))),
+        conditional: opt(bool()),
+    }, { description: '结构化消耗。action 指定行动类型，resources 列出各资源键和数量，conditional 为真时交由裁判判断消耗。' })),
     targeting: opt(actionTargeting),
     effect: text,
     specialRules: opt(text),
@@ -125,6 +130,7 @@ const defaultBasicAttack = {
     target: '一名敌人',
     range: '不超过 1 格',
     cost: '1 ACTION，0 MP，0 SP',
+    costSpec: { action: 'ACTION' },
     targeting: { mode: 'unit' },
     effect: '命中检定 1d20+2，命中后造成 1d4 点伤害。',
     iconKey: 'sword',
@@ -138,6 +144,7 @@ const defaultDash = {
     target: '自身',
     range: '自身',
     cost: '1 BONUS_ACTION，0 MP，0 SP',
+    costSpec: { action: 'BONUS_ACTION' },
     targeting: { mode: 'self' },
     effect: '使本回合总移动额度翻倍，保留已经花费的移动。',
     iconKey: 'boots',
@@ -151,6 +158,7 @@ const defaultDefend = {
     target: '自身',
     range: '自身',
     cost: '1 ACTION，0 MP，0 SP',
+    costSpec: { action: 'ACTION' },
     targeting: { mode: 'self' },
     effect: '进入防御姿态直至下次 turn_start：基础 AC +2（或所受直接伤害减免 25%，向下取整），且相邻敌方近战未命中或擦伤时可消耗 1 REACTION 触发普攻反击。',
     iconKey: 'shield',
@@ -164,6 +172,7 @@ const defaultFocus = {
     target: '自身',
     range: '自身',
     cost: '1 BONUS_ACTION，清空剩余 MOVE（仅本回合未移动时可用），0 MP，0 SP',
+    costSpec: { action: 'BONUS_ACTION' },
     targeting: { mode: 'self' },
     effect: '消耗全部剩余 MOVE 并获得专注蓄力：本回合下一次攻击检定 +2，命中后最终伤害 +25%（向下取整，至少 +1）。',
     iconKey: 'target',
@@ -177,6 +186,7 @@ const defaultRetreat = {
     target: '自身',
     range: '自身',
     cost: '1 ACTION，0 MP，0 SP',
+    costSpec: { action: 'ACTION' },
     targeting: { mode: 'self' },
     effect: '本回合自主移动豁免敌方阻挡（ZOC）；若周围无存活敌方，或与场上敏捷最高的敌方敏捷对抗（1d20 + 敏捷调整值）胜出，则该角色可脱离战斗。',
     iconKey: 'back',
@@ -186,7 +196,13 @@ const defaultSelfSkills = [defaultDash, defaultDefend, defaultFocus, defaultRetr
 
 function skillsWithBasics(skills: readonly EncounterSkill[]): EncounterSkill[] {
     const completedSkills = skills.map(skill => {
-        if (skill.kind === 'basicAttack') return { ...skill, cost: defaultBasicAttack.cost, targeting: skill.targeting ?? { mode: 'unit' } };
+        if (skill.kind !== undefined && skill.costSpec !== undefined) cloneSkillCostSpec(skill.costSpec, skill.name);
+        if (skill.kind === 'basicAttack') {
+            return {
+                ...skill, cost: defaultBasicAttack.cost, costSpec: defaultBasicAttack.costSpec,
+                targeting: skill.targeting ?? { mode: 'unit' },
+            };
+        }
         const standard = defaultSelfSkills.find(candidate => candidate.kind === skill.kind);
         if (!standard) return skill;
         return {
@@ -194,6 +210,7 @@ function skillsWithBasics(skills: readonly EncounterSkill[]): EncounterSkill[] {
             target: standard.target,
             range: standard.range,
             cost: standard.cost,
+            costSpec: standard.costSpec,
             targeting: { ...standard.targeting },
             effect: standard.effect,
             specialRules: undefined,
@@ -344,6 +361,7 @@ export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?
                 return new Skill({
                     id, kind: skill.kind, name: skill.name, type: skill.type, description: skill.description,
                     target: skill.target, range: skill.range, cost: skill.cost, targeting: skill.targeting,
+                    costSpec: skill.costSpec,
                     effect: new Map([['效果', skill.effect]]),
                     specialRules: skill.specialRules ? new Map([['特殊规则', skill.specialRules]]) : undefined,
                     cooldownRounds: skill.cooldownRounds, remainingCooldown: skill.remainingCooldown,

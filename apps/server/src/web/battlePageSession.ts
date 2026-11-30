@@ -27,6 +27,12 @@ import type {
 } from './battleActivity.js';
 import { finalReplyText } from './finalReplyText.js';
 
+const actionCostLabels = {
+    ACTION: '动作',
+    BONUS_ACTION: '附赠动作',
+    REACTION: '反应',
+};
+
 export type ActionTarget =
     | { kind: 'unit'; unitId: string }
     | { kind: 'cell'; x: number; y: number }
@@ -186,6 +192,7 @@ function unitView(unit: Unit, encounter: Encounter) {
             range: skill.range,
             target: skill.target,
             cost: skill.cost,
+            ...(skill.costSpec === undefined ? {} : { costSpec: skill.costSpec }),
             targeting: skill.targeting,
             cooldownRounds: skill.cooldownRounds,
             remainingCooldown: skill.remainingCooldown,
@@ -756,6 +763,19 @@ export class BattlePageSession {
                 }
                 if ((kind === 'dash' || kind === 'focus') && (currentUnit.resources.BONUS_ACTION?.current ?? 0) < 1) {
                     throw new WebBattleError(400, '本回合没有可用的附赠动作');
+                }
+                if (skill.costSpec && !skill.costSpec.conditional) {
+                    const { action: actionCost, resources } = skill.costSpec;
+                    if (actionCost !== undefined && actionCost !== 'NONE'
+                        && (currentUnit.resources[actionCost]?.current ?? 0) < 1) {
+                        throw new WebBattleError(400, `本回合没有可用的${actionCostLabels[actionCost]}`);
+                    }
+                    for (const { resource, amount } of resources ?? []) {
+                        const current = currentUnit.resources[resource]?.current ?? 0;
+                        if (current < amount) {
+                            throw new WebBattleError(400, `「${skill.name}」需要 ${amount} ${resource}，当前仅剩 ${current}`);
+                        }
+                    }
                 }
                 const tracksUses = skill.maxUses !== undefined || skill.remainingUses !== undefined;
                 const skillStateChanges = [];

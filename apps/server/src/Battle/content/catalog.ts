@@ -27,12 +27,12 @@ type EquipmentDefinition = Omit<EquipmentOptions, 'id' | 'definitionId' | 'isEqu
 const skills = {
     'longsword-attack': {
         name: '长剑攻击', iconKey: 'sword', type: '主动', description: '挥剑攻击相邻敌人。', target: '一名敌人', range: '1 格',
-        cost: '1 ACTION', targeting: { mode: 'unit' },
+        cost: '1 ACTION', costSpec: { action: 'ACTION' }, targeting: { mode: 'unit' },
         effect: { 攻击: '掷 1d20+4 对目标 AC，命中后掷 1d8+2 点物理伤害。' },
     },
     'shield-bash': {
         name: '盾击', iconKey: 'bash', type: '主动', description: '用盾牌攻击并推开敌人。', target: '一名敌人', range: '1 格',
-        cost: '1 ACTION', targeting: { mode: 'unit' },
+        cost: '1 ACTION', costSpec: { action: 'ACTION' }, targeting: { mode: 'unit' },
         effect: {
             攻击: '掷 1d20+4 对目标 AC，命中后掷 1d4+2 点物理伤害。',
             推开: '命中后将目标沿远离战士的方向推开 1 格；目标格越界、被存活角色占用或高度差超过 1 时不推动，伤害仍生效。',
@@ -41,6 +41,7 @@ const skills = {
     'flame-spell': {
         name: '火焰术', iconKey: 'flame', type: '主动', description: '以火焰攻击并点燃一个目标。', target: '一名敌人', range: '不超过 6 格',
         cost: '1 ACTION 和 3 MP；未命中仍消耗', targeting: { mode: 'unit' },
+        costSpec: { action: 'ACTION', resources: [{ resource: 'MP', amount: 3 }] },
         effect: {
             攻击: '掷 1d20+4 对目标 AC，命中后掷 1d6+2 点火焰伤害。',
             燃烧: '命中且目标仍存活时添加燃烧：remainingRounds=2，sourceId 为法师 ID；所属角色每次 turn_start 受到固定 1 点 HP 伤害，每次 turn_end 轮数减 1，到 0 移除。同来源再次点燃只刷新为 2 轮，不叠加。',
@@ -49,6 +50,7 @@ const skills = {
     'slow-spell': {
         name: '减速术', iconKey: 'snow', type: '主动', description: '限制一个目标的移动。', target: '一名敌人', range: '不超过 5 格',
         cost: '1 ACTION 和 2 MP；抵抗成功仍消耗', targeting: { mode: 'unit' },
+        costSpec: { action: 'ACTION', resources: [{ resource: 'MP', amount: 2 }] },
         effect: {
             豁免: '目标掷 1d20+1，总值达到 12 则抵抗；否则添加减速。',
             减速: '添加减速，remainingRounds=2，sourceId 为法师 ID；存在时每次从 turn_start 进入 acting 且移动额度刷新后，由 Agent 将本回合 MOVE 限制为至多 2；每次 turn_end 轮数减 1，到 0 移除。同来源刷新为 2 轮，不叠加。',
@@ -56,17 +58,17 @@ const skills = {
     },
     'staff-strike': {
         name: '法杖敲击', iconKey: 'staff', type: '主动', description: '没有魔力时也能近战。', target: '一名敌人', range: '1 格',
-        cost: '1 ACTION', targeting: { mode: 'unit' },
+        cost: '1 ACTION', costSpec: { action: 'ACTION' }, targeting: { mode: 'unit' },
         effect: { 攻击: '掷 1d20+2 对目标 AC，命中后掷 1d4 点物理伤害。' },
     },
     'dagger-strike': {
         name: '短刀攻击', iconKey: 'dagger', type: '主动', description: '贴近敌人后刺击。', target: '一名敌人', range: '1 格',
-        cost: '1 ACTION', targeting: { mode: 'unit' },
+        cost: '1 ACTION', costSpec: { action: 'ACTION' }, targeting: { mode: 'unit' },
         effect: { 攻击: '掷 1d20+3 对目标 AC，命中后掷 1d6+1 点物理伤害。' },
     },
     'shortbow-shot': {
         name: '短弓射击', iconKey: 'bow', type: '主动', description: '从远处射击敌人。', target: '一名敌人', range: '2～7 格',
-        cost: '1 ACTION', targeting: { mode: 'unit' },
+        cost: '1 ACTION', costSpec: { action: 'ACTION' }, targeting: { mode: 'unit' },
         effect: { 攻击: '掷 1d20+3 对目标 AC，命中后掷 1d6+1 点物理伤害；贴身距离 1 时不能使用。' },
     },
 } satisfies Readonly<Record<string, SkillDefinition>>;

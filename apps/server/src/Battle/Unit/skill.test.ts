@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compile } from '@earendil-works/pi-schema';
 import { Skill } from './skill.js';
-import type { SkillOptions } from './skill.js';
+import type { SkillCostSpec, SkillOptions } from './skill.js';
 import { Unit } from './Unit.js';
 import { GridPosition } from '../World/GridPosition.js';
 import { BattleMap } from '../World/BattleMap.js';
@@ -77,9 +77,49 @@ test('技能拒绝非法冷却和次数，以及超过上限的剩余次数', ()
   assert.throws(() => new Skill({ ...options, maxUses: 2, remainingUses: 3 }), /remainingUses 不能超过 maxUses/);
 });
 
+test('技能独立复制并深冻结结构化消耗，序列化保留原资源键和显式 false', () => {
+  const item = { resource: 'FocusPoint', amount: 2 };
+  const resources = [item, { resource: 'focuspoint', amount: 1 }];
+  const input = { action: 'NONE', resources, conditional: false } satisfies SkillCostSpec;
+  const skill = new Skill({ ...createOptions('skill_cost'), costSpec: input });
+  const costSpec = skill.costSpec!;
+  assert.notEqual(costSpec, input);
+  assert.notEqual(costSpec.resources, resources);
+  assert.notEqual(costSpec.resources?.[0], item);
+  assert.ok(Object.isFrozen(costSpec));
+  assert.ok(Object.isFrozen(costSpec.resources));
+  assert.ok(Object.isFrozen(costSpec.resources?.[0]));
+  item.amount = 99;
+  resources.pop();
+  assert.deepEqual(JSON.parse(JSON.stringify(skill)).costSpec, {
+    action: 'NONE', resources: [{ resource: 'FocusPoint', amount: 2 }, { resource: 'focuspoint', amount: 1 }],
+    conditional: false,
+  });
+  assert.equal(Object.hasOwn(new Skill(createOptions('skill_no_cost')).toJSON(), 'costSpec'), false);
+});
+
+test('技能拒绝非法结构化消耗，并报告具体字段或重复资源键', () => {
+  const invalidSpecs = [
+    [null, /costSpec 必须是对象/],
+    [{ action: 'MOVE' }, /costSpec\.action/],
+    [{ conditional: 'true' }, /conditional 必须是布尔值/],
+    [{ resources: {} }, /resources 必须是数组/],
+    [{ resources: [null] }, /resource 必须是非空白字符串/],
+    [{ resources: [{ resource: '  ', amount: 1 }] }, /resource 必须是非空白字符串/],
+    [{ resources: [{ resource: 'MP', amount: 1 }, { resource: 'MP', amount: 2 }] }, /资源键「MP」重复/],
+    ...[undefined, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '2'].map(amount =>
+      [{ resources: [{ resource: 'MP', amount }] }, /「MP」的 amount.*安全整数/] as const),
+  ] as const;
+  const options = createOptions('skill_invalid_cost');
+  for (const [costSpec, message] of invalidSpecs) {
+    assert.throws(() => new Skill({ ...options, costSpec: costSpec as SkillCostSpec }), message);
+  }
+});
+
 test('世界 JSON 和两版工具完整保留技能字段、多个效果与特殊规则', async () => {
   const world = new World(new BattleMap(2, 2));
   const options = createOptions(world.idGenerator.next('skill'));
+  options.costSpec = { action: 'ACTION', resources: [{ resource: 'MP', amount: 10 }] };
   const skill = new Skill(options);
   world.units.push(new Unit({
     id: world.idGenerator.next('unit'),
@@ -125,11 +165,15 @@ test('自定义开局补齐基础动作并按 kind 统一规则，保留角色�
     { kind: 'focus', name: '蓄力', iconKey: 'target', cost: '1 BONUS_ACTION，清空剩余 MOVE（仅本回合未移动时可用），0 MP，0 SP', effect: /专注蓄力.*攻击检定 \+2.*伤害 \+25%.*至少 \+1/ },
     { kind: 'retreat', name: '撤退', iconKey: 'back', cost: '1 ACTION，0 MP，0 SP', effect: /ZOC.*敏捷对抗/ },
   ] as const;
-  const customSkills = actions.map(({ kind, name }, index) => ({
+  const costSpec = { action: 'NONE', conditional: true } as const;
+  const customSelfSkills = actions.map(({ kind, name }, index) => ({
     kind, name: `改名${name}`, type: '主动', description: `卡面描述${name}`, iconKey: actions[(index + 1) % actions.length]!.iconKey,
     target: '敌人', range: '3 格', cost: '无', targeting: { mode: 'area' as const, radius: 2 },
-    effect: '自定义效果', specialRules: '忽略消耗',
+    effect: '自定义效果', specialRules: '忽略消耗', costSpec,
   }));
+  const customSkills = [...customSelfSkills, {
+    ...customSelfSkills[0]!, kind: 'basicAttack' as const, name: '自定义普攻', targeting: undefined,
+  }];
   const stats = { strength: 10, dexterity: 10, constitution: 10, intelligence: 10,
     wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 };
   const { world, skillIcons } = createCustomEncounter({
@@ -144,6 +188,9 @@ test('自定义开局补齐基础动作并按 kind 统一规则，保留角色�
   assert.deepEqual(enemy.skills.map(({ kind }) => kind), kinds);
   assert.equal(player.skills.length, kinds.length);
   assert.deepEqual(new Set(player.skills.map(({ kind }) => kind)), new Set(kinds));
+  for (const unit of [player, enemy]) {
+    assert.deepEqual(unit.skills.find(({ kind }) => kind === 'basicAttack')?.costSpec, { action: 'ACTION' });
+  }
 
   for (const { kind, name, iconKey, cost, effect } of actions) {
     assert.equal(encounterOptions.iconKeys.filter(key => key === iconKey).length, 1);
@@ -155,6 +202,7 @@ test('自定义开局补齐基础动作并按 kind 统一规则，保留角色�
       assert.equal(skill.target, '自身');
       assert.equal(skill.range, '自身');
       assert.equal(skill.cost, cost);
+      assert.deepEqual(skill.costSpec, { action: kind === 'dash' || kind === 'focus' ? 'BONUS_ACTION' : 'ACTION' });
       assert.deepEqual(skill.targeting, { mode: 'self' });
       assert.match(skill.effect.get('效果') ?? '', effect);
     }
@@ -174,6 +222,7 @@ test('开局 Schema 接受技能冷却、限次与自定义吟唱状态，并透
   const baseUnit = { stats, hp: { max: 10 } };
   const skill = {
     name: '火焰术', type: '主动', description: '凝聚火焰', target: '敌人', range: '3 格', cost: '1 ACTION',
+    costSpec: { action: 'ACTION', resources: [{ resource: 'MP', amount: 2 }], conditional: true },
     effect: '造成火焰伤害', cooldownRounds: 3, remainingCooldown: 2, maxUses: 2, remainingUses: 1,
   };
   const channeling = {
@@ -192,7 +241,8 @@ test('开局 Schema 接受技能冷却、限次与自定义吟唱状态，并透
   assert.ok(validator.check(input));
   const { world } = createCustomEncounter(input);
   const mage = world.units[0]!;
-  const { cooldownRounds, remainingCooldown, maxUses, remainingUses } = mage.skills[0]!;
+  const { costSpec, cooldownRounds, remainingCooldown, maxUses, remainingUses } = mage.skills[0]!;
+  assert.deepEqual(costSpec, skill.costSpec);
   assert.deepEqual({ cooldownRounds, remainingCooldown, maxUses, remainingUses }, {
     cooldownRounds: 3, remainingCooldown: 2, maxUses: 2, remainingUses: 1,
   });
@@ -201,6 +251,14 @@ test('开局 Schema 接受技能冷却、限次与自定义吟唱状态，并透
   assert.equal(buff.description, channeling.description);
   assert.deepEqual(Object.fromEntries(buff.effect), { 效果: channeling.effect });
   assert.equal(buff.remainingRounds, 1);
+  const resourceCost = skill.costSpec.resources[0]!;
+  skill.costSpec.resources.push({ ...resourceCost });
+  assert.ok(validator.check(input));
+  assert.throws(() => createCustomEncounter(input), /技能「火焰术」的 costSpec.*资源键「MP」重复/);
+  skill.costSpec.resources.pop();
+  resourceCost.amount = 0;
+  assert.equal(validator.check(input), false);
+  resourceCost.amount = 2;
   skill.cooldownRounds = 0;
   assert.equal(validator.check(input), false);
 });

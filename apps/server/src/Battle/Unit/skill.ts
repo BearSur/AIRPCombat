@@ -3,6 +3,20 @@ import type { ActionTargeting } from './targeting.js';
 export const basicSkillKinds = ['basicAttack', 'dash', 'defend', 'focus', 'retreat'] as const;
 export type BasicSkillKind = typeof basicSkillKinds[number];
 
+export const actionCostTypes = ['ACTION', 'BONUS_ACTION', 'REACTION', 'NONE'] as const;
+export type ActionCostType = typeof actionCostTypes[number];
+
+export interface SkillResourceCost {
+    readonly resource: string;
+    readonly amount: number;
+}
+
+export interface SkillCostSpec {
+    readonly action?: ActionCostType;
+    readonly resources?: readonly SkillResourceCost[];
+    readonly conditional?: boolean;
+}
+
 // 创建技能时的配置；规则文字交给 Agent 理解。
 export interface SkillOptions {
     id: string;
@@ -15,6 +29,7 @@ export interface SkillOptions {
     target: string;
     range: string;
     cost: string;
+    costSpec?: SkillCostSpec;
     targeting?: ActionTargeting;
     effect: Map<string, string>;
     specialRules?: Map<string, string>;
@@ -30,6 +45,47 @@ function validateSkillCount(value: number | undefined, field: string, minimum: n
     }
 }
 
+// 校验结构化消耗，并复制、冻结技能配置及每项资源消耗。
+export function cloneSkillCostSpec(costSpec: SkillCostSpec, skillName: string): SkillCostSpec {
+    const field = `技能「${skillName}」的 costSpec`;
+    if (typeof costSpec !== 'object' || costSpec === null || Array.isArray(costSpec)) {
+        throw new Error(`${field} 必须是对象`);
+    }
+    const { action, resources, conditional } = costSpec;
+    if (action !== undefined && !actionCostTypes.includes(action)) {
+        throw new Error(`${field}.action 必须是 ${actionCostTypes.join('、')} 之一`);
+    }
+    if (conditional !== undefined && typeof conditional !== 'boolean') {
+        throw new Error(`${field}.conditional 必须是布尔值`);
+    }
+
+    let frozenResources: readonly SkillResourceCost[] | undefined;
+    if (resources !== undefined) {
+        if (!Array.isArray(resources)) throw new Error(`${field}.resources 必须是数组`);
+        const resourceKeys = new Set<string>();
+        const copiedResources: SkillResourceCost[] = [];
+        for (const item of resources) {
+            if (typeof item !== 'object' || item === null
+                || typeof item.resource !== 'string' || item.resource.trim() === '') {
+                throw new Error(`${field}.resources 每项的 resource 必须是非空白字符串`);
+            }
+            const { resource, amount } = item;
+            if (!Number.isSafeInteger(amount) || amount < 1) {
+                throw new Error(`${field}.resources 中资源「${resource}」的 amount 必须是大于等于 1 的安全整数`);
+            }
+            if (resourceKeys.has(resource)) throw new Error(`${field}.resources 中资源键「${resource}」重复`);
+            resourceKeys.add(resource);
+            copiedResources.push(Object.freeze({ resource, amount }));
+        }
+        frozenResources = Object.freeze(copiedResources);
+    }
+    return Object.freeze({
+        ...(action === undefined ? {} : { action }),
+        ...(frozenResources === undefined ? {} : { resources: frozenResources }),
+        ...(conditional === undefined ? {} : { conditional }),
+    });
+}
+
 export class Skill {
     readonly id: string;
     declare readonly definitionId?: string;
@@ -40,6 +96,7 @@ export class Skill {
     target: string;
     range: string;
     cost: string;
+    declare costSpec?: SkillCostSpec;
     declare targeting?: ActionTargeting;
     effect: Map<string, string>;
     specialRules: Map<string, string>;
@@ -69,6 +126,7 @@ export class Skill {
         this.target = options.target;
         this.range = options.range;
         this.cost = options.cost;
+        if (options.costSpec !== undefined) this.costSpec = cloneSkillCostSpec(options.costSpec, options.name);
         if (options.targeting !== undefined) this.targeting = Object.freeze({ ...options.targeting });
         this.effect = options.effect;
         this.specialRules = options.specialRules ?? new Map();
@@ -90,6 +148,7 @@ export class Skill {
             target: this.target,
             range: this.range,
             cost: this.cost,
+            ...(this.costSpec === undefined ? {} : { costSpec: this.costSpec }),
             ...(this.targeting === undefined ? {} : { targeting: this.targeting }),
             effect: Object.fromEntries(this.effect),
             specialRules: Object.fromEntries(this.specialRules),
