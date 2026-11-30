@@ -41,12 +41,12 @@ async function isHostGenerating() {
     const hostScript = await loadHostScript();
     if (typeof hostScript?.isGenerating === 'function') {
         try {
-            if (hostScript.isGenerating()) return true;
+            return Boolean(hostScript.isGenerating());
         } catch {
             // 降级到事件与 DOM 状态检测。
         }
-    } else if (typeof hostScript?.isGenerating === 'boolean' && hostScript.isGenerating) {
-        return true;
+    } else if (typeof hostScript?.isGenerating === 'boolean') {
+        return hostScript.isGenerating;
     }
     if (hostScript?.is_send_press) return true;
     if (hostGenerating) return true;
@@ -2485,12 +2485,18 @@ function narrationInput(record) {
 sendButton.addEventListener('click', async () => {
     const match = battle;
     if (job || !match || match.session.view.phase !== 'finished' || match.handoff === 'done' || chatKey() !== owner) return;
-    const chat = context();
+    const generating = await isHostGenerating();
+    if (job || battle !== match || match.handoff === 'done' || chatKey() !== owner) return;
     const input = document.querySelector('#send_textarea');
-    if (!input || input.value.trim() || await isHostGenerating()) {
-        setStatusText('请处理聊天输入框中的草稿，或等待酒馆当前这一轮生成完成');
+    if (!input) {
+        setStatusText('找不到酒馆聊天输入框');
         return;
     }
+    if (generating) {
+        setStatusText('酒馆正在生成，请等这一轮结束后重试');
+        return;
+    }
+    const chat = context();
     if (chat.onlineStatus === 'no_connection') {
         setStatusText('请先连接酒馆当前聊天的叙事模型');
         return;
@@ -2503,13 +2509,13 @@ sendButton.addEventListener('click', async () => {
     const controller = new AbortController();
     job = controller;
     const start = chat.chat.length;
-    const message = narrationInput(match.record());
+    const message = match.handoff === 'new' ? narrationInput(match.record()) : '';
     renderBattleDialog();
     battleDialog.close();
     try {
+        input.value = message;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
         if (match.handoff === 'new') {
-            input.value = message;
-            input.dispatchEvent(new Event('input', { bubbles: true }));
             await submitHostTextarea();
         } else {
             await chat.generate?.('normal', { automatic_trigger: true });
@@ -2527,7 +2533,7 @@ sendButton.addEventListener('click', async () => {
         if (match.handoff === 'posted' && appended.some(entry => !entry.is_user && !entry.is_system && entry.mes?.trim())) {
             match.handoff = 'done';
         }
-        if (input.value === message) {
+        if (message && input.value === message) {
             input.value = '';
             input.dispatchEvent(new Event('input', { bubbles: true }));
         }
