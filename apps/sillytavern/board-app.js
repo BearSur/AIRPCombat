@@ -38,6 +38,7 @@ const ICONS = {
   bash: '<path d="M14 4l6 2.4V11c0 4-2.5 6.8-6 8.5-3.5-1.7-6-4.5-6-8.5V6.4z"/><path d="M2 9h3.5M2 13h3.5M3 17h3"/>',
   horn: '<path d="M4 10v4h3l7 4V6l-7 4z"/><path d="M17 9.5a3.5 3.5 0 010 5"/><path d="M19.5 7a7 7 0 010 10"/>',
   boots: '<path d="M8 3h5v9l6 3v5H6v-7l2-1.5z"/><path d="M6 17h13"/>',
+  jump: '<path d="M4 18Q12 2 19 14"/><path d="M15 13.5L19.5 14.5L19 10"/><path d="M3 20h18" opacity=".45"/>',
   parry: '<path d="M5 5l14 14M19 5L5 19"/><path d="M4 8V4h4M20 8V4h-4"/><path d="M7 15l2 2M17 15l-2 2"/>',
   wind: '<path d="M3 8h10a3 3 0 10-3-3"/><path d="M3 12h15a3 3 0 11-3 3"/><path d="M3 16h7"/>',
   vine: '<path d="M5 20c0-6 3-9 7-10s7-4 7-7"/><path d="M9 13c-3 0-5-2-5-4 2 0 4 1 5 4z"/><path d="M14 9c0-2.5 1.5-4 4-4 0 2.5-1.5 4-4 4z"/>',
@@ -658,15 +659,17 @@ function actionUnavailableReason(unit, kind, entry) {
   if (kind === 'skill') {
     if ((entry.remainingCooldown ?? 0) > 0) return `冷却中（剩余 ${entry.remainingCooldown} 回合）`;
     if (entry.remainingUses === 0) return '本场使用次数已耗尽';
-    if (entry.kind === 'dash' && resource(unit, 'BONUS_ACTION').current <= 0) return '本回合没有可用的附赠动作';
-    if ((entry.kind === 'basicAttack' || entry.kind === 'defend' || entry.kind === 'retreat')
+    if ((entry.kind === 'basicAttack' || entry.kind === 'dash' || entry.kind === 'defend'
+      || entry.kind === 'disengage' || entry.kind === 'help')
       && resource(unit, 'ACTION').current <= 0) {
       return '本回合没有可用的动作';
     }
-    if (entry.kind === 'focus') {
+    if (entry.kind === 'jump') {
       if (resource(unit, 'BONUS_ACTION').current <= 0) return '本回合没有可用的附赠动作';
-      const move = resource(unit, 'MOVE');
-      if (move.current < move.max) return '本回合已移动，无法蓄力';
+      if (resource(unit, 'MOVE').current <= 0) return '本回合没有可用的移动力';
+    }
+    if (entry.kind === 'shove' && resource(unit, 'BONUS_ACTION').current <= 0) {
+      return '本回合没有可用的附赠动作';
     }
     if (entry.costSpec && !entry.costSpec.conditional) {
       const { action: actionCost, resources } = entry.costSpec;
@@ -711,7 +714,7 @@ function selectAction(kind, id) {
   const list = kind === 'item' ? unit?.items : kind === 'equipment' ? unit?.equipments : unit?.skills;
   const entry = list?.find(candidate => candidate.id === id);
   if (!actionAvailable(unit, kind, entry)) return;
-  if (kind === 'skill' && ['dash', 'defend', 'focus', 'retreat'].includes(entry.kind)) {
+  if (kind === 'skill' && ['dash', 'defend', 'disengage'].includes(entry.kind)) {
     sendAction({ kind: 'skill', skillId: entry.id, target: { kind: 'self' } });
     return;
   }

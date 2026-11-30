@@ -16,7 +16,10 @@ import { World } from '../World/World.js';
 import type { Encounter } from './Encounter.js';
 
 const portraitKeys = portraitCatalog.map(({ id }) => id);
-const iconKeys = [...new Set([...Object.values(contentCatalog.skills).map(skill => skill.iconKey), 'boots', 'shield', 'target', 'back'])];
+const iconKeys = [...new Set([
+    ...Object.values(contentCatalog.skills).map(skill => skill.iconKey),
+    'boots', 'shield', 'target', 'back', 'heal', 'jump', 'hand',
+])];
 
 export const encounterOptions = {
     maps: Object.entries(mapCatalog).map(([id, { title, description, width, height }]) => ({
@@ -125,14 +128,14 @@ type EncounterSkill = Static<typeof skill>;
 const defaultBasicAttack = {
     kind: 'basicAttack',
     name: '普攻',
-    type: '近战攻击',
-    description: '使用手边的武器或徒手进行一次攻击。',
+    type: '常规攻击',
+    description: '使用当前穿戴的主手武器或徒手进行一次攻击。',
     target: '一名敌人',
-    range: '不超过 1 格',
+    range: '按当前穿戴主手武器射程（徒手为 1 格）',
     cost: '1 ACTION，0 MP，0 SP',
     costSpec: { action: 'ACTION' },
     targeting: { mode: 'unit' },
-    effect: '命中检定 1d20+2，命中后造成 1d4 点伤害。',
+    effect: '采用当前穿戴主手武器的射程、伤害骰与伤害类型，并附加对应属性调整值（常规近战加力量，轻型/灵巧武器取力量或敏捷较高值，远程武器加敏捷）；未穿戴武器时徒手攻击（射程 1 格，命中 1d20 + 力量调整值，伤害 1d4 + 力量调整值，至少 1 点）。',
     iconKey: 'sword',
 } satisfies EncounterSkill;
 
@@ -143,8 +146,8 @@ const defaultDash = {
     description: '加快本回合的移动。',
     target: '自身',
     range: '自身',
-    cost: '1 BONUS_ACTION，0 MP，0 SP',
-    costSpec: { action: 'BONUS_ACTION' },
+    cost: '1 ACTION，0 MP，0 SP',
+    costSpec: { action: 'ACTION' },
     targeting: { mode: 'self' },
     effect: '使本回合总移动额度翻倍，保留已经花费的移动。',
     iconKey: 'boots',
@@ -154,45 +157,75 @@ const defaultDefend = {
     kind: 'defend',
     name: '防御',
     type: '主动',
-    description: '收紧架势进入防御姿态。',
+    description: '收紧架势专注规避与防护。',
     target: '自身',
     range: '自身',
     cost: '1 ACTION，0 MP，0 SP',
     costSpec: { action: 'ACTION' },
     targeting: { mode: 'self' },
-    effect: '进入防御姿态直至下次 turn_start：基础 AC +2（或所受直接伤害减免 25%，向下取整），且相邻敌方近战未命中或擦伤时可消耗 1 REACTION 触发普攻反击。',
+    effect: '进入防御姿态直至下次 turn_start：所有针对自身的攻击检定处于劣势（投 2d20 取低值）。',
     iconKey: 'shield',
 } satisfies EncounterSkill;
 
-const defaultFocus = {
-    kind: 'focus',
-    name: '蓄力',
+const defaultDisengage = {
+    kind: 'disengage',
+    name: '脱离',
     type: '主动',
-    description: '放弃本回合移动，凝神强化下一次攻击。',
-    target: '自身',
-    range: '自身',
-    cost: '1 BONUS_ACTION，清空剩余 MOVE（仅本回合未移动时可用），0 MP，0 SP',
-    costSpec: { action: 'BONUS_ACTION' },
-    targeting: { mode: 'self' },
-    effect: '消耗全部剩余 MOVE 并获得专注蓄力：本回合下一次攻击检定 +2，命中后最终伤害 +25%（向下取整，至少 +1）。',
-    iconKey: 'target',
-} satisfies EncounterSkill;
-
-const defaultRetreat = {
-    kind: 'retreat',
-    name: '撤退',
-    type: '主动',
-    description: '尝试脱离交战或摆脱近身纠缠。',
+    description: '小心撤步摆脱近身威胁，避免露出破绽。',
     target: '自身',
     range: '自身',
     cost: '1 ACTION，0 MP，0 SP',
     costSpec: { action: 'ACTION' },
     targeting: { mode: 'self' },
-    effect: '本回合自主移动豁免敌方阻挡（ZOC）；若周围无存活敌方，或与场上敏捷最高的敌方敏捷对抗（1d20 + 敏捷调整值）胜出，则该角色可脱离战斗。',
+    effect: '本回合自主移动与跳跃不触发敌方借机攻击。',
     iconKey: 'back',
 } satisfies EncounterSkill;
 
-const defaultSelfSkills = [defaultDash, defaultDefend, defaultFocus, defaultRetreat];
+const defaultHelp = {
+    kind: 'help',
+    name: '协助',
+    type: '主动',
+    description: '伸手拉一把或拍醒相邻友军，帮其摆脱浅层负面状态。',
+    target: '一名相邻友军',
+    range: '1 格',
+    cost: '1 ACTION，0 MP，0 SP',
+    costSpec: { action: 'ACTION' },
+    targeting: { mode: 'unit' },
+    effect: '帮助相邻 1 格内一名友军摆脱浅层负面状态。仅可处理：唤醒睡眠或轻度恍惚、扶起倒地/失衡/踉跄、拍灭普通着火、协助挣脱普通物理束缚/网缚/纠缠；不可解除石化、冻结、麻痹、眩晕、变形、中毒、流血、诅咒、沉默、致盲及 HP 归 0 的倒下状态。',
+    iconKey: 'heal',
+} satisfies EncounterSkill;
+
+const defaultJump = {
+    kind: 'jump',
+    name: '跳跃',
+    type: '主动',
+    description: '跃向目标空地，可用于上下地形或跨越低矮落差。',
+    target: '一处空地',
+    range: '受本回合剩余 MOVE 限制',
+    cost: '1 BONUS_ACTION，消耗 MOVE = 平面距离 + max(0, 上升高度)，0 MP，0 SP',
+    costSpec: { action: 'BONUS_ACTION' },
+    targeting: { mode: 'cell' },
+    effect: '跃至目标空地：总 MOVE 消耗为平面 1-2-1 距离加上 max(0, 目标高度 - 起点高度)，无固定距离上限，但直线路径不可穿过高于起终点较高侧的地形。主动跳落高差不超过 2 级无伤，高差 >= 3 时超出 2 级的部分每级承受 1d3 坠落伤害；起跳离开敌方相邻近战范围时触发借机攻击。',
+    iconKey: 'jump',
+} satisfies EncounterSkill;
+
+const defaultShove = {
+    kind: 'shove',
+    name: '推挤',
+    type: '主动',
+    description: '发力推开相邻目标，可用于制造地形碰撞、坠落或帮队友脱身。',
+    target: '一名相邻存活角色',
+    range: '1 格',
+    cost: '1 BONUS_ACTION，0 MP，0 SP',
+    costSpec: { action: 'BONUS_ACTION' },
+    targeting: { mode: 'unit' },
+    effect: '与相邻 1 格目标对抗：推挤方掷 1d20 + 力量调整值，敌方掷 1d20 + max(力量调整值, 敏捷调整值)，推挤方总值严格大于目标则成功（推友军或非石化的受强控敌方免检定必成功）。成功后将目标沿远离推挤者方向强制位移 1 + max(0, floor(力量调整值 / 2)) 格，不触发借机攻击，并按规则结算碰撞与坠落伤害。',
+    iconKey: 'hand',
+} satisfies EncounterSkill;
+
+const defaultStandardBasicSkills = [
+    defaultDash, defaultDefend, defaultDisengage, defaultHelp, defaultJump, defaultShove,
+];
 
 function skillsWithBasics(skills: readonly EncounterSkill[]): EncounterSkill[] {
     const completedSkills = skills.map(skill => {
@@ -203,7 +236,7 @@ function skillsWithBasics(skills: readonly EncounterSkill[]): EncounterSkill[] {
                 targeting: skill.targeting ?? { mode: 'unit' },
             };
         }
-        const standard = defaultSelfSkills.find(candidate => candidate.kind === skill.kind);
+        const standard = defaultStandardBasicSkills.find(candidate => candidate.kind === skill.kind);
         if (!standard) return skill;
         return {
             ...skill,
@@ -217,7 +250,7 @@ function skillsWithBasics(skills: readonly EncounterSkill[]): EncounterSkill[] {
         };
     });
     if (!skills.some(skill => skill.kind === 'basicAttack')) completedSkills.push(defaultBasicAttack);
-    for (const standard of defaultSelfSkills) {
+    for (const standard of defaultStandardBasicSkills) {
         if (!skills.some(skill => skill.kind === standard.kind)) completedSkills.push(standard);
     }
     return completedSkills;

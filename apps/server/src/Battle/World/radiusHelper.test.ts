@@ -7,7 +7,7 @@ import type { ActionTargeting } from '../Unit/targeting.js';
 import { Unit } from '../Unit/Unit.js';
 import { BattleMap } from './BattleMap.js';
 import { GridPosition } from './GridPosition.js';
-import { findUnitsInArea, findUnitsInRadius, getAreaCoveredCells, gridDistance121, gridDistance3D121 } from './radiusHelper.js';
+import { evaluateJump, findUnitsInArea, findUnitsInRadius, getAreaCoveredCells, gridDistance121, gridDistance3D121 } from './radiusHelper.js';
 import type { GridCoord2D } from './radiusHelper.js';
 import { World } from './World.js';
 
@@ -220,4 +220,37 @@ test('棋盘 cellsInArea 与后端逐格一致，涵盖地形、两种起点和�
             }
         }
     }
+});
+
+test('evaluateJump 计算平面加爬升消耗、跨谷/高墙阻挡与主动跳落 1d3 骰数', () => {
+    const map = new BattleMap(7, 7);
+    map.grids[1]![2]!.height = 2;
+    map.grids[1]![3]!.height = 3;
+    map.grids[3]![1]!.height = 5;
+    map.grids[3]![2]!.height = 0;
+    map.grids[3]![3]!.height = 3;
+    map.grids[3]![4]!.height = 1;
+
+    // 从 (1,1,h=0) 跳上邻格 (2,1,h=2)：平面 1 + 爬升 2 = 3 MOVE
+    assert.deepEqual(evaluateJump(map, { x: 1, y: 1 }, { x: 2, y: 1 }), {
+        fromHeight: 0, toHeight: 2, planarDistance: 1, climbCost: 2, moveCost: 3,
+        dropHeight: 0, fallDamageDice: 0, blockedByHeight: false,
+    });
+    // 从 (1,1,h=0) 跨过 (2,1,h=2) 跳到 (3,1,h=3)：中间高度 2 <= max(0,3)，不阻挡，消耗 2 + 3 = 5
+    assert.deepEqual(evaluateJump(map, { x: 1, y: 1 }, { x: 3, y: 1 }), {
+        fromHeight: 0, toHeight: 3, planarDistance: 2, climbCost: 3, moveCost: 5,
+        dropHeight: 0, fallDamageDice: 0, blockedByHeight: false,
+    });
+    // 从 (1,1,h=0) 越过 (3,1,h=3) 跳到 (4,1,h=0)：中间高度 3 > max(0,0)，阻挡
+    assert.equal(evaluateJump(map, { x: 1, y: 1 }, { x: 4, y: 1 }).blockedByHeight, true);
+    // 从 (1,3,h=5) 跨低谷 (2,3,h=0) 跳到 (3,3,h=3)：高差 2 安全落地，无坠落伤
+    assert.deepEqual(evaluateJump(map, { x: 1, y: 3 }, { x: 3, y: 3 }), {
+        fromHeight: 5, toHeight: 3, planarDistance: 2, climbCost: 0, moveCost: 2,
+        dropHeight: 2, fallDamageDice: 0, blockedByHeight: false,
+    });
+    // 从 (1,3,h=5) 跳落至 (4,3,h=1)：落差 4，超出 2 级部分为 2d3
+    assert.deepEqual(evaluateJump(map, { x: 1, y: 3 }, { x: 4, y: 3 }), {
+        fromHeight: 5, toHeight: 1, planarDistance: 3, climbCost: 0, moveCost: 3,
+        dropHeight: 4, fallDamageDice: 2, blockedByHeight: false,
+    });
 });

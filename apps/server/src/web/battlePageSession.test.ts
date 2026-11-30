@@ -13,7 +13,7 @@ import { BattlePageSession, parseBattleAction, WebBattleError } from './battlePa
 import type { ActionTarget } from './battlePageSession.js';
 
 type UnitInput = Parameters<typeof createCustomEncounter>[0]['units'][number];
-type ExtraUnit = Pick<UnitInput, 'name' | 'position'> & Partial<Pick<UnitInput, 'hp'>>;
+type ExtraUnit = Pick<UnitInput, 'name' | 'position'> & Partial<Pick<UnitInput, 'hp' | 'teamId'>>;
 
 function encounterInput(unitOverrides: Partial<UnitInput> = {}, extraUnits: ExtraUnit[] = []): Parameters<typeof createCustomEncounter>[0] {
     const stats = { strength: 10, dexterity: 10, constitution: 10, intelligence: 10,
@@ -49,7 +49,10 @@ function createActionFixture(unitOverrides: Partial<UnitInput> = {}, extraUnits:
             abort() {},
         },
     });
-    const act = (kind: 'defend' | 'focus' | 'retreat', target: ActionTarget = { kind: 'self' }) => {
+    const act = (
+        kind: 'dash' | 'defend' | 'disengage' | 'help' | 'jump' | 'shove',
+        target: ActionTarget = { kind: 'self' },
+    ) => {
         const skill = player.skills.find(skill => skill.kind === kind);
         assert.ok(skill);
         return session.act(session.view.revision, { kind: 'skill', skillId: skill.id, target });
@@ -301,7 +304,7 @@ test('开局拒绝叠层超过上限的自定义状态', () => {
     }), /stacks 不能超过 maxStacks/);
 });
 
-for (const [kind, name] of [['defend', '防御'], ['focus', '蓄力'], ['retreat', '撤退']] as const) {
+for (const [kind, name] of [['dash', '疾跑'], ['defend', '防御'], ['disengage', '脱离']] as const) {
     test(`${name}拒绝其他单位和格子目标，接受两种自身目标`, async () => {
         const { act, player, enemy, prompts, session } = createActionFixture();
         const invalidTarget = badRequest(`${name}只能对自身使用`);
@@ -320,43 +323,115 @@ for (const [kind, name] of [['defend', '防御'], ['focus', '蓄力'], ['retreat
     });
 }
 
-test('防御和撤退校验 ACTION，并将各自的扣费和结算规则交给 Agent', async () => {
+test('疾跑、防御与脱离校验 ACTION，并将各自的扣费和结算规则交给 Agent', async () => {
     const { act, player, prompts } = createActionFixture();
     delete player.resources.BONUS_ACTION;
     const action = player.resources.ACTION!;
     action.current = 0;
     const noAction = badRequest('本回合没有可用的动作');
+    await assert.rejects(act('dash'), noAction);
     await assert.rejects(act('defend'), noAction);
-    await assert.rejects(act('retreat'), noAction);
+    await assert.rejects(act('disengage'), noAction);
     assert.equal(prompts.length, 0);
 
     action.current = 1;
+    await act('dash');
     await act('defend');
-    await act('retreat');
-    assert.match(prompts[0] ?? '', /扣除 1 ACTION.*add_buff.*防御姿态.*category: 'buff'.*remainingRounds: 1.*turn_start.*保持当前回合/);
-    assert.match(prompts[1] ?? '', /扣除 1 ACTION.*ZOC.*周围无存活敌方.*脱离战斗.*敏捷最高.*1d20 \+ 敏捷调整值.*保持当前回合.*finish_battle/);
+    await act('disengage');
+    assert.match(prompts[0] ?? '', /execute_operations 调用 dash，保持当前回合/);
+    assert.match(prompts[1] ?? '', /扣除 1 ACTION.*add_buff.*防御姿态.*category: 'buff'.*remainingRounds: 1.*劣势.*不含反击.*保持当前回合/);
+    assert.match(prompts[2] ?? '', /扣除 1 ACTION.*add_buff.*脱离.*category: 'buff'.*remainingRounds: 1.*不触发敌方借机攻击.*保持当前回合/);
 });
 
-test('蓄力要求附赠动作和未消耗移动，允许缺少 MOVE 的单位使用', async () => {
-    const { act, player, prompts } = createActionFixture();
-    delete player.resources.ACTION;
-    const bonusAction = player.resources.BONUS_ACTION!;
-    const move = player.resources.MOVE!;
-    bonusAction.current = 0;
-    await assert.rejects(act('focus'), badRequest('本回合没有可用的附赠动作'));
-    bonusAction.current = 1;
-    move.current = move.max - 1;
-    await assert.rejects(act('focus'), badRequest('本回合已移动，无法蓄力'));
+test('协助校验 ACTION、友军阵营与相邻距离，并在指令中写明白名单与黑名单', async () => {
+    const { act, player, enemy, prompts, world } = createActionFixture(
+        {},
+        [
+            { name: '近友', teamId: '旅人', position: { x: 1, y: 2 } },
+            { name: '远友', teamId: '旅人', position: { x: 4, y: 1 } },
+        ],
+    );
+    const nearAlly = world.units.find(unit => unit.name === '近友')!;
+    const farAlly = world.units.find(unit => unit.name === '远友')!;
+
+    await assert.rejects(act('help', { kind: 'cell', x: 1, y: 2 }), badRequest('协助必须指定一名相邻存活友军'));
+    await assert.rejects(act('help', { kind: 'unit', unitId: player.id }), badRequest('协助不能以自身为目标'));
+    await assert.rejects(act('help', { kind: 'unit', unitId: enemy.id }), badRequest('协助只能对友军使用'));
+    await assert.rejects(act('help', { kind: 'unit', unitId: farAlly.id }), badRequest('协助只能对相邻 1 格内的友军使用'));
+
+    player.resources.ACTION!.current = 0;
+    await assert.rejects(act('help', { kind: 'unit', unitId: nearAlly.id }), badRequest('本回合没有可用的动作'));
     assert.equal(prompts.length, 0);
 
-    move.current = move.max;
-    await act('focus');
-    delete player.resources.MOVE;
-    await act('focus');
-    assert.equal(prompts.length, 2);
-    for (const prompt of prompts) {
-        assert.match(prompt, /扣除 1 BONUS_ACTION.*剩余 MOVE 扣至 0.*add_buff.*专注蓄力.*category: 'buff'.*remainingRounds: 1.*保持当前回合/);
+    player.resources.ACTION!.current = 1;
+    await act('help', { kind: 'unit', unitId: nearAlly.id });
+    assert.match(prompts[0] ?? '', new RegExp(`${nearAlly.id}.*kind=help.*扣除 1 ACTION.*唤醒睡眠.*不可解除石化.*保持当前回合`));
+});
+
+test('跳跃校验附赠动作、平面加爬升移动力、地形阻挡，并计算主动跳落 1d3 伤害', async () => {
+    const { act, player, enemy, prompts, world } = createActionFixture();
+    for (const row of world.battleMap.grids) {
+        for (const grid of row) grid.height = 0;
     }
+    // 玩家在 (1, 1) 高度 0；(1, 2) 高度 2（跳上需 1+2=3 MOVE）；(2, 1) 被敌方占据；
+    // (3, 1) 高度 0 但中间 (2, 1) 设为高度 3 阻挡直线路径；(1, 3) 高度 3；
+    world.battleMap.grids[2]![1]!.height = 2;
+    world.battleMap.grids[1]![2]!.height = 3;
+    world.battleMap.grids[3]![1]!.height = 3;
+
+    await assert.rejects(act('jump', { kind: 'unit', unitId: enemy.id }), badRequest('跳跃必须指定一个空地落点'));
+    await assert.rejects(act('jump', { kind: 'cell', x: 1, y: 1 }), badRequest('跳跃目标格不能是当前所在格'));
+    await assert.rejects(act('jump', { kind: 'cell', x: 2, y: 1 }), badRequest('目标格已有存活单位'));
+    await assert.rejects(act('jump', { kind: 'cell', x: 3, y: 1 }), badRequest('跳跃直线路径被更高地形阻挡，无法直接越过'));
+
+    player.resources.BONUS_ACTION!.current = 0;
+    await assert.rejects(act('jump', { kind: 'cell', x: 1, y: 2 }), badRequest('本回合没有可用的附赠动作'));
+
+    player.resources.BONUS_ACTION!.current = 1;
+    player.resources.MOVE!.current = 2;
+    await assert.rejects(
+        act('jump', { kind: 'cell', x: 1, y: 2 }),
+        badRequest('跳跃至 (1, 2) 需要 3 MOVE（平面 1 + 爬升 2），当前仅剩 2 MOVE'),
+    );
+    assert.equal(prompts.length, 0);
+
+    player.resources.MOVE!.current = 4;
+    await act('jump', { kind: 'cell', x: 1, y: 2 });
+    assert.match(prompts[0] ?? '', /kind=jump.*高度 0.*\(1, 2\).*高度 2.*扣除 1 BONUS_ACTION 与 3 MOVE.*style: 'jump'.*借机攻击.*安全落地无坠落伤害/);
+
+    // 模拟在高台高度 5 跳落至高度 1（落差 4，超出 2 级部分为 2d3）
+    world.battleMap.grids[1]![1]!.height = 5;
+    world.battleMap.grids[2]![1]!.height = 1;
+    await act('jump', { kind: 'cell', x: 1, y: 2 });
+    assert.match(prompts[1] ?? '', /扣除 1 BONUS_ACTION 与 1 MOVE.*主动跳落高差 4 级.*掷 2d3 结算坠落伤害/);
+});
+
+test('推挤校验附赠动作与相邻距离，按算法二计算击退格数并区分友军免检定与敌方对抗', async () => {
+    const { act, player, enemy, prompts, world } = createActionFixture(
+        { stats: { strength: 18, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 } },
+        [
+            { name: '近友', teamId: '旅人', position: { x: 1, y: 2 } },
+            { name: '远敌', position: { x: 4, y: 1 } },
+        ],
+    );
+    const nearAlly = world.units.find(unit => unit.name === '近友')!;
+    const farEnemy = world.units.find(unit => unit.name === '远敌')!;
+
+    await assert.rejects(act('shove', { kind: 'cell', x: 2, y: 1 }), badRequest('推挤必须指定一名相邻存活角色'));
+    await assert.rejects(act('shove', { kind: 'unit', unitId: player.id }), badRequest('推挤不能以自身为目标'));
+    await assert.rejects(act('shove', { kind: 'unit', unitId: farEnemy.id }), badRequest('推挤只能对相邻 1 格内的角色使用'));
+
+    player.resources.BONUS_ACTION!.current = 0;
+    await assert.rejects(act('shove', { kind: 'unit', unitId: enemy.id }), badRequest('本回合没有可用的附赠动作'));
+    assert.equal(prompts.length, 0);
+
+    // 力量 18 -> 调整值 +4 -> 推挤格数 1 + floor(4 / 2) = 3 格
+    player.resources.BONUS_ACTION!.current = 1;
+    await act('shove', { kind: 'unit', unitId: enemy.id });
+    assert.match(prompts[0] ?? '', new RegExp(`${enemy.id}.*kind=shove.*扣除 1 BONUS_ACTION.*非石化的强控.*双方对抗.*强制位移 3 格.*style: 'forced'.*不触发借机攻击.*碰撞 1d4.*1d6`));
+
+    await act('shove', { kind: 'unit', unitId: nearAlly.id });
+    assert.match(prompts[1] ?? '', new RegExp(`${nearAlly.id}.*kind=shove.*扣除 1 BONUS_ACTION.*友军免检定必成功.*强制位移至多 3 格.*style: 'forced'.*不触发借机攻击`));
 });
 
 test('技能视图透出结构化消耗，并拒绝动作、MP 或 SP 不足的施放', async () => {
@@ -451,7 +526,7 @@ test('基础战术动作的指令支持只有剩余次数的技能，并保留�
     defend.remainingUses = 1;
     await act('defend');
     assert.match(prompts[0]!, /扣除 1 ACTION.*add_buff.*update_skill_state 扣减剩余次数。/);
-    await act('focus');
+    await act('disengage');
     assert.doesNotMatch(prompts[1]!, /update_skill_state/);
 });
 

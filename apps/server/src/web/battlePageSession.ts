@@ -7,7 +7,7 @@ import type { BuffCategory } from '../Battle/Unit/BuffInstance.js';
 import { getMaxTargets, isDirectionalTargeting, resolveActionTargeting } from '../Battle/Unit/targeting.js';
 import type { ActionTargeting } from '../Battle/Unit/targeting.js';
 import type { Unit } from '../Battle/Unit/Unit.js';
-import { findUnitsInArea, getCellHeight } from '../Battle/World/radiusHelper.js';
+import { evaluateJump, findUnitsInArea, getCellHeight, gridDistance3D121 } from '../Battle/World/radiusHelper.js';
 import type { GridCoord2D } from '../Battle/World/radiusHelper.js';
 import type { World } from '../Battle/World/World.js';
 import { BATTLE_INPUT_BOUNDARY_REASON, BattleSession } from '../Agent/BattleSession.js';
@@ -749,7 +749,7 @@ export class BattlePageSession {
                     throw new WebBattleError(400, `「${skill.name}」本场使用次数已耗尽`);
                 }
                 const { kind } = skill;
-                if (kind === 'dash' || kind === 'defend' || kind === 'focus' || kind === 'retreat') {
+                if (kind === 'dash' || kind === 'defend' || kind === 'disengage') {
                     const isSelfTarget = action.target.kind === 'self'
                         || (action.target.kind === 'unit' && action.target.unitId === currentUnit.id);
                     if (!isSelfTarget) {
@@ -757,11 +757,11 @@ export class BattlePageSession {
                         throw new WebBattleError(400, name + '只能对自身使用');
                     }
                 }
-                if ((kind === 'basicAttack' || kind === 'defend' || kind === 'retreat')
+                if ((kind === 'basicAttack' || kind === 'dash' || kind === 'defend' || kind === 'disengage' || kind === 'help')
                     && (currentUnit.resources.ACTION?.current ?? 0) < 1) {
                     throw new WebBattleError(400, '本回合没有可用的动作');
                 }
-                if ((kind === 'dash' || kind === 'focus') && (currentUnit.resources.BONUS_ACTION?.current ?? 0) < 1) {
+                if ((kind === 'jump' || kind === 'shove') && (currentUnit.resources.BONUS_ACTION?.current ?? 0) < 1) {
                     throw new WebBattleError(400, '本回合没有可用的附赠动作');
                 }
                 if (skill.costSpec && !skill.costSpec.conditional) {
@@ -785,24 +785,99 @@ export class BattlePageSession {
                     ? `施放后请在同一 operation 中使用 update_skill_state ${skillStateChanges.join('并')}。`
                     : '';
                 const instruction = `${actor}使用「${skill.name}」（${skill.id}，kind=${kind}）。`;
+                const actorCoord = {
+                    x: currentUnit.gridPosition.x,
+                    y: currentUnit.gridPosition.y,
+                    height: getCellHeight(world.battleMap, currentUnit.gridPosition.x, currentUnit.gridPosition.y),
+                };
+                const assertAdjacentLivingTarget = (skillLabel: string, allowAllyOnly: boolean): Unit => {
+                    if (action.target.kind !== 'unit') {
+                        throw new WebBattleError(400, `${skillLabel}必须指定一名相邻存活${allowAllyOnly ? '友军' : '角色'}`);
+                    }
+                    const targetUnitId = action.target.unitId;
+                    const targetUnit = world.units.find(unit => unit.id === targetUnitId);
+                    if (!targetUnit || (targetUnit.resources.HP?.current ?? 0) <= 0) {
+                        throw new WebBattleError(400, '目标角色不存在或已倒下');
+                    }
+                    if (targetUnit.id === currentUnit.id) {
+                        throw new WebBattleError(400, `${skillLabel}不能以自身为目标`);
+                    }
+                    if (allowAllyOnly && targetUnit.teamId !== currentUnit.teamId) {
+                        throw new WebBattleError(400, `${skillLabel}只能对友军使用`);
+                    }
+                    const targetCoord = {
+                        x: targetUnit.gridPosition.x,
+                        y: targetUnit.gridPosition.y,
+                        height: getCellHeight(world.battleMap, targetUnit.gridPosition.x, targetUnit.gridPosition.y),
+                    };
+                    if (gridDistance3D121(actorCoord, targetCoord) > 1) {
+                        throw new WebBattleError(400, `${skillLabel}只能对相邻 1 格内的${allowAllyOnly ? '友军' : '角色'}使用`);
+                    }
+                    return targetUnit;
+                };
                 switch (kind) {
                     case 'dash':
                         return instruction + (stateReminder ? '' : '仅')
                             + '通过 execute_operations 调用 dash，保持当前回合。' + stateReminder;
                     case 'defend':
-                        return instruction + "扣除 1 ACTION，用 add_buff 添加防御姿态（category: 'buff'，remainingRounds: 1），"
-                            + '持续至自身下次 turn_start，保持当前回合。' + stateReminder;
-                    case 'focus': {
-                        const move = currentUnit.resources.MOVE;
-                        const hasNotMoved = !move || move.current >= move.max;
-                        if (!hasNotMoved) throw new WebBattleError(400, '本回合已移动，无法蓄力');
-                        return instruction + '扣除 1 BONUS_ACTION，若有 MOVE 则将剩余 MOVE 扣至 0，'
-                            + "用 add_buff 添加专注蓄力（category: 'buff'，remainingRounds: 1），保持当前回合。" + stateReminder;
+                        return instruction + "扣除 1 ACTION，用 add_buff 添加「防御姿态」（category: 'buff'，remainingRounds: 1），"
+                            + '持续至自身下次 turn_start（期间所有针对自身的攻击检定处于劣势，不含反击），保持当前回合。' + stateReminder;
+                    case 'disengage':
+                        return instruction + "扣除 1 ACTION，用 add_buff 添加「脱离」（category: 'buff'，remainingRounds: 1），"
+                            + '本回合自主移动与跳跃不触发敌方借机攻击，保持当前回合。' + stateReminder;
+                    case 'help': {
+                        const targetUnit = assertAdjacentLivingTarget(skill.name, true);
+                        return `${actor}对相邻友军${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=help）。`
+                            + '扣除 1 ACTION，仅可按协助白名单解除浅层物理负面状态（唤醒睡眠或轻度恍惚、扶起倒地/失衡/踉跄、拍灭普通着火、协助挣脱普通物理束缚/网缚/纠缠）；'
+                            + '不可解除石化、冻结、麻痹、眩晕、变形、中毒、流血、诅咒、沉默、致盲及 HP 归 0 的倒下状态。保持当前回合。' + stateReminder;
                     }
-                    case 'retreat':
-                        return instruction + '扣除 1 ACTION 并按撤退规则结算。本回合自主移动豁免敌方阻挡（ZOC）。'
-                            + '若周围无存活敌方，可直接脱离战斗；否则与场上敏捷最高的存活敌方进行敏捷对抗（各自 1d20 + 敏捷调整值），胜出即可脱离。'
-                            + '保持当前回合，若脱战导致战斗结束，则按规则调用 finish_battle。' + stateReminder;
+                    case 'jump': {
+                        if (action.target.kind !== 'cell') {
+                            throw new WebBattleError(400, '跳跃必须指定一个空地落点');
+                        }
+                        const { x, y } = action.target;
+                        if (x < 0 || y < 0 || x >= world.battleMap.width || y >= world.battleMap.height) {
+                            throw new WebBattleError(400, '目标坐标超出地图范围');
+                        }
+                        if (x === currentUnit.gridPosition.x && y === currentUnit.gridPosition.y) {
+                            throw new WebBattleError(400, '跳跃目标格不能是当前所在格');
+                        }
+                        if (world.units.some(unit => unit.gridPosition.x === x && unit.gridPosition.y === y
+                            && (unit.resources.HP?.current ?? 0) > 0)) {
+                            throw new WebBattleError(400, '目标格已有存活单位');
+                        }
+                        const jump = evaluateJump(world.battleMap, currentUnit.gridPosition, action.target);
+                        if (jump.blockedByHeight) {
+                            throw new WebBattleError(400, '跳跃直线路径被更高地形阻挡，无法直接越过');
+                        }
+                        const move = currentUnit.resources.MOVE;
+                        if (move && move.current < jump.moveCost) {
+                            throw new WebBattleError(
+                                400,
+                                `跳跃至 (${x}, ${y}) 需要 ${jump.moveCost} MOVE（平面 ${jump.planarDistance} + 爬升 ${jump.climbCost}），当前仅剩 ${move.current} MOVE`,
+                            );
+                        }
+                        const fallClause = jump.fallDamageDice > 0
+                            ? `主动跳落高差 ${jump.dropHeight} 级（超过安全高度 2 级），落地需掷 ${jump.fallDamageDice}d3 结算坠落伤害。`
+                            : '主动跳落高差不超过 2 级，安全落地无坠落伤害。';
+                        return `${actor}使用「${skill.name}」（${skill.id}，kind=jump）从 (${actorCoord.x}, ${actorCoord.y})（高度 ${jump.fromHeight}）跃向空地 (${x}, ${y})（高度 ${jump.toHeight}）。`
+                            + `扣除 1 BONUS_ACTION 与 ${jump.moveCost} MOVE（平面距离 ${jump.planarDistance} + 爬升 ${jump.climbCost}），用 move_unit（style: 'jump'）移动至 (${x}, ${y})。`
+                            + '若起跳离开存活且未被强控的敌方近战相邻范围且当前未处于「脱离」状态，按规则先结算敌方借机攻击。'
+                            + fallClause + '本条只结算本次跳跃，保持当前回合。' + stateReminder;
+                    }
+                    case 'shove': {
+                        const targetUnit = assertAdjacentLivingTarget(skill.name, false);
+                        const strengthMod = Math.floor((currentUnit.stats.strength - 10) / 2);
+                        const pushCells = 1 + Math.max(0, Math.floor(strengthMod / 2));
+                        if (targetUnit.teamId === currentUnit.teamId) {
+                            return `${actor}对相邻友军${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=shove）。`
+                                + `扣除 1 BONUS_ACTION；目标为友军免检定必成功，将其沿远离推挤者方向强制位移至多 ${pushCells} 格`
+                                + "（move_unit 使用 style: 'forced'，不触发借机攻击，并按规则结算碰撞与坠落），保持当前回合。" + stateReminder;
+                        }
+                        return `${actor}对相邻目标${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=shove）。`
+                            + '扣除 1 BONUS_ACTION；若目标处于非石化的强控状态则免检定必成功，否则进行双方对抗（推挤方 1d20 + 力量调整值 vs 目标 1d20 + max(力量调整值, 敏捷调整值)，推挤方总值严格大于目标才成功，等级差 >= 4 照常套用强弱压制）。'
+                            + `成功后将目标沿远离推挤者方向强制位移 ${pushCells} 格（move_unit 使用 style: 'forced'，不触发借机攻击，并按规则结算碰撞 1d4 与高差 >= 2 每级 1d6 坠落伤害），保持当前回合。` + stateReminder;
+                    }
                 }
                 const { targetPhrase, radiusClause } = resolveActionTargetDescription(
                     world, currentUnit, skill.targeting, action.target,

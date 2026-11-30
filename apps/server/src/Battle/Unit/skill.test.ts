@@ -160,19 +160,44 @@ test('世界 JSON 和两版工具完整保留技能字段、多个效果与特�
 
 test('自定义开局补齐基础动作并按 kind 统一规则，保留角色卡的名称、描述和图标', () => {
   const actions = [
-    { kind: 'dash', name: '疾跑', iconKey: 'boots', cost: '1 BONUS_ACTION，0 MP，0 SP', effect: /移动额度翻倍/ },
-    { kind: 'defend', name: '防御', iconKey: 'shield', cost: '1 ACTION，0 MP，0 SP', effect: /防御姿态.*turn_start.*AC \+2.*25%.*1 REACTION/ },
-    { kind: 'focus', name: '蓄力', iconKey: 'target', cost: '1 BONUS_ACTION，清空剩余 MOVE（仅本回合未移动时可用），0 MP，0 SP', effect: /专注蓄力.*攻击检定 \+2.*伤害 \+25%.*至少 \+1/ },
-    { kind: 'retreat', name: '撤退', iconKey: 'back', cost: '1 ACTION，0 MP，0 SP', effect: /ZOC.*敏捷对抗/ },
+    {
+      kind: 'dash', name: '疾跑', iconKey: 'boots', target: '自身', range: '自身',
+      cost: '1 ACTION，0 MP，0 SP', actionCost: 'ACTION', targeting: { mode: 'self' }, effect: /移动额度翻倍/,
+    },
+    {
+      kind: 'defend', name: '防御', iconKey: 'shield', target: '自身', range: '自身',
+      cost: '1 ACTION，0 MP，0 SP', actionCost: 'ACTION', targeting: { mode: 'self' },
+      effect: /防御姿态.*turn_start.*劣势.*2d20/,
+    },
+    {
+      kind: 'disengage', name: '脱离', iconKey: 'back', target: '自身', range: '自身',
+      cost: '1 ACTION，0 MP，0 SP', actionCost: 'ACTION', targeting: { mode: 'self' },
+      effect: /自主移动与跳跃不触发敌方借机攻击/,
+    },
+    {
+      kind: 'help', name: '协助', iconKey: 'heal', target: '一名相邻友军', range: '1 格',
+      cost: '1 ACTION，0 MP，0 SP', actionCost: 'ACTION', targeting: { mode: 'unit' },
+      effect: /唤醒睡眠.*不可解除石化/,
+    },
+    {
+      kind: 'jump', name: '跳跃', iconKey: 'jump', target: '一处空地', range: '受本回合剩余 MOVE 限制',
+      cost: '1 BONUS_ACTION，消耗 MOVE = 平面距离 + max(0, 上升高度)，0 MP，0 SP', actionCost: 'BONUS_ACTION',
+      targeting: { mode: 'cell' }, effect: /平面 1-2-1 距离.*1d3.*借机攻击/,
+    },
+    {
+      kind: 'shove', name: '推挤', iconKey: 'hand', target: '一名相邻存活角色', range: '1 格',
+      cost: '1 BONUS_ACTION，0 MP，0 SP', actionCost: 'BONUS_ACTION', targeting: { mode: 'unit' },
+      effect: /力量调整值.*floor\(力量调整值 \/ 2\).*碰撞与坠落/,
+    },
   ] as const;
   const costSpec = { action: 'NONE', conditional: true } as const;
-  const customSelfSkills = actions.map(({ kind, name }, index) => ({
+  const customStandardSkills = actions.map(({ kind, name }, index) => ({
     kind, name: `改名${name}`, type: '主动', description: `卡面描述${name}`, iconKey: actions[(index + 1) % actions.length]!.iconKey,
     target: '敌人', range: '3 格', cost: '无', targeting: { mode: 'area' as const, radius: 2 },
     effect: '自定义效果', specialRules: '忽略消耗', costSpec,
   }));
-  const customSkills = [...customSelfSkills, {
-    ...customSelfSkills[0]!, kind: 'basicAttack' as const, name: '自定义普攻', targeting: undefined,
+  const customSkills = [...customStandardSkills, {
+    ...customStandardSkills[0]!, kind: 'basicAttack' as const, name: '自定义普攻', targeting: undefined,
   }];
   const stats = { strength: 10, dexterity: 10, constitution: 10, intelligence: 10,
     wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 };
@@ -191,19 +216,20 @@ test('自定义开局补齐基础动作并按 kind 统一规则，保留角色�
   for (const unit of [player, enemy]) {
     assert.deepEqual(unit.skills.find(({ kind }) => kind === 'basicAttack')?.costSpec, { action: 'ACTION' });
   }
+  assert.match(enemy.skills.find(({ kind }) => kind === 'basicAttack')?.effect.get('效果') ?? '', /主手武器.*属性调整值/);
 
-  for (const { kind, name, iconKey, cost, effect } of actions) {
+  for (const { kind, name, iconKey, target, range, cost, actionCost, targeting, effect } of actions) {
     assert.equal(encounterOptions.iconKeys.filter(key => key === iconKey).length, 1);
     const standard: Skill | undefined = enemy.skills.find(skill => skill.kind === kind);
     const custom: Skill | undefined = player.skills.find(skill => skill.kind === kind);
     const input = customSkills.find(skill => skill.kind === kind);
     assert.ok(standard && custom && input);
     for (const skill of [standard, custom]) {
-      assert.equal(skill.target, '自身');
-      assert.equal(skill.range, '自身');
+      assert.equal(skill.target, target);
+      assert.equal(skill.range, range);
       assert.equal(skill.cost, cost);
-      assert.deepEqual(skill.costSpec, { action: kind === 'dash' || kind === 'focus' ? 'BONUS_ACTION' : 'ACTION' });
-      assert.deepEqual(skill.targeting, { mode: 'self' });
+      assert.deepEqual(skill.costSpec, { action: actionCost });
+      assert.deepEqual(skill.targeting, targeting);
       assert.match(skill.effect.get('效果') ?? '', effect);
     }
     assert.equal(standard.name, name);

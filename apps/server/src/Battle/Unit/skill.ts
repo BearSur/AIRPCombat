@@ -1,6 +1,6 @@
 import type { ActionTargeting } from './targeting.js';
 
-export const basicSkillKinds = ['basicAttack', 'dash', 'defend', 'focus', 'retreat'] as const;
+export const basicSkillKinds = ['basicAttack', 'dash', 'defend', 'disengage', 'help', 'jump', 'shove'] as const;
 export type BasicSkillKind = typeof basicSkillKinds[number];
 
 export const actionCostTypes = ['ACTION', 'BONUS_ACTION', 'REACTION', 'NONE'] as const;

@@ -255,11 +255,11 @@ test('普攻与疾跑补齐；已走过的移动在疾跑后保留，失败回�
     const [unit, enemy] = world.units;
     assert.ok(unit && enemy);
     assert.deepEqual(unit.skills.map(skill => [skill.kind, skill.name]), [
-        ['basicAttack', '剑斩'], ['dash', '疾跑'], ['defend', '防御'], ['focus', '蓄力'], ['retreat', '撤退'],
+        ['basicAttack', '剑斩'], ['dash', '疾跑'], ['defend', '防御'], ['disengage', '脱离'], ['help', '协助'], ['jump', '跳跃'], ['shove', '推挤'],
     ]);
     assert.equal(unit.skills[0]?.cost, '1 ACTION，0 MP，0 SP');
     assert.equal(unit.skills[0]?.effect.get('效果'), attack.effect);
-    assert.deepEqual(enemy.skills.map(skill => skill.kind), ['basicAttack', 'dash', 'defend', 'focus', 'retreat']);
+    assert.deepEqual(enemy.skills.map(skill => skill.kind), ['basicAttack', 'dash', 'defend', 'disengage', 'help', 'jump', 'shove']);
     assert.equal(enemy.resources.MP?.current, 0);
     assert.equal(enemy.resources.SP?.current, 0);
     assert.equal(unit.resources.MP?.current, 3);
@@ -274,15 +274,15 @@ test('普攻与疾跑补齐；已走过的移动在疾跑后保留，失败回�
     const dash = call('dash', { unitId: unit.id });
     const failing = await run(dash, change('MP', -99));
     assert.equal(failing.isError, true);
-    assert.equal(unit.resources.BONUS_ACTION?.current, 1);
+    assert.equal(unit.resources.ACTION?.current, 1);
     assert.equal(unit.resources.MOVE?.current, 4);
     assert.equal(unit.resources.MOVE?.max, 6);
 
     assert.notEqual((await run(dash)).isError, true);
-    assert.equal(unit.resources.BONUS_ACTION?.current, 0);
+    assert.equal(unit.resources.ACTION?.current, 0);
     assert.equal(unit.resources.MOVE?.current, 10);
     assert.equal(unit.resources.MOVE?.max, 12);
-    assert.equal(unit.resources.ACTION?.current, 1);
+    assert.equal(unit.resources.BONUS_ACTION?.current, 1);
     assert.equal((await run(dash)).isError, true);
     assert.equal((await run(call('dash', { unitId: enemy.id }))).isError, true);
 
@@ -293,7 +293,7 @@ test('普攻与疾跑补齐；已走过的移动在疾跑后保留，失败回�
     );
     assert.notEqual(renewed.isError, true);
     assert.equal(unit.buffInstance.find(buff => buff.name === '减速')?.remainingRounds, 1);
-    assert.equal(unit.resources.BONUS_ACTION?.current, 1);
+    assert.equal(unit.resources.ACTION?.current, 1);
     assert.equal(unit.resources.MOVE?.current, unit.stats.speedCells);
     assert.equal(unit.resources.MOVE?.max, unit.stats.speedCells);
     assert.notEqual((await run(dash)).isError, true);

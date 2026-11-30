@@ -49,6 +49,47 @@ export function getCellHeight(battleMap: BattleMap, x: number, y: number): numbe
     return typeof cellHeight === 'number' && Number.isFinite(cellHeight) ? cellHeight : 0;
 }
 
+export interface JumpEvaluation {
+    readonly fromHeight: number;
+    readonly toHeight: number;
+    readonly planarDistance: number;
+    readonly climbCost: number;
+    readonly moveCost: number;
+    readonly dropHeight: number;
+    readonly fallDamageDice: number;
+    readonly blockedByHeight: boolean;
+}
+
+/**
+ * 评估从起点跳向目标格的移动消耗、坠落骰数与直线地形阻挡：
+ * 总 MOVE = 平面 1-2-1 距离 + max(0, 目标高度 - 起点高度)；
+ * 直线路径上不得穿过高于起终点较高侧的地形；主动下跳高差超过 2 级时，超出部分每级承受 1d3。
+ */
+export function evaluateJump(battleMap: BattleMap, from: GridCoord2D, to: GridCoord2D): JumpEvaluation {
+    const fromHeight = getCellHeight(battleMap, from.x, from.y);
+    const toHeight = getCellHeight(battleMap, to.x, to.y);
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const planarDistance = gridDistance121(dx, dy);
+    const climbCost = Math.max(0, toHeight - fromHeight);
+    const moveCost = planarDistance + climbCost;
+    const dropHeight = Math.max(0, fromHeight - toHeight);
+    const fallDamageDice = dropHeight >= 3 ? dropHeight - 2 : 0;
+    const clearanceHeight = Math.max(fromHeight, toHeight);
+    const steps = Math.max(Math.abs(dx), Math.abs(dy));
+    let blockedByHeight = false;
+    for (let step = 1; step < steps; step += 1) {
+        const cx = Math.round(from.x + (dx * step) / steps);
+        const cy = Math.round(from.y + (dy * step) / steps);
+        if ((cx === from.x && cy === from.y) || (cx === to.x && cy === to.y)) continue;
+        if (getCellHeight(battleMap, cx, cy) > clearanceHeight) {
+            blockedByHeight = true;
+            break;
+        }
+    }
+    return { fromHeight, toHeight, planarDistance, climbCost, moveCost, dropHeight, fallDamageDice, blockedByHeight };
+}
+
 /**
  * 查询 3D 1-2-1 球体半径内的全部存活单位，按距离升序返回。
  */

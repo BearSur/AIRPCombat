@@ -576,15 +576,17 @@ function actionUnavailableReason(unit, kind, entry) {
   if (kind === 'skill') {
     if ((entry.remainingCooldown ?? 0) > 0) return `冷却中（剩余 ${entry.remainingCooldown} 回合）`;
     if (entry.remainingUses === 0) return '本场使用次数已耗尽';
-    if (entry.kind === 'dash' && resource(unit, 'BONUS_ACTION').current <= 0) return '本回合没有可用的附赠动作';
-    if ((entry.kind === 'basicAttack' || entry.kind === 'defend' || entry.kind === 'retreat')
+    if ((entry.kind === 'basicAttack' || entry.kind === 'dash' || entry.kind === 'defend'
+      || entry.kind === 'disengage' || entry.kind === 'help')
       && resource(unit, 'ACTION').current <= 0) {
       return '本回合没有可用的动作';
     }
-    if (entry.kind === 'focus') {
+    if (entry.kind === 'jump') {
       if (resource(unit, 'BONUS_ACTION').current <= 0) return '本回合没有可用的附赠动作';
-      const move = resource(unit, 'MOVE');
-      if (move.current < move.max) return '本回合已移动，无法蓄力';
+      if (resource(unit, 'MOVE').current <= 0) return '本回合没有可用的移动力';
+    }
+    if (entry.kind === 'shove' && resource(unit, 'BONUS_ACTION').current <= 0) {
+      return '本回合没有可用的附赠动作';
     }
     if (entry.costSpec && !entry.costSpec.conditional) {
       const { action: actionCost, resources } = entry.costSpec;
@@ -629,7 +631,7 @@ function selectAction(kind, id) {
   const list = kind === 'item' ? unit?.items : kind === 'equipment' ? unit?.equipments : unit?.skills;
   const entry = list?.find(candidate => candidate.id === id);
   if (!actionAvailable(unit, kind, entry)) return;
-  if (kind === 'skill' && ['dash', 'defend', 'focus', 'retreat'].includes(entry.kind)) {
+  if (kind === 'skill' && ['dash', 'defend', 'disengage'].includes(entry.kind)) {
     sendAction({ kind: 'skill', skillId: entry.id, target: { kind: 'self' } });
     return;
   }
