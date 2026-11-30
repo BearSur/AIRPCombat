@@ -1,12 +1,84 @@
-import { isGenerating, sendTextareaMessage } from '/script.js';
-
 const context = () => SillyTavern.getContext();
 const asset = name => new URL(name, import.meta.url);
 const battleTag = /<battle_setup>\s*([\s\S]*?)\s*<\/battle_setup>/i;
 const recordHeader = '【AIRPCombat 战斗已结算】';
 const SETTINGS_KEY = 'airpcombat';
-const { eventSource, eventTypes } = context();
+const initialContext = context();
+const eventSource = initialContext.eventSource;
+const eventTypes = initialContext.eventTypes ?? initialContext.event_types ?? {};
 const chatElement = document.querySelector('#chat');
+
+// 兼容 SillyTavern 1.16+ 与反代子路径部署：避免顶层静态导入 /script.js 导致模块加载失败。
+let hostScriptPromise;
+let hostGenerating = false;
+function loadHostScript() {
+    if (hostScriptPromise) return hostScriptPromise;
+    const candidates = [
+        new URL('../../../../../../script.js', import.meta.url).href,
+        '/script.js',
+    ];
+    hostScriptPromise = (async () => {
+        for (const url of candidates) {
+            try {
+                return await import(url);
+            } catch {
+                // 尝试下一个候选路径。
+            }
+        }
+        return null;
+    })();
+    return hostScriptPromise;
+}
+
+if (eventSource?.on) {
+    if (eventTypes.GENERATION_STARTED) eventSource.on(eventTypes.GENERATION_STARTED, () => { hostGenerating = true; });
+    if (eventTypes.GENERATION_ENDED) eventSource.on(eventTypes.GENERATION_ENDED, () => { hostGenerating = false; });
+    if (eventTypes.GENERATION_STOPPED) eventSource.on(eventTypes.GENERATION_STOPPED, () => { hostGenerating = false; });
+    if (eventTypes.CHAT_CHANGED) eventSource.on(eventTypes.CHAT_CHANGED, () => { hostGenerating = false; });
+}
+
+async function isHostGenerating() {
+    const hostScript = await loadHostScript();
+    if (typeof hostScript?.isGenerating === 'function') {
+        try {
+            if (hostScript.isGenerating()) return true;
+        } catch {
+            // 降级到事件与 DOM 状态检测。
+        }
+    } else if (typeof hostScript?.isGenerating === 'boolean' && hostScript.isGenerating) {
+        return true;
+    }
+    if (hostScript?.is_send_press) return true;
+    if (hostGenerating) return true;
+    const stopButton = document.querySelector('#mes_stop');
+    return Boolean(stopButton && getComputedStyle(stopButton).display !== 'none');
+}
+
+async function submitHostTextarea() {
+    const hostScript = await loadHostScript();
+    if (typeof hostScript?.sendTextareaMessage === 'function') {
+        await hostScript.sendTextareaMessage();
+        return;
+    }
+    const sendBtn = document.querySelector('#send_but');
+    if (!sendBtn) throw new Error('找不到酒馆发送按钮 #send_but');
+    await new Promise(resolve => {
+        const done = () => {
+            clearTimeout(timer);
+            if (eventSource?.removeListener) {
+                if (eventTypes.GENERATION_ENDED) eventSource.removeListener(eventTypes.GENERATION_ENDED, done);
+                if (eventTypes.GENERATION_STOPPED) eventSource.removeListener(eventTypes.GENERATION_STOPPED, done);
+            }
+            resolve();
+        };
+        const timer = setTimeout(done, 120_000);
+        if (eventSource?.on) {
+            if (eventTypes.GENERATION_ENDED) eventSource.on(eventTypes.GENERATION_ENDED, done);
+            if (eventTypes.GENERATION_STOPPED) eventSource.on(eventTypes.GENERATION_STOPPED, done);
+        }
+        sendBtn.click();
+    });
+}
 
 const PROVIDERS = [
     { id: 'openai-compat', label: 'OpenAI 兼容（通用 / 中转站）', defaultUrl: 'https://api.openai.com/v1', placeholderModel: 'gpt-4.1 / deepseek-chat / ...' },
@@ -2415,7 +2487,7 @@ sendButton.addEventListener('click', async () => {
     if (job || !match || match.session.view.phase !== 'finished' || match.handoff === 'done' || chatKey() !== owner) return;
     const chat = context();
     const input = document.querySelector('#send_textarea');
-    if (!input || input.value.trim() || isGenerating()) {
+    if (!input || input.value.trim() || await isHostGenerating()) {
         setStatusText('请处理聊天输入框中的草稿，或等待酒馆当前这一轮生成完成');
         return;
     }
@@ -2438,9 +2510,9 @@ sendButton.addEventListener('click', async () => {
         if (match.handoff === 'new') {
             input.value = message;
             input.dispatchEvent(new Event('input', { bubbles: true }));
-            await sendTextareaMessage();
+            await submitHostTextarea();
         } else {
-            await chat.generate('normal', { automatic_trigger: true });
+            await chat.generate?.('normal', { automatic_trigger: true });
         }
     } catch (error) {
         console.warn('AIRPCombat 酒馆叙事生成失败', error);

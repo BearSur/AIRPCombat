@@ -1,6 +1,6 @@
 # 在 SillyTavern 中使用与构建 AIRPCombat 扩展
 
-需要 **SillyTavern 1.18.0** 或更新版本，以及一个支持多轮工具调用（Function Calling）的大模型 API（支持 DeepSeek、OpenAI、Anthropic、Google Gemini、OpenRouter 或 OpenAI 兼容接口）。
+需要 **SillyTavern 1.16.0** 或更新版本，以及一个支持多轮工具调用（Function Calling）的大模型 API（支持 DeepSeek、OpenAI、Anthropic、Google Gemini、OpenRouter 或 OpenAI 兼容接口）。
 
 ## 安装与使用
 
