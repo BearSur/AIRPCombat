@@ -138,19 +138,19 @@ test('Setup 与 Battle 系统规则构造器均支持差量补丁', () => {
     assert.ok(defaultBattlePrompt.includes('擦伤'));
     assert.ok(defaultBattlePrompt.includes('强控'));
     assert.ok(defaultBattlePrompt.includes('战意判定'));
-    assert.ok(defaultBattlePrompt.includes('先攻顺位（每轮重骰）'));
-    assert.ok(!defaultBattlePrompt.includes('先攻顺位（固定顺序）'));
+    assert.ok(!defaultBattlePrompt.includes('先攻顺位（每轮重骰）'));
+    assert.ok(defaultBattlePrompt.includes('先攻顺位（固定顺序）'));
     assert.ok(defaultBattlePrompt.includes('toPhase'));
     assert.ok(!defaultBattlePrompt.includes('definitionId=defending'));
 
-    const fixedInitiativePrompt = buildBattleRulesPrompt({
+    const rerollInitiativePrompt = buildBattleRulesPrompt({
         entryOverrides: {
-            [makePromptEntryKey('combat_rules', 'initiative_reroll')]: { enabled: false },
-            [makePromptEntryKey('combat_rules', 'initiative_fixed')]: { enabled: true },
+            [makePromptEntryKey('combat_rules', 'initiative_reroll')]: { enabled: true },
+            [makePromptEntryKey('combat_rules', 'initiative_fixed')]: { enabled: false },
         },
     });
-    assert.ok(!fixedInitiativePrompt.includes('先攻顺位（每轮重骰）'));
-    assert.ok(fixedInitiativePrompt.includes('先攻顺位（固定顺序）'));
+    assert.ok(rerollInitiativePrompt.includes('先攻顺位（每轮重骰）'));
+    assert.ok(!rerollInitiativePrompt.includes('先攻顺位（固定顺序）'));
 
     const battlePrompt = buildBattleRulesPrompt({
         entryOverrides: {

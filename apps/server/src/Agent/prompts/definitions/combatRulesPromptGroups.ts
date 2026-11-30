@@ -89,7 +89,7 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
             {
                 id: 'initiative_reroll',
                 name: '每轮重骰先攻',
-                enabled: true,
+                enabled: false,
                 content: `
 ## 先攻顺位（每轮重骰）
 
@@ -103,7 +103,7 @@ export const combatRulesPromptGroups: readonly PromptGroup[] = [
             {
                 id: 'initiative_fixed',
                 name: '固定先攻顺序',
-                enabled: false,
+                enabled: true,
                 content: `
 ## 先攻顺位（固定顺序）
 
