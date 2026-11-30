@@ -1387,16 +1387,21 @@ function renderInitiative() {
   const now = currentUnit();
   const order = battle.turnOrder.map(findUnit).filter(Boolean);
   const start = Math.max(0, order.indexOf(now));
-  const arranged = [...order.slice(start), ...order.slice(0, start)];
-  const chips = arranged.map(unit => {
+  const currentRoundUnits = order.slice(start);
+  const nextRoundUnits = order.slice(0, start);
+  const renderChip = (unit, isNextRound) => {
     const relation = unitRelation(unit);
     const sideCls = relation === 'foe' ? 'foe' : relation === 'ally-ai' ? 'ally-ai' : 'ally';
-    return `<button type="button" class="chip ${sideCls}${unit === now ? ' now' : ''}${unit.id === ui.dockInspectId ? ' inspected' : ''}"
-      data-inspect="${html(unit.id)}" title="${html(unit.name)}" aria-label="${html(unit.name)}">${portrait(unit)}${bar('', resource(unit, 'HP'))}</button>`;
-  });
+    const roundHint = battle.round > 0 ? `（第 ${isNextRound ? battle.round + 1 : battle.round} 轮）` : '';
+    return `<button type="button" class="chip ${sideCls}${unit === now ? ' now' : ''}${isNextRound ? ' next-round' : ''}${unit.id === ui.dockInspectId ? ' inspected' : ''}"
+      data-inspect="${html(unit.id)}" title="${html(unit.name + roundHint)}" aria-label="${html(unit.name)}">${portrait(unit)}${bar('', resource(unit, 'HP'))}</button>`;
+  };
+  const sepHtml = nextRoundUnits.length > 0
+    ? `<span class="round-sep" data-next-round="R${battle.round + 1}" title="第 ${battle.round + 1} 轮开始" aria-hidden="true"></span>`
+    : '';
   const label = canAct() ? '你的回合' : isAutoControlled(now) ? 'AI 托管中' : '战斗阶段';
   element.innerHTML = `<div class="ribbon glass"><div class="round"><span>第</span><b>${battle.round}</b><span>轮</span></div>
-      ${chips.join('')}</div>
+      ${currentRoundUnits.map(unit => renderChip(unit, false)).join('')}${sepHtml}${nextRoundUnits.map(unit => renderChip(unit, true)).join('')}</div>
     <div class="turn-cap">${html(now?.name ?? battle.title)}${now ? `<small>${label}</small>` : ''}</div>`;
   bindUnitControls(element);
 }
@@ -1800,10 +1805,30 @@ function unitRefBadge(unit) {
   return `<button type="button" class="unit-ref ${side}" data-inspect="${html(unit.id)}">${html(unit.name)}</button>`;
 }
 
+function highlightNarrationFragment(rawFragment) {
+  let out = html(rawFragment);
+  // 技能 / 物品 【...】 -> 金色
+  out = out.replace(/【([^】]+)】/g, '<span class="lg-skill">【$1】</span>');
+  // 状态 / Buff 「...」 -> 紫色标签
+  out = out.replace(/「([^」]+)」/g, '<span class="lg-buff">「$1」</span>');
+  // 暴击高亮
+  out = out.replace(/（暴击[！!]?）|暴击[！!]?/g, '<span class="lg-crit">$&</span>');
+  // 护盾吸收 / 赋予 / 获得护盾
+  out = out.replace(/(护盾吸收了?\s*\d+\s*点伤害|(?:赋予|获得|叠加)了?\s*\d+\s*点护盾)/g, '<span class="lg-shield">$1</span>');
+  // 治疗 / 恢复数值
+  out = out.replace(/(恢复了?\s*\d+\s*点(?:生命值|法力值|体力值|HP|MP|SP)|治疗了?\s*\d+\s*点(?:生命值|HP)?)/g, '<span class="lg-heal">$1</span>');
+  // 伤害数值
+  out = out.replace(/(造成|受到|承受|反伤)\s*(\d+\s*点[\u4e00-\u9fa5A-Za-z]{0,6}伤害)/g, '$1 <span class="lg-dmg">$2</span>');
+  // 未命中 / 擦伤 / 倒下
+  out = out.replace(/(但未命中|未命中|闪避了)/g, '<span class="lg-miss">$1</span>');
+  out = out.replace(/(倒下了|阵亡|击败)/g, '<span class="lg-down">$1</span>');
+  return out;
+}
+
 function formatNarrationText(rawText) {
   const text = String(rawText ?? '');
   const units = ui.battle?.units ?? [];
-  if (!units.length) return html(text);
+  if (!units.length) return highlightNarrationFragment(text);
   const byId = new Map(units.map(unit => [unit.id, unit]));
   const sortedIds = [...byId.keys()].sort((a, b) => b.length - a.length);
   const idAlt = sortedIds.map(escapeRegExp).join('|');
@@ -1813,13 +1838,13 @@ function formatNarrationText(rawText) {
   let result = '';
   for (const match of text.matchAll(pattern)) {
     const start = match.index ?? 0;
-    result += html(text.slice(cursor, start));
+    result += highlightNarrationFragment(text.slice(cursor, start));
     const unitId = match[1] ?? match[2];
     const unit = byId.get(unitId);
-    result += unit ? unitRefBadge(unit) : html(match[0]);
+    result += unit ? unitRefBadge(unit) : highlightNarrationFragment(match[0]);
     cursor = start + match[0].length;
   }
-  result += html(text.slice(cursor));
+  result += highlightNarrationFragment(text.slice(cursor));
   return result;
 }
 
@@ -1832,8 +1857,14 @@ function renderLog() {
     return;
   }
   const entries = battle.narrations.slice(ui.logOpen ? -60 : -5);
-  const rows = entries.map(raw => {
+  let lastRound = null;
+  const rows = [];
+  for (const raw of entries) {
     const entry = typeof raw === 'string' ? { text: raw, tone: 'normal' } : raw;
+    if (Number.isInteger(entry.round) && entry.round > 0 && entry.round !== lastRound) {
+      lastRound = entry.round;
+      rows.push(`<div class="le-round-tag">第 ${entry.round} 轮</div>`);
+    }
     const actor = entry.actorId ? findUnit(entry.actorId) : null;
     const toneClass = entry.tone && entry.tone !== 'normal' ? ` t-${entry.tone}` : '';
     const actorRelation = actor ? unitRelation(actor) : '';
@@ -1841,11 +1872,11 @@ function renderLog() {
     const whoHtml = actor
       ? `<span class="who${whoCls}">${portrait(actor)}</span>`
       : `<i class="who mark">${icon('spark')}</i>`;
-    return `<div class="le${toneClass}">${whoHtml}<span class="tx">${formatNarrationText(entry.text)}</span></div>`;
-  }).join('');
+    rows.push(`<div class="le${toneClass}">${whoHtml}<span class="tx">${formatNarrationText(entry.text)}</span></div>`);
+  }
   log.className = `glass${ui.logOpen ? ' open' : ''}`;
   log.innerHTML = `<button type="button" class="log-h" aria-expanded="${ui.logOpen}">
-    <span class="ttl">${icon('scroll')}战斗记录</span><small>${battle.narrations.length} 条</small>${icon('chevR')}</button><div class="log-b">${rows}</div>`;
+    <span class="ttl">${icon('scroll')}战斗记录</span><small>${battle.narrations.length} 条</small>${icon('chevR')}</button><div class="log-b">${rows.join('')}</div>`;
   const body = log.querySelector('.log-b');
   body.scrollTop = body.scrollHeight;
   log.querySelector('.log-h').onclick = () => {
