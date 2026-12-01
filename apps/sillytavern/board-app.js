@@ -2066,6 +2066,8 @@
     focusZ: 0
   };
   var pointers = /* @__PURE__ */ new Map();
+  var pressedCamKeys = /* @__PURE__ */ new Set();
+  var CAM_KEYS = /* @__PURE__ */ new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"]);
   var gestureScale = null;
   var progress = 0;
   var rafId = 0;
@@ -2202,6 +2204,21 @@
       } else {
         moving = true;
       }
+    }
+    if (pressedCamKeys.size > 0 && board) {
+      const dtSec = dt > 0 ? dt / 1e3 : 1 / 60;
+      const panSpeed = 640 * dtSec;
+      const yawSpeed = 1.85 * dtSec;
+      if (pressedCamKeys.has("KeyW")) freeCamera.panY += panSpeed;
+      if (pressedCamKeys.has("KeyS")) freeCamera.panY -= panSpeed;
+      if (pressedCamKeys.has("KeyA")) freeCamera.panX += panSpeed;
+      if (pressedCamKeys.has("KeyD")) freeCamera.panX -= panSpeed;
+      if (ui.viewMode === "raised") {
+        if (pressedCamKeys.has("KeyQ")) freeCamera.yaw -= yawSpeed;
+        if (pressedCamKeys.has("KeyE")) freeCamera.yaw += yawSpeed;
+      }
+      cameraAnim = null;
+      moving = true;
     }
     lastTime = moving ? time : 0;
     if (moving) scheduleDraw(true);
@@ -2508,7 +2525,7 @@
     reducedMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)") ?? null;
     setupRenderer(gpuCanvas, canvas2d);
     function startDrag(event) {
-      if (![0, 2].includes(event.button) || pointers.has(event.pointerId) || pointers.size >= 3) return;
+      if (![0, 2].includes(event.button) || pointers.has(event.pointerId) || pointers.size >= 2) return;
       if (pointers.size && (event.pointerType !== "touch" || [...pointers.values()].some((p) => p.type !== "touch"))) return;
       pointers.set(event.pointerId, {
         type: event.pointerType,
@@ -2518,8 +2535,8 @@
         startX: event.clientX,
         startY: event.clientY,
         moved: false,
-        // 方案 1 键位：左键拖动平移，右键拖动在 3D 下旋转视角
-        orbit: event.pointerType === "mouse" && event.button === 2
+        // 3D 下左键拖动（Mac 单指按下拖 / 鼠标左键拖 / 手机单指拖）旋转；右键拖动或 Shift+左键拖动平移；2D 全部平移
+        orbit: event.button === 0 && !event.shiftKey
       });
       if (pointers.size >= 2) {
         for (const pointer of pointers.values()) pointer.moved = true;
@@ -2550,14 +2567,7 @@
       pointer.moved = true;
       view.classList.add("drag");
       setHoveredCell(null);
-      if (pointers.size === 3) {
-        if (ui.viewMode === "raised") orbitBy(dx / 3, dy / 3);
-        else {
-          freeCamera.panX += dx / 3;
-          freeCamera.panY += dy / 3;
-          scheduleDraw(true);
-        }
-      } else if (previous) {
+      if (previous) {
         const current = pinchInfo();
         freeCamera.panX += current.x - previous.x;
         freeCamera.panY += current.y - previous.y;
@@ -2566,10 +2576,8 @@
         } else {
           scheduleDraw(true);
         }
-      } else if (pointer.orbit) {
-        if (ui.viewMode === "raised") {
-          orbitBy(dx, dy);
-        }
+      } else if (pointer.orbit && ui.viewMode === "raised") {
+        orbitBy(dx, dy);
       } else {
         freeCamera.panX += dx;
         freeCamera.panY += dy;
@@ -2605,7 +2613,22 @@
     }
     view.addEventListener("contextmenu", (event) => event.preventDefault());
     document.documentElement.addEventListener("pointerleave", () => setHoveredCell(null));
-    addEventListener("blur", () => setHoveredCell(null));
+    addEventListener("blur", () => {
+      setHoveredCell(null);
+      pressedCamKeys.clear();
+    });
+    addEventListener("keydown", (event) => {
+      if (!CAM_KEYS.has(event.code) || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (!ui.battle || ui.settleOpen || event.target.closest?.("input, textarea, [contenteditable]")) return;
+      if (ui.viewMode !== "raised" && (event.code === "KeyQ" || event.code === "KeyE")) return;
+      if (!pressedCamKeys.has(event.code)) {
+        pressedCamKeys.add(event.code);
+        scheduleDraw(true);
+      }
+    });
+    addEventListener("keyup", (event) => {
+      pressedCamKeys.delete(event.code);
+    });
     view.addEventListener("wheel", (event) => {
       event.preventDefault();
       if (gestureScale !== null) return;
