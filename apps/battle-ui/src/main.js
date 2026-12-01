@@ -1,0 +1,489 @@
+import { apiFetch, initHostBridge, subscribeBattleStream } from './transport.js';
+import {
+  $,
+  canAct,
+  currentUnit,
+  findUnit,
+  hasPlayedBattleIntro,
+  hooks,
+  inMap,
+  loadPortraits,
+  markBattleIntroPlayed,
+  resetSelectedAction,
+  resource,
+  runtime,
+  ui,
+  unitAt,
+} from './state.js';
+import {
+  isDirectionalTargeting,
+  isMultiTarget,
+  resolveSelectedAction,
+  sameCell,
+} from './targeting.js';
+import {
+  applyBattleMap,
+  initStage,
+  lookAt,
+  renderHeightLabels,
+  renderHeightMap,
+  renderOverlay,
+  renderTokens,
+  setHeightMapOpacity,
+  setHeightMapShowNearby,
+  toggleHeightMap,
+} from './board/boardStage.js';
+import {
+  clearSelectedAction,
+  endTurn,
+  exitDockInspect,
+  flipPage,
+  hideTip,
+  inspectUnitInDock,
+  pickMultiTarget,
+  renderDock,
+  selectAction,
+  showTip,
+  submitSelectedAction,
+} from './hud/dock.js';
+import {
+  closeSettleModal,
+  confirmEarlySettle,
+  openSettleModal,
+  playBattleTitleIntro,
+  renderBattleStatus,
+  renderInitiative,
+  renderLog,
+  renderMapTools,
+  renderParty,
+  renderSettleModal,
+  stopBattleTitleIntro,
+} from './hud/panels.js';
+import {
+  clearPillDismissTimers,
+  dismissAiPill,
+  ensureAiRun,
+  findAiToolEntry,
+  finishAiPillIfIdle,
+  flushAiTypewriter,
+  renderAiPill,
+  resetAiHistory,
+  scheduleAiTypewriter,
+  setCompactPillTitle,
+  startAiClock,
+  stopAiTypewriter,
+} from './hud/aiPill.js';
+import { clearMoveTrail, drainPlaybackQueue, skipPlayback } from './playback.js';
+
+function clickCell(cell) {
+  if (!inMap(cell)) return;
+  const unit = unitAt(cell);
+  const selected = canAct() ? resolveSelectedAction() : null;
+  if (selected) {
+    const { mode } = selected.targeting;
+    if (isMultiTarget(selected.targeting)) {
+      if (mode === 'unit' && unit) pickMultiTarget({ kind: 'unit', unitId: unit.id }, selected.targeting);
+      if (mode === 'cell' && !unit) pickMultiTarget({ kind: 'cell', x: cell.x, y: cell.y }, selected.targeting);
+      return;
+    }
+    if (mode === 'unit') {
+      if (unit) submitSelectedAction({ kind: 'unit', unitId: unit.id });
+      return;
+    }
+    if (mode === 'cell') {
+      if (!unit) submitSelectedAction({ kind: 'cell', x: cell.x, y: cell.y });
+      return;
+    }
+    if (mode === 'area') {
+      if (isDirectionalTargeting(selected.targeting) && sameCell(cell, currentUnit().position)) return;
+      submitSelectedAction({ kind: 'cell', x: cell.x, y: cell.y });
+      return;
+    }
+    if (mode === 'self') {
+      if (unit && unit === currentUnit()) submitSelectedAction({ kind: 'self' });
+      return;
+    }
+    if (unit) submitSelectedAction({ kind: 'unit', unitId: unit.id });
+    else submitSelectedAction({ kind: 'cell', x: cell.x, y: cell.y });
+    return;
+  }
+  if (unit) {
+    inspectUnitInDock(unit.id);
+  } else if (ui.dockInspectId) {
+    exitDockInspect();
+  } else if (canAct() && resource(currentUnit(), 'MOVE').current > 0) {
+    sendAction({ kind: 'move', ...cell });
+  }
+}
+
+function applyBattle(battle) {
+  const isNewBattle = battle && ui.battle?.battleId !== battle.battleId;
+  const switchedBattle = Boolean(battle && ui.battle?.battleId && ui.battle.battleId !== battle.battleId);
+  const changedTurn = ui.battle?.currentUnitId !== battle?.currentUnitId || ui.battle?.round !== battle?.round;
+  ui.battle = battle;
+  if (switchedBattle) resetAiHistory();
+  if (isNewBattle) {
+    document.title = battle.title;
+    applyBattleMap(battle);
+    runtime.playbackToken += 1;
+    runtime.playbackQueue = [];
+    runtime.pendingFinalBattle = null;
+    clearMoveTrail();
+    runtime.animatingUnitIds.clear();
+    ui.playing = false;
+    dismissAiPill();
+    if (battle.phase !== 'finished' && !hasPlayedBattleIntro(battle.battleId)) {
+      markBattleIntroPlayed(battle.battleId);
+      playBattleTitleIntro(battle);
+    }
+  }
+  if (isNewBattle || changedTurn) {
+    ui.page = 0;
+    resetSelectedAction();
+    ui.hoveredCell = null;
+    if (ui.dockInspectId) {
+      ui.dockInspectId = null;
+      ui.tab = ui.prevPlayerTab || 'skills';
+    }
+    const unit = currentUnit() ?? battle?.units[0];
+    if (unit) lookAt(unit.position, !isNewBattle);
+  } else if (ui.dockInspectId && !findUnit(ui.dockInspectId)) {
+    ui.dockInspectId = null;
+    ui.tab = ui.prevPlayerTab || 'skills';
+  }
+}
+
+async function requestBattle(path = '/api/battle', options) {
+  clearTimeout(runtime.busyRefresh);
+  ui.loading = true;
+  ui.error = '';
+  hideTip();
+  renderBattle();
+  try {
+    const response = await apiFetch(path, options);
+    const result = await response.json();
+    if (Object.hasOwn(result, 'battle')) {
+      if (ui.playing || runtime.playbackQueue.length > 0) {
+        runtime.pendingFinalBattle = result.battle;
+      } else {
+        applyBattle(result.battle);
+      }
+    }
+    if (!response.ok) ui.error = result.error ?? '请求失败';
+  } catch {
+    ui.error = '无法连接战斗服务。请刷新状态后继续。';
+  } finally {
+    ui.loading = false;
+    renderBattle();
+    if (ui.battle?.busy && !ui.error && !ui.ai.active) {
+      runtime.busyRefresh = setTimeout(() => requestBattle(), 1200);
+    }
+  }
+}
+
+function sendAction(action) {
+  if (ui.loading || ui.playing || ui.battle?.busy || !ui.battle) return;
+  const { battleId, revision } = ui.battle;
+  resetSelectedAction();
+  void requestBattle('/api/battle/action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ battleId, revision, action }),
+  });
+}
+
+async function toggleUnitAutoControl(unitId, enabled) {
+  if (!ui.battle || !unitId) return;
+  const { battleId, revision } = ui.battle;
+  const previousIds = [...(ui.battle.aiControlledPlayerUnitIds ?? [])];
+  const currentSet = new Set(previousIds);
+  if (enabled) currentSet.add(unitId);
+  else currentSet.delete(unitId);
+  ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: [...currentSet] };
+  if (enabled && ui.battle.currentUnitId === unitId) resetSelectedAction();
+  renderParty();
+  renderDock();
+  renderInitiative();
+  renderOverlay();
+  runtime.pendingAutoControlCount += 1;
+  try {
+    const response = await apiFetch('/api/battle/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ battleId, revision, action: { kind: 'setAutoControl', unitId, enabled } }),
+    });
+    const result = await response.json();
+    if (Object.hasOwn(result, 'battle') && result.battle) {
+      const sameBattle = ui.battle && result.battle.battleId === ui.battle.battleId;
+      const isStale = sameBattle && typeof ui.battle.revision === 'number'
+        && typeof result.battle.revision === 'number' && result.battle.revision < ui.battle.revision;
+      if (!isStale) {
+        if (ui.playing || runtime.playbackQueue.length > 0) {
+          runtime.pendingFinalBattle = result.battle;
+          if (sameBattle) {
+            ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: result.battle.aiControlledPlayerUnitIds };
+          }
+        } else {
+          applyBattle(result.battle);
+        }
+      }
+    } else if (!response.ok && ui.battle?.battleId === battleId) {
+      ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: previousIds };
+    }
+    if (!response.ok) ui.error = result.error ?? '切换 AI 托管失败';
+  } catch {
+    if (ui.battle?.battleId === battleId) {
+      ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: previousIds };
+    }
+    ui.error = '无法连接战斗服务，托管状态切换失败。';
+  } finally {
+    runtime.pendingAutoControlCount = Math.max(0, runtime.pendingAutoControlCount - 1);
+  }
+  renderBattle();
+}
+
+function handleStreamEvent(event) {
+  if (!event || typeof event !== 'object') return;
+  if (event.type === 'activity_start') {
+    clearPillDismissTimers();
+    stopAiTypewriter();
+    ui.ai.active = false;
+    ui.ai.runs = [];
+    ui.ai.currentRunId = null;
+    const scope = event.scope || 'battle';
+    const actorId = event.actorId ?? ui.battle?.currentUnitId ?? null;
+    ensureAiRun(scope, event.label || '', actorId);
+    ui.ai.active = true;
+    ui.ai.settled = false;
+    ui.ai.pinnedToBottom = true;
+    ui.ai.lastError = '';
+    ui.ai.scope = scope;
+    ui.ai.actorId = actorId;
+    ui.ai.startedAt = performance.now();
+    ui.ai.elapsedSec = 0;
+    startAiClock();
+    setCompactPillTitle(event.label || 'AI 思考中…', '', true);
+    return;
+  }
+  if (event.type === 'thinking_delta') {
+    if (!event.delta) return;
+    const run = ensureAiRun(event.scope || ui.ai.scope || 'battle', '', ui.ai.actorId);
+    if (!ui.ai.active) {
+      clearPillDismissTimers();
+      ui.ai.active = true;
+      ui.ai.settled = false;
+      ui.ai.startedAt = run.startedAt;
+      startAiClock();
+    }
+    const last = run.entries.at(-1);
+    if (last && last.kind === 'think') {
+      last.text += event.delta;
+    } else {
+      run.entries.push({
+        kind: 'think',
+        id: `e-${++ui.ai.nextEntrySeq}`,
+        text: event.delta,
+        shownLen: 0,
+      });
+    }
+    const hasTools = run.entries.some(entry => entry.kind === 'tool');
+    if (!hasTools) {
+      setCompactPillTitle(event.scope === 'setup' ? 'AI 构建战场中…' : 'AI 思考中…', '');
+    } else {
+      renderAiPill();
+    }
+    scheduleAiTypewriter();
+    return;
+  }
+  if (event.type === 'text_delta') {
+    if (!event.delta) return;
+    const run = ensureAiRun(event.scope || ui.ai.scope || 'battle', '', ui.ai.actorId);
+    const last = run.entries.at(-1);
+    if (last && last.kind === 'text') {
+      last.text += event.delta;
+    } else {
+      run.entries.push({
+        kind: 'text',
+        id: `e-${++ui.ai.nextEntrySeq}`,
+        text: event.delta,
+        shownLen: 0,
+      });
+    }
+    setCompactPillTitle('撰写回复中…', 'text');
+    scheduleAiTypewriter();
+    return;
+  }
+  if (event.type === 'tool_plan' || event.type === 'tool_start') {
+    const run = ensureAiRun(event.scope || ui.ai.scope || 'battle', '', ui.ai.actorId);
+    if (!ui.ai.active) {
+      clearPillDismissTimers();
+      ui.ai.active = true;
+      ui.ai.settled = false;
+      ui.ai.startedAt = run.startedAt;
+      startAiClock();
+    }
+    flushAiTypewriter(run);
+    let item = run.entries.find(candidate => candidate.kind === 'tool' && candidate.toolCallId === event.toolCallId);
+    if (!item) {
+      item = {
+        kind: 'tool',
+        id: `e-${++ui.ai.nextEntrySeq}`,
+        toolCallId: event.toolCallId,
+        toolName: event.toolName,
+        label: event.label,
+        status: event.type === 'tool_plan' ? 'plan' : 'running',
+      };
+      run.entries.push(item);
+    } else {
+      item.label = event.label;
+      if (event.type === 'tool_start' && item.status === 'plan') item.status = 'running';
+    }
+    const kind = event.toolName === 'roll_dice' ? 'dice' : event.toolName === 'execute_operations' ? 'exec' : '';
+    const opCount = run.entries.filter(candidate => candidate.kind === 'tool' && candidate.toolName === 'execute_operations').length;
+    const shortTitle = event.toolName === 'roll_dice'
+      ? '🎲 掷骰判定'
+      : event.toolName === 'execute_operations'
+        ? (event.type === 'tool_plan' ? `拟定 (${opCount}) · ${event.label}` : `执行 · ${event.label}`)
+        : event.label;
+    setCompactPillTitle(shortTitle, kind);
+    return;
+  }
+  if (event.type === 'tool_end') {
+    const item = findAiToolEntry(event.toolCallId);
+    if (item) {
+      item.summary = event.summary;
+      if (event.isError) {
+        item.status = 'err';
+        setCompactPillTitle(`回滚重试 · ${item.label}`, 'err', true);
+      } else if (event.toolName !== 'execute_operations') {
+        item.status = 'done';
+      }
+    }
+    renderAiPill();
+    return;
+  }
+  if (event.type === 'operation_committed') {
+    if (ui.battle && event.battleId !== ui.battle.battleId) return;
+    clearPillDismissTimers();
+    ui.ai.settled = false;
+    runtime.playbackQueue.push(event);
+    void drainPlaybackQueue();
+    return;
+  }
+  if (event.type === 'activity_end') {
+    ui.ai.active = false;
+    ui.ai.lastError = event.error || '';
+    finishAiPillIfIdle();
+    return;
+  }
+  if (event.type === 'battle_sync') {
+    if (!event.battle) return;
+    if (ui.playing || runtime.playbackQueue.length > 0) {
+      runtime.pendingFinalBattle = event.battle;
+      if (ui.battle && event.battle.battleId === ui.battle.battleId && runtime.pendingAutoControlCount === 0) {
+        ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: event.battle.aiControlledPlayerUnitIds };
+        renderParty();
+        renderDock();
+        renderInitiative();
+      }
+    } else {
+      applyBattle(event.battle);
+      renderBattle();
+    }
+  }
+}
+
+function renderMapToolsPanel() {
+  renderMapTools({
+    toggleHeightMap,
+    setHeightMapOpacity,
+    setHeightMapShowNearby,
+  });
+}
+
+function renderBattle() {
+  renderHeightMap();
+  renderTokens();
+  renderInitiative();
+  renderParty();
+  renderDock();
+  renderOverlay();
+  renderHeightLabels();
+  renderMapToolsPanel();
+  renderLog();
+  renderAiPill();
+  renderBattleStatus();
+  renderSettleModal();
+}
+
+Object.assign(hooks, {
+  renderBattle,
+  applyBattle,
+  requestBattle,
+  sendAction,
+  toggleUnitAutoControl,
+  clickCell,
+  skipPlayback,
+  lookAt,
+  renderOverlay,
+  renderTokens,
+  renderDock,
+  renderParty,
+  renderInitiative,
+  renderMapTools: renderMapToolsPanel,
+  renderHeightLabels,
+  renderHeightMap,
+  renderAiPill,
+  openSettleModal,
+  closeSettleModal,
+  confirmEarlySettle,
+  inspectUnitInDock,
+  exitDockInspect,
+  clearSelectedAction,
+  hideTip,
+  showTip,
+});
+
+function boot() {
+  initHostBridge();
+
+  addEventListener('error', event => {
+    if (event.target instanceof HTMLImageElement && event.target.classList.contains('remote-portrait')) {
+      event.target.remove();
+    }
+  }, true);
+
+  addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      const introLayer = $('#battle-intro');
+      if (introLayer && !introLayer.hidden) stopBattleTitleIntro();
+      else if (ui.settleOpen) closeSettleModal();
+      else if (ui.selectedAction) clearSelectedAction();
+      else if (ui.dockInspectId) exitDockInspect();
+      return;
+    }
+    if (event.target.closest?.('button, input, textarea, [contenteditable]')) return;
+    if (!ui.battle) return;
+    if (event.code === 'Space' && !ui.dockInspectId) {
+      event.preventDefault();
+      endTurn();
+    } else if ((event.key === 'h' || event.key === 'H') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      toggleHeightMap();
+    } else if (event.key === '[' || event.key === ']') {
+      flipPage(event.key === ']' ? 1 : -1);
+    } else if (/^[1-9]$/.test(event.key) && !ui.dockInspectId && (ui.tab === 'skills' || ui.tab === 'items' || ui.tab === 'equipments') && canAct()) {
+      const slot = $('#dock .grid')?.children[Number(event.key) - 1];
+      if (slot?.dataset.actionKind && slot?.dataset.actionId) {
+        selectAction(slot.dataset.actionKind, slot.dataset.actionId);
+      }
+    }
+  });
+
+  initStage();
+  loadPortraits().then(() => {
+    subscribeBattleStream(handleStreamEvent);
+    return requestBattle();
+  });
+}
+
+boot();

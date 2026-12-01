@@ -39,16 +39,23 @@ await build({
     }],
 });
 
-const [html, data, app, bridge] = await Promise.all(
-    ['apps/battle-ui/index.html', 'apps/battle-ui/data.js', 'apps/battle-ui/app.js', 'apps/sillytavern/board-bridge.js']
-        .map(file => readFile(from(file), 'utf8')),
-);
-const boardScripts = '  <script src="data.js"></script>\n  <script src="app.js"></script>';
+await build({
+    absWorkingDir: root,
+    entryPoints: [from('apps/battle-ui/src/main.js')],
+    outfile: resolve(folder, 'board-app.js'),
+    bundle: true,
+    platform: 'browser',
+    format: 'iife',
+    target: 'es2023',
+    banner: { js: `/* ${generated} */` },
+});
+
+const html = await readFile(from('apps/battle-ui/index.html'), 'utf8');
+const boardScripts = '  <script type="module" src="src/main.js"></script>';
 if (!html.includes(boardScripts)) throw new Error('无法定位现有棋盘的脚本入口');
-await Promise.all([
-    writeFile(resolve(folder, 'board.html'), `<!-- ${generated} -->\n` + html
+await writeFile(
+    resolve(folder, 'board.html'),
+    `<!-- ${generated} -->\n` + html
         .replace('<link rel="stylesheet"', '<base href="../battle-ui/">\n<link rel="stylesheet"')
-        .replace(boardScripts, '  <script src="../sillytavern/board-app.js"></script>')),
-    writeFile(resolve(folder, 'board-app.js'), `/* ${generated} */\n(function () {\n"use strict";\n`
-        + bridge + '\n' + data + '\n' + app + '\n})();\n'),
-]);
+        .replace(boardScripts, '  <script src="../sillytavern/board-app.js"></script>'),
+);

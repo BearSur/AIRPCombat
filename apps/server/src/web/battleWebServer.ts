@@ -218,7 +218,7 @@ async function sendAsset(response: ServerResponse, pathname: string, directory: 
         ? 'application/json; charset=utf-8'
         : mediaTypes.get(extname(assetPath).toLowerCase());
     if (!contentType || assetPath.includes('\\') || assetPath.includes('\0')
-        || (assetPath.includes('/') && !assetPath.startsWith('assets/'))) {
+        || (assetPath.includes('/') && !assetPath.startsWith('assets/') && !assetPath.startsWith('src/'))) {
         throw new WebBattleError(404, '找不到资源');
     }
 

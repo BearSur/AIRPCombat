@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
 import { createBattleResources } from '../Unit/Resource.js';
 import type { ActionTargeting } from '../Unit/targeting.js';
 import { Unit } from '../Unit/Unit.js';
@@ -177,23 +175,15 @@ test('findUnitsInArea 过滤覆盖区外和倒下的单位，以远程起点计�
         ['start', 'z', 'far']);
 });
 
-test('棋盘 cellsInArea 与后端逐格一致，涵盖地形、两种起点和方向边界', () => {
-    const source = readFileSync(new URL('../../../../battle-ui/app.js', import.meta.url), 'utf8');
-    const boot = source.lastIndexOf('\nui.cam.scale = coverScale();');
-    assert.ok(boot > 0);
-    const element = { addEventListener() {} };
-    const board = runInNewContext(source.slice(0, boot) + '\n({ ui, cellsInArea })', {
-        document: { querySelector: () => element, documentElement: element },
-        addEventListener() {},
-    }) as {
-        ui: { battle: unknown };
-        cellsInArea: (actor: GridCoord2D, target: GridCoord2D, targeting: AreaTargeting) => GridCoord2D[];
+test('棋盘 cellsInArea 与后端逐格一致，涵盖地形、两种起点和方向边界', async () => {
+    const targetingModule = await import(new URL('../../../../battle-ui/src/targeting.js', import.meta.url).href) as {
+        cellsInArea: (actor: GridCoord2D, target: GridCoord2D, targeting: AreaTargeting, battle?: unknown) => GridCoord2D[];
     };
     const map = new BattleMap(7, 6);
     for (const [y, row] of map.grids.entries()) {
         for (const [x, grid] of row.entries()) grid.height = ((x + y * 3) % 5) - 2;
     }
-    board.ui.battle = { width: map.width, height: map.height, heights: map.grids.map(row => row.map(grid => grid.height)) };
+    const battle = { width: map.width, height: map.height, heights: map.grids.map(row => row.map(grid => grid.height)) };
     const targetings: AreaTargeting[] = [
         { mode: 'area', radius: 2 }, { mode: 'area', shape: 'circle', radius: 2 },
         { mode: 'area', shape: 'ring', radius: 3 }, { mode: 'area', shape: 'ring', radius: 3, innerRadius: 2 },
@@ -213,7 +203,7 @@ test('棋盘 cellsInArea 与后端逐格一致，涵盖地形、两种起点和�
             for (let x = 0; x < map.width; x++) {
                 const target = { x, y };
                 for (const targeting of targetings) {
-                    assert.deepEqual(cellPairs(board.cellsInArea(actor, target, targeting)),
+                    assert.deepEqual(cellPairs(targetingModule.cellsInArea(actor, target, targeting, battle)),
                         cellPairs(getAreaCoveredCells(map, actor, target, targeting)),
                         JSON.stringify({ actor, target, targeting }));
                 }
