@@ -12,7 +12,7 @@ import {
   ui,
   unitAt,
 } from './state.js';
-import { findGridPath, resolveSelectedAction, sameCell } from './targeting.js';
+import { resolveSelectedAction, sameCell } from './targeting.js';
 
 export function clearMovePreview(state = ui) {
   state.pendingMoveCell = null;
@@ -179,11 +179,10 @@ export function handleEmptyOrUnitCellClick(cell, hitUnit = null, state = ui) {
       clearMapIntents(state);
       return { type: 'confirmMove', cell: { x: cell.x, y: cell.y } };
     }
-    const path = findGridPath(actor.position, cell, actor.id, state.battle);
     state.pendingMoveCell = { x: cell.x, y: cell.y };
-    state.pendingMovePath = path;
+    state.pendingMovePath = null;
     state.selectedMapCell = null;
-    return { type: 'previewMove', cell: { x: cell.x, y: cell.y }, path };
+    return { type: 'previewMove', cell: { x: cell.x, y: cell.y } };
   }
 
   // 未选中可行动角色（底栏收起 / 查看他人 / 敌方回合 / 移动力耗尽）：第 1 下选格，第 2 下居中

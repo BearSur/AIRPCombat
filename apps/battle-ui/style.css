@@ -73,10 +73,24 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 /* 棋子（外层承载 3D 屏幕投影，内层承载立牌抬升与演出动画） */
 .token { position: absolute; left: 0; top: 0; width: 50px; height: 50px; margin: -25px 0 0 -25px; will-change: transform; transition: opacity .6s, filter .6s; }
 .token-shadow {
-  position: absolute; left: 50%; top: 50%; width: 42px; height: 18px; margin: -9px 0 0 -21px;
-  border-radius: 50%; background: radial-gradient(ellipse, rgba(6, 7, 10, .78) 0%, rgba(6, 7, 10, .42) 55%, transparent 78%);
+  position: absolute; left: 50%; top: 50%; width: 46px; height: 22px; margin: -11px 0 0 -23px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, .92) 0%, rgba(0, 0, 0, .68) 46%, rgba(0, 0, 0, .24) 74%, transparent 100%);
+  box-shadow: 0 0 0 1px rgba(235, 225, 203, .22), 0 2px 6px rgba(0, 0, 0, .65);
   pointer-events: none; opacity: 0;
 }
+.token.foe .token-shadow { box-shadow: 0 0 0 1px rgba(240, 128, 112, .34), 0 2px 6px rgba(0, 0, 0, .68); }
+.token.ally-ai .token-shadow { box-shadow: 0 0 0 1px rgba(108, 194, 152, .34), 0 2px 6px rgba(0, 0, 0, .68); }
+.token.now .token-shadow { box-shadow: 0 0 0 1.5px rgba(217, 181, 108, .65), 0 0 10px rgba(217, 181, 108, .35); }
+.token-pin {
+  position: absolute; left: 50%; top: 50%; width: 10px; height: 7px; margin: -5px 0 0 -5px;
+  background: linear-gradient(180deg, rgba(235, 225, 203, .85), rgba(235, 225, 203, .25));
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  pointer-events: none; opacity: 0;
+}
+.token.foe .token-pin { background: linear-gradient(180deg, rgba(224, 98, 86, .9), rgba(224, 98, 86, .28)); }
+.token.ally-ai .token-pin { background: linear-gradient(180deg, rgba(108, 194, 152, .9), rgba(108, 194, 152, .28)); }
+.token.now .token-pin { background: linear-gradient(180deg, rgba(245, 214, 140, .95), rgba(217, 181, 108, .35)); }
 .token-body { position: absolute; inset: 0; }
 .token .face { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--bone), 0 3px 8px rgba(0, 0, 0, .7); }
 .token.foe .face { box-shadow: 0 0 0 2px var(--foe), 0 3px 8px rgba(0, 0, 0, .7); }

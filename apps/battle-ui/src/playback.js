@@ -11,6 +11,7 @@ import {
 } from './state.js';
 import { findGridPath } from './targeting.js';
 import { HEIGHT_PER_LEVEL, quad, toRenderLevel } from './board/camera.js';
+import { TOKEN_3D_LIFT } from './board/tokens.js';
 import {
   cellCenterPx,
   getStageBoard,
@@ -167,7 +168,7 @@ export function spawnFloatAt(unitId, text, cls) {
   const scene = getStageScene();
   const [sx, sy, pxPerCell] = projectWorld(unit.position.x + 0.5, unit.position.y + 0.5, 0);
   const scale = clamp(pxPerCell / 60, 0.45, 1.4);
-  const lift = (15 * (scene?.turn ?? 0) + 18) * scale;
+  const lift = (TOKEN_3D_LIFT * (scene?.turn ?? 0) + 18) * scale;
   const el = document.createElement('div');
   el.className = `float ${cls}`;
   el.textContent = text;

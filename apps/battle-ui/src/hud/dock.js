@@ -390,17 +390,15 @@ export function renderDock(dockElement = $('#dock')) {
     <button type="button" data-page="-1" class="pg-btn" aria-label="上一页"${ui.page === 0 ? ' disabled' : ''}>${icon('chevL')}</button>
     <span>${ui.page + 1}/${ui.pages}</span>
     <button type="button" data-page="1" class="pg-btn" aria-label="下一页"${ui.page === ui.pages - 1 ? ' disabled' : ''}>${icon('chevR')}</button></span>` : '';
-  const movePreviewSteps = !isInspecting && !selected && ui.pendingMovePath?.length >= 2
-    ? ui.pendingMovePath.length - 1
-    : 0;
+  const hasPendingMove = Boolean(!isInspecting && !selected && ui.pendingMoveCell);
   const hintHtml = isInspecting
     ? '<span>只读查看 · 悬停看详情 · <b>再点头像 / 右键</b> 收起</span>'
     : isAutoControlled(unit)
       ? '<span><b>AI 托管中</b> · 点击名称旁开关可随时恢复手动</span>'
       : multi ? '' : selected
         ? renderSelectedHint(selected)
-        : movePreviewSteps > 0
-          ? `<span>已预测移动路线（<b>${movePreviewSteps} 格</b>）· 再次点击目标格确认移动</span>`
+        : hasPendingMove
+          ? '<span>已选中移动落点 · <b>再次点击确认移动</b> · 右键取消</span>'
           : '';
   const delayReason = isInspecting ? '' : delayTurnUnavailableReason();
   const endHtml = isInspecting

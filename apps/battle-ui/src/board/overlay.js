@@ -53,27 +53,14 @@ export function renderProjectedOverlay(board, scene) {
     shapes.push(cellPolygon(board, scene, ui.selectedMapCell.x, ui.selectedMapCell.y, 'dest cell-pick', 0.05));
   }
 
-  // 两步移动预览路线与目标格（将在阶段 3 启用）
-  if (!selected && ui.pendingMovePath && ui.pendingMovePath.length >= 2) {
-    const pts = ui.pendingMovePath.map(step => {
-      const tile = board.tiles[step.y * board.width + step.x];
-      const z = (tile ? tile.renderLevel : 0) * scene.heightScale;
-      return scene.project(step.x + 0.5, step.y + 0.5, z);
-    });
-    const dest = ui.pendingMovePath.at(-1);
-    const destPt = pts.at(-1);
-    const polyPts = pts.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(' ');
-    const nodes = pts.slice(1, -1).map(([px, py]) =>
-      `<circle class="preview-node" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.4"/>`,
-    ).join('');
+  // 两步移动目标格高亮与确认提示（不画路径线、不显示格数）
+  if (!selected && ui.pendingMoveCell && inMap(ui.pendingMoveCell)) {
+    const dest = ui.pendingMoveCell;
+    const tile = board.tiles[dest.y * board.width + dest.x];
+    const z = (tile ? tile.renderLevel : 0) * scene.heightScale;
+    const destPt = scene.project(dest.x + 0.5, dest.y + 0.5, z);
     shapes.push(cellPolygon(board, scene, dest.x, dest.y, 'dest preview-dest', 0.06));
-    shapes.push(`<polyline class="preview-path-bg" points="${polyPts}"/>`);
-    shapes.push(`<polyline class="preview-path" points="${polyPts}"/>`);
-    shapes.push(nodes);
-    const dist = ui.pendingMovePath.length - 1;
-    const remMove = resource(actor, 'MOVE').current;
-    const over = dist > remMove;
-    shapes.push(`<text class="dist${over ? ' bad' : ''}" x="${destPt[0].toFixed(1)}" y="${(destPt[1] - 16).toFixed(1)}" text-anchor="middle">${dist} 格 · 再点确认</text>`);
+    shapes.push(`<text class="dist" x="${destPt[0].toFixed(1)}" y="${(destPt[1] - 16).toFixed(1)}" text-anchor="middle">再次点击确认移动</text>`);
   }
 
   if (selected) {

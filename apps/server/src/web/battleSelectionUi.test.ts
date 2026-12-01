@@ -73,11 +73,11 @@ test('选角展开/再点收起底栏、两步确认移动、未选角两步居�
     assert.equal(state.dockOpen, true);
     assert.equal(sel.canControlSelectedUnit(state), true);
 
-    // 2. 选中行动角色时点击空地：第 1 下预测路线，点另一格切换预测，第 2 下同格确认移动
+    // 2. 选中行动角色时点击空地：第 1 下选中落点提示确认，点另一格切换落点，第 2 下同格确认移动
     const firstTap = sel.handleEmptyOrUnitCellClick({ x: 4, y: 2 }, null, state);
     assert.equal(firstTap.type, 'previewMove');
-    assert.equal(firstTap.path.length, 3);
     assert.deepEqual(state.pendingMoveCell, { x: 4, y: 2 });
+    assert.equal(state.pendingMovePath, null);
 
     const switchTap = sel.handleEmptyOrUnitCellClick({ x: 3, y: 3 }, null, state);
     assert.equal(switchTap.type, 'previewMove');

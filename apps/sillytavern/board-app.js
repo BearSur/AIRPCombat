@@ -807,11 +807,10 @@
         clearMapIntents(state);
         return { type: "confirmMove", cell: { x: cell.x, y: cell.y } };
       }
-      const path = findGridPath(actor.position, cell, actor.id, state.battle);
       state.pendingMoveCell = { x: cell.x, y: cell.y };
-      state.pendingMovePath = path;
+      state.pendingMovePath = null;
       state.selectedMapCell = null;
-      return { type: "previewMove", cell: { x: cell.x, y: cell.y }, path };
+      return { type: "previewMove", cell: { x: cell.x, y: cell.y } };
     }
     if (sameCell(state.selectedMapCell, cell)) {
       return { type: "centerCell", cell: { x: cell.x, y: cell.y } };
@@ -1716,6 +1715,7 @@
 
   // apps/battle-ui/src/board/tokens.js
   var lastProjectedTokens = [];
+  var TOKEN_3D_LIFT = 38;
   function computeTokenScale(pxPerCell) {
     return clamp(pxPerCell / 60, 0.36, 1.48);
   }
@@ -1766,7 +1766,7 @@
       const position = project(world.x, world.y, z);
       const [sx, sy, pxPerCell, fragDepth] = position;
       const tokenScale = computeTokenScale(pxPerCell);
-      const liftPx = 15 * turn * tokenScale;
+      const liftPx = TOKEN_3D_LIFT * turn * tokenScale;
       const faceX = sx + world.offsetX;
       const faceY = sy - liftPx + world.offsetY;
       const hitRadius = Math.max(15, 26 * tokenScale);
@@ -1834,7 +1834,8 @@
         token = document.createElement("div");
         token.dataset.unitId = unit.id;
         token.dataset.portraitFile = expectedPortrait;
-        token.innerHTML = `<div class="token-shadow"></div>
+        token.innerHTML = `<div class="token-shadow" aria-hidden="true"></div>
+        <div class="token-pin" aria-hidden="true"></div>
         <div class="token-body">
           <div class="halo"></div><div class="face">${portrait(unit)}</div>
           <div class="hpb"><div class="hpb-inner"><i class="hp-fill"></i></div>
@@ -1872,12 +1873,16 @@
       const shadow = token.querySelector(".token-shadow");
       if (shadow) {
         const shadowScale = clamp(1 - world.extraZ * 0.25, 0.55, 1);
-        shadow.style.opacity = String((turn * 0.85).toFixed(3));
+        shadow.style.opacity = String(turn.toFixed(3));
         shadow.style.transform = `scale(${shadowScale.toFixed(3)})`;
+      }
+      const pin = token.querySelector(".token-pin");
+      if (pin) {
+        pin.style.opacity = String(turn.toFixed(3));
       }
       const body = token.querySelector(".token-body");
       if (body) {
-        const localLift = -15 * turn;
+        const localLift = -TOKEN_3D_LIFT * turn;
         const ox = world.offsetX / Math.max(0.1, tokenScale);
         const oy = localLift + world.offsetY / Math.max(0.1, tokenScale);
         if (ox !== 0 || oy !== 0 || world.scaleX !== 1 || world.scaleY !== 1) {
@@ -1956,26 +1961,13 @@
     if (!selected && ui.selectedMapCell && inMap(ui.selectedMapCell)) {
       shapes.push(cellPolygon(board2, scene, ui.selectedMapCell.x, ui.selectedMapCell.y, "dest cell-pick", 0.05));
     }
-    if (!selected && ui.pendingMovePath && ui.pendingMovePath.length >= 2) {
-      const pts = ui.pendingMovePath.map((step) => {
-        const tile = board2.tiles[step.y * board2.width + step.x];
-        const z = (tile ? tile.renderLevel : 0) * scene.heightScale;
-        return scene.project(step.x + 0.5, step.y + 0.5, z);
-      });
-      const dest = ui.pendingMovePath.at(-1);
-      const destPt = pts.at(-1);
-      const polyPts = pts.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
-      const nodes = pts.slice(1, -1).map(
-        ([px, py]) => `<circle class="preview-node" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.4"/>`
-      ).join("");
+    if (!selected && ui.pendingMoveCell && inMap(ui.pendingMoveCell)) {
+      const dest = ui.pendingMoveCell;
+      const tile = board2.tiles[dest.y * board2.width + dest.x];
+      const z = (tile ? tile.renderLevel : 0) * scene.heightScale;
+      const destPt = scene.project(dest.x + 0.5, dest.y + 0.5, z);
       shapes.push(cellPolygon(board2, scene, dest.x, dest.y, "dest preview-dest", 0.06));
-      shapes.push(`<polyline class="preview-path-bg" points="${polyPts}"/>`);
-      shapes.push(`<polyline class="preview-path" points="${polyPts}"/>`);
-      shapes.push(nodes);
-      const dist = ui.pendingMovePath.length - 1;
-      const remMove = resource(actor, "MOVE").current;
-      const over = dist > remMove;
-      shapes.push(`<text class="dist${over ? " bad" : ""}" x="${destPt[0].toFixed(1)}" y="${(destPt[1] - 16).toFixed(1)}" text-anchor="middle">${dist} \u683C \xB7 \u518D\u70B9\u786E\u8BA4</text>`);
+      shapes.push(`<text class="dist" x="${destPt[0].toFixed(1)}" y="${(destPt[1] - 16).toFixed(1)}" text-anchor="middle">\u518D\u6B21\u70B9\u51FB\u786E\u8BA4\u79FB\u52A8</text>`);
     }
     if (selected) {
       const { targeting } = selected;
@@ -3351,8 +3343,8 @@
     <button type="button" data-page="-1" class="pg-btn" aria-label="\u4E0A\u4E00\u9875"${ui.page === 0 ? " disabled" : ""}>${icon("chevL")}</button>
     <span>${ui.page + 1}/${ui.pages}</span>
     <button type="button" data-page="1" class="pg-btn" aria-label="\u4E0B\u4E00\u9875"${ui.page === ui.pages - 1 ? " disabled" : ""}>${icon("chevR")}</button></span>` : "";
-    const movePreviewSteps = !isInspecting && !selected && ui.pendingMovePath?.length >= 2 ? ui.pendingMovePath.length - 1 : 0;
-    const hintHtml = isInspecting ? "<span>\u53EA\u8BFB\u67E5\u770B \xB7 \u60AC\u505C\u770B\u8BE6\u60C5 \xB7 <b>\u518D\u70B9\u5934\u50CF / \u53F3\u952E</b> \u6536\u8D77</span>" : isAutoControlled(unit) ? "<span><b>AI \u6258\u7BA1\u4E2D</b> \xB7 \u70B9\u51FB\u540D\u79F0\u65C1\u5F00\u5173\u53EF\u968F\u65F6\u6062\u590D\u624B\u52A8</span>" : multi ? "" : selected ? renderSelectedHint(selected) : movePreviewSteps > 0 ? `<span>\u5DF2\u9884\u6D4B\u79FB\u52A8\u8DEF\u7EBF\uFF08<b>${movePreviewSteps} \u683C</b>\uFF09\xB7 \u518D\u6B21\u70B9\u51FB\u76EE\u6807\u683C\u786E\u8BA4\u79FB\u52A8</span>` : "";
+    const hasPendingMove = Boolean(!isInspecting && !selected && ui.pendingMoveCell);
+    const hintHtml = isInspecting ? "<span>\u53EA\u8BFB\u67E5\u770B \xB7 \u60AC\u505C\u770B\u8BE6\u60C5 \xB7 <b>\u518D\u70B9\u5934\u50CF / \u53F3\u952E</b> \u6536\u8D77</span>" : isAutoControlled(unit) ? "<span><b>AI \u6258\u7BA1\u4E2D</b> \xB7 \u70B9\u51FB\u540D\u79F0\u65C1\u5F00\u5173\u53EF\u968F\u65F6\u6062\u590D\u624B\u52A8</span>" : multi ? "" : selected ? renderSelectedHint(selected) : hasPendingMove ? "<span>\u5DF2\u9009\u4E2D\u79FB\u52A8\u843D\u70B9 \xB7 <b>\u518D\u6B21\u70B9\u51FB\u786E\u8BA4\u79FB\u52A8</b> \xB7 \u53F3\u952E\u53D6\u6D88</span>" : "";
     const delayReason = isInspecting ? "" : delayTurnUnavailableReason();
     const endHtml = isInspecting ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="\u8FD4\u56DE\u5F53\u524D\u884C\u52A8\u89D2\u8272\uFF08ESC / \u53F3\u952E\uFF09">
         ${icon("chevL")}<span>\u8FD4\u56DE\u64CD\u63A7</span><span class="ret-sub">${html(active?.name ?? "")}</span><kbd>ESC</kbd></button>` : `<button type="button" class="endbtn${canAct() ? "" : " wait"}" data-end-turn${canAct() ? "" : " disabled"}>
@@ -3933,7 +3925,7 @@
     const scene = getStageScene();
     const [sx, sy, pxPerCell] = projectWorld(unit.position.x + 0.5, unit.position.y + 0.5, 0);
     const scale = clamp(pxPerCell / 60, 0.45, 1.4);
-    const lift = (15 * (scene?.turn ?? 0) + 18) * scale;
+    const lift = (TOKEN_3D_LIFT * (scene?.turn ?? 0) + 18) * scale;
     const el = document.createElement("div");
     el.className = `float ${cls}`;
     el.textContent = text;

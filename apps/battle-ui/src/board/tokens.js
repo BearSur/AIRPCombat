@@ -18,6 +18,8 @@ import { pickTerrain, toRenderLevel } from './camera.js';
 // 每个单位的屏幕投影缓存，用于精准点选立牌与遮挡开窗检测
 let lastProjectedTokens = [];
 
+export const TOKEN_3D_LIFT = 38;
+
 export function computeTokenScale(pxPerCell) {
   return clamp(pxPerCell / 60, 0.36, 1.48);
 }
@@ -71,7 +73,7 @@ export function computeUnitProjections(board, scene) {
     const position = project(world.x, world.y, z);
     const [sx, sy, pxPerCell, fragDepth] = position;
     const tokenScale = computeTokenScale(pxPerCell);
-    const liftPx = 15 * turn * tokenScale;
+    const liftPx = TOKEN_3D_LIFT * turn * tokenScale;
     const faceX = sx + world.offsetX;
     const faceY = sy - liftPx + world.offsetY;
     const hitRadius = Math.max(15, 26 * tokenScale);
@@ -152,7 +154,8 @@ export function syncTokensDom(projections, scene) {
       token = document.createElement('div');
       token.dataset.unitId = unit.id;
       token.dataset.portraitFile = expectedPortrait;
-      token.innerHTML = `<div class="token-shadow"></div>
+      token.innerHTML = `<div class="token-shadow" aria-hidden="true"></div>
+        <div class="token-pin" aria-hidden="true"></div>
         <div class="token-body">
           <div class="halo"></div><div class="face">${portrait(unit)}</div>
           <div class="hpb"><div class="hpb-inner"><i class="hp-fill"></i></div>
@@ -194,13 +197,18 @@ export function syncTokensDom(projections, scene) {
     const shadow = token.querySelector('.token-shadow');
     if (shadow) {
       const shadowScale = clamp(1 - world.extraZ * 0.25, 0.55, 1);
-      shadow.style.opacity = String((turn * 0.85).toFixed(3));
+      shadow.style.opacity = String(turn.toFixed(3));
       shadow.style.transform = `scale(${shadowScale.toFixed(3)})`;
+    }
+
+    const pin = token.querySelector('.token-pin');
+    if (pin) {
+      pin.style.opacity = String(turn.toFixed(3));
     }
 
     const body = token.querySelector('.token-body');
     if (body) {
-      const localLift = -15 * turn;
+      const localLift = -TOKEN_3D_LIFT * turn;
       const ox = world.offsetX / Math.max(0.1, tokenScale);
       const oy = localLift + world.offsetY / Math.max(0.1, tokenScale);
       if (ox !== 0 || oy !== 0 || world.scaleX !== 1 || world.scaleY !== 1) {
