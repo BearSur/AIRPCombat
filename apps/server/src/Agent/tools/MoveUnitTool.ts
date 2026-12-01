@@ -12,6 +12,7 @@ export type MovementRecord = {
     from: { x: number; y: number };
     to: { x: number; y: number };
     style: MoveStyle;
+    afterAction?: boolean;
 };
 
 function readMoveStyle(value: unknown): MoveStyle {

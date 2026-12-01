@@ -160,13 +160,23 @@ export function renderWalkTrail(path, doneIdx, foe, fading = false) {
   });
 }
 
+function effectiveUnitPos(unit) {
+  if (!unit) return null;
+  const pose = runtime.animatedPoses.get(unit.id);
+  if (pose) {
+    return { x: pose.x - 0.5, y: pose.y - 0.5, renderLevel: pose.renderLevel };
+  }
+  return { x: unit.position.x, y: unit.position.y };
+}
+
 export function spawnFloatAt(unitId, text, cls) {
   const fxLayer = $('#fx');
   if (!fxLayer) return;
   const unit = findUnit(unitId);
   if (!unit) return;
   const scene = getStageScene();
-  const [sx, sy, pxPerCell] = projectWorld(unit.position.x + 0.5, unit.position.y + 0.5, 0);
+  const pos = effectiveUnitPos(unit);
+  const [sx, sy, pxPerCell] = projectWorld(pos.x + 0.5, pos.y + 0.5, 0);
   const scale = clamp(pxPerCell / 60, 0.45, 1.4);
   const lift = (TOKEN_3D_LIFT * (scene?.turn ?? 0) + 18) * scale;
   const el = document.createElement('div');
@@ -178,7 +188,7 @@ export function spawnFloatAt(unitId, text, cls) {
   setTimeout(() => el.remove(), 1400);
 }
 
-export async function playMovement(movement, token) {
+export async function playMovement(movement, token, { keepEndPose = false } = {}) {
   const { unitId, from, to, style = 'walk' } = movement;
   if (!from || !to || (from.x === to.x && from.y === to.y)) return;
   const unit = findUnit(unitId);
@@ -502,7 +512,11 @@ export async function playMovement(movement, token) {
     if (el) {
       el.classList.remove('walking', 'manual-anim', 'blink-out', 'blink-in', 'dig-in', 'dig-out', 'land-pop');
     }
-    clearPose(unitId);
+    if (keepEndPose) {
+      setPose(unitId, { x: p2.x, y: p2.y, renderLevel: rl2 });
+    } else {
+      clearPose(unitId);
+    }
     runtime.animatingUnitIds.delete(unitId);
   }
 }
@@ -535,7 +549,9 @@ function resolveActorActionCue(op) {
   if (otherTargetIds.length > 0) {
     const primaryTarget = findUnit(otherTargetIds[0]);
     if (primaryTarget) {
-      const dist = Math.hypot(primaryTarget.position.x - actor.position.x, primaryTarget.position.y - actor.position.y);
+      const actorPos = effectiveUnitPos(actor);
+      const targetPos = effectiveUnitPos(primaryTarget);
+      const dist = Math.hypot(targetPos.x - actorPos.x, targetPos.y - actorPos.y);
       const isHarm = deltas.some(d => d.unitId === primaryTarget.id && d.resource === 'HP' && d.delta < 0);
       const isHeal = deltas.some(d => d.unitId === primaryTarget.id && d.resource === 'HP' && d.delta > 0);
       if (isHarm && dist <= 1.6 && otherTargetIds.length === 1) {
@@ -546,9 +562,13 @@ function resolveActorActionCue(op) {
   }
 
   if (op.narration?.tone === 'miss') {
+    const actorPos = effectiveUnitPos(actor);
     const foes = (ui.battle?.units ?? []).filter(u => alive(u) && isFriendly(u) !== isFriendly(actor));
     const nearest = foes
-      .map(u => ({ unit: u, dist: Math.hypot(u.position.x - actor.position.x, u.position.y - actor.position.y) }))
+      .map(u => {
+        const pos = effectiveUnitPos(u);
+        return { unit: u, dist: Math.hypot(pos.x - actorPos.x, pos.y - actorPos.y) };
+      })
       .sort((a, b) => a.dist - b.dist)[0];
     if (nearest && nearest.dist <= 1.6) {
       return { kind: 'lunge', actorId, target: nearest.unit, aura: 'glow' };
@@ -567,14 +587,15 @@ function showCastRing(unitId, aura) {
   setActiveTrail((scene, board) => {
     const unit = findUnit(unitId);
     if (!unit) return '';
-    const rl = tileRenderLevel(board, unit.position);
-    const [cx, cy, pxPerCell] = projectPointAtLevel(scene, unit.position.x + 0.5, unit.position.y + 0.5, rl);
+    const pos = effectiveUnitPos(unit);
+    const rl = pos.renderLevel ?? tileRenderLevel(board, pos);
+    const [cx, cy, pxPerCell] = projectPointAtLevel(scene, pos.x + 0.5, pos.y + 0.5, rl);
     const r = clamp(pxPerCell * 0.46, 16, 32);
     return `<circle class="${ringClass}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}"/>`;
   });
 }
 
-export async function playActorActionAnimation(op, token, onImpact) {
+export async function playActorActionAnimation(op, token, onImpact, { keepActorPose = false } = {}) {
   const cue = resolveActorActionCue(op);
   if (!cue) {
     onImpact();
@@ -595,18 +616,21 @@ export async function playActorActionAnimation(op, token, onImpact) {
     onImpact();
   };
 
+  const actor = findUnit(cue.actorId);
+  const board = getStageBoard();
+  const actorStart = effectiveUnitPos(actor);
+  const baseX = actorStart ? actorStart.x + 0.5 : 0;
+  const baseY = actorStart ? actorStart.y + 0.5 : 0;
+  const baseRl = actorStart ? (actorStart.renderLevel ?? tileRenderLevel(board, actorStart)) : 0;
+
   try {
     el.classList.add('manual-anim', auraClass);
-    const actor = findUnit(cue.actorId);
-    const board = getStageBoard();
-    const baseRl = actor ? tileRenderLevel(board, actor.position) : 0;
 
     if (cue.kind === 'lunge' && cue.target && actor) {
-      const baseX = actor.position.x + 0.5;
-      const baseY = actor.position.y + 0.5;
-      const targetRl = tileRenderLevel(board, cue.target.position);
-      const dxW = cue.target.position.x - actor.position.x;
-      const dyW = cue.target.position.y - actor.position.y;
+      const targetPos = effectiveUnitPos(cue.target);
+      const targetRl = targetPos.renderLevel ?? tileRenderLevel(board, targetPos);
+      const dxW = targetPos.x - actorStart.x;
+      const dyW = targetPos.y - actorStart.y;
       const lenW = Math.hypot(dxW, dyW) || 1;
       const uxW = dxW / lenW;
       const uyW = dyW / lenW;
@@ -657,8 +681,8 @@ export async function playActorActionAnimation(op, token, onImpact) {
         const ease = Math.sin(t * Math.PI * 0.5);
         const s = 1 + 0.13 * ease;
         setPose(cue.actorId, {
-          x: actor.position.x + 0.5,
-          y: actor.position.y + 0.5,
+          x: baseX,
+          y: baseY,
           renderLevel: baseRl,
           offsetY: -3 * ease,
           scaleX: s,
@@ -670,8 +694,8 @@ export async function playActorActionAnimation(op, token, onImpact) {
         const ease = 1 - t;
         const s = 1 + 0.13 * ease;
         setPose(cue.actorId, {
-          x: actor.position.x + 0.5,
-          y: actor.position.y + 0.5,
+          x: baseX,
+          y: baseY,
           renderLevel: baseRl,
           offsetY: -3 * ease,
           scaleX: s,
@@ -688,8 +712,8 @@ export async function playActorActionAnimation(op, token, onImpact) {
         const ease = Math.sin(t * Math.PI * 0.5);
         const s = 1 + 0.1 * ease;
         setPose(cue.actorId, {
-          x: actor.position.x + 0.5,
-          y: actor.position.y + 0.5,
+          x: baseX,
+          y: baseY,
           renderLevel: baseRl,
           offsetY: -5 * ease,
           scaleX: s,
@@ -701,8 +725,8 @@ export async function playActorActionAnimation(op, token, onImpact) {
         const ease = 1 - t;
         const s = 1 + 0.1 * ease;
         setPose(cue.actorId, {
-          x: actor.position.x + 0.5,
-          y: actor.position.y + 0.5,
+          x: baseX,
+          y: baseY,
           renderLevel: baseRl,
           offsetY: -5 * ease,
           scaleX: s,
@@ -713,7 +737,11 @@ export async function playActorActionAnimation(op, token, onImpact) {
     }
   } finally {
     el.classList.remove('manual-anim', 'cast-glow', 'cast-arcane', 'cast-heal');
-    clearPose(cue.actorId);
+    if (keepActorPose && actorStart) {
+      setPose(cue.actorId, { x: baseX, y: baseY, renderLevel: baseRl });
+    } else {
+      clearPose(cue.actorId);
+    }
     runtime.animatingUnitIds.delete(cue.actorId);
     renderTokens();
   }
@@ -797,10 +825,32 @@ export async function drainPlaybackQueue() {
       if (hasVisual) setCompactPillTitle(`执行 · ${op.name}`, 'exec', true);
       hooks.renderDock();
 
-      for (const movement of op.movements ?? []) {
-        await playMovement(movement, token);
+      const allMovements = op.movements ?? [];
+      const preMovements = allMovements.filter(m => !m.afterAction);
+      const postMovements = allMovements.filter(m => Boolean(m.afterAction));
+      const postPinByUnit = new Map();
+      for (const m of postMovements) {
+        if (!postPinByUnit.has(m.unitId) && m.from) {
+          postPinByUnit.set(m.unitId, m.from);
+        }
       }
+
+      // 1. 先播放行动前的移动，并将棋子保持在落点，避免快照到达前瞬移回原点
+      for (const movement of preMovements) {
+        await playMovement(movement, token, { keepEndPose: true });
+      }
+
+      // 2. 播放攻击/施法/自身动作；若之后还有后置移动，应用快照时临时固定这些单位在移动起点，防止提前瞬移
+      const hasActorPostMove = Boolean(op.actorId && postPinByUnit.has(op.actorId));
       await playActorActionAnimation(op, token, () => {
+        const board = getStageBoard();
+        for (const [unitId, fromPos] of postPinByUnit.entries()) {
+          setPose(unitId, {
+            x: fromPos.x + 0.5,
+            y: fromPos.y + 0.5,
+            renderLevel: tileRenderLevel(board, fromPos),
+          });
+        }
         if (op.snapshot) {
           let snapshot = op.snapshot;
           if (runtime.pendingAutoControlCount > 0 && ui.battle?.battleId === snapshot.battleId) {
@@ -813,7 +863,18 @@ export async function drainPlaybackQueue() {
           hooks.renderBattle();
         }
         playOperationFeedback(op);
-      });
+      }, { keepActorPose: hasActorPostMove });
+
+      // 3. 播放行动后的移动（例如先施放魔法飞弹再移动，或推挤击退）
+      for (const movement of postMovements) {
+        await playMovement(movement, token, { keepEndPose: true });
+      }
+
+      // 本条操作的所有演出与快照已完全对齐，释放临时固定姿态
+      for (const movement of allMovements) {
+        clearPose(movement.unitId);
+      }
+      renderTokens();
       if (item) item.status = 'done';
       renderAiPill();
 

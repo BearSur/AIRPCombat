@@ -134,6 +134,7 @@ export class ExecuteOperationsTool implements AgentTool {
 
                 const results: CompletedCall[] = [];
                 const movements: MovementRecord[] = [];
+                let seenActionEffect = false;
                 for (let callOffset = 0; callOffset < operationInput.calls.length; callOffset += 1) {
                     callIndex = callOffset + 1;
                     toolName = null;
@@ -174,7 +175,10 @@ export class ExecuteOperationsTool implements AgentTool {
                             from: { ...result.details.from },
                             to: { ...result.details.to },
                             style: result.details.style,
+                            ...(seenActionEffect ? { afterAction: true } : {}),
                         });
+                    } else if (isActionEffectCall(toolName, args)) {
+                        seenActionEffect = true;
                     }
                     results.push({ index: callIndex, tool: toolName, result: { content: result.content } });
                 }
@@ -219,6 +223,25 @@ export class ExecuteOperationsTool implements AgentTool {
             return rollbackResult;
         }
     }
+}
+
+function isActionEffectCall(toolName: string, args: unknown): boolean {
+    if (toolName === 'add_buff' || toolName === 'change_item_count'
+        || toolName === 'update_skill_state' || toolName === 'set_equipment_state' || toolName === 'dash') {
+        return true;
+    }
+    if (toolName === 'apply_changes' && typeof args === 'object' && args !== null) {
+        const changes = (args as { resourceChanges?: unknown }).resourceChanges;
+        if (Array.isArray(changes)) {
+            return changes.some(entry => {
+                if (typeof entry !== 'object' || entry === null) return false;
+                const { resource, delta } = entry as { resource?: unknown; delta?: unknown };
+                if (resource !== 'MOVE') return true;
+                return typeof delta === 'number' && delta > 0;
+            });
+        }
+    }
+    return false;
 }
 
 function isMovementRecord(value: unknown): value is MovementRecord {

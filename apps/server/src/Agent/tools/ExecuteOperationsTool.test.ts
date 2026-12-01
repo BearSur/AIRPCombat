@@ -62,7 +62,7 @@ test('内部调用顺序执行并共享修改，成功返回整组已提交结�
         typeof entry === 'object' && entry !== null && (entry as { operationEvent?: string }).operationEvent === 'operation_committed');
     assert.ok(committedEvent);
     assert.deepEqual(committedEvent.movements, [
-        { unitId: unit.id, from: { x: 0, y: 0 }, to: { x: 2, y: 3 }, style: 'walk' },
+        { unitId: unit.id, from: { x: 0, y: 0 }, to: { x: 2, y: 3 }, style: 'walk', afterAction: true },
     ]);
     assert.equal(world.battleState.phase, 'acting');
     assert.equal(unit.resources.MP!.current, 3);
@@ -298,4 +298,44 @@ test('普攻与疾跑补齐；已走过的移动在疾跑后保留，失败回�
     assert.equal(unit.resources.MOVE?.max, unit.stats.speedCells);
     assert.notEqual((await run(dash)).isError, true);
     assert.equal(unit.resources.MOVE?.current, unit.stats.speedCells * 2);
+});
+
+test('同一 operation 内按调用顺序标记 move_unit 是否发生在技能效果之后（afterAction）', async () => {
+    const { unit, tool } = fixture();
+    unit.resources.MOVE = { name: '移动', current: 4, max: 4 };
+    const committed: Array<{ movements?: Array<{ unitId: string; from: { x: number; y: number }; to: { x: number; y: number }; afterAction?: boolean }> }> = [];
+    const onUpdate = (update: { details?: unknown }) => {
+        const d = update.details as { operationEvent?: string; movements?: Array<any> } | undefined;
+        if (d?.operationEvent === 'operation_committed') committed.push(d);
+    };
+
+    // 情况 1：先扣 MOVE 再移动，再打伤害（移动在技能之前 -> 不标 afterAction）
+    const moveBeforeAction = await tool.execute('seq1', singleOp('先移后攻', [
+        change('MOVE', -1),
+        call('move_unit', { unitId: unit.id, x: 1, y: 0 }),
+        change('HP', -2),
+    ]), undefined, onUpdate);
+    assert.notEqual(moveBeforeAction.isError, true);
+    assert.equal(committed.at(-1)?.movements?.length, 1);
+    assert.equal(committed.at(-1)?.movements?.[0]?.afterAction, undefined);
+
+    // 情况 2：先施法扣血/MP，再移动（移动在技能之后 -> 标 afterAction: true）
+    const actionBeforeMove = await tool.execute('seq2', singleOp('先攻后移', [
+        change('HP', -2),
+        call('move_unit', { unitId: unit.id, x: 2, y: 0 }),
+    ]), undefined, onUpdate);
+    assert.notEqual(actionBeforeMove.isError, true);
+    assert.equal(committed.at(-1)?.movements?.length, 1);
+    assert.equal(committed.at(-1)?.movements?.[0]?.afterAction, true);
+
+    // 情况 3：先移 → 施法 → 再移（第一段无 afterAction，第二段有 afterAction: true）
+    const skirmish = await tool.execute('seq3', singleOp('游走施法', [
+        call('move_unit', { unitId: unit.id, x: 3, y: 0 }),
+        addBuff(),
+        call('move_unit', { unitId: unit.id, x: 4, y: 0 }),
+    ]), undefined, onUpdate);
+    assert.notEqual(skirmish.isError, true);
+    assert.equal(committed.at(-1)?.movements?.length, 2);
+    assert.equal(committed.at(-1)?.movements?.[0]?.afterAction, undefined);
+    assert.equal(committed.at(-1)?.movements?.[1]?.afterAction, true);
 });
