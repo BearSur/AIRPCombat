@@ -121,7 +121,8 @@ export function renderInitiative() {
     const relation = unitRelation(unit);
     const sideCls = relation === 'foe' ? 'foe' : relation === 'ally-ai' ? 'ally-ai' : 'ally';
     const roundHint = battle.round > 0 ? `（第 ${isNextRound ? battle.round + 1 : battle.round} 轮）` : '';
-    return `<button type="button" class="chip ${sideCls}${unit === now ? ' now' : ''}${isNextRound ? ' next-round' : ''}${unit.id === ui.dockInspectId ? ' inspected' : ''}"
+    const isSelected = Boolean(ui.dockOpen && (unit.id === ui.selectedUnitId || unit.id === ui.dockInspectId));
+    return `<button type="button" class="chip ${sideCls}${unit === now ? ' now' : ''}${isNextRound ? ' next-round' : ''}${isSelected ? ' inspected' : ''}"
       data-inspect="${html(unit.id)}" title="${html(unit.name + roundHint)}" aria-label="${html(unit.name)}">${portrait(unit)}${bar('', resource(unit, 'HP'))}</button>`;
   };
   const sepHtml = nextRoundUnits.length > 0
@@ -144,7 +145,7 @@ export function renderParty() {
     const lostPct = Number(((1 - hpRatio) * 100).toFixed(2));
     const isNow = unit === currentUnit();
     const isAlive = alive(unit);
-    const isInspected = unit.id === ui.dockInspectId;
+    const isInspected = Boolean(ui.dockOpen && (unit.id === ui.selectedUnitId || unit.id === ui.dockInspectId));
     const isAuto = isAutoControlled(unit);
     const visibleBuffs = unit.buffs.slice(0, 8);
     const extraBuffs = unit.buffs.length - visibleBuffs.length;
@@ -183,7 +184,7 @@ export function renderParty() {
     badge.onmouseleave = hooks.hideTip;
     badge.onclick = event => {
       event.stopPropagation();
-      hooks.inspectUnitInDock(unit.id, { tab: 'buffs' });
+      hooks.inspectUnitInDock(unit.id, { tab: 'buffs', allowDeselect: false });
     };
   }
 }

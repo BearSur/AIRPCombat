@@ -22,6 +22,12 @@ import {
   sameCell,
 } from './targeting.js';
 import {
+  clearMapIntents,
+  handleEmptyOrUnitCellClick,
+  stepCancelSelection,
+  syncSelectionOnTurnChange,
+} from './selection.js';
+import {
   applyBattleMap,
   initStage,
   lookAt,
@@ -108,12 +114,32 @@ function clickCell(cell, hitUnit = null) {
     else submitSelectedAction({ kind: 'cell', x: cell.x, y: cell.y });
     return;
   }
-  if (unit) {
-    inspectUnitInDock(unit.id);
-  } else if (ui.dockInspectId) {
-    exitDockInspect();
-  } else if (canAct() && resource(currentUnit(), 'MOVE').current > 0) {
-    sendAction({ kind: 'move', ...cell });
+  const outcome = handleEmptyOrUnitCellClick(cell, hitUnit);
+  if (outcome.type === 'selectUnit') {
+    hideTip();
+    lookAt(outcome.unit.position, true);
+    renderDock();
+    renderParty();
+    renderInitiative();
+    renderTokens();
+    renderOverlay();
+  } else if (outcome.type === 'deselectUnit') {
+    hideTip();
+    renderDock();
+    renderParty();
+    renderInitiative();
+    renderTokens();
+    renderOverlay();
+  } else if (outcome.type === 'previewMove') {
+    renderDock();
+    renderOverlay();
+  } else if (outcome.type === 'confirmMove') {
+    sendAction({ kind: 'move', ...outcome.cell });
+  } else if (outcome.type === 'selectCell') {
+    renderOverlay();
+  } else if (outcome.type === 'centerCell') {
+    lookAt(outcome.cell, true);
+    renderOverlay();
   }
 }
 
@@ -123,14 +149,17 @@ function applyBattle(battle) {
   const changedTurn = ui.battle?.currentUnitId !== battle?.currentUnitId || ui.battle?.round !== battle?.round;
   ui.battle = battle;
   if (switchedBattle) resetAiHistory();
+  if (battle) {
+    applyBattleMap(battle);
+  }
   if (isNewBattle) {
     document.title = battle.title;
-    applyBattleMap(battle);
     runtime.playbackToken += 1;
     runtime.playbackQueue = [];
     runtime.pendingFinalBattle = null;
     clearMoveTrail();
     runtime.animatingUnitIds.clear();
+    runtime.animatedPoses.clear();
     ui.playing = false;
     dismissAiPill();
     if (battle.phase !== 'finished' && !hasPlayedBattleIntro(battle.battleId)) {
@@ -138,19 +167,10 @@ function applyBattle(battle) {
       playBattleTitleIntro(battle);
     }
   }
+  syncSelectionOnTurnChange(battle, { isNewBattle, changedTurn });
   if (isNewBattle || changedTurn) {
-    ui.page = 0;
-    resetSelectedAction();
-    ui.hoveredCell = null;
-    if (ui.dockInspectId) {
-      ui.dockInspectId = null;
-      ui.tab = ui.prevPlayerTab || 'skills';
-    }
     const unit = currentUnit() ?? battle?.units[0];
-    if (unit) lookAt(unit.position, !isNewBattle);
-  } else if (ui.dockInspectId && !findUnit(ui.dockInspectId)) {
-    ui.dockInspectId = null;
-    ui.tab = ui.prevPlayerTab || 'skills';
+    if (unit && !isNewBattle) lookAt(unit.position, true);
   }
 }
 
@@ -186,6 +206,7 @@ function sendAction(action) {
   if (ui.loading || ui.playing || ui.battle?.busy || !ui.battle) return;
   const { battleId, revision } = ui.battle;
   resetSelectedAction();
+  clearMapIntents();
   void requestBattle('/api/battle/action', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -395,8 +416,14 @@ function handleStreamEvent(event) {
 }
 
 function handleRightClick() {
-  if (ui.selectedAction) clearSelectedAction();
-  else if (ui.dockInspectId) exitDockInspect();
+  const result = stepCancelSelection();
+  if (result === 'none') return;
+  hideTip();
+  renderDock();
+  renderParty();
+  renderInitiative();
+  renderTokens();
+  renderOverlay();
 }
 
 function renderMapToolsPanel() {
@@ -467,8 +494,7 @@ function boot() {
       const introLayer = $('#battle-intro');
       if (introLayer && !introLayer.hidden) stopBattleTitleIntro();
       else if (ui.settleOpen) closeSettleModal();
-      else if (ui.selectedAction) clearSelectedAction();
-      else if (ui.dockInspectId) exitDockInspect();
+      else handleRightClick();
       return;
     }
     if (event.target.closest?.('button, input, textarea, [contenteditable]')) return;

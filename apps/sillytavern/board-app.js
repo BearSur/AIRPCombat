@@ -682,6 +682,165 @@
     return path.reverse();
   }
 
+  // apps/battle-ui/src/selection.js
+  function clearMovePreview(state = ui) {
+    state.pendingMoveCell = null;
+    state.pendingMovePath = null;
+  }
+  function clearCellSelection(state = ui) {
+    state.selectedMapCell = null;
+  }
+  function clearMapIntents(state = ui) {
+    clearMovePreview(state);
+    clearCellSelection(state);
+  }
+  function canControlSelectedUnit(state = ui) {
+    if (!canAct(state)) return false;
+    const actor = currentUnit(state.battle);
+    if (!actor || !alive(actor)) return false;
+    return state.dockOpen !== false && state.selectedUnitId === actor.id && !state.dockInspectId;
+  }
+  function syncInspectId(state = ui) {
+    const active = activeControlUnit(state.battle);
+    if (!state.selectedUnitId) {
+      state.dockInspectId = null;
+      state.dockOpen = false;
+      return;
+    }
+    state.dockOpen = true;
+    if (active && state.selectedUnitId === active.id) {
+      state.dockInspectId = null;
+    } else {
+      state.dockInspectId = state.selectedUnitId;
+    }
+  }
+  function toggleUnitSelection(unitId, { tab, allowDeselect = true } = {}, state = ui) {
+    const unit = findUnit(unitId, state.battle);
+    if (!unit) return { action: "none" };
+    clearMapIntents(state);
+    if (allowDeselect && !tab && state.dockOpen && state.selectedUnitId === unit.id) {
+      resetSelectedAction();
+      state.selectedUnitId = null;
+      syncInspectId(state);
+      return { action: "deselected", unit };
+    }
+    const active = activeControlUnit(state.battle);
+    const wasInspecting = Boolean(state.dockInspectId);
+    if (active && unit.id === active.id) {
+      state.selectedUnitId = unit.id;
+      state.dockInspectId = null;
+      state.dockOpen = true;
+      state.tab = tab || state.prevPlayerTab || "skills";
+      state.page = 0;
+    } else {
+      if (!wasInspecting && state.dockOpen) state.prevPlayerTab = state.tab;
+      resetSelectedAction();
+      state.selectedUnitId = unit.id;
+      state.dockInspectId = unit.id;
+      state.dockOpen = true;
+      state.tab = tab || "buffs";
+      state.page = 0;
+    }
+    return { action: "selected", unit };
+  }
+  function deselectUnit(state = ui) {
+    if (!state.selectedUnitId && !state.dockOpen && !state.dockInspectId) return false;
+    resetSelectedAction();
+    clearMapIntents(state);
+    state.selectedUnitId = null;
+    syncInspectId(state);
+    return true;
+  }
+  function returnToActiveUnit(state = ui) {
+    const active = activeControlUnit(state.battle);
+    if (!active) {
+      deselectUnit(state);
+      return false;
+    }
+    clearMapIntents(state);
+    state.selectedUnitId = active.id;
+    state.dockInspectId = null;
+    state.dockOpen = true;
+    state.tab = state.prevPlayerTab || "skills";
+    state.page = 0;
+    return true;
+  }
+  function syncSelectionOnTurnChange(battle, { isNewBattle = false, changedTurn = false } = {}, state = ui) {
+    if (!battle) return;
+    if (isNewBattle || changedTurn) {
+      state.page = 0;
+      resetSelectedAction();
+      clearMapIntents(state);
+      state.hoveredCell = null;
+      const now = currentUnit(battle);
+      const active = activeControlUnit(battle);
+      if (now && isPlayer(now, battle) && alive(now) && !isAutoControlled(now, battle)) {
+        state.selectedUnitId = now.id;
+        state.dockInspectId = null;
+        state.dockOpen = true;
+        state.tab = state.prevPlayerTab || "skills";
+      } else if (isNewBattle && active) {
+        state.selectedUnitId = active.id;
+        state.dockInspectId = null;
+        state.dockOpen = true;
+        state.tab = "skills";
+      } else if (state.selectedUnitId && !findUnit(state.selectedUnitId, battle)) {
+        state.selectedUnitId = null;
+        syncInspectId(state);
+      }
+      return;
+    }
+    if (state.selectedUnitId && !findUnit(state.selectedUnitId, battle)) {
+      state.selectedUnitId = null;
+      syncInspectId(state);
+    }
+  }
+  function handleEmptyOrUnitCellClick(cell, hitUnit = null, state = ui) {
+    if (!inMap(cell, state.battle)) return { type: "noop" };
+    const unit = hitUnit ?? unitAt(cell, state.battle);
+    if (unit) {
+      const result = toggleUnitSelection(unit.id, {}, state);
+      return { type: result.action === "selected" ? "selectUnit" : "deselectUnit", unit };
+    }
+    const actor = currentUnit(state.battle);
+    if (canControlSelectedUnit(state) && actor && resource(actor, "MOVE").current > 0) {
+      if (sameCell(state.pendingMoveCell, cell)) {
+        clearMapIntents(state);
+        return { type: "confirmMove", cell: { x: cell.x, y: cell.y } };
+      }
+      const path = findGridPath(actor.position, cell, actor.id, state.battle);
+      state.pendingMoveCell = { x: cell.x, y: cell.y };
+      state.pendingMovePath = path;
+      state.selectedMapCell = null;
+      return { type: "previewMove", cell: { x: cell.x, y: cell.y }, path };
+    }
+    if (sameCell(state.selectedMapCell, cell)) {
+      return { type: "centerCell", cell: { x: cell.x, y: cell.y } };
+    }
+    state.selectedMapCell = { x: cell.x, y: cell.y };
+    clearMovePreview(state);
+    return { type: "selectCell", cell: { x: cell.x, y: cell.y } };
+  }
+  function stepCancelSelection(state = ui) {
+    if (resolveSelectedAction(currentUnit(state.battle), state)) {
+      resetSelectedAction();
+      return "clearedAction";
+    }
+    if (state.pendingMoveCell) {
+      clearMovePreview(state);
+      return "clearedMovePreview";
+    }
+    if (state.selectedMapCell) {
+      clearCellSelection(state);
+      return "clearedSelectedCell";
+    }
+    if (state.selectedUnitId || state.dockOpen || state.dockInspectId) {
+      deselectUnit(state);
+      return "deselectedUnit";
+    }
+    return "none";
+  }
+
   // apps/battle-ui/src/board/camera.js
   var RENDER_LEVEL_LIMIT = 10;
   var HEIGHT_PER_LEVEL = 0.5;
@@ -2594,7 +2753,8 @@
       const relation = unitRelation(unit);
       const sideCls = relation === "foe" ? "foe" : relation === "ally-ai" ? "ally-ai" : "ally";
       const roundHint = battle.round > 0 ? `\uFF08\u7B2C ${isNextRound ? battle.round + 1 : battle.round} \u8F6E\uFF09` : "";
-      return `<button type="button" class="chip ${sideCls}${unit === now ? " now" : ""}${isNextRound ? " next-round" : ""}${unit.id === ui.dockInspectId ? " inspected" : ""}"
+      const isSelected = Boolean(ui.dockOpen && (unit.id === ui.selectedUnitId || unit.id === ui.dockInspectId));
+      return `<button type="button" class="chip ${sideCls}${unit === now ? " now" : ""}${isNextRound ? " next-round" : ""}${isSelected ? " inspected" : ""}"
       data-inspect="${html(unit.id)}" title="${html(unit.name + roundHint)}" aria-label="${html(unit.name)}">${portrait(unit)}${bar("", resource(unit, "HP"))}</button>`;
     };
     const sepHtml = nextRoundUnits.length > 0 ? `<span class="round-sep" data-next-round="R${battle.round + 1}" title="\u7B2C ${battle.round + 1} \u8F6E\u5F00\u59CB" aria-hidden="true"></span>` : "";
@@ -2614,7 +2774,7 @@
       const lostPct = Number(((1 - hpRatio) * 100).toFixed(2));
       const isNow = unit === currentUnit();
       const isAlive = alive(unit);
-      const isInspected = unit.id === ui.dockInspectId;
+      const isInspected = Boolean(ui.dockOpen && (unit.id === ui.selectedUnitId || unit.id === ui.dockInspectId));
       const isAuto = isAutoControlled(unit);
       const visibleBuffs = unit.buffs.slice(0, 8);
       const extraBuffs = unit.buffs.length - visibleBuffs.length;
@@ -2649,7 +2809,7 @@
       badge.onmouseleave = hooks.hideTip;
       badge.onclick = (event) => {
         event.stopPropagation();
-        hooks.inspectUnitInDock(unit.id, { tab: "buffs" });
+        hooks.inspectUnitInDock(unit.id, { tab: "buffs", allowDeselect: false });
       };
     }
   }
@@ -3049,22 +3209,12 @@
     </div>
   </div>`;
   }
-  function inspectUnitInDock(unitId, { tab } = {}) {
-    const unit = findUnit(unitId);
-    if (!unit) return;
+  function inspectUnitInDock(unitId, { tab, allowDeselect = true } = {}) {
     hideTip();
-    hooks.lookAt(unit.position);
-    const active = activeControlUnit();
-    if (active && unit.id === active.id) {
-      ui.dockInspectId = null;
-      ui.tab = tab || ui.prevPlayerTab || "skills";
-      ui.page = 0;
-    } else {
-      if (!ui.dockInspectId) ui.prevPlayerTab = ui.tab;
-      resetSelectedAction();
-      ui.dockInspectId = unit.id;
-      ui.tab = tab || "buffs";
-      ui.page = 0;
+    const result = toggleUnitSelection(unitId, { tab, allowDeselect });
+    if (result.action === "none") return;
+    if (result.action === "selected") {
+      hooks.lookAt(result.unit.position, true);
     }
     renderDock();
     hooks.renderParty();
@@ -3075,9 +3225,7 @@
   function exitDockInspect() {
     if (!ui.dockInspectId) return;
     hideTip();
-    ui.dockInspectId = null;
-    ui.tab = ui.prevPlayerTab || "skills";
-    ui.page = 0;
+    returnToActiveUnit();
     renderDock();
     hooks.renderParty();
     hooks.renderInitiative();
@@ -3144,6 +3292,7 @@
     }
     const isSame = ui.selectedAction?.kind === kind && ui.selectedAction?.id === id;
     resetSelectedAction();
+    clearMapIntents();
     if (!isSame) ui.selectedAction = { kind, id };
     hideTip();
     renderDock();
@@ -3177,9 +3326,16 @@
     const dock = dockElement;
     if (!dock) return;
     const active = activeControlUnit();
+    const selectedUnit = ui.selectedUnitId ? findUnit(ui.selectedUnitId) : null;
     const inspected = ui.dockInspectId ? findUnit(ui.dockInspectId) : null;
+    const collapsed = ui.dockOpen === false;
+    dock.classList?.toggle("collapsed", collapsed);
+    if (collapsed) {
+      hideTip();
+      return;
+    }
     const isInspecting = Boolean(inspected && inspected !== active);
-    const unit = isInspecting ? inspected : active;
+    const unit = isInspecting ? inspected : selectedUnit ?? active;
     if (!unit) {
       dock.replaceChildren?.();
       return;
@@ -3194,7 +3350,8 @@
     <button type="button" data-page="-1" class="pg-btn" aria-label="\u4E0A\u4E00\u9875"${ui.page === 0 ? " disabled" : ""}>${icon("chevL")}</button>
     <span>${ui.page + 1}/${ui.pages}</span>
     <button type="button" data-page="1" class="pg-btn" aria-label="\u4E0B\u4E00\u9875"${ui.page === ui.pages - 1 ? " disabled" : ""}>${icon("chevR")}</button></span>` : "";
-    const hintHtml = isInspecting ? "<span>\u53EA\u8BFB\u67E5\u770B \xB7 \u60AC\u505C\u770B\u8BE6\u60C5 \xB7 <b>\u53F3\u952E / ESC</b> \u8FD4\u56DE</span>" : isAutoControlled(unit) ? "<span><b>AI \u6258\u7BA1\u4E2D</b> \xB7 \u70B9\u51FB\u540D\u79F0\u65C1\u5F00\u5173\u53EF\u968F\u65F6\u6062\u590D\u624B\u52A8</span>" : multi ? "" : renderSelectedHint(selected);
+    const movePreviewSteps = !isInspecting && !selected && ui.pendingMovePath?.length >= 2 ? ui.pendingMovePath.length - 1 : 0;
+    const hintHtml = isInspecting ? "<span>\u53EA\u8BFB\u67E5\u770B \xB7 \u60AC\u505C\u770B\u8BE6\u60C5 \xB7 <b>\u518D\u70B9\u5934\u50CF / \u53F3\u952E</b> \u6536\u8D77</span>" : isAutoControlled(unit) ? "<span><b>AI \u6258\u7BA1\u4E2D</b> \xB7 \u70B9\u51FB\u540D\u79F0\u65C1\u5F00\u5173\u53EF\u968F\u65F6\u6062\u590D\u624B\u52A8</span>" : multi ? "" : selected ? renderSelectedHint(selected) : movePreviewSteps > 0 ? `<span>\u5DF2\u9884\u6D4B\u79FB\u52A8\u8DEF\u7EBF\uFF08<b>${movePreviewSteps} \u683C</b>\uFF09\xB7 \u518D\u6B21\u70B9\u51FB\u76EE\u6807\u683C\u786E\u8BA4\u79FB\u52A8</span>` : "";
     const delayReason = isInspecting ? "" : delayTurnUnavailableReason();
     const endHtml = isInspecting ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="\u8FD4\u56DE\u5F53\u524D\u884C\u52A8\u89D2\u8272\uFF08ESC / \u53F3\u952E\uFF09">
         ${icon("chevL")}<span>\u8FD4\u56DE\u64CD\u63A7</span><span class="ret-sub">${html(active?.name ?? "")}</span><kbd>ESC</kbd></button>` : `<button type="button" class="endbtn${canAct() ? "" : " wait"}" data-end-turn${canAct() ? "" : " disabled"}>
@@ -4297,12 +4454,32 @@
       else submitSelectedAction({ kind: "cell", x: cell.x, y: cell.y });
       return;
     }
-    if (unit) {
-      inspectUnitInDock(unit.id);
-    } else if (ui.dockInspectId) {
-      exitDockInspect();
-    } else if (canAct() && resource(currentUnit(), "MOVE").current > 0) {
-      sendAction({ kind: "move", ...cell });
+    const outcome = handleEmptyOrUnitCellClick(cell, hitUnit);
+    if (outcome.type === "selectUnit") {
+      hideTip();
+      lookAt(outcome.unit.position, true);
+      renderDock();
+      renderParty();
+      renderInitiative();
+      renderTokens();
+      renderOverlay();
+    } else if (outcome.type === "deselectUnit") {
+      hideTip();
+      renderDock();
+      renderParty();
+      renderInitiative();
+      renderTokens();
+      renderOverlay();
+    } else if (outcome.type === "previewMove") {
+      renderDock();
+      renderOverlay();
+    } else if (outcome.type === "confirmMove") {
+      sendAction({ kind: "move", ...outcome.cell });
+    } else if (outcome.type === "selectCell") {
+      renderOverlay();
+    } else if (outcome.type === "centerCell") {
+      lookAt(outcome.cell, true);
+      renderOverlay();
     }
   }
   function applyBattle(battle) {
@@ -4311,14 +4488,17 @@
     const changedTurn = ui.battle?.currentUnitId !== battle?.currentUnitId || ui.battle?.round !== battle?.round;
     ui.battle = battle;
     if (switchedBattle) resetAiHistory();
+    if (battle) {
+      applyBattleMap(battle);
+    }
     if (isNewBattle) {
       document.title = battle.title;
-      applyBattleMap(battle);
       runtime.playbackToken += 1;
       runtime.playbackQueue = [];
       runtime.pendingFinalBattle = null;
       clearMoveTrail();
       runtime.animatingUnitIds.clear();
+      runtime.animatedPoses.clear();
       ui.playing = false;
       dismissAiPill();
       if (battle.phase !== "finished" && !hasPlayedBattleIntro(battle.battleId)) {
@@ -4326,19 +4506,10 @@
         playBattleTitleIntro(battle);
       }
     }
+    syncSelectionOnTurnChange(battle, { isNewBattle, changedTurn });
     if (isNewBattle || changedTurn) {
-      ui.page = 0;
-      resetSelectedAction();
-      ui.hoveredCell = null;
-      if (ui.dockInspectId) {
-        ui.dockInspectId = null;
-        ui.tab = ui.prevPlayerTab || "skills";
-      }
       const unit = currentUnit() ?? battle?.units[0];
-      if (unit) lookAt(unit.position, !isNewBattle);
-    } else if (ui.dockInspectId && !findUnit(ui.dockInspectId)) {
-      ui.dockInspectId = null;
-      ui.tab = ui.prevPlayerTab || "skills";
+      if (unit && !isNewBattle) lookAt(unit.position, true);
     }
   }
   async function requestBattle(path = "/api/battle", options) {
@@ -4372,6 +4543,7 @@
     if (ui.loading || ui.playing || ui.battle?.busy || !ui.battle) return;
     const { battleId, revision } = ui.battle;
     resetSelectedAction();
+    clearMapIntents();
     void requestBattle("/api/battle/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -4573,8 +4745,14 @@
     }
   }
   function handleRightClick() {
-    if (ui.selectedAction) clearSelectedAction();
-    else if (ui.dockInspectId) exitDockInspect();
+    const result = stepCancelSelection();
+    if (result === "none") return;
+    hideTip();
+    renderDock();
+    renderParty();
+    renderInitiative();
+    renderTokens();
+    renderOverlay();
   }
   function renderMapToolsPanel() {
     renderMapTools({
@@ -4639,8 +4817,7 @@
         const introLayer = $("#battle-intro");
         if (introLayer && !introLayer.hidden) stopBattleTitleIntro();
         else if (ui.settleOpen) closeSettleModal();
-        else if (ui.selectedAction) clearSelectedAction();
-        else if (ui.dockInspectId) exitDockInspect();
+        else handleRightClick();
         return;
       }
       if (event.target.closest?.("button, input, textarea, [contenteditable]")) return;

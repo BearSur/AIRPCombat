@@ -40,6 +40,11 @@ import {
   resolveSelectedAction,
   targetingLabel,
 } from '../targeting.js';
+import {
+  clearMapIntents,
+  returnToActiveUnit,
+  toggleUnitSelection,
+} from '../selection.js';
 import { autoControlButtonHtml, bindAutoControlButtons, bar } from './panels.js';
 
 export function showTip(element, entry, options) {
@@ -231,22 +236,12 @@ export function renderMultiTargetHint(selected) {
   </div>`;
 }
 
-export function inspectUnitInDock(unitId, { tab } = {}) {
-  const unit = findUnit(unitId);
-  if (!unit) return;
+export function inspectUnitInDock(unitId, { tab, allowDeselect = true } = {}) {
   hideTip();
-  hooks.lookAt(unit.position);
-  const active = activeControlUnit();
-  if (active && unit.id === active.id) {
-    ui.dockInspectId = null;
-    ui.tab = tab || ui.prevPlayerTab || 'skills';
-    ui.page = 0;
-  } else {
-    if (!ui.dockInspectId) ui.prevPlayerTab = ui.tab;
-    resetSelectedAction();
-    ui.dockInspectId = unit.id;
-    ui.tab = tab || 'buffs';
-    ui.page = 0;
+  const result = toggleUnitSelection(unitId, { tab, allowDeselect });
+  if (result.action === 'none') return;
+  if (result.action === 'selected') {
+    hooks.lookAt(result.unit.position, true);
   }
   renderDock();
   hooks.renderParty();
@@ -258,9 +253,7 @@ export function inspectUnitInDock(unitId, { tab } = {}) {
 export function exitDockInspect() {
   if (!ui.dockInspectId) return;
   hideTip();
-  ui.dockInspectId = null;
-  ui.tab = ui.prevPlayerTab || 'skills';
-  ui.page = 0;
+  returnToActiveUnit();
   renderDock();
   hooks.renderParty();
   hooks.renderInitiative();
@@ -335,6 +328,7 @@ export function selectAction(kind, id) {
   }
   const isSame = ui.selectedAction?.kind === kind && ui.selectedAction?.id === id;
   resetSelectedAction();
+  clearMapIntents();
   if (!isSame) ui.selectedAction = { kind, id };
   hideTip();
   renderDock();
@@ -372,9 +366,16 @@ export function renderDock(dockElement = $('#dock')) {
   const dock = dockElement;
   if (!dock) return;
   const active = activeControlUnit();
+  const selectedUnit = ui.selectedUnitId ? findUnit(ui.selectedUnitId) : null;
   const inspected = ui.dockInspectId ? findUnit(ui.dockInspectId) : null;
+  const collapsed = ui.dockOpen === false;
+  dock.classList?.toggle('collapsed', collapsed);
+  if (collapsed) {
+    hideTip();
+    return;
+  }
   const isInspecting = Boolean(inspected && inspected !== active);
-  const unit = isInspecting ? inspected : active;
+  const unit = isInspecting ? inspected : (selectedUnit ?? active);
   if (!unit) {
     dock.replaceChildren?.();
     return;
@@ -389,11 +390,18 @@ export function renderDock(dockElement = $('#dock')) {
     <button type="button" data-page="-1" class="pg-btn" aria-label="上一页"${ui.page === 0 ? ' disabled' : ''}>${icon('chevL')}</button>
     <span>${ui.page + 1}/${ui.pages}</span>
     <button type="button" data-page="1" class="pg-btn" aria-label="下一页"${ui.page === ui.pages - 1 ? ' disabled' : ''}>${icon('chevR')}</button></span>` : '';
+  const movePreviewSteps = !isInspecting && !selected && ui.pendingMovePath?.length >= 2
+    ? ui.pendingMovePath.length - 1
+    : 0;
   const hintHtml = isInspecting
-    ? '<span>只读查看 · 悬停看详情 · <b>右键 / ESC</b> 返回</span>'
+    ? '<span>只读查看 · 悬停看详情 · <b>再点头像 / 右键</b> 收起</span>'
     : isAutoControlled(unit)
       ? '<span><b>AI 托管中</b> · 点击名称旁开关可随时恢复手动</span>'
-      : multi ? '' : renderSelectedHint(selected);
+      : multi ? '' : selected
+        ? renderSelectedHint(selected)
+        : movePreviewSteps > 0
+          ? `<span>已预测移动路线（<b>${movePreviewSteps} 格</b>）· 再次点击目标格确认移动</span>`
+          : '';
   const delayReason = isInspecting ? '' : delayTurnUnavailableReason();
   const endHtml = isInspecting
     ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="返回当前行动角色（ESC / 右键）">
