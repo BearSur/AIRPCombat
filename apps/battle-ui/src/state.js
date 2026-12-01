@@ -86,6 +86,12 @@ export const ui = {
   multiTargets: [],
   hoveredCell: null,
   dockInspectId: null,
+  selectedUnitId: null,
+  dockOpen: true,
+  selectedMapCell: null,
+  pendingMoveCell: null,
+  pendingMovePath: null,
+  viewMode: 'top', // 'top' = 90° 俯视, 'raised' = 3D 立体
   logOpen: false,
   pillOpen: loadAiPillOpen(),
   settleOpen: false,
@@ -129,6 +135,7 @@ export const runtime = {
   pendingFinalBattle: null,
   playbackToken: 0,
   animatingUnitIds: new Set(),
+  animatedPoses: new Map(),
   pendingAutoControlCount: 0,
 };
 
@@ -140,6 +147,9 @@ export const hooks = {
   sendAction: () => {},
   toggleUnitAutoControl: () => Promise.resolve(),
   clickCell: () => {},
+  handleRightClick: () => {},
+  onStageFrame: null,
+  toggleViewMode: () => {},
   skipPlayback: () => {},
   lookAt: () => {},
   renderOverlay: () => {},

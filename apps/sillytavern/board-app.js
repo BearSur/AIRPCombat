@@ -212,6 +212,13 @@
     multiTargets: [],
     hoveredCell: null,
     dockInspectId: null,
+    selectedUnitId: null,
+    dockOpen: true,
+    selectedMapCell: null,
+    pendingMoveCell: null,
+    pendingMovePath: null,
+    viewMode: "top",
+    // 'top' = 90° 俯视, 'raised' = 3D 立体
     logOpen: false,
     pillOpen: loadAiPillOpen(),
     settleOpen: false,
@@ -254,6 +261,7 @@
     pendingFinalBattle: null,
     playbackToken: 0,
     animatingUnitIds: /* @__PURE__ */ new Set(),
+    animatedPoses: /* @__PURE__ */ new Map(),
     pendingAutoControlCount: 0
   };
   var hooks = {
@@ -266,6 +274,11 @@
     },
     toggleUnitAutoControl: () => Promise.resolve(),
     clickCell: () => {
+    },
+    handleRightClick: () => {
+    },
+    onStageFrame: null,
+    toggleViewMode: () => {
     },
     skipPlayback: () => {
     },
@@ -669,98 +682,1008 @@
     return path.reverse();
   }
 
-  // apps/battle-ui/src/board/boardStage.js
-  var drag = null;
-  function coverScale() {
-    return Math.max(innerWidth / runtime.mapWidth, innerHeight / runtime.mapHeight);
+  // apps/battle-ui/src/board/camera.js
+  var RENDER_LEVEL_LIMIT = 10;
+  var HEIGHT_PER_LEVEL = 0.5;
+  var DEFAULT_CAMERA = Object.freeze({
+    yaw: 0.75,
+    pitch: 0.95,
+    panX: 0,
+    panY: 0,
+    zoom: 1
+  });
+  function smoothStep(start, end, t) {
+    const v = clamp((t - start) / (end - start), 0, 1);
+    return v * v * (3 - 2 * v);
   }
-  function minScale() {
-    return Math.min(innerWidth / runtime.mapWidth, innerHeight / runtime.mapHeight) * 0.88;
+  function quad(project, x, y, z, w = 1, h = 1) {
+    return [
+      project(x, y, z),
+      project(x + w, y, z),
+      project(x + w, y + h, z),
+      project(x, y + h, z)
+    ];
   }
-  function maxScale() {
-    return coverScale() * 2.2;
+  function toRenderLevel(level) {
+    return clamp(Number.isFinite(level) ? level : 0, -RENDER_LEVEL_LIMIT, RENDER_LEVEL_LIMIT);
   }
-  function clampAxis(offset, viewLength, mapLength) {
-    return mapLength <= viewLength ? (viewLength - mapLength) / 2 : clamp(offset, viewLength - mapLength, 0);
-  }
-  function applyCam() {
-    const world = $("#world");
-    if (!world) return;
-    const cam = ui.cam;
-    cam.x = clampAxis(cam.x, innerWidth, runtime.mapWidth * cam.scale);
-    cam.y = clampAxis(cam.y, innerHeight, runtime.mapHeight * cam.scale);
-    world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.scale})`;
-  }
-  function lookAt({ x, y }, glide = true) {
-    const world = $("#world");
-    if (!world) return;
-    const cam = ui.cam;
-    cam.x = innerWidth / 2 - (x + 0.5) * CELL_WIDTH * cam.scale;
-    cam.y = innerHeight * 0.46 - (y + 0.5) * runtime.cellHeight * cam.scale;
-    world.classList.toggle("glide", glide);
-    applyCam();
-    if (glide) setTimeout(() => world.classList.remove("glide"), 600);
-  }
-  function cellCenterPx(cell) {
-    return { cx: (cell.x + 0.5) * CELL_WIDTH, cy: (cell.y + 0.5) * runtime.cellHeight };
-  }
-  function screenToCell(event) {
-    const world = $("#world");
-    if (!world) return { x: -1, y: -1 };
-    const bounds = world.getBoundingClientRect();
+  function viewProjection({ width, height, distance }, yaw, pitch, strength, pivot) {
+    const cosYaw = Math.cos(yaw);
+    const sinYaw = Math.sin(yaw);
+    const cosPitch = Math.cos(pitch);
+    const sinPitch = Math.sin(pitch);
+    const pivotX = pivot?.[0] ?? width / 2;
+    const pivotY = pivot?.[1] ?? height / 2;
+    const pivotZ = pivot?.[2] ?? 0;
     return {
-      x: Math.floor((event.clientX - bounds.left) / bounds.width * runtime.mapWidth / CELL_WIDTH),
-      y: Math.floor((event.clientY - bounds.top) / bounds.height * runtime.mapHeight / runtime.cellHeight)
+      facing: [sinYaw, cosYaw],
+      angles: [cosYaw, sinYaw, cosPitch, sinPitch],
+      distance,
+      pivot: [pivotX, pivotY, pivotZ],
+      eye: strength ? [
+        pivotX + sinYaw * sinPitch * distance / strength,
+        pivotY + cosYaw * sinPitch * distance / strength
+      ] : null,
+      project(x, y, z) {
+        x -= pivotX;
+        y -= pivotY;
+        z -= pivotZ;
+        const horizontal = x * cosYaw - y * sinYaw;
+        const along = x * sinYaw + y * cosYaw;
+        const depth = along * sinPitch + z * cosPitch;
+        const scale = 1 / (1 - strength * depth / distance);
+        const fragmentDepth = 0.5 - depth * scale / (4 * distance);
+        return [horizontal * scale, (along * cosPitch - z * sinPitch) * scale, scale, fragmentDepth];
+      },
+      unproject(horizontal, vertical, depth) {
+        const w = 1 - strength * depth / distance;
+        const x = horizontal * w;
+        const y = vertical * w;
+        const along = y * cosPitch + depth * sinPitch;
+        return [
+          x * cosYaw + along * sinYaw + pivotX,
+          along * cosYaw - x * sinYaw + pivotY,
+          depth * cosPitch - y * sinPitch + pivotZ
+        ];
+      }
     };
   }
-  function setHoveredCell(cell) {
-    const hovered = cell && inMap(cell) ? cell : null;
-    if (hovered?.x === ui.hoveredCell?.x && hovered?.y === ui.hoveredCell?.y) return;
-    ui.hoveredCell = hovered;
-    renderOverlay();
-    renderHeightLabels();
+  function cross(origin, a, b) {
+    return (a[0] - origin[0]) * (b[1] - origin[1]) - (a[1] - origin[1]) * (b[0] - origin[0]);
   }
-  function applyBattleMap(battle) {
-    const world = $("#world");
-    const mapImage = $("#map");
-    const backdrop = $("#backdrop");
-    const overlay = $("#overlay");
-    const trailOverlay = $("#trail-overlay");
-    const heightLabels = $("#height-labels");
-    runtime.mapWidth = battle.width * CELL_WIDTH;
-    runtime.mapHeight = runtime.mapWidth / battle.map.imageAspectRatio;
-    runtime.cellHeight = runtime.mapHeight / battle.height;
-    if (mapImage) mapImage.src = battle.map.image;
-    if (backdrop && mapImage) backdrop.style.backgroundImage = `url("${mapImage.src}")`;
-    if (world) {
-      world.style.width = `${runtime.mapWidth}px`;
-      world.style.height = `${runtime.mapHeight}px`;
-      world.dataset.width = battle.width;
-      world.dataset.height = battle.height;
+  function convexHull(points) {
+    const ordered = points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    function chain(sequence) {
+      const result = [];
+      for (const point of sequence) {
+        while (result.length > 1 && cross(result.at(-2), result.at(-1), point) <= 0) result.pop();
+        result.push(point);
+      }
+      return result.slice(0, -1);
     }
-    overlay?.setAttribute("viewBox", `0 0 ${runtime.mapWidth} ${runtime.mapHeight}`);
-    trailOverlay?.setAttribute("viewBox", `0 0 ${runtime.mapWidth} ${runtime.mapHeight}`);
-    heightLabels?.setAttribute("viewBox", `0 0 ${runtime.mapWidth} ${runtime.mapHeight}`);
-    runtime.renderedHeightSignature = "";
-    $("#tokens")?.replaceChildren();
-    ui.cam.scale = coverScale();
+    const lower = chain(ordered);
+    return lower.concat(chain(ordered.reverse()));
   }
-  function renderTokens() {
+  function keepMapOnScreen(board2, freeCamera2, width, height, view, scale, anchorX, anchorY) {
+    const margin = 12;
+    const request = [freeCamera2.panX, freeCamera2.panY];
+    const floor = quad(view.project, 0, 0, 0, board2.width, board2.height);
+    const viewport = [
+      [margin, margin],
+      [width - margin, margin],
+      [width - margin, height - margin],
+      [margin, height - margin]
+    ];
+    const limits = convexHull(viewport.flatMap(([vx, vy]) => floor.map(([fx, fy]) => [
+      vx - anchorX - fx * scale,
+      vy - anchorY - fy * scale
+    ])));
+    if (limits.length >= 3 && limits.every((point, index) => cross(point, limits[(index + 1) % limits.length], request) >= 0)) {
+      return;
+    }
+    let nearestDistance = Infinity;
+    for (let i = 0; i < limits.length; i++) {
+      const a = limits[i];
+      const b = limits[(i + 1) % limits.length];
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const denom = dx * dx + dy * dy;
+      const t = denom > 0 ? clamp(((request[0] - a[0]) * dx + (request[1] - a[1]) * dy) / denom, 0, 1) : 0;
+      const panX = a[0] + dx * t;
+      const panY = a[1] + dy * t;
+      const distance = (request[0] - panX) ** 2 + (request[1] - panY) ** 2;
+      if (distance >= nearestDistance) continue;
+      nearestDistance = distance;
+      freeCamera2.panX = panX;
+      freeCamera2.panY = panY;
+    }
+  }
+  function buildSceneCamera(board2, freeCamera2, progress2, screenWidth, screenHeight) {
+    const { width, height, floorLevel, maxLevel } = board2;
+    const turn = smoothStep(0.23, 1, progress2);
+    const heightScale = smoothStep(0.04, 0.88, progress2) * HEIGHT_PER_LEVEL;
+    const perspectiveStrength = smoothStep(0, 1, turn);
+    const textureOpacity = 1 - smoothStep(0.08, 0.91, progress2);
+    const lightStrength = smoothStep(0.17, 0.87, progress2);
+    const fogStrength = smoothStep(0.25, 0.95, progress2);
+    const defaultPivot = [width / 2, height / 2, 0];
+    const framing = viewProjection(board2, DEFAULT_CAMERA.yaw * turn, DEFAULT_CAMERA.pitch * turn, perspectiveStrength, defaultPivot);
+    const pivot = [
+      freeCamera2.focusX,
+      freeCamera2.focusY,
+      freeCamera2.focusZ * heightScale
+    ];
+    const view = viewProjection(board2, freeCamera2.yaw * turn, freeCamera2.pitch * turn, perspectiveStrength, pivot);
+    const bounds = quad(framing.project, 0, 0, floorLevel * heightScale, width, height);
+    if (maxLevel !== floorLevel && heightScale > 0) {
+      bounds.push(...quad(framing.project, 0, 0, maxLevel * heightScale, width, height));
+    }
+    const minX = Math.min(...bounds.map((p) => p[0]));
+    const maxX = Math.max(...bounds.map((p) => p[0]));
+    const minY = Math.min(...bounds.map((p) => p[1]));
+    const maxY = Math.max(...bounds.map((p) => p[1]));
+    const marginX = screenWidth < 520 ? 18 : 44;
+    const marginY = screenHeight < 520 ? 44 : 88;
+    const fit = Math.min(
+      Math.max(100, screenWidth - marginX * 2) / Math.max(1e-3, maxX - minX),
+      Math.max(100, screenHeight - marginY * 2) / Math.max(1e-3, maxY - minY)
+    );
+    const scale = fit * freeCamera2.zoom;
+    const anchorX = screenWidth / 2;
+    const anchorY = screenHeight * 0.47;
+    keepMapOnScreen(board2, freeCamera2, screenWidth, screenHeight, view, scale, anchorX, anchorY);
+    const centerX = anchorX + freeCamera2.panX;
+    const centerY = anchorY + freeCamera2.panY;
+    const [fx, fy] = view.facing;
+    return {
+      progress: progress2,
+      turn,
+      heightScale,
+      perspectiveStrength,
+      textureOpacity,
+      lightStrength,
+      fogStrength,
+      view,
+      fit,
+      screen: [centerX, centerY, scale],
+      screenWidth,
+      screenHeight,
+      depth(x, y) {
+        const tileY = y + 0.5;
+        return view.eye ? -((x + 0.5 - view.eye[0]) ** 2 + (tileY - view.eye[1]) ** 2) : x * fx + tileY * fy;
+      },
+      seesWall({ a, dx, dy }) {
+        if (turn === 0) return false;
+        const [ex, ey] = view.eye ? [view.eye[0] - a[0], view.eye[1] - a[1]] : view.facing;
+        return dx * ex + dy * ey > 1e-4;
+      },
+      project(x, y, z) {
+        const [px, py, pScale, fragmentDepth] = view.project(x, y, z);
+        return [centerX + scale * px, centerY + scale * py, pScale * scale, fragmentDepth];
+      }
+    };
+  }
+  function pickTerrain(board2, x, y, sceneCamera2) {
+    if (!board2 || !sceneCamera2) return null;
+    const { view, screen, heightScale } = sceneCamera2;
+    const { width, height, distance, floorLevel, maxLevel, tiles } = board2;
+    const [centerX, centerY, scale] = screen;
+    const screenX = (x - centerX) / scale;
+    const screenY = (y - centerY) / scale;
+    const start = view.unproject(screenX, screenY, distance);
+    const end = view.unproject(screenX, screenY, -distance);
+    const direction = end.map((value, index) => value - start[index]);
+    const limits = [[0, width], [0, height], [floorLevel * heightScale, maxLevel * heightScale]];
+    const epsilon = 1e-7;
+    let entry = 0;
+    let exit = 1;
+    for (let axis = 0; axis < 3; axis++) {
+      const [min, max] = limits[axis];
+      const delta = direction[axis];
+      if (Math.abs(delta) < epsilon) {
+        if (start[axis] < min - epsilon || start[axis] > max + epsilon) return null;
+        continue;
+      }
+      const a = (min - start[axis]) / delta;
+      const b = (max - start[axis]) / delta;
+      entry = Math.max(entry, Math.min(a, b));
+      exit = Math.min(exit, Math.max(a, b));
+      if (entry > exit + epsilon) return null;
+    }
+    const inside = Math.min(entry + epsilon, exit);
+    let cellX = clamp(Math.floor(start[0] + inside * direction[0]), 0, width - 1);
+    let cellY = clamp(Math.floor(start[1] + inside * direction[1]), 0, height - 1);
+    const stepX = Math.abs(direction[0]) < epsilon ? 0 : Math.sign(direction[0]);
+    const stepY = Math.abs(direction[1]) < epsilon ? 0 : Math.sign(direction[1]);
+    const strideX = stepX ? Math.abs(1 / direction[0]) : Infinity;
+    const strideY = stepY ? Math.abs(1 / direction[1]) : Infinity;
+    let nextX = (cellX + Number(stepX > 0) - start[0]) * stepX * strideX;
+    let nextY = (cellY + Number(stepY > 0) - start[1]) * stepY * strideY;
+    if (!stepX) nextX = Infinity;
+    if (!stepY) nextY = Infinity;
+    while (cellX >= 0 && cellX < width && cellY >= 0 && cellY < height && entry <= exit + epsilon) {
+      const tile = tiles[cellY * width + cellX];
+      const next = Math.min(nextX, nextY, exit);
+      const lowZ = start[2] + Math.min(direction[2] * entry, direction[2] * next);
+      if (lowZ <= tile.renderLevel * heightScale + epsilon) return tile;
+      if (next >= exit) break;
+      entry = next;
+      if (nextX <= next + epsilon) {
+        cellX += stepX;
+        nextX += strideX;
+      }
+      if (nextY <= next + epsilon) {
+        cellY += stepY;
+        nextY += strideY;
+      }
+    }
+    return null;
+  }
+
+  // apps/battle-ui/src/board/terrainWebgl.js
+  var lightDirection = (() => {
+    const direction = [-0.58, 0.44, 0.95];
+    const length = Math.hypot(...direction);
+    return direction.map((value) => value / length);
+  })();
+  var AMBIENT_LIGHT = 0.67;
+  var DIRECTIONAL_LIGHT = 0.5;
+  var MAX_REVEALS = 24;
+  function faceLight(x, y, z) {
+    return AMBIENT_LIGHT + DIRECTIONAL_LIGHT * Math.max(0, x * lightDirection[0] + y * lightDirection[1] + z * lightDirection[2]);
+  }
+  var colorContext = null;
+  var colorCache = /* @__PURE__ */ new Map();
+  function rgba(css) {
+    if (!colorCache.has(css)) {
+      if (!colorContext) {
+        const sample = document.createElement("canvas");
+        sample.width = sample.height = 1;
+        colorContext = sample.getContext("2d", { willReadFrequently: true });
+      }
+      colorContext.clearRect(0, 0, 1, 1);
+      colorContext.fillStyle = css;
+      colorContext.fillRect(0, 0, 1, 1);
+      colorCache.set(css, Array.from(colorContext.getImageData(0, 0, 1, 1).data, (byte) => byte / 255));
+    }
+    return colorCache.get(css);
+  }
+  var TERRAIN_BASE = Object.freeze({
+    floor: "#1f232b",
+    ground: "#303642",
+    raised: "#383f4c",
+    texture: "#343a45",
+    wall: "#2e323d",
+    wallShadow: "#20232c",
+    grid: "rgba(235, 225, 203, .22)",
+    fog: "#5e6f84"
+  });
+  function createGpuTerrain(canvas) {
+    const gl = canvas.getContext("webgl2", { alpha: true, antialias: true });
+    if (!gl) return null;
+    const vertex = `#version 300 es
+    in vec3 a_position;
+    in vec2 a_cell;
+    in vec4 a_fill;
+    in vec4 a_border;
+    in vec3 a_face;
+    in vec4 a_contact;
+
+    uniform vec3 u_pivot;
+    uniform vec4 u_angles;
+    uniform vec2 u_perspective;
+    uniform vec4 u_screen;
+    uniform float u_rise;
+
+    out vec2 v_cell;
+    out vec2 v_grid;
+    out float v_elevation;
+    flat out vec4 v_fill;
+    flat out vec4 v_border;
+    flat out vec3 v_face;
+    flat out float v_level;
+    flat out vec4 v_contact;
+
+    void main() {
+      vec3 p = a_position;
+      p.z *= u_rise;
+      p -= u_pivot;
+      float horizontal = p.x * u_angles.x - p.y * u_angles.y;
+      float along = p.x * u_angles.y + p.y * u_angles.x;
+      float vertical = along * u_angles.z - p.z * u_angles.w;
+      float depth = along * u_angles.w + p.z * u_angles.z;
+      float w = 1.0 - u_perspective.x * depth / u_perspective.y;
+
+      gl_Position = vec4(
+        horizontal * u_screen.x + u_screen.z * w,
+        -vertical * u_screen.y + u_screen.w * w,
+        -depth / (2.0 * u_perspective.y),
+        w
+      );
+      v_grid = a_position.xy;
+      v_cell = a_cell;
+      v_elevation = a_position.z;
+      v_fill = a_fill;
+      v_border = a_border;
+      v_face = a_face;
+      v_level = a_position.z;
+      v_contact = a_contact;
+    }`;
+    const fragment = `#version 300 es
+    precision highp float;
+    in vec2 v_cell;
+    in vec2 v_grid;
+    in float v_elevation;
+    flat in vec4 v_fill;
+    flat in vec4 v_border;
+    flat in vec3 v_face;
+    flat in float v_level;
+    flat in vec4 v_contact;
+
+    uniform sampler2D u_texture;
+    uniform vec2 u_mapSize;
+    uniform vec2 u_facing;
+    uniform vec2 u_eye;
+    uniform bool u_isPerspective;
+    uniform bool u_hasTexture;
+    uniform float u_textureOpacity;
+    uniform bool u_grid;
+    uniform float u_alpha;
+    uniform vec3 u_floor;
+    uniform vec3 u_ground;
+    uniform vec3 u_raised;
+    uniform vec3 u_untextured;
+    uniform vec3 u_wall;
+    uniform vec3 u_wallShadow;
+    uniform vec4 u_guide;
+    uniform vec3 u_lightDirection;
+    uniform float u_lightStrength;
+    uniform vec3 u_fogColor;
+    uniform float u_fogStrength;
+    uniform vec2 u_fogRange;
+    uniform int u_revealCount;
+    uniform vec4 u_reveals[${MAX_REVEALS}];
+    uniform float u_revealLevels[${MAX_REVEALS}];
+
+    out vec4 outColor;
+
+    float faceLight(vec3 normal) {
+      return ${AMBIENT_LIGHT} + ${DIRECTIONAL_LIGHT} * max(0.0, dot(normal, u_lightDirection));
+    }
+
+    bool cutsAwayTerrain() {
+      for (int i = 0; i < ${MAX_REVEALS}; i++) {
+        if (i >= u_revealCount) break;
+        vec4 reveal = u_reveals[i];
+        if (gl_FragCoord.z >= reveal.w - 0.00001 || v_elevation <= u_revealLevels[i] + 0.001) continue;
+        vec2 offset = (gl_FragCoord.xy - reveal.xy) / (reveal.z * vec2(1.0, 1.15));
+        float distanceToCenter = length(offset);
+        if (distanceToCenter >= 1.0) continue;
+        float coverage = smoothstep(0.64, 1.0, distanceToCenter);
+        float dither = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+        if (coverage <= dither) return true;
+      }
+      return false;
+    }
+
+    void main() {
+      vec2 toEye = u_isPerspective ? u_eye - v_grid : u_facing;
+      bool exterior = v_face.x == 3.0;
+      bool isWall = v_face.x == 1.0 || exterior;
+      if (isWall && dot(v_face.yz, toEye) <= 0.0001) discard;
+
+      if (v_face.x == 2.0) {
+        outColor = vec4(u_floor, 1.0);
+        return;
+      }
+      if (cutsAwayTerrain()) discard;
+
+      vec2 borderDistance = min(v_cell, 1.0 - v_cell);
+      vec2 pixel = max(fwidth(v_cell), vec2(0.00001));
+      vec2 strokeWidth = isWall ? pixel * 0.75 : vec2(0.0167);
+      vec2 inward = max(vec2(0.0), borderDistance - pixel * 0.5);
+      vec2 outward = min(strokeWidth, borderDistance + pixel * 0.5);
+      vec2 lineMask = clamp((outward - inward) / pixel, 0.0, 1.0);
+      float edge = u_grid ? max(lineMask.x, lineMask.y) : 0.0;
+
+      if (isWall) {
+        bool dark = abs(v_face.y) > 0.0;
+        float shade = dark ? 0.50 : 0.76;
+        vec3 base = dark ? u_wallShadow : u_wall;
+        float coloredAlpha = u_alpha * v_fill.a * shade;
+        float stepPixel = max(fwidth(v_elevation), 0.00001);
+        float stepDistance = abs(v_elevation - round(v_elevation));
+        float stepLine = 1.0 - smoothstep(stepPixel * 0.16, stepPixel * 0.68, stepDistance);
+        stepLine *= 1.0 - smoothstep(0.24, 0.7, stepPixel);
+        // \u5916\u7F18\u5916\u5899\u4E0E\u5E95\u90E8\u4E0D\u7ED8\u5236\u683C\u7EBF\u4E0E\u5206\u5C42\u7EBF
+        float guideAlpha = u_grid && !exterior ? max(edge * u_guide.a, stepLine * 0.38) : 0.0;
+        float contact = exterior ? 1.0 : 1.0 - 0.14 * smoothstep(0.68, 1.0, v_cell.y);
+        float light = mix(1.0, faceLight(vec3(v_face.yz, 0.0)) * contact, u_lightStrength * (exterior ? 0.72 : 1.0));
+        vec3 surface = mix(mix(base, v_fill.rgb, coloredAlpha) * light, u_guide.rgb, guideAlpha);
+        float fog = exterior ? u_fogStrength * (1.0 - smoothstep(u_fogRange.x, u_fogRange.y, v_elevation)) : 0.0;
+        outColor = vec4(mix(surface, u_fogColor, fog * 0.55), 1.0 - fog * 0.97);
+        return;
+      }
+
+      float border = v_border.a * edge;
+      float overlayAlpha = border + v_fill.a * (1.0 - border);
+      vec3 overlay = (v_border.rgb * border + v_fill.rgb * v_fill.a * (1.0 - border)) / max(overlayAlpha, 0.0001);
+      float opacity = overlayAlpha * u_alpha;
+      float guide = edge * u_guide.a * max(0.0, 1.0 - u_alpha / 0.12);
+      vec4 contactDistance = vec4(v_cell.y, 1.0 - v_cell.x, 1.0 - v_cell.y, v_cell.x);
+      float occlusion = min(0.46, dot(v_contact, 1.0 - smoothstep(vec4(0.02), vec4(0.36), contactDistance)));
+      float light = mix(1.0, faceLight(vec3(0.0, 0.0, 1.0)) * (1.0 - occlusion), u_lightStrength);
+      vec3 base = v_level == 0.0 ? u_ground : u_raised;
+      if (u_textureOpacity > 0.0) {
+        vec3 mapColor = u_hasTexture ? texture(u_texture, v_grid / u_mapSize).rgb : u_untextured;
+        base = mix(base, mapColor, u_textureOpacity);
+      }
+      outColor = vec4(mix(mix(base, overlay, opacity) * light, u_guide.rgb, guide), 1.0);
+    }`;
+    function compile(type, source) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const message = gl.getShaderInfoLog(shader);
+        gl.deleteShader(shader);
+        throw new Error(message || "Shader compile failed");
+      }
+      return shader;
+    }
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+      const shader = compile(type, source);
+      gl.attachShader(program, shader);
+      gl.deleteShader(shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(program) || "Program link failed");
+    }
+    const uniforms = /* @__PURE__ */ new Map();
+    for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) {
+      const { name } = gl.getActiveUniform(program, i);
+      uniforms.set(name, gl.getUniformLocation(program, name));
+    }
+    const location2 = (name) => uniforms.get("u_" + name);
+    const buffer = gl.createBuffer();
+    const geometry = gl.createVertexArray();
+    const attributes = [["position", 3], ["cell", 2], ["fill", 4], ["border", 4], ["face", 3], ["contact", 4]];
+    const vertexSize = attributes.reduce((size, [, components]) => size + components, 0);
+    gl.bindVertexArray(geometry);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    let offset = 0;
+    for (const [name, size] of attributes) {
+      const attribute = gl.getAttribLocation(program, "a_" + name);
+      gl.enableVertexAttribArray(attribute);
+      gl.vertexAttribPointer(attribute, size, gl.FLOAT, false, vertexSize * 4, offset * 4);
+      offset += size;
+    }
+    gl.useProgram(program);
+    gl.uniform3fv(location2("lightDirection"), lightDirection);
+    for (const name of ["floor", "ground", "raised", "texture", "wall", "wallShadow"]) {
+      gl.uniform3fv(location2(name === "texture" ? "untextured" : name), rgba(TERRAIN_BASE[name]).slice(0, 3));
+    }
+    gl.uniform4fv(location2("guide"), rgba(TERRAIN_BASE.grid));
+    gl.uniform3fv(location2("fogColor"), rgba(TERRAIN_BASE.fog).slice(0, 3));
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+    gl.generateMipmap(gl.TEXTURE_2D);
+    const quadOrder = [0, 1, 2, 0, 2, 3];
+    const uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    const clearColor = [0, 0, 0, 0];
+    let count = 0;
+    let exteriorStart = 0;
+    let hasTexture = false;
+    function setMap(board2) {
+      hasTexture = false;
+      const data = [];
+      const exteriorVertices = [];
+      function addQuad(target, points, face, fill, border, contact = clearColor) {
+        for (const corner of quadOrder) {
+          target.push(...points[corner], ...uv[corner], ...fill, ...border, ...face, ...contact);
+        }
+      }
+      const { width, height, tiles } = board2;
+      addQuad(data, [[0, 0, 0], [width, 0, 0], [width, height, 0], [0, height, 0]], [2, 0, 0], clearColor, clearColor);
+      for (const { x, y, renderLevel, style, walls, contact } of tiles) {
+        const fill = rgba(style.fill);
+        const border = rgba(style.border);
+        const top = [[x, y, renderLevel], [x + 1, y, renderLevel], [x + 1, y + 1, renderLevel], [x, y + 1, renderLevel]];
+        addQuad(data, top, [0, 0, 0], fill, border, contact);
+        for (const { a, b, bottom, top: topLevel, exterior, dx, dy, tint } of walls) {
+          const wallColor = tint ? rgba(tint.fill) : clearColor;
+          const target = exterior ? exteriorVertices : data;
+          addQuad(
+            target,
+            [[...a, topLevel], [...b, topLevel], [...b, bottom], [...a, bottom]],
+            [exterior ? 3 : 1, dx, dy],
+            wallColor,
+            clearColor
+          );
+        }
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      exteriorStart = data.length / vertexSize;
+      const vertices = new Float32Array(data.concat(exteriorVertices));
+      gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+      count = vertices.length / vertexSize;
+    }
+    function setImage(image) {
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      hasTexture = true;
+    }
+    function draw(board2, scene, options, reveals, w, h, dpr) {
+      const pixelWidth = Math.round(w * dpr);
+      const pixelHeight = Math.round(h * dpr);
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+      }
+      gl.viewport(0, 0, pixelWidth, pixelHeight);
+      gl.clearColor(0, 0, 0, 0);
+      gl.depthMask(true);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(program);
+      gl.bindVertexArray(geometry);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      const { view, heightScale, perspectiveStrength, textureOpacity, lightStrength, fogStrength, screen } = scene;
+      const { width, height } = board2;
+      const [centerX, centerY, scale] = screen;
+      gl.uniform2f(location2("mapSize"), width, height);
+      gl.uniform3fv(location2("pivot"), view.pivot);
+      gl.uniform4fv(location2("angles"), view.angles);
+      gl.uniform2f(location2("perspective"), perspectiveStrength, view.distance);
+      gl.uniform4f(location2("screen"), 2 * scale / w, 2 * scale / h, 2 * centerX / w - 1, 1 - 2 * centerY / h);
+      gl.uniform1f(location2("rise"), heightScale);
+      gl.uniform2fv(location2("facing"), view.facing);
+      gl.uniform2f(location2("eye"), view.eye?.[0] ?? 0, view.eye?.[1] ?? 0);
+      gl.uniform1i(location2("isPerspective"), Number(Boolean(view.eye)));
+      gl.uniform1i(location2("hasTexture"), Number(hasTexture));
+      gl.uniform1f(location2("textureOpacity"), textureOpacity);
+      gl.uniform1f(location2("lightStrength"), lightStrength);
+      gl.uniform1f(location2("fogStrength"), fogStrength);
+      gl.uniform2f(location2("fogRange"), board2.floorLevel, board2.fogTop);
+      gl.uniform1i(location2("grid"), Number(options.grid));
+      gl.uniform1f(location2("alpha"), options.alpha);
+      const visibleReveals = reveals.slice(0, MAX_REVEALS);
+      gl.uniform1i(location2("revealCount"), visibleReveals.length);
+      if (visibleReveals.length) {
+        gl.uniform4fv(location2("reveals[0]"), visibleReveals.flatMap(({ position, opening }) => [
+          position[0] * dpr,
+          pixelHeight - opening.y * dpr,
+          opening.radius * dpr,
+          position[3]
+        ]));
+        gl.uniform1fv(location2("revealLevels[0]"), visibleReveals.map(({ renderLevel }) => renderLevel));
+      }
+      gl.uniform1i(location2("texture"), 0);
+      if (board2.floorLevel === 0 || heightScale === 0) {
+        gl.disable(gl.DEPTH_TEST);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      const foggedExterior = fogStrength > 0 && count > exteriorStart;
+      const terrainEnd = foggedExterior ? exteriorStart : count;
+      gl.drawArrays(gl.TRIANGLES, 6, terrainEnd - 6);
+      if (foggedExterior) {
+        gl.depthFunc(gl.LEQUAL);
+        gl.depthMask(false);
+        gl.enable(gl.BLEND);
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.drawArrays(gl.TRIANGLES, exteriorStart, count - exteriorStart);
+        gl.disable(gl.BLEND);
+      }
+    }
+    return { setMap, setImage, draw };
+  }
+
+  // apps/battle-ui/src/board/terrainCanvas.js
+  var OVERLAY_CELL_PIXELS = 120;
+  var CONTACT_PIXELS = 48;
+  function createCanvasTerrain(canvas) {
+    const ctx = canvas.getContext("2d");
+    const heightOverlays = /* @__PURE__ */ new Map();
+    const contactOverlays = /* @__PURE__ */ new Map();
+    let hitFaces = [];
+    function heightOverlay(level, style) {
+      const cached = heightOverlays.get(level);
+      if (cached) return cached;
+      const tile = document.createElement("canvas");
+      tile.width = tile.height = OVERLAY_CELL_PIXELS;
+      const overlay = tile.getContext("2d");
+      overlay.fillStyle = style.fill;
+      overlay.fillRect(0, 0, tile.width, tile.height);
+      overlay.lineWidth = 2;
+      overlay.strokeStyle = style.border;
+      overlay.strokeRect(1, 1, tile.width - 2, tile.height - 2);
+      heightOverlays.set(level, tile);
+      return tile;
+    }
+    function contactOverlay(contact) {
+      const key = contact.join(",");
+      if (contactOverlays.has(key)) return contactOverlays.get(key);
+      const tile = document.createElement("canvas");
+      const size = CONTACT_PIXELS;
+      const depth = size * 0.36;
+      tile.width = tile.height = size;
+      const context = tile.getContext("2d");
+      const edges = [
+        { line: [0, 0, 0, depth], box: [0, 0, size, depth] },
+        { line: [size, 0, size - depth, 0], box: [size - depth, 0, depth, size] },
+        { line: [0, size, 0, size - depth], box: [0, size - depth, size, depth] },
+        { line: [0, 0, depth, 0], box: [0, 0, depth, size] }
+      ];
+      for (let i = 0; i < edges.length; i++) {
+        if (!contact[i]) continue;
+        const gradient = context.createLinearGradient(...edges[i].line);
+        gradient.addColorStop(0, `rgba(0, 0, 0, ${contact[i]})`);
+        gradient.addColorStop(1, "transparent");
+        context.fillStyle = gradient;
+        context.fillRect(...edges[i].box);
+      }
+      contactOverlays.set(key, tile);
+      return tile;
+    }
+    function path(points) {
+      ctx.beginPath();
+      ctx.moveTo(points[0][0], points[0][1]);
+      for (const [x, y] of points.slice(1)) ctx.lineTo(x, y);
+      ctx.closePath();
+    }
+    function fill(color, alpha = 1) {
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    function shadeCurrentPath(brightness, strength) {
+      const difference = (brightness - 1) * strength;
+      if (difference < 0) fill("#000", -difference);
+      else if (difference > 0) fill("#fff", difference * 0.55);
+    }
+    function line(color, width = 1, alpha = 1) {
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    function imagePatch(source, points, sx, sy, sw, sh, projected) {
+      if (!source) return;
+      const [a, b, c, d] = points;
+      function blit(origin, right, down) {
+        ctx.transform(right[0] - origin[0], right[1] - origin[1], down[0] - origin[0], down[1] - origin[1], origin[0], origin[1]);
+        ctx.drawImage(source, sx, sy, sw, sh, 0, 0, 1, 1);
+      }
+      ctx.save();
+      if (projected) {
+        path([a, b, d]);
+        ctx.clip();
+      }
+      blit(a, b, d);
+      ctx.restore();
+      if (projected) {
+        ctx.save();
+        path([c, d, b]);
+        ctx.clip();
+        ctx.translate(c[0], c[1]);
+        ctx.transform(c[0] - d[0], c[1] - d[1], c[0] - b[0], c[1] - b[1], 0, 0);
+        ctx.drawImage(source, sx, sy, sw, sh, -1, -1, 1, 1);
+        ctx.restore();
+      }
+    }
+    function clipReveals(points, level, reveals, w, h) {
+      let clips = 0;
+      for (const { position, renderLevel, opening } of reveals) {
+        if (level <= renderLevel || points.every((point) => point[3] >= position[3])) continue;
+        const [x] = position;
+        const { y, radius } = opening;
+        const verticalRadius = radius * 1.15;
+        if (points.every((point) => point[0] < x - radius) || points.every((point) => point[0] > x + radius) || points.every((point) => point[1] < y - verticalRadius) || points.every((point) => point[1] > y + verticalRadius)) continue;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, w, h);
+        ctx.ellipse(x, y, radius, verticalRadius, 0, 0, 2 * Math.PI);
+        ctx.clip("evenodd");
+        clips++;
+      }
+      return clips;
+    }
+    function foggedWallGradient(board2, points, side, alpha, light, fogStrength) {
+      const [topA, topB, bottomB, bottomA] = points;
+      const nx = topB[1] - topA[1];
+      const ny = topA[0] - topB[0];
+      const topX = (topA[0] + topB[0]) / 2;
+      const topY = (topA[1] + topB[1]) / 2;
+      const dx = (bottomA[0] + bottomB[0]) / 2 - topX;
+      const dy = (bottomA[1] + bottomB[1]) / 2 - topY;
+      const depth = (dx * nx + dy * ny) / (nx * nx + ny * ny);
+      if (!Number.isFinite(depth) || Math.abs(depth) < 1e-6) return null;
+      const gradient = ctx.createLinearGradient(topX, topY, topX + depth * nx, topY + depth * ny);
+      const wallColor = rgba(side.dark ? TERRAIN_BASE.wallShadow : TERRAIN_BASE.wall);
+      const tint = side.tint ? rgba(side.tint.fill) : [0, 0, 0, 0];
+      const tintAlpha = tint[3] * alpha * (side.dark ? 0.5 : 0.76);
+      const brightness = 1 + (faceLight(side.dx, side.dy, 0) - 1) * light;
+      const surface = wallColor.slice(0, 3).map((value, i) => (value * (1 - tintAlpha) + tint[i] * tintAlpha) * brightness);
+      const fogColor = rgba(TERRAIN_BASE.fog);
+      for (let i = 0; i <= 6; i++) {
+        const position = i / 6;
+        const level = side.top + (side.bottom - side.top) * position;
+        const fog = fogStrength * (1 - smoothStep(board2.floorLevel, board2.fogTop, level));
+        const channels = surface.map((value, index) => Math.round(255 * (value + (fogColor[index] - value) * fog * 0.55)));
+        gradient.addColorStop(position, `rgba(${channels.join(",")},${(1 - fog * 0.97).toFixed(3)})`);
+      }
+      return gradient;
+    }
+    function clearCaches() {
+      contactOverlays.clear();
+      hitFaces = [];
+    }
+    function draw(board2, scene, options, reveals, texture, w, h, dpr) {
+      const pixelWidth = Math.round(w * dpr);
+      const pixelHeight = Math.round(h * dpr);
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const { heightScale, perspectiveStrength, textureOpacity, lightStrength, fogStrength, depth, seesWall, project } = scene;
+      const { width, height, tiles } = board2;
+      const usePerspective = perspectiveStrength > 1e-4;
+      const alpha = options.alpha;
+      const showGrid = options.grid;
+      const baseImage = texture?.complete && texture.naturalWidth ? texture : null;
+      const sourceWidth = baseImage ? baseImage.naturalWidth / width : 0;
+      const sourceHeight = baseImage ? baseImage.naturalHeight / height : 0;
+      const orderedTiles = [...tiles].sort((a, b) => depth(a.x, a.y) - depth(b.x, b.y));
+      const floor = quad(project, 0, 0, 0, width, height);
+      const topTexture = textureOpacity > 0;
+      const wholeTexture = !usePerspective && topTexture && heightScale === 0;
+      if (board2.floorLevel === 0 || heightScale === 0) {
+        path(floor);
+        ctx.save();
+        ctx.shadowColor = "rgba(4, 11, 8, .68)";
+        ctx.shadowBlur = 19;
+        ctx.shadowOffsetY = 10;
+        fill(TERRAIN_BASE.floor);
+        ctx.restore();
+      }
+      if (wholeTexture && baseImage) {
+        imagePatch(baseImage, floor, 0, 0, baseImage.naturalWidth, baseImage.naturalHeight, false);
+      }
+      hitFaces = [];
+      for (const tile of orderedTiles) {
+        const { x, y, level, renderLevel, style, contact } = tile;
+        const z = renderLevel * heightScale;
+        const top = quad(project, x, y, z);
+        if (heightScale > 0) {
+          for (const side of tile.walls) {
+            if (!seesWall(side)) continue;
+            const upper = side.top * heightScale;
+            const lower = side.bottom * heightScale;
+            const points = [project(...side.a, upper), project(...side.b, upper), project(...side.b, lower), project(...side.a, lower)];
+            const clips2 = clipReveals(points, side.top, reveals, w, h);
+            path(points);
+            const light = lightStrength * (side.exterior ? 0.72 : 1);
+            const fog = side.exterior && fogStrength > 0 && side.bottom < board2.fogTop ? foggedWallGradient(board2, points, side, alpha, light, fogStrength) : null;
+            if (fog) {
+              fill(fog);
+            } else {
+              fill(side.dark ? TERRAIN_BASE.wallShadow : TERRAIN_BASE.wall);
+              if (side.tint) fill(side.tint.fill, alpha * (side.dark ? 0.5 : 0.76));
+              shadeCurrentPath(faceLight(side.dx, side.dy, 0), light);
+            }
+            if (showGrid && !side.exterior) {
+              line(TERRAIN_BASE.grid, 0.75);
+              ctx.beginPath();
+              for (let stepLevel = Math.floor(side.bottom) + 1; stepLevel < side.top; stepLevel++) {
+                const stepZ = stepLevel * heightScale;
+                const [ax, ay] = project(...side.a, stepZ);
+                const [bx, by] = project(...side.b, stepZ);
+                ctx.moveTo(ax, ay);
+                ctx.lineTo(bx, by);
+              }
+              line(TERRAIN_BASE.grid, 0.95);
+            }
+            for (let i = 0; i < clips2; i++) ctx.restore();
+            hitFaces.push({ points, tile });
+          }
+        }
+        const clips = clipReveals(top, renderLevel, reveals, w, h);
+        const tileBase = level === 0 ? TERRAIN_BASE.ground : TERRAIN_BASE.raised;
+        if (topTexture && !wholeTexture) {
+          path(top);
+          fill(textureOpacity === 1 ? TERRAIN_BASE.texture : tileBase);
+          if (baseImage) {
+            ctx.globalAlpha = textureOpacity;
+            imagePatch(baseImage, top, x * sourceWidth, y * sourceHeight, sourceWidth, sourceHeight, usePerspective);
+            ctx.globalAlpha = 1;
+          }
+        } else if (textureOpacity === 0) {
+          path(top);
+          fill(tileBase);
+        }
+        path(top);
+        if (showGrid && alpha > 0) {
+          ctx.globalAlpha = alpha;
+          imagePatch(heightOverlay(level, style), top, 0, 0, OVERLAY_CELL_PIXELS, OVERLAY_CELL_PIXELS, usePerspective);
+          ctx.globalAlpha = 1;
+        } else if (alpha > 0) {
+          fill(style.fill, alpha);
+        }
+        if (lightStrength > 0) {
+          path(top);
+          shadeCurrentPath(faceLight(0, 0, 1), lightStrength);
+          if (contact.some((strength) => strength > 0)) {
+            ctx.globalAlpha = lightStrength;
+            imagePatch(contactOverlay(contact), top, 0, 0, CONTACT_PIXELS, CONTACT_PIXELS, usePerspective);
+            ctx.globalAlpha = 1;
+          }
+        }
+        if (showGrid && alpha < 0.12) {
+          path(top);
+          line(TERRAIN_BASE.grid, 0.7, 1 - alpha / 0.12);
+        }
+        for (let i = 0; i < clips; i++) ctx.restore();
+        hitFaces.push({ points: top, tile });
+      }
+    }
+    function pickFace(x, y) {
+      for (let index = hitFaces.length - 1; index >= 0; index--) {
+        const { points, tile } = hitFaces[index];
+        let inside = false;
+        for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+          const [ax, ay] = points[i];
+          const [bx, by] = points[j];
+          if (ay > y !== by > y && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside;
+        }
+        if (inside) return tile;
+      }
+      return null;
+    }
+    return { draw, pickFace, clearCaches };
+  }
+
+  // apps/battle-ui/src/board/tokens.js
+  var lastProjectedTokens = [];
+  function computeTokenScale(pxPerCell) {
+    return clamp(pxPerCell / 60, 0.36, 1.48);
+  }
+  function getUnitWorldPos(unit, board2) {
+    const pose = runtime.animatedPoses?.get(unit.id);
+    if (pose) {
+      return {
+        x: pose.x,
+        y: pose.y,
+        renderLevel: pose.renderLevel ?? getTileRenderLevel(board2, pose.x, pose.y),
+        extraZ: pose.extraZ ?? 0,
+        scaleX: pose.scaleX ?? 1,
+        scaleY: pose.scaleY ?? 1,
+        offsetX: pose.offsetX ?? 0,
+        offsetY: pose.offsetY ?? 0
+      };
+    }
+    const x = unit.position.x + 0.5;
+    const y = unit.position.y + 0.5;
+    const tile = board2?.tiles?.[unit.position.y * board2.width + unit.position.x];
+    return {
+      x,
+      y,
+      renderLevel: tile ? tile.renderLevel : toRenderLevel(0),
+      extraZ: 0,
+      scaleX: 1,
+      scaleY: 1,
+      offsetX: 0,
+      offsetY: 0
+    };
+  }
+  function getTileRenderLevel(board2, x, y) {
+    if (!board2) return 0;
+    const cx = clamp(Math.floor(x), 0, board2.width - 1);
+    const cy = clamp(Math.floor(y), 0, board2.height - 1);
+    return board2.tiles[cy * board2.width + cx]?.renderLevel ?? 0;
+  }
+  function computeUnitProjections(board2, scene) {
+    if (!board2 || !scene || !ui.battle) {
+      lastProjectedTokens = [];
+      return [];
+    }
+    const { project, heightScale, turn } = scene;
+    const items = [];
+    for (const unit of ui.battle.units ?? []) {
+      const world = getUnitWorldPos(unit, board2);
+      const z = world.renderLevel * heightScale + world.extraZ;
+      const position = project(world.x, world.y, z);
+      const [sx, sy, pxPerCell, fragDepth] = position;
+      const tokenScale = computeTokenScale(pxPerCell);
+      const liftPx = 15 * turn * tokenScale;
+      const faceX = sx + world.offsetX;
+      const faceY = sy - liftPx + world.offsetY;
+      const hitRadius = Math.max(15, 26 * tokenScale);
+      let opening = null;
+      if (alive(unit) && heightScale > 0) {
+        const tile = board2.tiles[clamp(Math.floor(world.y), 0, board2.height - 1) * board2.width + clamp(Math.floor(world.x), 0, board2.width - 1)];
+        const occluderAtFoot = pickTerrain(board2, sx, sy, scene);
+        const occluderAtHead = pickTerrain(board2, faceX, faceY, scene);
+        const isOccluded = occluderAtFoot && occluderAtFoot !== tile && occluderAtFoot.renderLevel > world.renderLevel || occluderAtHead && occluderAtHead !== tile && occluderAtHead.renderLevel > world.renderLevel;
+        if (isOccluded) {
+          opening = {
+            y: faceY,
+            radius: Math.max(22, 34 * tokenScale)
+          };
+        }
+      }
+      items.push({
+        unit,
+        world,
+        position,
+        sx,
+        sy,
+        faceX,
+        faceY,
+        liftPx,
+        tokenScale,
+        hitRadius,
+        fragDepth,
+        renderLevel: world.renderLevel,
+        opening
+      });
+    }
+    items.sort((a, b) => b.fragDepth - a.fragDepth);
+    lastProjectedTokens = items;
+    return items;
+  }
+  function getRevealsFromProjections(projections) {
+    return projections.filter((item) => item.opening).sort((a, b) => a.fragDepth - b.fragDepth);
+  }
+  function pickUnitAtScreen(clientX, clientY, containerRect) {
+    if (!containerRect || !lastProjectedTokens.length) return null;
+    const x = clientX - containerRect.left;
+    const y = clientY - containerRect.top;
+    for (let i = lastProjectedTokens.length - 1; i >= 0; i--) {
+      const item = lastProjectedTokens[i];
+      if (!alive(item.unit)) continue;
+      const dist = Math.hypot(x - item.faceX, y - item.faceY);
+      if (dist <= item.hitRadius) {
+        return item.unit;
+      }
+    }
+    return null;
+  }
+  function syncTokensDom(projections, scene) {
     const container = $("#tokens");
     if (!container) return;
     const existing = new Map(Array.from(container.children, (el) => [el.dataset.unitId, el]));
-    for (const unit of ui.battle?.units ?? []) {
+    const turn = scene?.turn ?? 0;
+    for (let index = 0; index < projections.length; index++) {
+      const item = projections[index];
+      const { unit, sx, sy, liftPx, tokenScale, world } = item;
       let token = existing.get(unit.id);
       const expectedPortrait = JSON.stringify([unit.portraitUrl, runtime.portraitFiles.get(unit.portraitKey)]);
       if (!token) {
         token = document.createElement("div");
         token.dataset.unitId = unit.id;
         token.dataset.portraitFile = expectedPortrait;
-        token.innerHTML = `<div class="halo"></div><div class="face">${portrait(unit)}</div>
-        <div class="hpb"><div class="hpb-inner"><i class="hp-fill"></i></div>
-          <div class="sh-shell" hidden></div><span class="sh-mark" aria-hidden="true" hidden>${icon("shield")}</span></div>
-        <div class="sts"></div>
-        <span class="target-pick-badge" aria-hidden="true" hidden></span>`;
+        token.innerHTML = `<div class="token-shadow"></div>
+        <div class="token-body">
+          <div class="halo"></div><div class="face">${portrait(unit)}</div>
+          <div class="hpb"><div class="hpb-inner"><i class="hp-fill"></i></div>
+            <div class="sh-shell" hidden></div><span class="sh-mark" aria-hidden="true" hidden>${icon("shield")}</span></div>
+          <div class="sts"></div>
+          <span class="target-pick-badge" aria-hidden="true" hidden></span>
+        </div>`;
         container.appendChild(token);
       } else if (token.dataset.portraitFile !== expectedPortrait) {
         token.dataset.portraitFile = expectedPortrait;
@@ -770,17 +1693,40 @@
       const hp = resource(unit, "HP");
       const shield = resource(unit, "SHIELD");
       const hasShield = shield.current > 0;
-      if (!runtime.animatingUnitIds.has(unit.id)) {
-        const { x, y } = unit.position;
-        const relation = unitRelation(unit);
-        const sideCls = relation === "foe" ? "foe" : relation === "ally-ai" ? "ally ally-ai" : "ally";
-        token.dataset.x = x;
-        token.dataset.y = y;
-        token.className = `token ${sideCls}${unit === currentUnit() ? " now" : ""}${unit.id === ui.dockInspectId ? " inspected" : ""}${alive(unit) ? "" : " dead"}${hasShield ? " has-shield" : ""}`;
-        token.style.left = `${(x + 0.5) * CELL_WIDTH}px`;
-        token.style.top = `${(y + 0.5) * runtime.cellHeight}px`;
-      } else {
-        token.classList.toggle("has-shield", hasShield);
+      const relation = unitRelation(unit);
+      const sideCls = relation === "foe" ? "foe" : relation === "ally-ai" ? "ally ally-ai" : "ally";
+      const selectedId = ui.selectedUnitId ?? ui.dockInspectId;
+      const isNow = unit === currentUnit();
+      const isSelected = Boolean(selectedId && unit.id === selectedId);
+      const isDead = !alive(unit);
+      token.dataset.x = unit.position.x;
+      token.dataset.y = unit.position.y;
+      token.classList.add("token");
+      token.classList.toggle("foe", relation === "foe");
+      token.classList.toggle("ally", relation !== "foe");
+      token.classList.toggle("ally-ai", relation === "ally-ai");
+      token.classList.toggle("now", isNow);
+      token.classList.toggle("inspected", isSelected);
+      token.classList.toggle("dead", isDead);
+      token.classList.toggle("has-shield", hasShield);
+      token.style.transform = `translate3d(${sx.toFixed(2)}px, ${sy.toFixed(2)}px, 0) scale(${tokenScale.toFixed(4)})`;
+      token.style.zIndex = String(10 + index + (runtime.animatingUnitIds.has(unit.id) ? 200 : 0));
+      const shadow = token.querySelector(".token-shadow");
+      if (shadow) {
+        const shadowScale = clamp(1 - world.extraZ * 0.25, 0.55, 1);
+        shadow.style.opacity = String((turn * 0.85).toFixed(3));
+        shadow.style.transform = `scale(${shadowScale.toFixed(3)})`;
+      }
+      const body = token.querySelector(".token-body");
+      if (body) {
+        const localLift = -15 * turn;
+        const ox = world.offsetX / Math.max(0.1, tokenScale);
+        const oy = localLift + world.offsetY / Math.max(0.1, tokenScale);
+        if (ox !== 0 || oy !== 0 || world.scaleX !== 1 || world.scaleY !== 1) {
+          body.style.transform = `translate3d(${ox.toFixed(2)}px, ${oy.toFixed(2)}px, 0) scale(${world.scaleX.toFixed(3)}, ${world.scaleY.toFixed(3)})`;
+        } else {
+          body.style.transform = "";
+        }
       }
       token.querySelector(".hpb .hp-fill").style.setProperty("--v", fraction(hp));
       const shieldRatio = hasShield ? Math.min(1, shield.current / Math.max(1, hp.current)) : 0;
@@ -790,169 +1736,16 @@
       shieldShell.classList.toggle("partial", hasShield && shieldRatio < 1);
       shieldShell.style.setProperty("--sv", shieldRatio);
       shieldMark.hidden = !hasShield;
-      token.querySelector(".sts").innerHTML = buffIcons(unit, 4);
+      const stsEl = token.querySelector(".sts");
+      const nextBuffHtml = buffIcons(unit, 4);
+      if (stsEl.dataset.bufHtml !== nextBuffHtml) {
+        stsEl.dataset.bufHtml = nextBuffHtml;
+        stsEl.innerHTML = nextBuffHtml;
+      }
     }
     for (const token of existing.values()) token.remove();
   }
-  function heightMapSignature(battle) {
-    const rows = Array.isArray(battle.heights) ? battle.heights.map((row) => Array.isArray(row) ? row.join(",") : "").join(";") : "";
-    return `${runtime.mapWidth}x${runtime.mapHeight}:${battle.width}x${battle.height}:${rows}`;
-  }
-  function renderHeightMap() {
-    const heightMapCanvas = $("#height-map");
-    if (!heightMapCanvas) return;
-    const { battle } = ui;
-    const visible = Boolean(battle && ui.heightMap.enabled);
-    heightMapCanvas.hidden = !visible;
-    heightMapCanvas.style.opacity = String(ui.heightMap.opacity);
-    if (!visible) return;
-    const signature = heightMapSignature(battle);
-    if (signature === runtime.renderedHeightSignature) return;
-    runtime.renderedHeightSignature = signature;
-    const scale = Math.min(2, 4096 / Math.max(runtime.mapWidth, runtime.mapHeight, 1));
-    const canvasW = Math.max(1, Math.round(runtime.mapWidth * scale));
-    const canvasH = Math.max(1, Math.round(runtime.mapHeight * scale));
-    heightMapCanvas.width = canvasW;
-    heightMapCanvas.height = canvasH;
-    const ctx = heightMapCanvas.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvasW, canvasH);
-    const colX = Array.from({ length: battle.width + 1 }, (_, x) => Math.round(x * CELL_WIDTH * scale));
-    const rowY = Array.from({ length: battle.height + 1 }, (_, y) => Math.round(y * runtime.cellHeight * scale));
-    const styles = /* @__PURE__ */ new Map();
-    const styleFor = (h) => {
-      let cached = styles.get(h);
-      if (!cached) {
-        cached = heightCellColors(h);
-        styles.set(h, cached);
-      }
-      return cached;
-    };
-    for (let y = 0; y < battle.height; y++) {
-      const y0 = rowY[y];
-      const hPx = rowY[y + 1] - y0;
-      for (let x = 0; x < battle.width; x++) {
-        const x0 = colX[x];
-        const wPx = colX[x + 1] - x0;
-        ctx.fillStyle = styleFor(cellHeightAt(x, y)).fill;
-        ctx.fillRect(x0, y0, wPx, hPx);
-      }
-    }
-    const lineW = Math.max(1, Math.round(0.85 * scale));
-    const half = lineW / 2;
-    ctx.lineWidth = lineW;
-    ctx.lineJoin = "miter";
-    for (let y = 0; y < battle.height; y++) {
-      const y0 = rowY[y];
-      const hPx = rowY[y + 1] - y0;
-      for (let x = 0; x < battle.width; x++) {
-        const x0 = colX[x];
-        const wPx = colX[x + 1] - x0;
-        ctx.strokeStyle = styleFor(cellHeightAt(x, y)).border;
-        ctx.strokeRect(x0 + half, y0 + half, wPx - lineW, hPx - lineW);
-      }
-    }
-  }
-  function renderHeightLabels() {
-    const heightLabels = $("#height-labels");
-    if (!heightLabels) return;
-    const { battle, hoveredCell } = ui;
-    if (!battle || !ui.heightMap.enabled || !hoveredCell) {
-      heightLabels.replaceChildren();
-      return;
-    }
-    const radius = ui.heightMap.showNearby ? HEIGHT_MAP_RADIUS : 0;
-    const maxDistSq = radius * radius;
-    const parts = [];
-    for (let dy = -radius; dy <= radius; dy++) {
-      for (let dx = -radius; dx <= radius; dx++) {
-        const distSq = dx * dx + dy * dy;
-        if (distSq > maxDistSq) continue;
-        const x = hoveredCell.x + dx;
-        const y = hoveredCell.y + dy;
-        if (!inMap({ x, y })) continue;
-        const label = formatHeight(cellHeightAt(x, y));
-        const isCenter = distSq === 0;
-        const opacity = isCenter ? 1 : 0.8;
-        const baseFont = isCenter ? 20 : 16;
-        const fontSize = label.length >= 5 ? baseFont * 0.74 : label.length >= 4 ? baseFont * 0.84 : baseFont;
-        const cx = (x + 0.5) * CELL_WIDTH;
-        const cy = (y + 0.5) * runtime.cellHeight;
-        parts.push(`<text class="hm-lbl${isCenter ? " center" : ""}" x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" font-size="${fontSize.toFixed(1)}" fill="#000000" opacity="${opacity}">${html(label)}</text>`);
-      }
-    }
-    heightLabels.innerHTML = parts.join("");
-  }
-  function toggleHeightMap() {
-    if (!ui.battle) return;
-    ui.heightMap.enabled = !ui.heightMap.enabled;
-    renderHeightMap();
-    renderHeightLabels();
-    hooks.renderMapTools();
-  }
-  function setHeightMapOpacity(opacity) {
-    const heightMapCanvas = $("#height-map");
-    ui.heightMap.opacity = clamp(opacity, HEIGHT_MAP_MIN_OPACITY, 1);
-    if (heightMapCanvas) heightMapCanvas.style.opacity = String(ui.heightMap.opacity);
-    saveHeightMapOpacity(ui.heightMap.opacity);
-  }
-  function setHeightMapShowNearby(showNearby) {
-    ui.heightMap.showNearby = showNearby;
-    saveHeightMapShowNearby(showNearby);
-    renderHeightLabels();
-  }
-  function cellRect(x, y, cls, inset = 5, radius = 8) {
-    return `<rect class="${cls}" x="${x * CELL_WIDTH + inset}" y="${y * runtime.cellHeight + inset}" width="${CELL_WIDTH - inset * 2}" height="${runtime.cellHeight - inset * 2}" rx="${radius}"/>`;
-  }
-  function renderOverlay() {
-    const overlay = $("#overlay");
-    if (!overlay) return;
-    const cell = ui.hoveredCell;
-    const hoveredUnit = cell && unitAt(cell);
-    const actor = currentUnit();
-    const selected = canAct() ? resolveSelectedAction(actor) : null;
-    const shapes = [];
-    const coveredCellKeys = /* @__PURE__ */ new Set();
-    const markers = selectedTargetMarkers(selected?.targeting);
-    if (selected) {
-      const { targeting } = selected;
-      const { mode: mode2 } = targeting;
-      if (mode2 === "unit") {
-        if (cell && hoveredUnit) shapes.push(cellRect(cell.x, cell.y, "dest"));
-      } else if (mode2 === "cell") {
-        if (cell) shapes.push(cellRect(cell.x, cell.y, hoveredUnit ? "dest bad" : "dest cell-pick"));
-      } else if (mode2 === "area" || mode2 === "self") {
-        const targetPos = mode2 === "self" ? actor?.position : cell;
-        if (actor && targetPos) {
-          if (isDirectionalTargeting(targeting) && sameCell(targetPos, actor.position)) {
-            shapes.push(cellRect(targetPos.x, targetPos.y, "dest bad"));
-          } else {
-            for (const item of cellsInArea(actor.position, targetPos, targeting)) {
-              coveredCellKeys.add(`${item.x},${item.y}`);
-              shapes.push(cellRect(item.x, item.y, mode2 === "self" ? "aoe self-area" : "aoe", 3, 6));
-            }
-            const marker = mode2 === "self" ? "dest cell-pick" : "aoe-center";
-            shapes.push(cellRect(targetPos.x, targetPos.y, marker));
-          }
-        }
-      } else if (cell) {
-        shapes.push(cellRect(cell.x, cell.y, hoveredUnit ? "dest" : "dest cell-pick"));
-      }
-    } else if (cell && canAct() && !ui.dockInspectId && !hoveredUnit && resource(actor, "MOVE").current > 0) {
-      shapes.push(cellRect(cell.x, cell.y, "dest"));
-    }
-    const mode = selected?.targeting.mode ?? null;
-    if (mode === "cell") {
-      for (const marker of markers.values()) {
-        const { x, y } = marker.target;
-        shapes.push(cellRect(x, y, "target-picked"));
-        const labelX = (x + 1) * CELL_WIDTH - 9;
-        const labelY = y * runtime.cellHeight + 19;
-        shapes.push(`<text class="target-pick-label" x="${labelX}" y="${labelY}">${targetMarkerLabel(marker, selected.targeting)}</text>`);
-      }
-    }
-    overlay.innerHTML = shapes.join("");
+  function applyTokenTargetingClasses({ coveredCellKeys, selected, mode, actor, hoveredUnit, markers }) {
     const tokensContainer = $("#tokens");
     if (!tokensContainer) return;
     for (const token of tokensContainer.children) {
@@ -969,74 +1762,741 @@
       const marker = isAlive && mode === "unit" ? markers.get(target.id) : void 0;
       const badge = token.querySelector(".target-pick-badge");
       token.classList.toggle("target-picked", Boolean(marker));
-      badge.hidden = !marker;
-      badge.textContent = marker ? targetMarkerLabel(marker, selected.targeting) : "";
+      if (badge) {
+        badge.hidden = !marker;
+        badge.textContent = marker ? targetMarkerLabelSafe(marker, selected.targeting) : "";
+      }
     }
+  }
+  function targetMarkerLabelSafe(marker, targeting) {
+    return targeting?.allowDuplicate ? `\xD7${marker.count}` : String(marker.index);
+  }
+
+  // apps/battle-ui/src/board/overlay.js
+  function cellPolygon(board2, scene, x, y, cls, inset = 0.08) {
+    const tile = board2.tiles[y * board2.width + x];
+    const z = (tile ? tile.renderLevel : toRenderLevel(cellHeightAt(x, y))) * scene.heightScale;
+    const corners = quad(scene.project, x + inset, y + inset, z, 1 - inset * 2, 1 - inset * 2);
+    const points = corners.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
+    return `<polygon class="${cls}" points="${points}"/>`;
+  }
+  function renderProjectedOverlay(board2, scene) {
+    const overlay = $("#overlay");
+    if (!overlay) return;
+    if (!board2 || !scene || !ui.battle) {
+      overlay.replaceChildren();
+      return;
+    }
+    overlay.setAttribute("viewBox", `0 0 ${scene.screenWidth} ${scene.screenHeight}`);
+    const cell = ui.hoveredCell;
+    const hoveredUnit = cell && unitAt(cell);
+    const actor = currentUnit();
+    const selected = canAct() ? resolveSelectedAction(actor) : null;
+    const shapes = [];
+    const coveredCellKeys = /* @__PURE__ */ new Set();
+    const markers = selectedTargetMarkers(selected?.targeting);
+    if (!selected && ui.selectedMapCell && inMap(ui.selectedMapCell)) {
+      shapes.push(cellPolygon(board2, scene, ui.selectedMapCell.x, ui.selectedMapCell.y, "dest cell-pick", 0.05));
+    }
+    if (!selected && ui.pendingMovePath && ui.pendingMovePath.length >= 2) {
+      const pts = ui.pendingMovePath.map((step) => {
+        const tile = board2.tiles[step.y * board2.width + step.x];
+        const z = (tile ? tile.renderLevel : 0) * scene.heightScale;
+        return scene.project(step.x + 0.5, step.y + 0.5, z);
+      });
+      const dest = ui.pendingMovePath.at(-1);
+      const destPt = pts.at(-1);
+      const polyPts = pts.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
+      const nodes = pts.slice(1, -1).map(
+        ([px, py]) => `<circle class="preview-node" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.4"/>`
+      ).join("");
+      shapes.push(cellPolygon(board2, scene, dest.x, dest.y, "dest preview-dest", 0.06));
+      shapes.push(`<polyline class="preview-path-bg" points="${polyPts}"/>`);
+      shapes.push(`<polyline class="preview-path" points="${polyPts}"/>`);
+      shapes.push(nodes);
+      const dist = ui.pendingMovePath.length - 1;
+      const remMove = resource(actor, "MOVE").current;
+      const over = dist > remMove;
+      shapes.push(`<text class="dist${over ? " bad" : ""}" x="${destPt[0].toFixed(1)}" y="${(destPt[1] - 16).toFixed(1)}" text-anchor="middle">${dist} \u683C \xB7 \u518D\u70B9\u786E\u8BA4</text>`);
+    }
+    if (selected) {
+      const { targeting } = selected;
+      const { mode: mode2 } = targeting;
+      if (mode2 === "unit") {
+        if (cell && hoveredUnit) shapes.push(cellPolygon(board2, scene, cell.x, cell.y, "dest"));
+      } else if (mode2 === "cell") {
+        if (cell) shapes.push(cellPolygon(board2, scene, cell.x, cell.y, hoveredUnit ? "dest bad" : "dest cell-pick"));
+      } else if (mode2 === "area" || mode2 === "self") {
+        const targetPos = mode2 === "self" ? actor?.position : cell;
+        if (actor && targetPos) {
+          if (isDirectionalTargeting(targeting) && sameCell(targetPos, actor.position)) {
+            shapes.push(cellPolygon(board2, scene, targetPos.x, targetPos.y, "dest bad"));
+          } else {
+            for (const item of cellsInArea(actor.position, targetPos, targeting)) {
+              coveredCellKeys.add(`${item.x},${item.y}`);
+              shapes.push(cellPolygon(board2, scene, item.x, item.y, mode2 === "self" ? "aoe self-area" : "aoe", 0.04));
+            }
+            const marker = mode2 === "self" ? "dest cell-pick" : "aoe-center";
+            shapes.push(cellPolygon(board2, scene, targetPos.x, targetPos.y, marker));
+          }
+        }
+      } else if (cell) {
+        shapes.push(cellPolygon(board2, scene, cell.x, cell.y, hoveredUnit ? "dest" : "dest cell-pick"));
+      }
+    } else if (cell && !hoveredUnit) {
+      const canMoveHover = canAct() && !ui.dockInspectId && ui.dockOpen !== false && resource(actor, "MOVE").current > 0;
+      shapes.push(cellPolygon(board2, scene, cell.x, cell.y, canMoveHover ? "dest" : "dest subtle"));
+    }
+    const mode = selected?.targeting.mode ?? null;
+    if (mode === "cell") {
+      for (const marker of markers.values()) {
+        const { x, y } = marker.target;
+        shapes.push(cellPolygon(board2, scene, x, y, "target-picked"));
+        const tile = board2.tiles[y * board2.width + x];
+        const z = (tile ? tile.renderLevel : 0) * scene.heightScale;
+        const [px, py] = scene.project(x + 0.85, y + 0.25, z);
+        shapes.push(`<text class="target-pick-label" x="${px.toFixed(1)}" y="${py.toFixed(1)}">${targetMarkerLabel(marker, selected.targeting)}</text>`);
+      }
+    }
+    overlay.innerHTML = shapes.join("");
+    applyTokenTargetingClasses({
+      coveredCellKeys,
+      selected,
+      mode,
+      actor,
+      hoveredUnit,
+      markers
+    });
+  }
+  function renderProjectedHeightLabels(board2, scene) {
+    const heightLabels = $("#height-labels");
+    if (!heightLabels) return;
+    const { battle, hoveredCell } = ui;
+    const is3D = ui.viewMode === "raised" || scene && scene.progress > 0.01;
+    if (!battle || !board2 || !scene || is3D || !ui.heightMap.enabled || !hoveredCell) {
+      heightLabels.replaceChildren();
+      return;
+    }
+    heightLabels.setAttribute("viewBox", `0 0 ${scene.screenWidth} ${scene.screenHeight}`);
+    const radius = ui.heightMap.showNearby ? HEIGHT_MAP_RADIUS : 0;
+    const maxDistSq = radius * radius;
+    const parts = [];
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const distSq = dx * dx + dy * dy;
+        if (distSq > maxDistSq) continue;
+        const x = hoveredCell.x + dx;
+        const y = hoveredCell.y + dy;
+        if (!inMap({ x, y })) continue;
+        const label = formatHeight(cellHeightAt(x, y));
+        const isCenter = distSq === 0;
+        const opacity = isCenter ? 1 : 0.82;
+        const [cx, cy, pxPerCell] = scene.project(x + 0.5, y + 0.5, 0);
+        const cellScale = Math.max(0.45, Math.min(1.4, pxPerCell / 60));
+        const baseFont = (isCenter ? 20 : 16) * cellScale;
+        const fontSize = label.length >= 5 ? baseFont * 0.74 : label.length >= 4 ? baseFont * 0.84 : baseFont;
+        parts.push(`<text class="hm-lbl${isCenter ? " center" : ""}" x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" font-size="${fontSize.toFixed(1)}" fill="#000000" opacity="${opacity}">${html(label)}</text>`);
+      }
+    }
+    heightLabels.innerHTML = parts.join("");
+  }
+
+  // apps/battle-ui/src/board/boardStage.js
+  var WALL_SIDES = [
+    { dx: 1, dy: 0, edge: [1, 2], dark: true },
+    { dx: 0, dy: 1, edge: [2, 3], dark: false },
+    { dx: -1, dy: 0, edge: [3, 0], dark: true },
+    { dx: 0, dy: -1, edge: [0, 1], dark: false }
+  ];
+  var CORNERS = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  var freeCamera = {
+    ...DEFAULT_CAMERA,
+    focusX: 9,
+    focusY: 13.5,
+    focusZ: 0
+  };
+  var pointers = /* @__PURE__ */ new Map();
+  var gestureScale = null;
+  var progress = 0;
+  var rafId = 0;
+  var lastTime = 0;
+  var board = null;
+  var sceneCamera = null;
+  var sceneDirty = true;
+  var gpu = null;
+  var canvasFallback = null;
+  var cameraAnim = null;
+  var resizeObserver = null;
+  var reducedMotion = null;
+  var mapTexture = null;
+  var mapTextureSrc = "";
+  var boardSignature = "";
+  function getStageSize() {
+    const view = $("#view");
+    if (!view) return { w: innerWidth || 1280, h: innerHeight || 720 };
+    return {
+      w: Math.max(100, view.clientWidth || innerWidth || 1280),
+      h: Math.max(100, view.clientHeight || innerHeight || 720)
+    };
+  }
+  function buildBoardFromBattle(battle) {
+    const { width, height } = battle;
+    const heights = Array.from(
+      { length: height },
+      (_, y) => Array.from({ length: width }, (_2, x) => cellHeightAt(x, y, battle))
+    );
+    const levels = [...new Set(heights.flat())];
+    const renderLevels = heights.map((row) => row.map(toRenderLevel));
+    const floorLevel = toRenderLevel(Math.min(0, ...levels));
+    const maxLevel = toRenderLevel(Math.max(0, ...levels));
+    const fogTop = floorLevel + (floorLevel < 0 ? Math.max(1.55, -floorLevel * 0.7) : 1.65);
+    const heightStyles = new Map(levels.map((level) => [level, heightCellColors(level)]));
+    const tiles = heights.flatMap((row, y) => row.map((level, x) => ({
+      x,
+      y,
+      level,
+      renderLevel: renderLevels[y][x],
+      style: heightStyles.get(level),
+      contact: [
+        renderLevels[y - 1]?.[x],
+        renderLevels[y][x + 1],
+        renderLevels[y + 1]?.[x],
+        renderLevels[y][x - 1]
+      ].map((neighbor) => Math.min(0.39, 0.14 * Math.sqrt(Math.max(0, (neighbor ?? renderLevels[y][x]) - renderLevels[y][x])))),
+      walls: WALL_SIDES.flatMap((side) => {
+        const nx = x + side.dx;
+        const ny = y + side.dy;
+        const neighbor = renderLevels[ny]?.[nx];
+        const exterior = neighbor === void 0;
+        const bottom = neighbor ?? floorLevel;
+        const top = renderLevels[y][x];
+        if (bottom >= top) return [];
+        const [a, b] = side.edge.map((index) => {
+          const [cornerX, cornerY] = CORNERS[index];
+          return [x + cornerX, y + cornerY];
+        });
+        const wall = { ...side, a, b, exterior };
+        const highTint = heightStyles.get(level);
+        const isEdgePit = !exterior && neighbor < 0 && (nx === 0 || nx === width - 1 || ny === 0 || ny === height - 1);
+        if (!exterior && !isEdgePit) return [{ ...wall, bottom, top, tint: highTint }];
+        return [
+          { ...wall, bottom, top: Math.min(0, top), tint: isEdgePit ? heightStyles.get(heights[ny][nx]) : null },
+          { ...wall, bottom: Math.max(0, bottom), top, tint: highTint }
+        ].filter((segment) => segment.top > segment.bottom);
+      })
+    })));
+    const span = Math.hypot(width, height);
+    const radius = Math.hypot(span / 2, Math.max(-floorLevel, maxLevel) * HEIGHT_PER_LEVEL);
+    const distance = Math.max(span * 1.08, radius * 1.55);
+    return {
+      id: battle.map?.id ?? battle.battleId,
+      width,
+      height,
+      distance,
+      floorLevel,
+      maxLevel,
+      fogTop,
+      tiles
+    };
+  }
+  function battleBoardSignature(battle) {
+    const rows = Array.isArray(battle.heights) ? battle.heights.map((row) => Array.isArray(row) ? row.join(",") : "").join(";") : "";
+    return `${battle.width}x${battle.height}:${battle.map?.image ?? ""}:${rows}`;
+  }
+  function updateHaze(scene) {
+    const haze = $("#stage-haze");
+    if (!haze || !board || !scene) return;
+    const { fogStrength, project, heightScale } = scene;
+    haze.hidden = fogStrength <= 1e-3;
+    if (haze.hidden) return;
+    const footprint = quad(project, 0, 0, board.floorLevel * heightScale, board.width, board.height);
+    const xs = footprint.map((point) => point[0]);
+    const ys = footprint.map((point) => point[1]);
+    const left = Math.min(...xs);
+    const right = Math.max(...xs);
+    const top = Math.min(...ys);
+    const bottom = Math.max(...ys);
+    const fogWidth = (right - left) * 1.22 + 74;
+    const fogHeight = (bottom - top) * 1.22 + 88;
+    const x = (left + right - fogWidth) / 2;
+    const y = (top + bottom - fogHeight) / 2 + 10;
+    haze.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${(fogWidth / 256).toFixed(4)}, ${(fogHeight / 256).toFixed(4)})`;
+    haze.style.opacity = String(fogStrength.toFixed(3));
+  }
+  function stepAnimations(time) {
+    const dt = lastTime ? Math.min(time - lastTime, 50) : 0;
+    const targetProgress = ui.viewMode === "raised" ? 1 : 0;
+    const instant = Boolean(reducedMotion?.matches);
+    const step = (value, target, stepSize) => value + clamp(target - value, -stepSize, stepSize);
+    progress = instant ? targetProgress : step(progress, targetProgress, dt / 1100);
+    let moving = progress !== targetProgress;
+    if (cameraAnim) {
+      const {
+        startTime,
+        duration,
+        from,
+        to
+      } = cameraAnim;
+      const rawT = instant ? 1 : clamp((time - startTime) / duration, 0, 1);
+      const eased = 1 - (1 - rawT) ** 3;
+      freeCamera.focusX = from.focusX + (to.focusX - from.focusX) * eased;
+      freeCamera.focusY = from.focusY + (to.focusY - from.focusY) * eased;
+      freeCamera.focusZ = from.focusZ + (to.focusZ - from.focusZ) * eased;
+      freeCamera.panX = from.panX + (to.panX - from.panX) * eased;
+      freeCamera.panY = from.panY + (to.panY - from.panY) * eased;
+      freeCamera.yaw = from.yaw + (to.yaw - from.yaw) * eased;
+      freeCamera.pitch = from.pitch + (to.pitch - from.pitch) * eased;
+      freeCamera.zoom = from.zoom + (to.zoom - from.zoom) * eased;
+      if (rawT >= 1) {
+        cameraAnim = null;
+      } else {
+        moving = true;
+      }
+    }
+    lastTime = moving ? time : 0;
+    if (moving) scheduleDraw(true);
+  }
+  function currentRenderOptions() {
+    const is3D = progress > 1e-3;
+    return {
+      // 3D 下格线和内部台阶线常驻显示；2D 下仅在开启高度图时画格线
+      grid: is3D || ui.heightMap.enabled,
+      // 高度图关闭时 alpha = 0（2D 显示纯底图，3D 显示素雅深灰立体块）
+      alpha: ui.heightMap.enabled ? ui.heightMap.opacity : 0
+    };
+  }
+  function drawFrame(time) {
+    rafId = 0;
+    if (!board) return;
+    const redrawTerrain = sceneDirty;
+    sceneDirty = false;
+    stepAnimations(time);
+    const { w, h } = getStageSize();
+    const dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
+    sceneCamera = buildSceneCamera(board, freeCamera, progress, w, h);
+    updateHaze(sceneCamera);
+    const projections = computeUnitProjections(board, sceneCamera);
+    const reveals = getRevealsFromProjections(projections);
+    const options = currentRenderOptions();
+    if (redrawTerrain || !gpu || reveals.length > 0 || runtime.animatingUnitIds.size > 0) {
+      if (gpu) {
+        gpu.draw(board, sceneCamera, options, reveals, w, h, dpr);
+      } else if (canvasFallback) {
+        canvasFallback.draw(board, sceneCamera, options, reveals, mapTexture, w, h, dpr);
+      }
+    }
+    syncTokensDom(projections, sceneCamera);
+    renderProjectedOverlay(board, sceneCamera);
+    renderProjectedHeightLabels(board, sceneCamera);
+    hooks.onStageFrame?.(sceneCamera, board);
+  }
+  function scheduleDraw(redrawTerrain = true) {
+    if (redrawTerrain) sceneDirty = true;
+    if (!rafId && typeof requestAnimationFrame === "function") {
+      rafId = requestAnimationFrame(drawFrame);
+    }
+  }
+  function startCameraTransition(target, duration = 360) {
+    cameraAnim = {
+      startTime: performance.now(),
+      duration,
+      from: {
+        focusX: freeCamera.focusX,
+        focusY: freeCamera.focusY,
+        focusZ: freeCamera.focusZ,
+        panX: freeCamera.panX,
+        panY: freeCamera.panY,
+        yaw: freeCamera.yaw,
+        pitch: freeCamera.pitch,
+        zoom: freeCamera.zoom
+      },
+      to: {
+        focusX: target.focusX ?? freeCamera.focusX,
+        focusY: target.focusY ?? freeCamera.focusY,
+        focusZ: target.focusZ ?? freeCamera.focusZ,
+        panX: target.panX ?? 0,
+        panY: target.panY ?? 0,
+        yaw: target.yaw ?? freeCamera.yaw,
+        pitch: target.pitch ?? freeCamera.pitch,
+        zoom: target.zoom ?? freeCamera.zoom
+      }
+    };
+    scheduleDraw(true);
+  }
+  function centerOnCell(cell, glide = true) {
+    if (!board || !cell) return;
+    const cx = clamp(cell.x, 0, board.width - 1);
+    const cy = clamp(cell.y, 0, board.height - 1);
+    const tile = board.tiles[Math.floor(cy) * board.width + Math.floor(cx)];
+    const target = {
+      focusX: cx + 0.5,
+      focusY: cy + 0.5,
+      focusZ: tile ? tile.renderLevel : 0,
+      panX: 0,
+      panY: 0
+    };
+    if (glide) {
+      startCameraTransition(target, 320);
+    } else {
+      cameraAnim = null;
+      Object.assign(freeCamera, target);
+      scheduleDraw(true);
+    }
+  }
+  function lookAt(cell, glide = true) {
+    centerOnCell(cell, glide);
+  }
+  function resetCameraToDefault(glide = true) {
+    if (!board) return;
+    const target = {
+      focusX: board.width / 2,
+      focusY: board.height / 2,
+      focusZ: 0,
+      panX: 0,
+      panY: 0,
+      yaw: DEFAULT_CAMERA.yaw,
+      pitch: DEFAULT_CAMERA.pitch,
+      zoom: 1
+    };
+    freeCamera.yaw = Math.atan2(Math.sin(freeCamera.yaw), Math.cos(freeCamera.yaw));
+    if (glide) {
+      startCameraTransition(target, 520);
+    } else {
+      cameraAnim = null;
+      Object.assign(freeCamera, target);
+      scheduleDraw(true);
+    }
+  }
+  function toggleViewMode() {
+    if (!ui.battle || !board) return;
+    const next = ui.viewMode === "raised" ? "top" : "raised";
+    ui.viewMode = next;
+    if (next === "raised" && !ui.heightMap.enabled) {
+      ui.heightMap.enabled = true;
+    }
+    resetCameraToDefault(true);
+    hooks.renderMapTools();
+    renderHeightLabels();
+    scheduleDraw(true);
+  }
+  function setHoveredCell(cell) {
+    const hovered = cell && inMap(cell) ? cell : null;
+    if (hovered?.x === ui.hoveredCell?.x && hovered?.y === ui.hoveredCell?.y) return;
+    ui.hoveredCell = hovered;
+    if (board && sceneCamera) {
+      renderProjectedOverlay(board, sceneCamera);
+      renderProjectedHeightLabels(board, sceneCamera);
+    }
+  }
+  function applyBattleMap(battle) {
+    const backdrop = $("#backdrop");
+    const nextSig = battleBoardSignature(battle);
+    const isNewMap = nextSig !== boardSignature;
+    boardSignature = nextSig;
+    if (isNewMap) {
+      board = buildBoardFromBattle(battle);
+      canvasFallback?.clearCaches();
+      gpu?.setMap(board);
+      const imageUrl = battle.map?.image ?? "";
+      if (backdrop && imageUrl) {
+        backdrop.style.backgroundImage = `url("${imageUrl}")`;
+      }
+      if (imageUrl && mapTextureSrc !== imageUrl) {
+        mapTextureSrc = imageUrl;
+        mapTexture = new Image();
+        mapTexture.onload = () => {
+          if (mapTextureSrc !== imageUrl) return;
+          gpu?.setImage(mapTexture);
+          scheduleDraw(true);
+        };
+        mapTexture.src = imageUrl;
+      } else if (mapTexture?.complete && mapTexture.naturalWidth) {
+        gpu?.setImage(mapTexture);
+      }
+      ui.viewMode = "top";
+      progress = 0;
+      cameraAnim = null;
+      Object.assign(freeCamera, {
+        ...DEFAULT_CAMERA,
+        focusX: board.width / 2,
+        focusY: board.height / 2,
+        focusZ: 0
+      });
+      $("#tokens")?.replaceChildren();
+    }
+    scheduleDraw(true);
+  }
+  function projectWorld(x, y, extraZ = 0) {
+    if (!board || !sceneCamera) return [0, 0, 60, 0.5];
+    const cx = clamp(Math.floor(x), 0, board.width - 1);
+    const cy = clamp(Math.floor(y), 0, board.height - 1);
+    const tile = board.tiles[cy * board.width + cx];
+    const baseZ = (tile ? tile.renderLevel : 0) * sceneCamera.heightScale;
+    return sceneCamera.project(x, y, baseZ + extraZ);
+  }
+  function cellCenterPx(cell, extraZ = 0) {
+    const [cx, cy, scale] = projectWorld(cell.x + 0.5, cell.y + 0.5, extraZ);
+    return { cx, cy, scale };
+  }
+  function isMapTextureReady() {
+    return Boolean(mapTexture?.complete && mapTexture.naturalWidth > 0);
+  }
+  function onMapTextureReady(callback) {
+    if (isMapTextureReady()) {
+      callback();
+      return;
+    }
+    if (!mapTexture) {
+      setTimeout(callback, 300);
+      return;
+    }
+    mapTexture.addEventListener("load", callback, { once: true });
+    mapTexture.addEventListener("error", callback, { once: true });
+    setTimeout(callback, 800);
+  }
+  function renderTokens() {
+    scheduleDraw(false);
+  }
+  function renderHeightMap() {
+    scheduleDraw(true);
+  }
+  function renderOverlay() {
+    if (board && sceneCamera) {
+      renderProjectedOverlay(board, sceneCamera);
+    } else {
+      scheduleDraw(false);
+    }
+  }
+  function renderHeightLabels() {
+    if (board && sceneCamera) {
+      renderProjectedHeightLabels(board, sceneCamera);
+    }
+  }
+  function toggleHeightMap() {
+    if (!ui.battle) return;
+    ui.heightMap.enabled = !ui.heightMap.enabled;
+    renderHeightMap();
+    renderHeightLabels();
+    hooks.renderMapTools();
+  }
+  function setHeightMapOpacity(opacity) {
+    ui.heightMap.opacity = clamp(opacity, HEIGHT_MAP_MIN_OPACITY, 1);
+    saveHeightMapOpacity(ui.heightMap.opacity);
+    scheduleDraw(true);
+  }
+  function setHeightMapShowNearby(showNearby) {
+    ui.heightMap.showNearby = showNearby;
+    saveHeightMapShowNearby(showNearby);
+    renderHeightLabels();
+  }
+  function tileAtClientPoint(clientX, clientY) {
+    const view = $("#view");
+    if (!view || !board || !sceneCamera) return null;
+    const rect = view.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    if (gpu) {
+      return pickTerrain(board, x, y, sceneCamera);
+    }
+    return canvasFallback?.pickFace(x, y) ?? pickTerrain(board, x, y, sceneCamera);
+  }
+  function zoomAt(factor, clientX, clientY) {
+    cameraAnim = null;
+    const view = $("#view");
+    const rect = view?.getBoundingClientRect();
+    const x = clientX === void 0 || !rect ? 0 : clientX - rect.left - rect.width / 2;
+    const y = clientY === void 0 || !rect ? 0 : clientY - rect.top - rect.height * 0.47;
+    const nextZoom = clamp(freeCamera.zoom * factor, 0.35, 5);
+    const ratio = nextZoom / freeCamera.zoom;
+    freeCamera.panX = x + (freeCamera.panX - x) * ratio;
+    freeCamera.panY = y + (freeCamera.panY - y) * ratio;
+    freeCamera.zoom = nextZoom;
+    scheduleDraw(true);
+  }
+  function orbitBy(dx, dy) {
+    cameraAnim = null;
+    freeCamera.yaw += dx * 8e-3;
+    freeCamera.pitch = clamp(freeCamera.pitch + dy * 7e-3, 0.14, 1.39);
+    scheduleDraw(true);
+  }
+  function pinchInfo() {
+    const [a, b] = pointers.values();
+    return {
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+      distance: Math.hypot(a.x - b.x, a.y - b.y)
+    };
+  }
+  function setupRenderer(gpuCanvas, canvas2d) {
+    const forceCanvas = typeof location !== "undefined" && new URLSearchParams(location.search).get("renderer") === "canvas";
+    canvasFallback = createCanvasTerrain(canvas2d);
+    if (!forceCanvas) {
+      try {
+        gpu = createGpuTerrain(gpuCanvas);
+      } catch (error) {
+        console.warn("\u5730\u56FE WebGL 2 \u521D\u59CB\u5316\u5931\u8D25\uFF0C\u5DF2\u81EA\u52A8\u56DE\u9000\u5230 Canvas 2D", error);
+        gpu = null;
+      }
+    }
+    gpuCanvas.hidden = !gpu;
+    canvas2d.hidden = Boolean(gpu);
+    gpuCanvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault();
+      gpu = null;
+      gpuCanvas.hidden = true;
+      canvas2d.hidden = false;
+      scheduleDraw(true);
+    });
   }
   function initStage() {
     const view = $("#view");
-    const world = $("#world");
-    if (!view || !world) return;
-    view.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0) return;
-      world.classList.remove("glide");
-      drag = { x: event.clientX, y: event.clientY, camX: ui.cam.x, camY: ui.cam.y, moved: false };
-    });
-    addEventListener("pointermove", (event) => {
-      if (drag) {
-        const dx = event.clientX - drag.x;
-        const dy = event.clientY - drag.y;
-        if (Math.hypot(dx, dy) > 5) {
-          drag.moved = true;
-          view.classList.add("drag");
-          setHoveredCell(null);
+    const gpuCanvas = $("#terrain-gpu");
+    const canvas2d = $("#terrain-2d");
+    if (!view || !gpuCanvas || !canvas2d) return;
+    reducedMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)") ?? null;
+    setupRenderer(gpuCanvas, canvas2d);
+    function startDrag(event) {
+      if (![0, 2].includes(event.button) || pointers.has(event.pointerId) || pointers.size >= 3) return;
+      if (pointers.size && (event.pointerType !== "touch" || [...pointers.values()].some((p) => p.type !== "touch"))) return;
+      pointers.set(event.pointerId, {
+        type: event.pointerType,
+        button: event.button,
+        x: event.clientX,
+        y: event.clientY,
+        startX: event.clientX,
+        startY: event.clientY,
+        moved: false,
+        // 方案 1 键位：左键拖动平移，右键拖动在 3D 下旋转视角
+        orbit: event.pointerType === "mouse" && event.button === 2
+      });
+      if (pointers.size >= 2) {
+        for (const pointer of pointers.values()) pointer.moved = true;
+      }
+      try {
+        view.setPointerCapture(event.pointerId);
+      } catch {
+      }
+    }
+    function moveDrag(event) {
+      const pointer = pointers.get(event.pointerId);
+      if (!pointer) {
+        if (event.pointerType === "mouse" && pointers.size === 0 && view.contains(event.target)) {
+          const tile = tileAtClientPoint(event.clientX, event.clientY);
+          setHoveredCell(tile ? { x: tile.x, y: tile.y } : null);
         }
-        if (drag.moved) {
-          ui.cam.x = drag.camX + dx;
-          ui.cam.y = drag.camY + dy;
-          applyCam();
+        return;
+      }
+      const dx = event.clientX - pointer.x;
+      const dy = event.clientY - pointer.y;
+      if (!pointer.moved && Math.hypot(event.clientX - pointer.startX, event.clientY - pointer.startY) < 5) {
+        return;
+      }
+      cameraAnim = null;
+      const previous = pointers.size === 2 ? pinchInfo() : null;
+      pointer.x = event.clientX;
+      pointer.y = event.clientY;
+      pointer.moved = true;
+      view.classList.add("drag");
+      setHoveredCell(null);
+      if (pointers.size === 3) {
+        if (ui.viewMode === "raised") orbitBy(dx / 3, dy / 3);
+        else {
+          freeCamera.panX += dx / 3;
+          freeCamera.panY += dy / 3;
+          scheduleDraw(true);
+        }
+      } else if (previous) {
+        const current = pinchInfo();
+        freeCamera.panX += current.x - previous.x;
+        freeCamera.panY += current.y - previous.y;
+        if (previous.distance > 1 && current.distance > 1) {
+          zoomAt(current.distance / previous.distance, current.x, current.y);
+        } else {
+          scheduleDraw(true);
+        }
+      } else if (pointer.orbit) {
+        if (ui.viewMode === "raised") {
+          orbitBy(dx, dy);
+        }
+      } else {
+        freeCamera.panX += dx;
+        freeCamera.panY += dy;
+        scheduleDraw(true);
+      }
+    }
+    function finishDrag(event) {
+      const pointer = pointers.get(event.pointerId);
+      if (!pointer) return;
+      pointers.delete(event.pointerId);
+      if (pointers.size === 0) view.classList.remove("drag");
+      if (event.type === "pointerup" && !pointer.moved) {
+        if (pointer.button === 2) {
+          hooks.handleRightClick?.();
           return;
         }
+        const rect = view.getBoundingClientRect();
+        const hitUnit = pickUnitAtScreen(event.clientX, event.clientY, rect);
+        if (hitUnit) {
+          hooks.clickCell({ x: hitUnit.position.x, y: hitUnit.position.y }, hitUnit);
+          return;
+        }
+        const tile = tileAtClientPoint(event.clientX, event.clientY);
+        if (tile) {
+          hooks.clickCell({ x: tile.x, y: tile.y }, null);
+        }
       }
-      setHoveredCell(view.contains(event.target) ? screenToCell(event) : null);
-    });
+    }
+    view.addEventListener("pointerdown", startDrag);
+    view.addEventListener("pointermove", moveDrag);
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      view.addEventListener(type, finishDrag);
+    }
+    view.addEventListener("contextmenu", (event) => event.preventDefault());
     document.documentElement.addEventListener("pointerleave", () => setHoveredCell(null));
     addEventListener("blur", () => setHoveredCell(null));
-    addEventListener("pointerup", (event) => {
-      if (!drag) return;
-      const moved = drag.moved;
-      drag = null;
-      view.classList.remove("drag");
-      if (!moved && view.contains(event.target)) hooks.clickCell(screenToCell(event));
-    });
-    addEventListener("pointercancel", () => {
-      drag = null;
-      view.classList.remove("drag");
-    });
     view.addEventListener("wheel", (event) => {
       event.preventDefault();
-      const cam = ui.cam;
-      const scale = clamp(cam.scale * Math.exp(-event.deltaY * 15e-4), minScale(), maxScale());
-      const x = (event.clientX - cam.x) / cam.scale;
-      const y = (event.clientY - cam.y) / cam.scale;
-      world.classList.remove("glide");
-      cam.scale = scale;
-      cam.x = event.clientX - x * scale;
-      cam.y = event.clientY - y * scale;
-      applyCam();
-      setHoveredCell(screenToCell(event));
+      if (gestureScale !== null) return;
+      cameraAnim = null;
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? view.clientHeight : 1;
+      const dx = event.deltaX * unit;
+      const dy = event.deltaY * unit;
+      if (event.ctrlKey || event.metaKey) {
+        zoomAt(Math.exp(-clamp(dy, -350, 350) * 6e-3), event.clientX, event.clientY);
+        return;
+      }
+      if (event.altKey && ui.viewMode === "raised") {
+        orbitBy(-dx, -dy);
+        return;
+      }
+      const isDiscreteMouseWheel = event.deltaMode === 1 || event.deltaX === 0 && Math.abs(event.deltaY) >= 100 && (Math.abs(event.deltaY) % 100 === 0 || Math.abs(event.deltaY) % 120 === 0);
+      if (isDiscreteMouseWheel) {
+        zoomAt(Math.exp(-clamp(dy, -350, 350) * 18e-4), event.clientX, event.clientY);
+        return;
+      }
+      freeCamera.panX -= dx;
+      freeCamera.panY -= dy;
+      scheduleDraw(true);
     }, { passive: false });
-    view.addEventListener("contextmenu", (event) => {
+    view.addEventListener("gesturestart", (event) => {
       event.preventDefault();
-      if (ui.selectedAction) hooks.clearSelectedAction();
-      else if (ui.dockInspectId) hooks.exitDockInspect();
-    });
-    addEventListener("resize", () => {
-      ui.cam.scale = clamp(ui.cam.scale, minScale(), maxScale());
-      applyCam();
-    });
-    ui.cam.scale = coverScale();
-    lookAt({ x: 7.5, y: 13.2 }, false);
+      if (pointers.size === 0) gestureScale = 1;
+    }, { passive: false });
+    view.addEventListener("gesturechange", (event) => {
+      event.preventDefault();
+      if (gestureScale === null || !Number.isFinite(event.scale) || event.scale <= 0) return;
+      zoomAt(event.scale / gestureScale, event.clientX, event.clientY);
+      gestureScale = event.scale;
+    }, { passive: false });
+    view.addEventListener("gestureend", (event) => {
+      event.preventDefault();
+      gestureScale = null;
+    }, { passive: false });
+    if (typeof ResizeObserver === "function") {
+      resizeObserver = new ResizeObserver(() => scheduleDraw(true));
+      resizeObserver.observe(view);
+    }
+    addEventListener("resize", () => scheduleDraw(true));
   }
 
   // apps/battle-ui/src/hud/panels.js
@@ -1088,16 +2548,7 @@
         showBattleTitleIntro(battle);
       }, BATTLE_INTRO_DELAY_MS);
     };
-    const mapImage = $("#map");
-    if (mapImage && mapImage.complete && mapImage.naturalWidth > 0) {
-      startCountdown();
-    } else if (mapImage) {
-      mapImage.addEventListener("load", startCountdown, { once: true });
-      mapImage.addEventListener("error", startCountdown, { once: true });
-      setTimeout(startCountdown, 800);
-    } else {
-      setTimeout(startCountdown, 300);
-    }
+    onMapTextureReady(startCountdown);
   }
   function bar(kind, hp) {
     return `<div class="bar ${kind}"><i style="--v:${fraction(hp)}"></i></div>`;
@@ -1274,7 +2725,7 @@
     }
     modal.querySelector("[data-settle-confirm]").onclick = confirmEarlySettle;
   }
-  function renderMapTools({ toggleHeightMap: toggleHeightMap2, setHeightMapOpacity: setHeightMapOpacity2, setHeightMapShowNearby: setHeightMapShowNearby2 } = {}) {
+  function renderMapTools({ toggleHeightMap: toggleHeightMap2, setHeightMapOpacity: setHeightMapOpacity2, setHeightMapShowNearby: setHeightMapShowNearby2, toggleViewMode: toggleViewMode2 } = {}) {
     const container = $("#map-tools");
     if (!container) return;
     if (!ui.battle) {
@@ -1282,17 +2733,19 @@
       return;
     }
     const enabled = ui.heightMap.enabled;
+    const is3D = ui.viewMode === "raised";
     const pct = Math.round(ui.heightMap.opacity * 100);
     const sliderPct = (pct - HEIGHT_MAP_MIN_OPACITY * 100) / (100 - HEIGHT_MAP_MIN_OPACITY * 100) * 100;
+    const nearbyBtnHtml = is3D ? "" : `<button type="button" class="hm-nearby${ui.heightMap.showNearby ? " on" : ""}" data-hm-nearby role="switch" aria-checked="${ui.heightMap.showNearby}">
+        <span>\u663E\u793A\u5468\u8FB9\u9AD8\u5EA6</span><i class="hm-switch" aria-hidden="true"></i>
+      </button>`;
     const body = enabled ? `<div class="hm-body">
         <label class="hm-opacity">
           <span class="hm-opacity-head"><span>\u4E0D\u900F\u660E\u5EA6</span><b data-hm-pct>${pct}%</b></span>
           <input type="range" class="hm-slider" data-hm-opacity min="${Math.round(HEIGHT_MAP_MIN_OPACITY * 100)}" max="100" step="1"
             value="${pct}" style="--pct:${sliderPct.toFixed(1)}%" aria-label="\u9AD8\u5EA6\u56FE\u4E0D\u900F\u660E\u5EA6">
         </label>
-        <button type="button" class="hm-nearby${ui.heightMap.showNearby ? " on" : ""}" data-hm-nearby role="switch" aria-checked="${ui.heightMap.showNearby}">
-          <span>\u663E\u793A\u5468\u8FB9\u9AD8\u5EA6</span><i class="hm-switch" aria-hidden="true"></i>
-        </button>
+        ${nearbyBtnHtml}
         <div class="hm-legend" aria-hidden="true">
           <div class="hm-bar"></div>
           <div class="hm-ticks"><span>\u4F4E (\u2212)</span><span>0</span><span>(+) \u9AD8</span></div>
@@ -1304,12 +2757,17 @@
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M5 5h11l-2.2 4L16 13H5"/></svg>
         <span>\u63D0\u524D\u7ED3\u7B97</span>
       </button>` : "";
-    container.innerHTML = `${settleBtn}<div class="hm-card glass${enabled ? " on" : ""}">
+    const viewBtn = `<button type="button" class="view3d-toggle glass${is3D ? " on" : ""}" data-view-toggle aria-pressed="${is3D}" title="${is3D ? "\u5207\u6362\u56DE 90\xB0 \u4FEF\u89C6\u5E76\u56DE\u5230\u9ED8\u8BA4\u6784\u56FE\uFF08V\uFF09" : "\u5207\u6362\u4E3A 3D \u7ACB\u4F53\u89C6\u89D2\u5E76\u81EA\u52A8\u5F00\u542F\u9AD8\u5EA6\u56FE\uFF08V\uFF09"}">
+      ${icon("cube3d")}<span class="ttl">${is3D ? "3D \u7ACB\u4F53" : "\u7ACB\u4F53\u89C6\u89D2"}</span><span class="hm-dot" aria-hidden="true"></span><kbd>V</kbd>
+    </button>`;
+    container.innerHTML = `${settleBtn}${viewBtn}<div class="hm-card glass${enabled ? " on" : ""}">
     <button type="button" class="hm-toggle" data-hm-toggle aria-pressed="${enabled}">
       ${icon("terrain")}<span class="ttl">\u9AD8\u5EA6\u56FE</span><span class="hm-dot" aria-hidden="true"></span><kbd>H</kbd>
     </button>${body}</div>`;
     const settleOpenBtn = container.querySelector("[data-settle-open]");
     if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
+    const viewToggleBtn = container.querySelector("[data-view-toggle]");
+    if (viewToggleBtn) viewToggleBtn.onclick = () => (toggleViewMode2 ?? hooks.toggleViewMode)?.();
     container.querySelector("[data-hm-toggle]").onclick = () => toggleHeightMap2?.();
     const nearby = container.querySelector("[data-hm-nearby]");
     if (nearby) nearby.onclick = () => {
@@ -2807,9 +4265,9 @@
   }
 
   // apps/battle-ui/src/main.js
-  function clickCell(cell) {
+  function clickCell(cell, hitUnit = null) {
     if (!inMap(cell)) return;
-    const unit = unitAt(cell);
+    const unit = hitUnit ?? unitAt(cell);
     const selected = canAct() ? resolveSelectedAction() : null;
     if (selected) {
       const { mode } = selected.targeting;
@@ -3114,11 +4572,16 @@
       }
     }
   }
+  function handleRightClick() {
+    if (ui.selectedAction) clearSelectedAction();
+    else if (ui.dockInspectId) exitDockInspect();
+  }
   function renderMapToolsPanel() {
     renderMapTools({
       toggleHeightMap,
       setHeightMapOpacity,
-      setHeightMapShowNearby
+      setHeightMapShowNearby,
+      toggleViewMode
     });
   }
   function renderBattle() {
@@ -3142,6 +4605,8 @@
     sendAction,
     toggleUnitAutoControl,
     clickCell,
+    handleRightClick,
+    toggleViewMode,
     skipPlayback,
     lookAt,
     renderOverlay,
@@ -3185,6 +4650,8 @@
         endTurn();
       } else if ((event.key === "h" || event.key === "H") && !event.ctrlKey && !event.metaKey && !event.altKey) {
         toggleHeightMap();
+      } else if ((event.key === "v" || event.key === "V") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        toggleViewMode();
       } else if (event.key === "[" || event.key === "]") {
         flipPage(event.key === "]" ? 1 : -1);
       } else if (/^[1-9]$/.test(event.key) && !ui.dockInspectId && (ui.tab === "skills" || ui.tab === "items" || ui.tab === "equipments") && canAct()) {

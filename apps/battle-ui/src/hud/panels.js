@@ -1,4 +1,5 @@
 import { SETTLE_REASON_PRESETS, buffIconKey, escapeRegExp, html, icon } from '../icons.js';
+import { onMapTextureReady } from '../board/boardStage.js';
 import {
   $,
   BATTLE_INTRO_DELAY_MS,
@@ -69,16 +70,7 @@ export function playBattleTitleIntro(battle) {
       showBattleTitleIntro(battle);
     }, BATTLE_INTRO_DELAY_MS);
   };
-  const mapImage = $('#map');
-  if (mapImage && mapImage.complete && mapImage.naturalWidth > 0) {
-    startCountdown();
-  } else if (mapImage) {
-    mapImage.addEventListener('load', startCountdown, { once: true });
-    mapImage.addEventListener('error', startCountdown, { once: true });
-    setTimeout(startCountdown, 800);
-  } else {
-    setTimeout(startCountdown, 300);
-  }
+  onMapTextureReady(startCountdown);
 }
 
 export function bar(kind, hp) {
@@ -271,7 +263,7 @@ export function renderSettleModal() {
   modal.querySelector('[data-settle-confirm]').onclick = confirmEarlySettle;
 }
 
-export function renderMapTools({ toggleHeightMap, setHeightMapOpacity, setHeightMapShowNearby } = {}) {
+export function renderMapTools({ toggleHeightMap, setHeightMapOpacity, setHeightMapShowNearby, toggleViewMode } = {}) {
   const container = $('#map-tools');
   if (!container) return;
   if (!ui.battle) {
@@ -279,8 +271,15 @@ export function renderMapTools({ toggleHeightMap, setHeightMapOpacity, setHeight
     return;
   }
   const enabled = ui.heightMap.enabled;
+  const is3D = ui.viewMode === 'raised';
   const pct = Math.round(ui.heightMap.opacity * 100);
   const sliderPct = ((pct - HEIGHT_MAP_MIN_OPACITY * 100) / (100 - HEIGHT_MAP_MIN_OPACITY * 100)) * 100;
+  // 3D 模式下不显示格子高度数字，故隐藏「显示周边高度」开关；2D 俯视下保留
+  const nearbyBtnHtml = is3D
+    ? ''
+    : `<button type="button" class="hm-nearby${ui.heightMap.showNearby ? ' on' : ''}" data-hm-nearby role="switch" aria-checked="${ui.heightMap.showNearby}">
+        <span>显示周边高度</span><i class="hm-switch" aria-hidden="true"></i>
+      </button>`;
   const body = enabled
     ? `<div class="hm-body">
         <label class="hm-opacity">
@@ -288,9 +287,7 @@ export function renderMapTools({ toggleHeightMap, setHeightMapOpacity, setHeight
           <input type="range" class="hm-slider" data-hm-opacity min="${Math.round(HEIGHT_MAP_MIN_OPACITY * 100)}" max="100" step="1"
             value="${pct}" style="--pct:${sliderPct.toFixed(1)}%" aria-label="高度图不透明度">
         </label>
-        <button type="button" class="hm-nearby${ui.heightMap.showNearby ? ' on' : ''}" data-hm-nearby role="switch" aria-checked="${ui.heightMap.showNearby}">
-          <span>显示周边高度</span><i class="hm-switch" aria-hidden="true"></i>
-        </button>
+        ${nearbyBtnHtml}
         <div class="hm-legend" aria-hidden="true">
           <div class="hm-bar"></div>
           <div class="hm-ticks"><span>低 (−)</span><span>0</span><span>(+) 高</span></div>
@@ -305,12 +302,17 @@ export function renderMapTools({ toggleHeightMap, setHeightMapOpacity, setHeight
         <span>提前结算</span>
       </button>`
     : '';
-  container.innerHTML = `${settleBtn}<div class="hm-card glass${enabled ? ' on' : ''}">
+  const viewBtn = `<button type="button" class="view3d-toggle glass${is3D ? ' on' : ''}" data-view-toggle aria-pressed="${is3D}" title="${is3D ? '切换回 90° 俯视并回到默认构图（V）' : '切换为 3D 立体视角并自动开启高度图（V）'}">
+      ${icon('cube3d')}<span class="ttl">${is3D ? '3D 立体' : '立体视角'}</span><span class="hm-dot" aria-hidden="true"></span><kbd>V</kbd>
+    </button>`;
+  container.innerHTML = `${settleBtn}${viewBtn}<div class="hm-card glass${enabled ? ' on' : ''}">
     <button type="button" class="hm-toggle" data-hm-toggle aria-pressed="${enabled}">
       ${icon('terrain')}<span class="ttl">高度图</span><span class="hm-dot" aria-hidden="true"></span><kbd>H</kbd>
     </button>${body}</div>`;
   const settleOpenBtn = container.querySelector('[data-settle-open]');
   if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
+  const viewToggleBtn = container.querySelector('[data-view-toggle]');
+  if (viewToggleBtn) viewToggleBtn.onclick = () => (toggleViewMode ?? hooks.toggleViewMode)?.();
   container.querySelector('[data-hm-toggle]').onclick = () => toggleHeightMap?.();
   const nearby = container.querySelector('[data-hm-nearby]');
   if (nearby) nearby.onclick = () => {

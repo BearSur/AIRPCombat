@@ -27,18 +27,18 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .ic { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
 /* ============ 世界 ============ */
-#view { position: fixed; inset: 0; overflow: hidden; cursor: default; }
+#view { position: fixed; inset: 0; overflow: hidden; cursor: default; touch-action: none; }
 #view.drag { cursor: grabbing; }
-#backdrop { position: absolute; inset: -60px; background: url(assets/maps/map_forestPath.png) center / cover no-repeat; filter: blur(28px) brightness(.32) saturate(.7); pointer-events: none; }
-#world { position: absolute; left: 0; top: 0; width: 1080px; height: 1620px; transform-origin: 0 0; will-change: transform; box-shadow: 0 0 0 1px rgba(235, 225, 203, .08), 0 0 60px 10px rgba(0, 0, 0, .65); }
-#world.glide { transition: transform .55s cubic-bezier(.3, .7, .2, 1); }
-#map { display: block; width: 1080px; height: 1620px; }
-#height-map { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity .15s ease; }
-#height-map[hidden] { display: none; }
-#overlay { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
-#trail-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-#tokens, #fx { position: absolute; inset: 0; pointer-events: none; }
-#height-labels { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+#backdrop { position: absolute; inset: -60px; background: url(assets/maps/map_forestPath.png) center / cover no-repeat; filter: blur(28px) brightness(.30) saturate(.7); pointer-events: none; }
+.stage-haze {
+  position: absolute; inset: 0 auto auto 0; width: 256px; height: 256px; pointer-events: none;
+  transform-origin: top left; will-change: transform, opacity;
+  background: radial-gradient(ellipse, rgba(145, 168, 195, .24) 0%, rgba(120, 149, 178, .13) 36%, transparent 70%);
+}
+.stage-haze[hidden] { display: none; }
+.stage-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#terrain-gpu[hidden], #terrain-2d[hidden] { display: none; }
+#overlay, #trail-overlay, #height-labels { overflow: visible; }
 
 #height-labels .hm-lbl { font-family: var(--num); font-weight: 800; text-anchor: middle; dominant-baseline: central; letter-spacing: -.02em; }
 #height-labels .hm-lbl.center { font-weight: 900; }
@@ -55,18 +55,29 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 #overlay .path { stroke: var(--bone); stroke-width: 2.5; stroke-dasharray: 2 7; stroke-linecap: round; fill: none; }
 #overlay .path.bad { stroke: #e0705f; }
 #overlay .dest { fill: rgba(235, 225, 203, .14); stroke: var(--bone); stroke-width: 1.5; }
+#overlay .dest.subtle { fill: rgba(235, 225, 203, .08); stroke: rgba(235, 225, 203, .45); stroke-width: 1.2; }
 #overlay .dest.cell-pick { fill: rgba(217, 181, 108, .18); stroke: var(--gold); stroke-width: 1.8; }
+#overlay .dest.preview-dest { fill: rgba(217, 181, 108, .22); stroke: var(--gold); stroke-width: 2; }
 #overlay .dest.bad { fill: rgba(224, 112, 95, .14); stroke: #e0705f; stroke-dasharray: 4 3; }
+#overlay .preview-path-bg { fill: none; stroke: rgba(12, 10, 8, .62); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+#overlay .preview-path { fill: none; stroke: var(--gold); stroke-width: 2.6; stroke-dasharray: 6 6; stroke-linecap: round; stroke-linejoin: round; }
+#overlay .preview-node { fill: #f9e3ac; stroke: rgba(12, 10, 8, .75); stroke-width: 1.4; }
 #overlay .target-picked { fill: rgba(217, 181, 108, .25); stroke: var(--gold); stroke-width: 2.5; }
 #overlay .target-pick-label {
   font: 700 14px var(--num); text-anchor: end; fill: #f9e0a5;
   paint-order: stroke; stroke: #19130c; stroke-width: 5px; stroke-linejoin: round;
 }
-#overlay .dist { font: 600 15px var(--num); fill: var(--bone); paint-order: stroke; stroke: rgba(0, 0, 0, .75); stroke-width: 4px; }
+#overlay .dist { font: 600 14px var(--num); fill: #f9e3ac; paint-order: stroke; stroke: rgba(12, 10, 8, .88); stroke-width: 4.5px; stroke-linejoin: round; }
 #overlay .dist.bad { fill: #f0a090; }
 
-/* 棋子 */
-.token { position: absolute; width: 50px; height: 50px; margin: -25px 0 0 -25px; transition: left .35s ease, top .35s ease, opacity .6s, filter .6s; }
+/* 棋子（外层承载 3D 屏幕投影，内层承载立牌抬升与演出动画） */
+.token { position: absolute; left: 0; top: 0; width: 50px; height: 50px; margin: -25px 0 0 -25px; will-change: transform; transition: opacity .6s, filter .6s; }
+.token-shadow {
+  position: absolute; left: 50%; top: 50%; width: 42px; height: 18px; margin: -9px 0 0 -21px;
+  border-radius: 50%; background: radial-gradient(ellipse, rgba(6, 7, 10, .78) 0%, rgba(6, 7, 10, .42) 55%, transparent 78%);
+  pointer-events: none; opacity: 0;
+}
+.token-body { position: absolute; inset: 0; }
 .token .face { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--bone), 0 3px 8px rgba(0, 0, 0, .7); }
 .token.foe .face { box-shadow: 0 0 0 2px var(--foe), 0 3px 8px rgba(0, 0, 0, .7); }
 .token .hpb { position: absolute; left: 7px; right: 7px; bottom: -9px; height: 4px; border-radius: 2px; background: rgba(0, 0, 0, .74); box-shadow: 0 1px 2px rgba(0, 0, 0, .82); overflow: visible; }
@@ -579,6 +590,18 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .settle-trigger:disabled { opacity: .45; cursor: not-allowed; }
 .settle-trigger .ic { width: 15px; height: 15px; }
 
+.view3d-toggle {
+  height: 36px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border-radius: 14px;
+  cursor: pointer; color: var(--bone-2); font: 13px var(--serif); letter-spacing: .08em;
+  transition: color .15s, background .15s, box-shadow .15s;
+}
+.view3d-toggle:hover { color: var(--gold); background: rgba(217, 181, 108, .10); }
+.view3d-toggle.on { color: var(--gold); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .48), 0 8px 24px rgba(0, 0, 0, .55); }
+.view3d-toggle .ic { width: 15px; height: 15px; }
+.view3d-toggle .hm-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--bone-3); transition: background .18s, box-shadow .18s; }
+.view3d-toggle.on .hm-dot { background: var(--gold); box-shadow: 0 0 8px rgba(217, 181, 108, .9); }
+.view3d-toggle kbd { font: 600 10px var(--sans); color: var(--bone-3); padding: 1px 5px; border-radius: 5px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); }
+
 /* ============ 开局大字演出（方案 B：魂系史诗横幅） ============ */
 .battle-intro {
   position: fixed;
@@ -988,16 +1011,16 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 #trail-overlay .trail-fade { transition: opacity .3s ease; opacity: 0; }
 @keyframes shockWave { 0% { opacity: .95; transform: scale(.45); stroke-width: 3.2; } 100% { opacity: 0; transform: scale(1.65); stroke-width: .8; } }
 
-.token.walking { transition: left var(--step-ms, 145ms) cubic-bezier(.22, .78, .28, 1), top var(--step-ms, 145ms) cubic-bezier(.22, .78, .28, 1), opacity .25s, filter .25s; }
-.token.manual-anim { transition: none !important; z-index: 6; }
-.token.blink-out { opacity: .12; transform: scale(.78); transition: opacity .2s ease, transform .2s ease; }
-.token.blink-in { animation: blinkIn .26s ease-out; }
+.token.walking .token-body { transition: transform var(--step-ms, 145ms) cubic-bezier(.22, .78, .28, 1); }
+.token.manual-anim { z-index: 260; }
+.token.blink-out .token-body { opacity: .12; transform: scale(.78); transition: opacity .2s ease, transform .2s ease; }
+.token.blink-in .token-body { animation: blinkIn .26s ease-out; }
 @keyframes blinkIn { 0% { opacity: .15; transform: scale(1.24); filter: brightness(1.8) saturate(1.4); } 100% { opacity: 1; transform: scale(1); filter: none; } }
-.token.dig-in { animation: digIn .26s ease-in forwards; }
+.token.dig-in .token-body { animation: digIn .26s ease-in forwards; }
 @keyframes digIn { 0% { opacity: 1; transform: translateY(0) scale(1); } 100% { opacity: 0; transform: translateY(14px) scale(.55); filter: sepia(.6) brightness(.7); } }
-.token.dig-out { animation: digOut .28s cubic-bezier(.2, .9, .3, 1.15); }
+.token.dig-out .token-body { animation: digOut .28s cubic-bezier(.2, .9, .3, 1.15); }
 @keyframes digOut { 0% { opacity: 0; transform: translateY(14px) scale(.6); filter: sepia(.6) brightness(.7); } 65% { opacity: 1; transform: translateY(-5px) scale(1.08); } 100% { opacity: 1; transform: translateY(0) scale(1); filter: none; } }
-.token.land-pop { animation: landPop .22s ease-out; }
+.token.land-pop .token-body { animation: landPop .22s ease-out; }
 @keyframes landPop { 0% { transform: scale(1.12, .86) translateY(3px); } 100% { transform: scale(1, 1) translateY(0); } }
 
 /* 方案 A：施法/攻击方本体动画（近战突刺、远程蓄力、自身强化） */

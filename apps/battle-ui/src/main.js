@@ -32,6 +32,7 @@ import {
   setHeightMapOpacity,
   setHeightMapShowNearby,
   toggleHeightMap,
+  toggleViewMode,
 } from './board/boardStage.js';
 import {
   clearSelectedAction,
@@ -75,9 +76,9 @@ import {
 } from './hud/aiPill.js';
 import { clearMoveTrail, drainPlaybackQueue, skipPlayback } from './playback.js';
 
-function clickCell(cell) {
+function clickCell(cell, hitUnit = null) {
   if (!inMap(cell)) return;
-  const unit = unitAt(cell);
+  const unit = hitUnit ?? unitAt(cell);
   const selected = canAct() ? resolveSelectedAction() : null;
   if (selected) {
     const { mode } = selected.targeting;
@@ -393,11 +394,17 @@ function handleStreamEvent(event) {
   }
 }
 
+function handleRightClick() {
+  if (ui.selectedAction) clearSelectedAction();
+  else if (ui.dockInspectId) exitDockInspect();
+}
+
 function renderMapToolsPanel() {
   renderMapTools({
     toggleHeightMap,
     setHeightMapOpacity,
     setHeightMapShowNearby,
+    toggleViewMode,
   });
 }
 
@@ -423,6 +430,8 @@ Object.assign(hooks, {
   sendAction,
   toggleUnitAutoControl,
   clickCell,
+  handleRightClick,
+  toggleViewMode,
   skipPlayback,
   lookAt,
   renderOverlay,
@@ -469,6 +478,8 @@ function boot() {
       endTurn();
     } else if ((event.key === 'h' || event.key === 'H') && !event.ctrlKey && !event.metaKey && !event.altKey) {
       toggleHeightMap();
+    } else if ((event.key === 'v' || event.key === 'V') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      toggleViewMode();
     } else if (event.key === '[' || event.key === ']') {
       flipPage(event.key === ']' ? 1 : -1);
     } else if (/^[1-9]$/.test(event.key) && !ui.dockInspectId && (ui.tab === 'skills' || ui.tab === 'items' || ui.tab === 'equipments') && canAct()) {
