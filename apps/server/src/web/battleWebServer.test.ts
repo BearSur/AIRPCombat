@@ -138,7 +138,12 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
 
     const html = await fetch(url);
     assert.equal(html.status, 200);
-    assert.match(await html.text(), /id="world"/);
+    const htmlBody = await html.text();
+    assert.match(htmlBody, /id="terrain-gpu"/);
+    assert.match(htmlBody, /src="src\/main\.js"/);
+    const mainModule = await fetch(url + '/src/main.js');
+    assert.equal(mainModule.status, 200);
+    assert.match(mainModule.headers.get('content-type') ?? '', /^text\/javascript/);
     const portraitDirectory = url + '/assets/portraits/';
     const manifest = await fetch(portraitDirectory + 'portraits.json');
     assert.equal(manifest.status, 200);

@@ -80,7 +80,7 @@ import {
   startAiClock,
   stopAiTypewriter,
 } from './hud/aiPill.js';
-import { clearMoveTrail, drainPlaybackQueue, skipPlayback } from './playback.js';
+import { clearMoveTrail, drainPlaybackQueue, redrawActiveTrail, skipPlayback } from './playback.js';
 
 function clickCell(cell, hitUnit = null) {
   if (!inMap(cell)) return;
@@ -458,6 +458,7 @@ Object.assign(hooks, {
   toggleUnitAutoControl,
   clickCell,
   handleRightClick,
+  onStageFrame: (scene, board) => redrawActiveTrail(scene, board),
   toggleViewMode,
   skipPlayback,
   lookAt,

@@ -138,7 +138,6 @@
   var escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
   // apps/battle-ui/src/state.js
-  var CELL_WIDTH = 60;
   var PAGE_SIZE = 18;
   var HEIGHT_MAP_K = 4;
   var HEIGHT_MAP_RADIUS = 2;
@@ -2393,9 +2392,11 @@
     const baseZ = (tile ? tile.renderLevel : 0) * sceneCamera.heightScale;
     return sceneCamera.project(x, y, baseZ + extraZ);
   }
-  function cellCenterPx(cell, extraZ = 0) {
-    const [cx, cy, scale] = projectWorld(cell.x + 0.5, cell.y + 0.5, extraZ);
-    return { cx, cy, scale };
+  function getStageScene() {
+    return sceneCamera;
+  }
+  function getStageBoard() {
+    return board;
   }
   function isMapTextureReady() {
     return Boolean(mapTexture?.complete && mapTexture.naturalWidth > 0);
@@ -3805,9 +3806,57 @@
   }
 
   // apps/battle-ui/src/playback.js
+  var activeTrailDrawer = null;
+  function setActiveTrail(drawer) {
+    activeTrailDrawer = drawer;
+    redrawActiveTrail();
+  }
+  function redrawActiveTrail(scene = getStageScene(), board2 = getStageBoard()) {
+    const trailOverlay = $("#trail-overlay");
+    if (!trailOverlay) return;
+    if (!activeTrailDrawer || !scene || !board2) {
+      trailOverlay.innerHTML = "";
+      return;
+    }
+    trailOverlay.setAttribute("viewBox", `0 0 ${scene.screenWidth} ${scene.screenHeight}`);
+    trailOverlay.innerHTML = activeTrailDrawer(scene, board2) || "";
+  }
   function clearMoveTrail() {
+    activeTrailDrawer = null;
     const trailOverlay = $("#trail-overlay");
     if (trailOverlay) trailOverlay.innerHTML = "";
+  }
+  function tileRenderLevel(board2, cell) {
+    if (board2) {
+      const cx = clamp(Math.floor(cell.x), 0, board2.width - 1);
+      const cy = clamp(Math.floor(cell.y), 0, board2.height - 1);
+      const tile = board2.tiles[cy * board2.width + cx];
+      if (tile) return tile.renderLevel;
+    }
+    return toRenderLevel(cellHeightAt(cell.x, cell.y));
+  }
+  function projectedDestPolygon(board2, scene, cell, extraStyle = "") {
+    const z = tileRenderLevel(board2, cell) * scene.heightScale;
+    const pts = quad(scene.project, cell.x + 0.08, cell.y + 0.08, z, 0.84, 0.84).map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
+    return `<polygon class="move-dest" points="${pts}"${extraStyle ? ` style="${extraStyle}"` : ""}/>`;
+  }
+  function projectPointAtLevel(scene, x, y, renderLevel, extraZ = 0) {
+    return scene.project(x, y, renderLevel * scene.heightScale + extraZ);
+  }
+  function sampleArcPolyline(scene, p1, p2, peakExtraZ, peak2dLiftPx, samples = 18) {
+    const pts = [];
+    for (let i = 0; i <= samples; i++) {
+      const t = i / samples;
+      const x = p1.x + (p2.x - p1.x) * t;
+      const y = p1.y + (p2.y - p1.y) * t;
+      const rl = p1.rl + (p2.rl - p1.rl) * t;
+      const arc = Math.sin(Math.PI * t);
+      const extraZ = arc * peakExtraZ;
+      const [sx, sy] = projectPointAtLevel(scene, x, y, rl, extraZ);
+      const lift2d = (1 - scene.turn) * arc * peak2dLiftPx;
+      pts.push(`${sx.toFixed(1)},${(sy - lift2d).toFixed(1)}`);
+    }
+    return pts.join(" ");
   }
   function sleepPlayback(ms, token) {
     return new Promise((resolve, reject) => {
@@ -3837,80 +3886,97 @@
       requestAnimationFrame(tick);
     });
   }
+  function setPose(unitId, pose) {
+    runtime.animatedPoses.set(unitId, pose);
+    scheduleDraw(false);
+  }
+  function clearPose(unitId) {
+    runtime.animatedPoses.delete(unitId);
+    scheduleDraw(false);
+  }
   function renderWalkTrail(path, doneIdx, foe, fading = false) {
-    const trailOverlay = $("#trail-overlay");
-    if (!trailOverlay || !path || path.length < 2) {
+    if (!path || path.length < 2) {
       clearMoveTrail();
       return;
     }
-    const pts = path.map(cellCenterPx);
-    const toPoints = (arr) => arr.map((p) => `${p.cx},${p.cy}`).join(" ");
-    const donePts = pts.slice(0, Math.min(pts.length, doneIdx + 1));
-    const remPts = pts.slice(Math.max(0, doneIdx));
-    const start = pts[0];
-    const dest = path[path.length - 1];
-    const destPt = pts[pts.length - 1];
-    const nodes = pts.slice(1, -1).map(
-      (p, i) => `<circle class="move-node${i + 1 <= doneIdx ? " done" : ""}" cx="${p.cx}" cy="${p.cy}" r="3.2"/>`
-    ).join("");
-    trailOverlay.innerHTML = `<g class="${foe ? "move-trail-foe" : ""}${fading ? " trail-fade" : ""}">
-    <rect class="move-dest" x="${dest.x * CELL_WIDTH + 5}" y="${dest.y * runtime.cellHeight + 5}" width="${CELL_WIDTH - 10}" height="${runtime.cellHeight - 10}"/>
-    <polyline class="move-trail-bg" points="${toPoints(pts)}"/>
-    ${donePts.length >= 2 ? `<polyline class="move-trail-done" points="${toPoints(donePts)}"/>` : ""}
-    ${remPts.length >= 2 ? `<polyline class="move-trail-rem" points="${toPoints(remPts)}"/>` : ""}
-    <circle class="move-origin" cx="${start.cx}" cy="${start.cy}" r="7"/>
-    ${nodes}
-    <text class="move-dist" x="${destPt.cx}" y="${dest.y * runtime.cellHeight - 6}">${path.length - 1} \u683C</text>
-  </g>`;
+    setActiveTrail((scene, board2) => {
+      const pts = path.map((cell) => {
+        const z = tileRenderLevel(board2, cell) * scene.heightScale;
+        const [cx, cy] = scene.project(cell.x + 0.5, cell.y + 0.5, z);
+        return { cx, cy };
+      });
+      const toPoints = (arr) => arr.map((p) => `${p.cx.toFixed(1)},${p.cy.toFixed(1)}`).join(" ");
+      const donePts = pts.slice(0, Math.min(pts.length, doneIdx + 1));
+      const remPts = pts.slice(Math.max(0, doneIdx));
+      const start = pts[0];
+      const dest = path[path.length - 1];
+      const destPt = pts[pts.length - 1];
+      const nodes = pts.slice(1, -1).map(
+        (p, i) => `<circle class="move-node${i + 1 <= doneIdx ? " done" : ""}" cx="${p.cx.toFixed(1)}" cy="${p.cy.toFixed(1)}" r="3.2"/>`
+      ).join("");
+      return `<g class="${foe ? "move-trail-foe" : ""}${fading ? " trail-fade" : ""}">
+      ${projectedDestPolygon(board2, scene, dest)}
+      <polyline class="move-trail-bg" points="${toPoints(pts)}"/>
+      ${donePts.length >= 2 ? `<polyline class="move-trail-done" points="${toPoints(donePts)}"/>` : ""}
+      ${remPts.length >= 2 ? `<polyline class="move-trail-rem" points="${toPoints(remPts)}"/>` : ""}
+      <circle class="move-origin" cx="${start.cx.toFixed(1)}" cy="${start.cy.toFixed(1)}" r="6.5"/>
+      ${nodes}
+      <text class="move-dist" x="${destPt.cx.toFixed(1)}" y="${(destPt.cy - 22).toFixed(1)}">${path.length - 1} \u683C</text>
+    </g>`;
+    });
   }
   function spawnFloatAt(unitId, text, cls) {
     const fxLayer = $("#fx");
     if (!fxLayer) return;
     const unit = findUnit(unitId);
     if (!unit) return;
+    const scene = getStageScene();
+    const [sx, sy, pxPerCell] = projectWorld(unit.position.x + 0.5, unit.position.y + 0.5, 0);
+    const scale = clamp(pxPerCell / 60, 0.45, 1.4);
+    const lift = (15 * (scene?.turn ?? 0) + 18) * scale;
     const el = document.createElement("div");
     el.className = `float ${cls}`;
     el.textContent = text;
-    el.style.left = `${(unit.position.x + 0.5) * CELL_WIDTH}px`;
-    el.style.top = `${(unit.position.y + 0.25) * runtime.cellHeight}px`;
+    el.style.left = `${sx.toFixed(1)}px`;
+    el.style.top = `${(sy - lift).toFixed(1)}px`;
     fxLayer.appendChild(el);
     setTimeout(() => el.remove(), 1400);
   }
   async function playMovement(movement, token) {
-    const trailOverlay = $("#trail-overlay");
     const { unitId, from, to, style = "walk" } = movement;
     if (!from || !to || from.x === to.x && from.y === to.y) return;
     const unit = findUnit(unitId);
     const foe = unit ? !isFriendly(unit) : false;
-    const p1 = cellCenterPx(from);
-    const p2 = cellCenterPx(to);
+    const board2 = getStageBoard();
+    const rl1 = tileRenderLevel(board2, from);
+    const rl2 = tileRenderLevel(board2, to);
+    const p1 = { x: from.x + 0.5, y: from.y + 0.5, rl: rl1 };
+    const p2 = { x: to.x + 0.5, y: to.y + 0.5, rl: rl2 };
     const tokenEl = () => $(`#tokens .token[data-unit-id="${CSS.escape(unitId)}"]`);
     runtime.animatingUnitIds.add(unitId);
     lookAt({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, true);
     try {
+      setPose(unitId, { x: p1.x, y: p1.y, renderLevel: rl1 });
       const startEl = tokenEl();
-      if (startEl) {
-        startEl.style.left = `${p1.cx}px`;
-        startEl.style.top = `${p1.cy}px`;
-      }
       if (style === "teleport") {
-        const mx = (p1.cx + p2.cx) / 2;
-        const my = Math.min(p1.cy, p2.cy) - 56;
-        const drawTp = (fading = false) => {
-          if (!trailOverlay) return;
-          trailOverlay.innerHTML = `<g class="${fading ? "trail-fade" : ""}">
-          <circle class="tp-ring" cx="${p1.cx}" cy="${p1.cy}" r="18"/>
-          <circle class="tp-ring" cx="${p2.cx}" cy="${p2.cy}" r="22"/>
-          <path class="tp-arc" d="M ${p1.cx} ${p1.cy} Q ${mx} ${my} ${p2.cx} ${p2.cy}"/>
+        const drawTp = (fading = false) => setActiveTrail((scene) => {
+          const [x1, y1, s1] = projectPointAtLevel(scene, p1.x, p1.y, rl1);
+          const [x2, y2, s2] = projectPointAtLevel(scene, p2.x, p2.y, rl2);
+          const r1 = clamp(s1 * 0.32, 12, 24);
+          const r2 = clamp(s2 * 0.38, 14, 28);
+          const arcPts = sampleArcPolyline(scene, p1, p2, 2.2 * HEIGHT_PER_LEVEL, 52);
+          return `<g class="${fading ? "trail-fade" : ""}">
+          <circle class="tp-ring" cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="${r1.toFixed(1)}"/>
+          <circle class="tp-ring" cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="${r2.toFixed(1)}"/>
+          <polyline class="tp-arc" points="${arcPts}"/>
         </g>`;
-        };
+        });
         drawTp(false);
         startEl?.classList.add("blink-out");
         await sleepPlayback(240, token);
         if (startEl) {
           startEl.classList.remove("blink-out");
-          startEl.style.left = `${p2.cx}px`;
-          startEl.style.top = `${p2.cy}px`;
+          setPose(unitId, { x: p2.x, y: p2.y, renderLevel: rl2 });
           startEl.classList.add("blink-in");
         }
         await sleepPlayback(260, token);
@@ -3921,197 +3987,237 @@
         return;
       }
       if (style === "charge") {
-        const dx = p2.cx - p1.cx;
-        const dy = p2.cy - p1.cy;
-        const len = Math.hypot(dx, dy) || 1;
-        const nx = -dy / len;
-        const ny = dx / len;
-        const drawCharge = (t, fading = false) => {
-          if (!trailOverlay) return;
-          const cx = p1.cx + dx * t;
-          const cy = p1.cy + dy * t;
-          trailOverlay.innerHTML = `<g class="${fading ? "trail-fade" : ""}">
-          <line class="charge-wake" x1="${p1.cx + nx * 10}" y1="${p1.cy + ny * 10}" x2="${cx + nx * 6}" y2="${cy + ny * 6}"/>
-          <line class="charge-wake" x1="${p1.cx - nx * 10}" y1="${p1.cy - ny * 10}" x2="${cx - nx * 6}" y2="${cy - ny * 6}"/>
-          <line class="charge-line" x1="${p1.cx}" y1="${p1.cy}" x2="${cx}" y2="${cy}"/>
-          <rect class="move-dest" x="${to.x * CELL_WIDTH + 5}" y="${to.y * runtime.cellHeight + 5}" width="${CELL_WIDTH - 10}" height="${runtime.cellHeight - 10}"/>
+        let prog = 0;
+        let shock = false;
+        const drawCharge = (fading = false) => setActiveTrail((scene, b) => {
+          const [x1, y1] = projectPointAtLevel(scene, p1.x, p1.y, rl1);
+          const cxW = p1.x + (p2.x - p1.x) * prog;
+          const cyW = p1.y + (p2.y - p1.y) * prog;
+          const rlW = rl1 + (rl2 - rl1) * prog;
+          const [cx, cy] = projectPointAtLevel(scene, cxW, cyW, rlW);
+          const dx = cx - x1;
+          const dy = cy - y1;
+          const len = Math.hypot(dx, dy) || 1;
+          const nx = -dy / len;
+          const ny = dx / len;
+          const [x2, y2, s2] = projectPointAtLevel(scene, p2.x, p2.y, rl2);
+          return `<g class="${fading ? "trail-fade" : ""}">
+          <line class="charge-wake" x1="${(x1 + nx * 9).toFixed(1)}" y1="${(y1 + ny * 9).toFixed(1)}" x2="${(cx + nx * 5).toFixed(1)}" y2="${(cy + ny * 5).toFixed(1)}"/>
+          <line class="charge-wake" x1="${(x1 - nx * 9).toFixed(1)}" y1="${(y1 - ny * 9).toFixed(1)}" x2="${(cx - nx * 5).toFixed(1)}" y2="${(cy - ny * 5).toFixed(1)}"/>
+          <line class="charge-line" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${cy.toFixed(1)}"/>
+          ${projectedDestPolygon(b, scene, to)}
+          ${shock ? `<circle class="shock-ring" cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="${clamp(s2 * 0.42, 14, 28).toFixed(1)}"/>` : ""}
         </g>`;
-        };
-        drawCharge(0);
+        });
+        drawCharge(false);
         await sleepPlayback(120, token);
         startEl?.classList.add("manual-anim");
         await animatePlaybackRaf(340, token, (t) => {
           const ease = t < 0.82 ? Math.pow(t / 0.82, 0.55) * 1.04 : 1.04 - (t - 0.82) / 0.18 * 0.04;
-          if (startEl) {
-            startEl.style.left = `${p1.cx + dx * ease}px`;
-            startEl.style.top = `${p1.cy + dy * ease}px`;
-            startEl.style.transform = `scale(${t < 0.85 ? 1.08 : 1}, ${t < 0.85 ? 0.94 : 1})`;
-          }
-          drawCharge(clamp(ease, 0, 1));
+          prog = clamp(ease, 0, 1);
+          setPose(unitId, {
+            x: p1.x + (p2.x - p1.x) * ease,
+            y: p1.y + (p2.y - p1.y) * ease,
+            renderLevel: rl1 + (rl2 - rl1) * prog,
+            scaleX: t < 0.85 ? 1.08 : 1,
+            scaleY: t < 0.85 ? 0.94 : 1
+          });
+          redrawActiveTrail();
         });
-        if (startEl) {
-          startEl.classList.remove("manual-anim");
-          startEl.style.transform = "";
-          startEl.style.left = `${p2.cx}px`;
-          startEl.style.top = `${p2.cy}px`;
-        }
-        if (trailOverlay) trailOverlay.innerHTML += `<circle class="shock-ring" cx="${p2.cx}" cy="${p2.cy}" r="24"/>`;
+        startEl?.classList.remove("manual-anim");
+        setPose(unitId, { x: p2.x, y: p2.y, renderLevel: rl2 });
+        prog = 1;
+        shock = true;
+        redrawActiveTrail();
         await sleepPlayback(220, token);
-        drawCharge(1, true);
+        drawCharge(true);
         await sleepPlayback(260, token);
         clearMoveTrail();
         return;
       }
       if (style === "jump") {
-        const mx = (p1.cx + p2.cx) / 2;
-        const peakLift = 88;
-        const my = Math.min(p1.cy, p2.cy) - peakLift;
-        const drawJump = (gx, gy, lift, fading = false) => {
-          if (!trailOverlay) return;
-          const sc = clamp(1 - lift / 180, 0.55, 1);
-          trailOverlay.innerHTML = `<g class="${fading ? "trail-fade" : ""}">
-          <line class="ground-proj" x1="${p1.cx}" y1="${p1.cy}" x2="${p2.cx}" y2="${p2.cy}"/>
-          <path class="jump-arc" d="M ${p1.cx} ${p1.cy} Q ${mx} ${my} ${p2.cx} ${p2.cy}"/>
-          <rect class="move-dest" x="${to.x * CELL_WIDTH + 5}" y="${to.y * runtime.cellHeight + 5}" width="${CELL_WIDTH - 10}" height="${runtime.cellHeight - 10}"/>
-          ${!fading ? `<ellipse class="air-shadow" cx="${gx}" cy="${gy + 18}" rx="${20 * sc}" ry="${9 * sc}"/>` : ""}
+        const peakWorldZ = (2.4 + Math.min(2, Math.hypot(p2.x - p1.x, p2.y - p1.y) * 0.28)) * HEIGHT_PER_LEVEL;
+        const peak2dPx = 56;
+        let curT = 0;
+        let shock = false;
+        const drawJump = (fading = false) => setActiveTrail((scene, b) => {
+          const [x1, y1] = projectPointAtLevel(scene, p1.x, p1.y, rl1);
+          const [x2, y2, s2] = projectPointAtLevel(scene, p2.x, p2.y, rl2);
+          const gxW = p1.x + (p2.x - p1.x) * curT;
+          const gyW = p1.y + (p2.y - p1.y) * curT;
+          const grl = rl1 + (rl2 - rl1) * curT;
+          const [gx, gy, gs] = projectPointAtLevel(scene, gxW, gyW, grl);
+          const arc = Math.sin(Math.PI * curT);
+          const sc = clamp(1 - arc * 0.42, 0.55, 1) * clamp(gs / 60, 0.5, 1.3);
+          const arcPts = sampleArcPolyline(scene, p1, p2, peakWorldZ, peak2dPx);
+          return `<g class="${fading ? "trail-fade" : ""}">
+          <line class="ground-proj" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>
+          <polyline class="jump-arc" points="${arcPts}"/>
+          ${projectedDestPolygon(b, scene, to)}
+          ${!fading && !shock ? `<ellipse class="air-shadow" cx="${gx.toFixed(1)}" cy="${(gy + 8).toFixed(1)}" rx="${(20 * sc).toFixed(1)}" ry="${(9 * sc).toFixed(1)}"/>` : ""}
+          ${shock ? `<circle class="shock-ring" cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="${clamp(s2 * 0.44, 16, 30).toFixed(1)}"/>` : ""}
         </g>`;
-        };
-        drawJump(p1.cx, p1.cy, 0);
+        });
+        drawJump(false);
         await sleepPlayback(120, token);
         startEl?.classList.add("manual-anim");
         await animatePlaybackRaf(520, token, (t) => {
-          const inv = 1 - t;
-          const gx = p1.cx + (p2.cx - p1.cx) * t;
-          const gy = p1.cy + (p2.cy - p1.cy) * t;
-          const arcX = inv * inv * p1.cx + 2 * inv * t * mx + t * t * p2.cx;
-          const arcY = inv * inv * p1.cy + 2 * inv * t * my + t * t * p2.cy;
-          const lift = Math.max(0, gy - arcY);
-          if (startEl) {
-            startEl.style.left = `${arcX}px`;
-            startEl.style.top = `${arcY}px`;
-            startEl.style.transform = `scale(${(1 + lift / peakLift * 0.26).toFixed(3)})`;
-          }
-          drawJump(gx, gy, lift);
+          curT = t;
+          const scene = getStageScene();
+          const arc = Math.sin(Math.PI * t);
+          const extraZ = arc * peakWorldZ;
+          const lift2d = (1 - (scene?.turn ?? 0)) * arc * peak2dPx;
+          const scalePop = 1 + arc * 0.24;
+          setPose(unitId, {
+            x: p1.x + (p2.x - p1.x) * t,
+            y: p1.y + (p2.y - p1.y) * t,
+            renderLevel: rl1 + (rl2 - rl1) * t,
+            extraZ,
+            offsetY: -lift2d,
+            scaleX: scalePop,
+            scaleY: scalePop
+          });
+          redrawActiveTrail();
         });
-        if (startEl) {
-          startEl.classList.remove("manual-anim");
-          startEl.style.transform = "";
-          startEl.style.left = `${p2.cx}px`;
-          startEl.style.top = `${p2.cy}px`;
-          startEl.classList.add("land-pop");
-        }
-        if (trailOverlay) trailOverlay.innerHTML += `<circle class="shock-ring" cx="${p2.cx}" cy="${p2.cy}" r="26"/>`;
+        startEl?.classList.remove("manual-anim");
+        setPose(unitId, { x: p2.x, y: p2.y, renderLevel: rl2 });
+        startEl?.classList.add("land-pop");
+        curT = 1;
+        shock = true;
+        redrawActiveTrail();
         await sleepPlayback(240, token);
         startEl?.classList.remove("land-pop");
-        drawJump(p2.cx, p2.cy, 0, true);
+        drawJump(true);
         await sleepPlayback(260, token);
         clearMoveTrail();
         return;
       }
       if (style === "fly") {
-        const mx = (p1.cx + p2.cx) / 2;
-        const my = (p1.cy + p2.cy) / 2 - 40;
-        const drawFly = (gx, gy, alt, fading = false) => {
-          if (!trailOverlay) return;
-          const sc = clamp(1 - alt / 160, 0.62, 1);
-          trailOverlay.innerHTML = `<g class="${fading ? "trail-fade" : ""}">
-          <line class="ground-proj" x1="${p1.cx}" y1="${p1.cy + 16}" x2="${p2.cx}" y2="${p2.cy + 16}"/>
-          <path class="fly-arc" d="M ${p1.cx} ${p1.cy - 18} Q ${mx} ${my - 18} ${p2.cx} ${p2.cy - 18}"/>
-          <rect class="move-dest" x="${to.x * CELL_WIDTH + 5}" y="${to.y * runtime.cellHeight + 5}" width="${CELL_WIDTH - 10}" height="${runtime.cellHeight - 10}" style="stroke:#99d3f7;fill:rgba(153,211,247,.1)"/>
-          ${!fading ? `<ellipse class="air-shadow" cx="${gx}" cy="${gy + 22}" rx="${21 * sc}" ry="${9 * sc}"/>` : ""}
+        const peakWorldZ = 2 * HEIGHT_PER_LEVEL;
+        const peak2dPx = 32;
+        let curEase = 0;
+        let curEnv = 0;
+        const drawFly = (fading = false) => setActiveTrail((scene, b) => {
+          const [x1, y1] = projectPointAtLevel(scene, p1.x, p1.y, rl1);
+          const [x2, y2] = projectPointAtLevel(scene, p2.x, p2.y, rl2);
+          const gxW = p1.x + (p2.x - p1.x) * curEase;
+          const gyW = p1.y + (p2.y - p1.y) * curEase;
+          const grl = rl1 + (rl2 - rl1) * curEase;
+          const [gx, gy, gs] = projectPointAtLevel(scene, gxW, gyW, grl);
+          const sc = clamp(1 - curEnv * 0.34, 0.62, 1) * clamp(gs / 60, 0.5, 1.3);
+          const arcPts = sampleArcPolyline(scene, p1, p2, peakWorldZ, peak2dPx);
+          return `<g class="${fading ? "trail-fade" : ""}">
+          <line class="ground-proj" x1="${x1.toFixed(1)}" y1="${(y1 + 6).toFixed(1)}" x2="${x2.toFixed(1)}" y2="${(y2 + 6).toFixed(1)}"/>
+          <polyline class="fly-arc" points="${arcPts}"/>
+          ${projectedDestPolygon(b, scene, to, "stroke:#99d3f7;fill:rgba(153,211,247,.1)")}
+          ${!fading ? `<ellipse class="air-shadow" cx="${gx.toFixed(1)}" cy="${(gy + 10).toFixed(1)}" rx="${(21 * sc).toFixed(1)}" ry="${(9 * sc).toFixed(1)}"/>` : ""}
         </g>`;
-        };
-        drawFly(p1.cx, p1.cy, 10);
+        });
+        drawFly(false);
         await sleepPlayback(120, token);
         startEl?.classList.add("manual-anim");
         await animatePlaybackRaf(700, token, (t) => {
           const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-          const gx = p1.cx + (p2.cx - p1.cx) * ease;
-          const gy = p1.cy + (p2.cy - p1.cy) * ease;
           const env = Math.sin(Math.PI * ease);
-          const alt = 28 * Math.pow(env, 0.55) + Math.sin(t * Math.PI * 4) * 3.5 * env;
-          if (startEl) {
-            startEl.style.left = `${gx}px`;
-            startEl.style.top = `${gy - alt}px`;
-            startEl.style.transform = `scale(${(1 + 0.15 * Math.pow(env, 0.55)).toFixed(3)})`;
-          }
-          drawFly(gx, gy, alt);
+          curEase = ease;
+          curEnv = env;
+          const scene = getStageScene();
+          const extraZ = Math.pow(env, 0.55) * peakWorldZ + Math.sin(t * Math.PI * 4) * 0.14 * env;
+          const lift2d = (1 - (scene?.turn ?? 0)) * (peak2dPx * Math.pow(env, 0.55) + Math.sin(t * Math.PI * 4) * 3.5 * env);
+          const pop = 1 + 0.15 * Math.pow(env, 0.55);
+          setPose(unitId, {
+            x: p1.x + (p2.x - p1.x) * ease,
+            y: p1.y + (p2.y - p1.y) * ease,
+            renderLevel: rl1 + (rl2 - rl1) * ease,
+            extraZ,
+            offsetY: -lift2d,
+            scaleX: pop,
+            scaleY: pop
+          });
+          redrawActiveTrail();
         });
-        if (startEl) {
-          startEl.classList.remove("manual-anim");
-          startEl.style.transform = "";
-          startEl.style.left = `${p2.cx}px`;
-          startEl.style.top = `${p2.cy}px`;
-        }
+        startEl?.classList.remove("manual-anim");
+        setPose(unitId, { x: p2.x, y: p2.y, renderLevel: rl2 });
         await sleepPlayback(200, token);
-        drawFly(p2.cx, p2.cy, 0, true);
+        drawFly(true);
         await sleepPlayback(260, token);
         clearMoveTrail();
         return;
       }
       if (style === "burrow") {
-        const drawBurrow = (prog, fading = false) => {
-          if (!trailOverlay) return;
-          const cx = p1.cx + (p2.cx - p1.cx) * prog;
-          const cy = p1.cy + (p2.cy - p1.cy) * prog;
-          trailOverlay.innerHTML = `<g class="${fading ? "trail-fade" : ""}">
-          <circle class="burrow-dust" cx="${p1.cx}" cy="${p1.cy}" r="20"/>
-          <circle class="burrow-dust" cx="${p2.cx}" cy="${p2.cy}" r="20" opacity="${prog > 0.85 ? 1 : 0.35}"/>
-          ${prog > 0.02 ? `<line class="burrow-tunnel" x1="${p1.cx}" y1="${p1.cy}" x2="${cx}" y2="${cy}"/><line class="burrow-crack" x1="${p1.cx}" y1="${p1.cy}" x2="${cx}" y2="${cy}"/>` : ""}
-          ${!fading && prog > 0.02 && prog < 0.99 ? `<circle class="burrow-mound" cx="${cx}" cy="${cy}" r="13"/>` : ""}
+        let prog = 0;
+        let startRing = true;
+        let endRing = false;
+        const drawBurrow = (fading = false) => setActiveTrail((scene) => {
+          const [x1, y1, s1] = projectPointAtLevel(scene, p1.x, p1.y, rl1);
+          const [x2, y2, s2] = projectPointAtLevel(scene, p2.x, p2.y, rl2);
+          const [cx, cy] = projectPointAtLevel(scene, p1.x + (p2.x - p1.x) * prog, p1.y + (p2.y - p1.y) * prog, rl1 + (rl2 - rl1) * prog);
+          const r1 = clamp(s1 * 0.36, 12, 24);
+          const r2 = clamp(s2 * 0.4, 14, 28);
+          return `<g class="${fading ? "trail-fade" : ""}">
+          <circle class="burrow-dust" cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="${r1.toFixed(1)}"/>
+          <circle class="burrow-dust" cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="${r1.toFixed(1)}" opacity="${prog > 0.85 ? 1 : 0.35}"/>
+          ${prog > 0.02 ? `<line class="burrow-tunnel" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${cy.toFixed(1)}"/><line class="burrow-crack" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${cy.toFixed(1)}"/>` : ""}
+          ${!fading && prog > 0.02 && prog < 0.99 ? `<circle class="burrow-mound" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="12"/>` : ""}
+          ${startRing ? `<circle class="shock-ring earth" cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="${r1.toFixed(1)}"/>` : ""}
+          ${endRing ? `<circle class="shock-ring earth" cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="${r2.toFixed(1)}"/>` : ""}
         </g>`;
-        };
-        drawBurrow(0);
+        });
+        drawBurrow(false);
         startEl?.classList.add("dig-in");
-        if (trailOverlay) trailOverlay.innerHTML += `<circle class="shock-ring earth" cx="${p1.cx}" cy="${p1.cy}" r="22"/>`;
         await sleepPlayback(260, token);
-        await animatePlaybackRaf(580, token, (t) => drawBurrow(t));
+        startRing = false;
+        await animatePlaybackRaf(580, token, (t) => {
+          prog = t;
+          redrawActiveTrail();
+        });
         if (startEl) {
           startEl.classList.remove("dig-in");
-          startEl.style.left = `${p2.cx}px`;
-          startEl.style.top = `${p2.cy}px`;
+          setPose(unitId, { x: p2.x, y: p2.y, renderLevel: rl2 });
           startEl.classList.add("dig-out");
         }
-        drawBurrow(1);
-        if (trailOverlay) trailOverlay.innerHTML += `<circle class="shock-ring earth" cx="${p2.cx}" cy="${p2.cy}" r="26"/>`;
+        prog = 1;
+        endRing = true;
+        redrawActiveTrail();
         await sleepPlayback(280, token);
         startEl?.classList.remove("dig-out");
-        drawBurrow(1, true);
+        endRing = false;
+        drawBurrow(true);
         await sleepPlayback(260, token);
         clearMoveTrail();
         return;
       }
       if (style === "forced") {
-        const dx = p2.cx - p1.cx;
-        const dy = p2.cy - p1.cy;
-        const drawForced = (t, fading = false) => {
-          if (!trailOverlay) return;
-          trailOverlay.innerHTML = `<g class="${fading ? "trail-fade" : ""}">
-          <circle class="shock-ring foe" cx="${p1.cx}" cy="${p1.cy}" r="20"/>
-          <line class="forced-line" x1="${p1.cx}" y1="${p1.cy}" x2="${p1.cx + dx * t}" y2="${p1.cy + dy * t}"/>
+        let prog = 0.05;
+        const drawForced = (fading = false) => setActiveTrail((scene) => {
+          const [x1, y1, s1] = projectPointAtLevel(scene, p1.x, p1.y, rl1);
+          const [cx, cy] = projectPointAtLevel(scene, p1.x + (p2.x - p1.x) * prog, p1.y + (p2.y - p1.y) * prog, rl1 + (rl2 - rl1) * prog);
+          return `<g class="${fading ? "trail-fade" : ""}">
+          <circle class="shock-ring foe" cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="${clamp(s1 * 0.34, 12, 24).toFixed(1)}"/>
+          <line class="forced-line" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${cy.toFixed(1)}"/>
         </g>`;
-        };
+        });
         startEl?.classList.add("hit");
-        drawForced(0.05);
+        drawForced(false);
         await sleepPlayback(120, token);
         startEl?.classList.remove("hit");
         startEl?.classList.add("manual-anim");
         await animatePlaybackRaf(340, token, (t) => {
           const ease = 1 - Math.pow(1 - t, 3.2);
           const shake = (1 - t) * Math.sin(t * 28) * 3.5;
-          if (startEl) {
-            startEl.style.left = `${p1.cx + dx * ease}px`;
-            startEl.style.top = `${p1.cy + dy * ease + shake}px`;
-          }
-          drawForced(ease);
+          prog = ease;
+          setPose(unitId, {
+            x: p1.x + (p2.x - p1.x) * ease,
+            y: p1.y + (p2.y - p1.y) * ease,
+            renderLevel: rl1 + (rl2 - rl1) * ease,
+            offsetY: shake
+          });
+          redrawActiveTrail();
         });
-        if (startEl) {
-          startEl.classList.remove("manual-anim");
-          startEl.style.left = `${p2.cx}px`;
-          startEl.style.top = `${p2.cy}px`;
-        }
+        startEl?.classList.remove("manual-anim");
+        setPose(unitId, { x: p2.x, y: p2.y, renderLevel: rl2 });
         await sleepPlayback(220, token);
-        drawForced(1, true);
+        drawForced(true);
         await sleepPlayback(260, token);
         clearMoveTrail();
         return;
@@ -4119,36 +4225,39 @@
       const path = findGridPath(from, to, unitId);
       const totalSteps = path.length - 1;
       const stepMs = totalSteps > 5 ? 115 : 145;
-      const stepPauseMs = totalSteps > 5 ? 45 : 75;
+      const stepPauseMs = totalSteps > 5 ? 40 : 65;
       renderWalkTrail(path, 0, foe, false);
-      await sleepPlayback(160, token);
-      if (startEl) {
-        startEl.classList.add("walking");
-        startEl.style.setProperty("--step-ms", `${stepMs}ms`);
-      }
+      await sleepPlayback(150, token);
       for (let i = 1; i < path.length; i++) {
-        const pt = cellCenterPx(path[i]);
-        if (startEl) {
-          startEl.style.left = `${pt.cx}px`;
-          startEl.style.top = `${pt.cy}px`;
-        }
+        const a = path[i - 1];
+        const b = path[i];
+        const rla = tileRenderLevel(board2, a);
+        const rlb = tileRenderLevel(board2, b);
+        await animatePlaybackRaf(stepMs, token, (t) => {
+          const ease = 1 - Math.pow(1 - t, 2.2);
+          const hopZ = Math.sin(Math.PI * t) * 0.14 * HEIGHT_PER_LEVEL;
+          setPose(unitId, {
+            x: a.x + 0.5 + (b.x - a.x) * ease,
+            y: a.y + 0.5 + (b.y - a.y) * ease,
+            renderLevel: rla + (rlb - rla) * ease,
+            extraZ: hopZ
+          });
+        });
         renderWalkTrail(path, i, foe, false);
-        await sleepPlayback(stepMs, token);
         if (i < path.length - 1) {
           await sleepPlayback(stepPauseMs, token);
         }
       }
-      startEl?.classList.remove("walking");
-      await sleepPlayback(200, token);
+      await sleepPlayback(180, token);
       renderWalkTrail(path, path.length - 1, foe, true);
-      await sleepPlayback(260, token);
+      await sleepPlayback(240, token);
       clearMoveTrail();
     } finally {
       const el = tokenEl();
       if (el) {
         el.classList.remove("walking", "manual-anim", "blink-out", "blink-in", "dig-in", "dig-out", "land-pop");
-        el.style.transform = "";
       }
+      clearPose(unitId);
       runtime.animatingUnitIds.delete(unitId);
     }
   }
@@ -4200,13 +4309,15 @@
     return null;
   }
   function showCastRing(unitId, aura) {
-    const trailOverlay = $("#trail-overlay");
-    if (!trailOverlay) return;
-    const unit = findUnit(unitId);
-    if (!unit) return;
-    const { cx, cy } = cellCenterPx(unit.position);
     const ringClass = aura === "arcane" ? "cast-ring arcane" : aura === "heal" ? "cast-ring heal" : "cast-ring";
-    trailOverlay.innerHTML = `<circle class="${ringClass}" cx="${cx}" cy="${cy}" r="28"/>`;
+    setActiveTrail((scene, board2) => {
+      const unit = findUnit(unitId);
+      if (!unit) return "";
+      const rl = tileRenderLevel(board2, unit.position);
+      const [cx, cy, pxPerCell] = projectPointAtLevel(scene, unit.position.x + 0.5, unit.position.y + 0.5, rl);
+      const r = clamp(pxPerCell * 0.46, 16, 32);
+      return `<circle class="${ringClass}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}"/>`;
+    });
   }
   async function playActorActionAnimation(op, token, onImpact) {
     const cue = resolveActorActionCue(op);
@@ -4229,60 +4340,119 @@
     };
     try {
       el.classList.add("manual-anim", auraClass);
-      if (cue.kind === "lunge" && cue.target) {
-        const actor = findUnit(cue.actorId);
-        const fromPt = cellCenterPx(actor.position);
-        const toPt = cellCenterPx(cue.target.position);
-        const dx = toPt.cx - fromPt.cx;
-        const dy = toPt.cy - fromPt.cy;
-        const len = Math.hypot(dx, dy) || 1;
-        const ux = dx / len;
-        const uy = dy / len;
+      const actor = findUnit(cue.actorId);
+      const board2 = getStageBoard();
+      const baseRl = actor ? tileRenderLevel(board2, actor.position) : 0;
+      if (cue.kind === "lunge" && cue.target && actor) {
+        const baseX = actor.position.x + 0.5;
+        const baseY = actor.position.y + 0.5;
+        const targetRl = tileRenderLevel(board2, cue.target.position);
+        const dxW = cue.target.position.x - actor.position.x;
+        const dyW = cue.target.position.y - actor.position.y;
+        const lenW = Math.hypot(dxW, dyW) || 1;
+        const uxW = dxW / lenW;
+        const uyW = dyW / lenW;
+        const dzRl = (targetRl - baseRl) * 0.35;
         await animatePlaybackRaf(85, token, (t) => {
-          const pull = 7 * Math.sin(t * Math.PI * 0.5);
-          el.style.transform = `translate(${(-ux * pull).toFixed(1)}px, ${(-uy * pull).toFixed(1)}px) scale(${(1 + 0.04 * t).toFixed(3)})`;
+          const pull = 0.14 * Math.sin(t * Math.PI * 0.5);
+          const s = 1 + 0.04 * t;
+          setPose(cue.actorId, {
+            x: baseX - uxW * pull,
+            y: baseY - uyW * pull,
+            renderLevel: baseRl,
+            scaleX: s,
+            scaleY: s
+          });
         });
         await animatePlaybackRaf(95, token, (t) => {
           const ease = t * t;
-          const reach = -7 + 31 * ease;
-          el.style.transform = `translate(${(ux * reach).toFixed(1)}px, ${(uy * reach).toFixed(1)}px) scale(${(1.04 + 0.08 * ease).toFixed(3)})`;
+          const reach = -0.14 + 0.54 * ease;
+          const s = 1.04 + 0.08 * ease;
+          setPose(cue.actorId, {
+            x: baseX + uxW * reach,
+            y: baseY + uyW * reach,
+            renderLevel: baseRl + dzRl * ease,
+            scaleX: s,
+            scaleY: s
+          });
         });
         triggerImpact();
         await animatePlaybackRaf(165, token, (t) => {
           const ease = 1 - Math.pow(1 - t, 2.4);
-          const reach = 24 * (1 - ease);
-          el.style.transform = `translate(${(ux * reach).toFixed(1)}px, ${(uy * reach).toFixed(1)}px) scale(${(1.12 - 0.12 * ease).toFixed(3)})`;
+          const reach = 0.4 * (1 - ease);
+          const s = 1.12 - 0.12 * ease;
+          setPose(cue.actorId, {
+            x: baseX + uxW * reach,
+            y: baseY + uyW * reach,
+            renderLevel: baseRl + dzRl * (1 - ease),
+            scaleX: s,
+            scaleY: s
+          });
         });
         return;
       }
-      if (cue.kind === "cast") {
+      if (cue.kind === "cast" && actor) {
         showCastRing(cue.actorId, cue.aura);
         await animatePlaybackRaf(170, token, (t) => {
           const ease = Math.sin(t * Math.PI * 0.5);
-          el.style.transform = `translateY(${(-3 * ease).toFixed(1)}px) scale(${(1 + 0.13 * ease).toFixed(3)})`;
+          const s = 1 + 0.13 * ease;
+          setPose(cue.actorId, {
+            x: actor.position.x + 0.5,
+            y: actor.position.y + 0.5,
+            renderLevel: baseRl,
+            offsetY: -3 * ease,
+            scaleX: s,
+            scaleY: s
+          });
         });
         triggerImpact();
         await animatePlaybackRaf(160, token, (t) => {
           const ease = 1 - t;
-          el.style.transform = `translateY(${(-3 * ease).toFixed(1)}px) scale(${(1 + 0.13 * ease).toFixed(3)})`;
+          const s = 1 + 0.13 * ease;
+          setPose(cue.actorId, {
+            x: actor.position.x + 0.5,
+            y: actor.position.y + 0.5,
+            renderLevel: baseRl,
+            offsetY: -3 * ease,
+            scaleX: s,
+            scaleY: s
+          });
         });
         clearMoveTrail();
         return;
       }
-      showCastRing(cue.actorId, cue.aura);
-      await animatePlaybackRaf(140, token, (t) => {
-        const ease = Math.sin(t * Math.PI * 0.5);
-        el.style.transform = `translateY(${(-5 * ease).toFixed(1)}px) scale(${(1 + 0.1 * ease).toFixed(3)})`;
-      });
-      triggerImpact();
-      await animatePlaybackRaf(150, token, (t) => {
-        const ease = 1 - t;
-        el.style.transform = `translateY(${(-5 * ease).toFixed(1)}px) scale(${(1 + 0.1 * ease).toFixed(3)})`;
-      });
-      clearMoveTrail();
+      if (actor) {
+        showCastRing(cue.actorId, cue.aura);
+        await animatePlaybackRaf(140, token, (t) => {
+          const ease = Math.sin(t * Math.PI * 0.5);
+          const s = 1 + 0.1 * ease;
+          setPose(cue.actorId, {
+            x: actor.position.x + 0.5,
+            y: actor.position.y + 0.5,
+            renderLevel: baseRl,
+            offsetY: -5 * ease,
+            scaleX: s,
+            scaleY: s
+          });
+        });
+        triggerImpact();
+        await animatePlaybackRaf(150, token, (t) => {
+          const ease = 1 - t;
+          const s = 1 + 0.1 * ease;
+          setPose(cue.actorId, {
+            x: actor.position.x + 0.5,
+            y: actor.position.y + 0.5,
+            renderLevel: baseRl,
+            offsetY: -5 * ease,
+            scaleX: s,
+            scaleY: s
+          });
+        });
+        clearMoveTrail();
+      }
     } finally {
       el.classList.remove("manual-anim", "cast-glow", "cast-arcane", "cast-heal");
-      el.style.transform = "";
+      clearPose(cue.actorId);
       runtime.animatingUnitIds.delete(cue.actorId);
       renderTokens();
     }
@@ -4383,6 +4553,7 @@
     } finally {
       clearMoveTrail();
       runtime.animatingUnitIds.clear();
+      runtime.animatedPoses.clear();
       ui.playing = false;
       if (runtime.pendingFinalBattle) {
         const finalBattle = runtime.pendingFinalBattle;
@@ -4409,6 +4580,7 @@
     }
     clearMoveTrail();
     runtime.animatingUnitIds.clear();
+    runtime.animatedPoses.clear();
     ui.playing = false;
     if (runtime.pendingFinalBattle) {
       const finalBattle = runtime.pendingFinalBattle;
@@ -4784,6 +4956,7 @@
     toggleUnitAutoControl,
     clickCell,
     handleRightClick,
+    onStageFrame: (scene, board2) => redrawActiveTrail(scene, board2),
     toggleViewMode,
     skipPlayback,
     lookAt,
