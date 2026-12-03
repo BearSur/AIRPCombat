@@ -1,3 +1,4 @@
+import { availableSkills } from '../../Battle/encounters/basicSkills.js';
 import type { BattleMap } from '../../Battle/World/BattleMap.js';
 import { getCellHeight } from '../../Battle/World/radiusHelper.js';
 import type { World } from '../../Battle/World/World.js';
@@ -178,6 +179,7 @@ export function buildCompactWorldState(
             const diagonalSteps = turnDiagonalSteps?.[unit.id] ?? 0;
             return {
                 ...unit,
+                skills: availableSkills(unit, world),
                 ...(diagonalSteps > 0 ? { turnDiagonalSteps: diagonalSteps } : {}),
                 groundHeight: getCellHeight(world.battleMap, unit.gridPosition.x, unit.gridPosition.y),
             };

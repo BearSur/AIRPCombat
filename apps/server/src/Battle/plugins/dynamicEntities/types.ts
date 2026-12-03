@@ -24,14 +24,17 @@ export type SkillBlueprint = Static<typeof skillBlueprintSchema>;
 export type EquipmentBlueprint = Static<typeof equipmentBlueprintSchema>;
 export type ItemBlueprint = Static<typeof itemBlueprintSchema>;
 export type BlueprintPoolInput = Static<typeof blueprintPoolSchema>;
-export interface DynamicEntitiesState {
+export interface DepartureState {
+    removedUnits: { unit: Unit; reason: string; reasonKind: 'removed' | 'evacuated'; round: number }[];
+    changesLog: string[];
+}
+
+export interface DynamicEntitiesState extends DepartureState {
     blueprints: {
         units: Map<string, UnitBlueprint>;
         skills: Map<string, SkillBlueprint>;
         equipments: Map<string, EquipmentBlueprint>;
         items: Map<string, ItemBlueprint>;
     };
-    removedUnits: { unit: Unit; reason: string; round: number }[];
-    changesLog: string[];
     forgeCallCount: number;
 }

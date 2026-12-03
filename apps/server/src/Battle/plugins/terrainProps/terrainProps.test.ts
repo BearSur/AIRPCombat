@@ -50,7 +50,7 @@ test('插件默认关闭，地图种子、工具与快照按局隔离', () => {
     assert.equal(off.world.pluginStates.size, 0);
     assert.deepEqual(on.external.map(entry => entry.tool.name), ['preview_move_path']);
     assert.equal(on.external[0]?.activityLabel, '规划移动路径');
-    assert.equal(on.operations.length, 6);
+    assert.equal(on.operations.length, 7);
     assert.ok(on.operations.every(entry => entry.isActionEffect === true && entry.activityLabel));
     assert.equal(terrainState(on.world)!.terrainByCell.get('0,0'), 'wood');
     assert.equal(findFastestPath(on.world, on.actor, c).reachable, false);
@@ -84,7 +84,7 @@ test('MOD 预设贯通工具、寻路、AI 裁切视野与可 JSON 化前端快�
     assert.deepEqual(view.surfaceEffects[0].cells, [b, far]);
     assert.equal(view.props[0].name, '沼泽图腾');
     const catalog = JSON.parse(JSON.stringify(host.serializeCatalog(world)))[pluginId];
-    assert.deepEqual(Object.values(catalog).map(entries => Object.keys(entries as object).length), [9, 11, 7]);
+    assert.deepEqual(Object.values(catalog).map(entries => Object.keys(entries as object).length), [9, 11, 8]);
     assert.equal(catalog.terrains['swamp:quicksand'].visual.color, '#c2a25d');
     assert.equal(catalog.surfaceEffects['swamp:miasma'].rules, '进入时进行抗毒检定');
     assert.equal(catalog.propPresets['swamp:totem'].interactive, true);

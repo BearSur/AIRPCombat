@@ -37,6 +37,8 @@ export const DEFAULT_SURFACE_EFFECTS: SurfacePreset[] = [
 ];
 
 export const DEFAULT_PROP_PRESETS: PropPreset[] = [
+    { id: 'evacuation_point', name: '撤离点', category: 'evacuation', blocksMovement: false, interactive: false,
+        rules: '站立于此格时可消耗 1 动作与 1 附赠动作使用【撤离】离开战场', visual: { iconKey: 'exit', color: '#3ec97d' } },
     { id: 'barrel_bomb', pushable: true, name: '黑火药桶', category: 'explosive', rules: '被引燃时爆炸', blocksMovement: true, hp: { current: 10, max: 10 },
         visual: { iconKey: 'bomb', color: '#d9534f' } },
     { id: 'boulder', pushable: true, name: '滚石', category: 'obstacle', rules: '占格阻挡移动', blocksMovement: true, hp: { current: 25, max: 25 },

@@ -425,6 +425,33 @@ test('跳跃拒绝不可站立地形与冰墙，告知 Agent 落点陷阱', asyn
     await assert.rejects(act('jump', to), badRequest('跳跃直线路径被冰墙阻挡'));
 });
 
+for (const plugins of [['builtin.terrain-props'], ['builtin.terrain-props', 'builtin.dynamic-entities']]) {
+    test('撤离点按地图提供技能并记录安全离场：' + plugins.join(', '), async () => {
+        const { session, player, world, prompts } = createActionFixture({}, [], plugins);
+        const skill = () => session.view.units[0]?.skills.find(skill => skill.kind === 'evacuate');
+        assert.equal(skill(), undefined);
+        loadMapSeeds(world, { props: [{ presetKey: 'evacuation_point', gridPosition: { x: 1, y: 2 } }] });
+        const skillId = skill()!.id;
+        const act = () => session.act(session.view.revision, { kind: 'skill', skillId, target: { kind: 'self' } });
+        await assert.rejects(act(), badRequest('撤离需要站在撤离点格上'));
+        player.gridPosition.y = 2;
+        player.resources.ACTION!.current = 0;
+        await assert.rejects(act(), badRequest('本回合没有可用的动作'));
+        player.resources.ACTION!.current = 1;
+        player.resources.BONUS_ACTION!.current = 0;
+        await assert.rejects(act(), badRequest('「撤离」需要 1 BONUS_ACTION，当前仅剩 0'));
+        player.resources.BONUS_ACTION!.current = 1;
+        await act();
+        assert.match(prompts[0]!, /1 ACTION 与 1 BONUS_ACTION.*remove_unit.*evacuated.*finish_battle.*撤离成功/);
+        const remove = world.pluginHost.collectOperationTools(world).find(entry => entry.tool.name === 'remove_unit')!;
+        await remove.tool.execute('test', { unitId: player.id, reasonKind: 'evacuated', reason: '穿过出口' });
+        assert.ok(!world.units.includes(player));
+        const appendixLines: string[] = [];
+        world.pluginHost.emitFormatBattleRecord(world, { unitNames: new Map(), appendixLines });
+        assert.match(appendixLines.join(' '), /旅人 成功撤离/);
+    });
+}
+
 test('推挤校验附赠动作与相邻距离，按算法二计算击退格数并区分友军免检定与敌方对抗', async () => {
     const { act, player, enemy, prompts, world } = createActionFixture(
         { stats: { strength: 18, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10, armorClass: 10, speedCells: 4 } },

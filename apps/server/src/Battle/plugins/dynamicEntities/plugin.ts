@@ -8,7 +8,7 @@ import { pluginId, type DynamicEntitiesState } from './types.js';
 import { captureSnapshot, createState, dynamicState } from './state.js';
 import { forgeTool, type ForgeOptions } from './forgeRunner.js';
 import { operationTools } from './tools.js';
-import { unitSummary, skillSummary, equipmentSummary, itemSummary } from './summaries.js';
+import { appendDepartureRecord, evacuatedIds, unitSummary, skillSummary, equipmentSummary, itemSummary } from './summaries.js';
 
 export function createDynamicEntitiesPlugin(options: ForgeOptions = {}): BattlePlugin<DynamicEntitiesState> {
     const resolvedForgeOptions: ForgeOptions = {
@@ -30,14 +30,12 @@ export function createDynamicEntitiesPlugin(options: ForgeOptions = {}): BattleP
                 equipments: Array.from(equipments.values(), equipmentSummary), items: Array.from(items.values(), itemSummary),
             };
         },
-        serializeClientState(_, { removedUnits, blueprints }) {
+        serializeClientState(_, state) {
+            const { removedUnits, blueprints } = state;
             const { units, skills, equipments, items } = blueprints;
-            return { removedUnitIds: removedUnits.map(entry => entry.unit.id),
+            return { ...evacuatedIds(state), removedUnitIds: removedUnits.map(entry => entry.unit.id),
                 blueprintCounts: { units: units.size, skills: skills.size, equipments: equipments.size, items: items.size } };
         },
-        onFormatBattleRecord({ removedUnits, changesLog }, { unitNames, appendixLines }) {
-            for (const { unit } of removedUnits) unitNames.set(unit.id, unit.name);
-            if (changesLog.length) appendixLines.push('战中变动', ...changesLog);
-        },
+        onFormatBattleRecord: appendDepartureRecord,
     };
 }

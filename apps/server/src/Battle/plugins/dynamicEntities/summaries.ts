@@ -1,5 +1,18 @@
+import type { BattleRecordHookInput } from '../types.js';
+import type { DepartureState } from './types.js';
 import { contentCatalog } from '../../content/catalog.js';
 import type { UnitBlueprint, SkillBlueprint, EquipmentBlueprint, ItemBlueprint } from './types.js';
+
+export function appendDepartureRecord({ removedUnits, changesLog }: DepartureState, { unitNames, appendixLines }: BattleRecordHookInput) {
+    for (const { unit } of removedUnits) unitNames.set(unit.id, unit.name);
+    if (changesLog.length) appendixLines.push('战中变动', ...changesLog);
+}
+
+export function evacuatedIds({ removedUnits }: DepartureState) {
+    const ids = removedUnits.filter(entry => entry.reasonKind === 'evacuated').map(entry => entry.unit.id);
+    return ids.length ? { evacuatedUnitIds: ids } : {};
+}
+
 
 export function unitSummary(unit: UnitBlueprint) {
     return { key: unit.blueprintKey, name: unit.name, summary: `HP ${unit.hp.max}，护甲 ${unit.stats.armorClass}` };

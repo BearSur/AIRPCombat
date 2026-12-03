@@ -1,4 +1,5 @@
 import { arr, bool, int, map, nullable, num, obj, opt, str, type Static } from '@earendil-works/pi-schema';
+import type { DepartureState } from '../dynamicEntities/types.js';
 import type { GridCoord2D } from '../../World/radiusHelper.js';
 
 export const pluginId = 'builtin.terrain-props';
@@ -64,7 +65,12 @@ export interface MapProp extends MapEntity {
     hazardLabel?: string;
 }
 
+export function isEvacuationPoint(prop: MapProp): boolean {
+    return prop.category === 'evacuation' || prop.visual.iconKey === 'exit';
+}
+
 export interface TerrainPropsState {
+    departures: DepartureState;
     terrains: Readonly<Record<string, Terrain>>;
     surfacePresets: Readonly<Record<string, SurfacePreset>>;
     propPresets: Readonly<Record<string, PropPreset>>;

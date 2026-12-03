@@ -1,4 +1,6 @@
 import { collectAreaTerrainFacts } from '../Battle/plugins/terrainProps/areaQuery.js';
+import { availableSkills } from '../Battle/encounters/basicSkills.js';
+import { isEvacuationPoint } from '../Battle/plugins/terrainProps/types.js';
 import { describeProp, PropActionError, terrainState } from '../Battle/plugins/terrainProps/index.js';
 import { findFastestPath } from '../Battle/World/pathfinding.js';
 import type { PluginHost, PluginPlayerAction } from '../Battle/plugins/index.js';
@@ -207,7 +209,7 @@ function unitView(unit: Unit, encounter: Encounter) {
         position: { x: unit.gridPosition.x, y: unit.gridPosition.y },
         stats: unit.stats,
         resources: Object.fromEntries(Object.entries(unit.resources).map(([key, resource]) => [key, { ...resource }])),
-        skills: unit.skills.map(skill => ({
+        skills: availableSkills(unit, encounter.world).map(skill => ({
             id: skill.id,
             definitionId: skill.definitionId,
             kind: skill.kind,
@@ -829,7 +831,7 @@ export class BattlePageSession {
                     + '本条只移动，保持当前回合。';
             }
             case 'skill': {
-                const skill = currentUnit.skills.find(candidate => candidate.id === action.skillId);
+                const skill = availableSkills(currentUnit, world).find(candidate => candidate.id === action.skillId);
                 if (!skill) throw new WebBattleError(400, '当前角色没有这个技能');
                 if ((skill.remainingCooldown ?? 0) > 0) {
                     throw new WebBattleError(400, `「${skill.name}」仍在冷却中（剩余 ${skill.remainingCooldown} 回合）`);
@@ -838,7 +840,7 @@ export class BattlePageSession {
                     throw new WebBattleError(400, `「${skill.name}」本场使用次数已耗尽`);
                 }
                 const { kind } = skill;
-                if (kind === 'dash' || kind === 'defend' || kind === 'disengage') {
+                if (kind === 'dash' || kind === 'defend' || kind === 'disengage' || kind === 'evacuate') {
                     const isSelfTarget = action.target.kind === 'self'
                         || (action.target.kind === 'unit' && action.target.unitId === currentUnit.id);
                     if (!isSelfTarget) {
@@ -926,6 +928,14 @@ export class BattlePageSession {
                         return `${actor}对相邻友军${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=help）。`
                             + '扣除 1 ACTION，仅可按协助白名单解除浅层物理负面状态（唤醒睡眠或轻度恍惚、扶起倒地/失衡/踉跄、拍灭普通着火、协助挣脱普通物理束缚/网缚/纠缠）；'
                             + '不可解除石化、冻结、麻痹、眩晕、变形、中毒、流血、诅咒、沉默、致盲及 HP 归 0 的倒下状态。保持当前回合。' + stateReminder;
+                    }
+                    case 'evacuate': {
+                        const onExit = terrainState(world)?.props.some(prop => isEvacuationPoint(prop)
+                            && prop.gridPosition.x === actorCoord.x && prop.gridPosition.y === actorCoord.y);
+                        if (!onExit) throw new WebBattleError(400, '撤离需要站在撤离点格上');
+                        return instruction + '先判定定身、束缚等状态是否允许脱战。允许时在 execute_operations 中扣除 1 ACTION 与 1 BONUS_ACTION，'
+                            + `再调用 remove_unit（unitId="${currentUnit.id}", reasonKind="evacuated", reason="成功撤离"），写入 BG3 风格撤离战报。`
+                            + `若${currentUnit.teamId}阵营所有未倒下成员均已撤离，调用 finish_battle 结算「撤离成功」。`;
                     }
                     case 'jump': {
                         if (action.target.kind !== 'cell') {

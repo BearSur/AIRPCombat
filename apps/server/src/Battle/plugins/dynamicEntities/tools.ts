@@ -1,5 +1,7 @@
 import { bool, compile, int, lit, obj, oneOf, opt, union, type Schema } from '@earendil-works/pi-schema';
 import { findUnit, jsonResult } from '../../../Agent/tools/toolHelpers.js';
+import { isEvacuationPoint } from '../terrainProps/types.js';
+import { terrainState } from '../terrainProps/state.js';
 import { BattleFlow } from '../../BattleFlow.js';
 import { text, nonnegative } from '../../encounters/entitySchemas.js';
 import { Skill, basicSkillKinds } from '../../Unit/skill.js';
@@ -8,7 +10,7 @@ import type { PluginOperationTool } from '../types.js';
 import { applyTransformFromBlueprint, instantiateUnitFromBlueprint, instantiateSkillFromBlueprint,
     instantiateEquipmentFromBlueprint, instantiateItemFromBlueprint } from './blueprints.js';
 import { dynamicState } from './state.js';
-import { controllerSchema, type DynamicEntitiesState } from './types.js';
+import { controllerSchema, type DepartureState, type DynamicEntitiesState } from './types.js';
 
 function operation<T>(name: string, label: string, parameters: Schema<T>, run: (args: T) => unknown): PluginOperationTool {
     const validator = compile(parameters);
@@ -43,7 +45,7 @@ const grantSchema = union([
 ]);
 const protectedSkills = new Set<string>([...basicSkillKinds, 'focus', 'retreat']);
 
-function record(state: DynamicEntitiesState, event: string, reason?: string) {
+function record(state: DepartureState, event: string, reason?: string) {
     state.changesLog.push(reason ? event + '：' + reason : event);
 }
 
@@ -66,13 +68,20 @@ function spawnTool(world: World, state: DynamicEntitiesState) {
     });
 }
 
-function removeTool(world: World, state: DynamicEntitiesState) {
-    return operation('remove_unit', '单位退场', obj({ unitId, reason: text }), args => {
+export function removeTool(world: World, state: DepartureState, evacuationOnly = false) {
+    return operation('remove_unit', '单位退场', obj({ unitId, reason: text, reasonKind: opt(oneOf(['evacuated', 'removed'])) }), args => {
+        const reasonKind = args.reasonKind ?? 'removed';
+        if (evacuationOnly && reasonKind !== 'evacuated') throw new Error('此操作仅支持撤离离场');
         const unit = findUnit(world, args.unitId);
+        if (reasonKind === 'evacuated') {
+            const onExit = terrainState(world)?.props.some(prop => isEvacuationPoint(prop)
+                && prop.gridPosition.x === unit.gridPosition.x && prop.gridPosition.y === unit.gridPosition.y);
+            if (!onExit || (unit.resources.HP?.current ?? 0) <= 0) throw new Error('仅可从撤离点撤离存活单位');
+        }
         world.units.splice(world.units.indexOf(unit), 1);
         if (world.battleState.turnOrder.includes(unit.id)) new BattleFlow(world).removeUnitFromTurnOrder(unit.id);
-        state.removedUnits.push({ unit, reason: args.reason, round: world.battleState.round });
-        record(state, unit.name + ' 退场', args.reason);
+        state.removedUnits.push({ unit, reasonKind, reason: args.reason, round: world.battleState.round });
+        record(state, unit.name + (reasonKind === 'evacuated' ? ' 成功撤离' : ' 退场'), args.reason);
         return { unitId: unit.id };
     });
 }

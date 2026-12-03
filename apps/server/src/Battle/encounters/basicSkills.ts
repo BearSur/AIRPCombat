@@ -1,4 +1,8 @@
-import { cloneSkillCostSpec } from '../Unit/skill.js';
+import type { Unit } from '../Unit/Unit.js';
+import type { World } from '../World/World.js';
+import { terrainState } from '../plugins/terrainProps/state.js';
+import { isEvacuationPoint } from '../plugins/terrainProps/types.js';
+import { Skill, cloneSkillCostSpec } from '../Unit/skill.js';
 import type { Static } from '@earendil-works/pi-schema';
 import type { skill } from './entitySchemas.js';
 type EncounterSkill = Static<typeof skill>;
@@ -101,12 +105,27 @@ const defaultShove = {
     iconKey: 'hand',
 } satisfies EncounterSkill;
 
+export function availableSkills(unit: Unit, world: World) {
+    const skills = unit.skills.filter(skill => skill.kind !== 'evacuate');
+    if (terrainState(world)?.props.some(isEvacuationPoint)) skills.push(evacuationSkill(unit.id));
+    return skills;
+}
+
+function evacuationSkill(unitId: string) {
+    return new Skill({
+        id: 'evacuate:' + unitId, kind: 'evacuate', name: '撤离', type: '主动', iconKey: 'exit',
+        description: '从所在的撤离点离开战场。', target: '自身', range: '自身', targeting: { mode: 'self' },
+        cost: '1 ACTION + 1 BONUS_ACTION', costSpec: { action: 'ACTION', resources: [{ resource: 'BONUS_ACTION', amount: 1 }] },
+        effect: new Map([['效果', '成功撤离后离开战场。']]),
+    });
+}
+
 const defaultStandardBasicSkills = [
     defaultDash, defaultDefend, defaultDisengage, defaultHelp, defaultJump, defaultShove,
 ];
 
 export function skillsWithBasics(skills: readonly EncounterSkill[]): EncounterSkill[] {
-    const completedSkills = skills.map(skill => {
+    const completedSkills = skills.filter(skill => skill.kind !== 'evacuate').map(skill => {
         if (skill.kind !== undefined && skill.costSpec !== undefined) cloneSkillCostSpec(skill.costSpec, skill.name);
         if (skill.kind === 'basicAttack') {
             return {

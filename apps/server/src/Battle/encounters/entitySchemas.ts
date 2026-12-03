@@ -6,7 +6,7 @@ import { areaOrigins, areaShapes, selfAreaShapes } from '../Unit/targeting.js';
 
 export const iconKeys = [...new Set([
     ...Object.values(contentCatalog.skills).map(skill => skill.iconKey),
-    'boots', 'shield', 'target', 'back', 'heal', 'jump', 'hand',
+    'boots', 'shield', 'target', 'back', 'heal', 'jump', 'hand', 'exit',
 ])];
 
 export const text = str({ pattern: '\\S' });

@@ -1,3 +1,7 @@
+import { dynamicState } from '../dynamicEntities/state.js';
+import { removeTool } from '../dynamicEntities/tools.js';
+import { appendDepartureRecord, evacuatedIds } from '../dynamicEntities/summaries.js';
+import { terrainState } from './state.js';
 import type { BattlePlugin, StepHazard } from '../types.js';
 import type { ResolvedModBundle } from '../../mods/types.js';
 import { getCellHeight, gridDistance3D121, type GridCoord2D } from '../../World/radiusHelper.js';
@@ -50,7 +54,7 @@ export function createTerrainPropsPlugin(bundle: ResolvedModBundle): BattlePlugi
     const catalog = resolveCatalog(bundle);
     return {
         id: pluginId, version: '1', name: '地形与物件',
-        createState: () => ({ ...catalog, terrainByCell: new Map(), surfaceEffects: [], props: [] }),
+        createState: () => ({ ...catalog, terrainByCell: new Map(), surfaceEffects: [], props: [], departures: { removedUnits: [], changesLog: [] } }),
         captureSnapshot,
         evaluateMoveStep: (state, { to }) => evaluateStep(state, to),
         onTurnStart(state, { unitId, isDelayed, extras }) {
@@ -61,11 +65,15 @@ export function createTerrainPropsPlugin(bundle: ResolvedModBundle): BattlePlugi
             tickDuration(state, source => !source || !living.has(source), extras);
         },
         getExternalTools: previewTool,
-        getOperationTools: operationTools,
+        getOperationTools(world) {
+            const tools = operationTools(world);
+            return dynamicState(world) ? tools : [...tools, removeTool(world, terrainState(world)!.departures, true)];
+        },
+        onFormatBattleRecord: (state, record) => appendDepartureRecord(state.departures, record),
         getPromptGroups: role => (role === 'battle' ? [...terrainPropsPromptGroups] : []),
         contributeWorldView: (_, state, view) => contributeWorldView(state, view),
         serializeCatalog: (_, state) => ({ terrains: state.terrains, surfaceEffects: state.surfacePresets, propPresets: state.propPresets }),
-        serializeClientState: (_, state) => serializeClientState(state),
+        serializeClientState: (_, state) => ({ ...serializeClientState(state), ...evacuatedIds(state.departures) }),
         parsePlayerAction(raw) {
             if (!raw || typeof raw !== 'object' || !('kind' in raw) || raw.kind !== 'interact') return null;
             if (!('propId' in raw) || typeof raw.propId !== 'string' || !raw.propId.trim()) return null;

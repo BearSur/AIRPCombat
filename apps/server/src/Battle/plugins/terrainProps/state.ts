@@ -110,6 +110,7 @@ function captureEntity(entity: MapProp | SurfaceEffect) {
 
 export function captureSnapshot(state: TerrainPropsState) {
     const restores = [captureFields(state), captureMap(state.terrainByCell),
+        captureArray(state.departures.removedUnits), captureArray(state.departures.changesLog),
         captureArray(state.props, captureEntity), captureArray(state.surfaceEffects, captureEntity)];
     return () => { for (const restore of restores) restore(); };
 }
