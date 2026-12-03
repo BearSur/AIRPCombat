@@ -266,8 +266,9 @@ export function renderSelectedHint(selected) {
 export function renderMultiTargetHint(selected) {
   const count = ui.multiTargets.length;
   const disabled = count && canAct() ? '' : ' disabled';
+  const showCapTip = Boolean(selected.targeting.allowDuplicate && count >= selected.targeting.maxTargets);
   return `<div class="multi-target-hint glass">
-    <span aria-live="polite">选择目标（已选 <span data-target-count>${count}</span>/${selected.targeting.maxTargets}）· <b>${html(selected.entry.name)}</b></span>
+    <span aria-live="polite">选择目标（已选 <span data-target-count>${count}</span>/${selected.targeting.maxTargets}）· <b>${html(selected.entry.name)}</b><span data-target-cap-tip${showCapTip ? '' : ' hidden'}> · 再点已选目标可清空</span></span>
     <div class="multi-target-controls">
       <button type="button" class="hint-cast-btn" data-cast-multi${disabled}>确认施放</button>
       <button type="button" data-undo-target${disabled}>撤销</button>
@@ -318,6 +319,11 @@ export function renderMultiTargetSelection() {
   const hint = $('#dock .multi-target-hint');
   if (hint) {
     hint.querySelector('[data-target-count]').textContent = ui.multiTargets.length;
+    const capTip = hint.querySelector('[data-target-cap-tip]');
+    if (capTip) {
+      const selected = resolveSelectedAction();
+      capTip.hidden = !(selected?.targeting?.allowDuplicate && ui.multiTargets.length >= selected.targeting.maxTargets);
+    }
     for (const button of hint.querySelectorAll('button')) button.disabled = ui.multiTargets.length === 0;
   }
   hooks.renderOverlay();
@@ -330,6 +336,9 @@ export function pickMultiTarget(target, { maxTargets, allowDuplicate }) {
     ui.multiTargets.splice(index, 1);
   } else if (ui.multiTargets.length < maxTargets) {
     ui.multiTargets.push(target);
+  } else if (allowDuplicate && index !== -1) {
+    // 可重复多目标达到上限后，再点已选目标直接清空该目标的所有次数，保留其他目标
+    ui.multiTargets = ui.multiTargets.filter(pick => multiTargetKey(pick) !== key);
   } else {
     return;
   }
