@@ -1,3 +1,4 @@
+import type { PluginHost, PluginPlayerAction } from '../Battle/plugins/index.js';
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../Battle/BattleFlow.js';
@@ -41,6 +42,7 @@ export type ActionTarget =
     | { kind: 'self' };
 
 export type BattleAction =
+    | PluginPlayerAction
     | { kind: 'move'; x: number; y: number }
     | { kind: 'skill'; skillId: string; target: ActionTarget }
     | { kind: 'item'; itemId: string; target: ActionTarget }
@@ -98,11 +100,17 @@ function parseActionTarget(rawTarget: unknown): ActionTarget {
     throw new WebBattleError(400, '目标参数 target 类型或字段无效');
 }
 
-export function parseBattleAction(rawAction: unknown): BattleAction {
+export function parseBattleAction(rawAction: unknown, host?: PluginHost): BattleAction {
     if (!isActionRecord(rawAction)) {
         throw new WebBattleError(400, '无法识别战斗操作');
     }
     switch (rawAction.kind) {
+        case 'pluginAction': {
+            const { pluginId, action, payload } = rawAction;
+            if (!isNonEmptyId(pluginId) || !isNonEmptyId(action)) break;
+            if (payload !== undefined && !isActionRecord(payload)) break;
+            return { kind: 'pluginAction', pluginId, action, ...(payload && { payload }) };
+        }
         case 'move':
             if (isSafeInt(rawAction.x) && isSafeInt(rawAction.y)) {
                 return { kind: 'move', x: rawAction.x, y: rawAction.y };
@@ -138,6 +146,10 @@ export function parseBattleAction(rawAction: unknown): BattleAction {
             }
             const trimmedReason = rawAction.reason?.trim().slice(0, 120);
             return trimmedReason ? { kind: 'settle', reason: trimmedReason } : { kind: 'settle' };
+        }
+        default: {
+            const pluginAction = host?.parsePlayerAction(rawAction);
+            if (pluginAction) return pluginAction;
         }
     }
     throw new WebBattleError(400, '战斗操作类型或参数无效');
@@ -688,10 +700,19 @@ export class BattlePageSession {
         }
     }
 
+    get pluginHost() { return this.encounter.world.pluginHost; }
+
     snapshot(busy: boolean) {
         const { world, title, playerUnitIds, turnOrder, map } = this.encounter;
-        const { battleMap, battleState } = world;
+        const { battleMap, battleState, pluginHost, resolvedMods } = world;
+        const enabled = [...new Set([...pluginHost.pluginIds, ...(resolvedMods?.enabledPluginIds ?? [])])];
+        const mods = [...(resolvedMods?.mods ?? [])];
+        const catalog = pluginHost.serializeCatalog(world);
+        const extensions = pluginHost.serializeClientState(world);
         return {
+            ...(enabled.length || mods.length ? { plugins: { enabled, mods } } : {}),
+            ...(Object.keys(catalog).length ? { catalog } : {}),
+            ...(Object.keys(extensions).length ? { extensions } : {}),
             battleId: this.id,
             revision: this.revision,
             title,
@@ -731,6 +752,11 @@ export class BattlePageSession {
         const actor = currentUnit.name + '（' + currentUnit.id + '）';
 
         switch (action.kind) {
+            case 'pluginAction': {
+                const instruction = world.pluginHost.handlePlayerAction(world, currentUnit, action);
+                if (instruction === undefined) throw new WebBattleError(400, '插件未注册或不支持玩家行动：' + action.pluginId);
+                return instruction;
+            }
             case 'move': {
                 const { x, y } = action;
                 if (x < 0 || y < 0 || x >= world.battleMap.width || y >= world.battleMap.height) {
