@@ -419,7 +419,10 @@ test('工具列表唯一且包含已完成的掷骰工具，移动保留基础�
     assert.equal(world.units[0]!.gridPosition.x, 0);
     const walked = await move.execute('test', { unitId: 'unit_1', x: 4, y: 4 });
     assert.equal(world.units[0]!.gridPosition.x, 4);
-    assert.deepEqual(walked.details, { unitId: 'unit_1', from: { x: 0, y: 0 }, to: { x: 4, y: 4 }, style: 'walk' });
+    assert.deepEqual(walked.details, {
+        unitId: 'unit_1', from: { x: 0, y: 0 }, to: { x: 4, y: 4 }, style: 'walk',
+        path: [0, 1, 2, 3, 4].map(i => ({ x: i, y: i })),
+    });
     const teleported = await move.execute('test', { unitId: 'unit_1', x: 2, y: 1, style: 'teleport' });
     assert.deepEqual(teleported.details, { unitId: 'unit_1', from: { x: 4, y: 4 }, to: { x: 2, y: 1 }, style: 'teleport' });
     await assert.rejects(call('get_battle_state', { unexpected: 1 }));

@@ -502,7 +502,10 @@ export class BattlePageSession {
     constructor(private readonly encounter: Encounter, private readonly runtime: WebBattleRuntime) {
         this.session = new BattleSession(encounter, runtime.agent);
         this.flow = new BattleFlow(encounter.world);
-        const forwardActivity = createAgentActivityForwarder<BattleViewSnapshot>('battle', event => this.emit(event), this.id);
+        const forwardActivity = createAgentActivityForwarder<BattleViewSnapshot>(
+            'battle', event => this.emit(event), this.id,
+            (name, args) => encounter.world.pluginHost.findToolActivityLabel(encounter.world, name, args),
+        );
         this.unsubscribe = runtime.agent.subscribe?.(event => {
             if (event.type === 'tool_execution_update' && event.toolName === 'execute_operations') {
                 const details = event.partialResult?.details;

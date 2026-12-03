@@ -170,12 +170,19 @@ export function buildCompactWorldState(
     world: World,
     padding: number = DEFAULT_UNIT_HEIGHT_PADDING,
 ) {
-    return {
-        battleState: world.battleState,
+    const { turnDiagonalSteps, ...battleState } = world.battleState;
+    const result = {
+        battleState,
         battleMap: buildUnitHeightRegions(world, padding),
-        units: world.units.map(unit => ({
-            ...unit,
-            groundHeight: getCellHeight(world.battleMap, unit.gridPosition.x, unit.gridPosition.y),
-        })),
+        units: world.units.map(unit => {
+            const diagonalSteps = turnDiagonalSteps?.[unit.id] ?? 0;
+            return {
+                ...unit,
+                ...(diagonalSteps > 0 ? { turnDiagonalSteps: diagonalSteps } : {}),
+                groundHeight: getCellHeight(world.battleMap, unit.gridPosition.x, unit.gridPosition.y),
+            };
+        }),
     };
+    world.pluginHost.contributeWorldView(world, result);
+    return result;
 }

@@ -14,6 +14,8 @@ import type { MovementRecord } from './MoveUnitTool.js';
 import { createSkillTools } from './skillTools.js';
 import { jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
 
+import { assertUniqueToolNames, type PluginOperationTool } from '../../Battle/plugins/index.js';
+
 interface CompletedCall {
     // 从 1 开始的内部调用序号。
     index: number;
@@ -42,6 +44,7 @@ export class ExecuteOperationsTool implements AgentTool {
     // Agent 接入后在每项写入前检查阶段边界与预算；直接使用工具时可省略。
     public beforeCall?: (call: ToolCall, args: unknown, signal?: AbortSignal) => Promise<void>;
     private readonly world: World;
+    private readonly actionEffects = new Map<string, PluginOperationTool['isActionEffect']>();
     private readonly tools: Map<string, AgentTool>;
 
     constructor(world: World) {
@@ -56,6 +59,14 @@ export class ExecuteOperationsTool implements AgentTool {
             ...createSkillTools(world),
             ...createBattleFlowTools(world),
         ];
+        for (const entry of world.pluginHost.collectOperationTools(world)) {
+            writeTools.push(entry.tool);
+            this.actionEffects.set(entry.tool.name, entry.isActionEffect);
+        }
+        assertUniqueToolNames([
+            this.name, ...writeTools.map(tool => tool.name),
+            ...world.pluginHost.collectExternalTools(world).map(entry => entry.tool.name),
+        ]);
         this.tools = new Map(writeTools.map(tool => [tool.name, tool]));
         this.parameters = {
             type: 'object',
@@ -175,9 +186,10 @@ export class ExecuteOperationsTool implements AgentTool {
                             from: { ...result.details.from },
                             to: { ...result.details.to },
                             style: result.details.style,
+                            ...(result.details.path ? { path: result.details.path } : {}),
                             ...(seenActionEffect ? { afterAction: true } : {}),
                         });
-                    } else if (isActionEffectCall(toolName, args)) {
+                    } else if (isActionEffectCall(toolName, args, this.actionEffects.get(toolName))) {
                         seenActionEffect = true;
                     }
                     results.push({ index: callIndex, tool: toolName, result: { content: result.content } });
@@ -225,7 +237,7 @@ export class ExecuteOperationsTool implements AgentTool {
     }
 }
 
-function isActionEffectCall(toolName: string, args: unknown): boolean {
+function isActionEffectCall(toolName: string, args: unknown, effect: PluginOperationTool['isActionEffect']): boolean {
     if (toolName === 'add_buff' || toolName === 'change_item_count'
         || toolName === 'update_skill_state' || toolName === 'set_equipment_state' || toolName === 'dash') {
         return true;
@@ -241,7 +253,7 @@ function isActionEffectCall(toolName: string, args: unknown): boolean {
             });
         }
     }
-    return false;
+    return typeof effect === 'function' ? effect(args) : effect === true;
 }
 
 function isMovementRecord(value: unknown): value is MovementRecord {

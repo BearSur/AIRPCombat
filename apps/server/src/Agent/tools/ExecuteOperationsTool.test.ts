@@ -9,7 +9,7 @@ import { GridPosition } from '../../Battle/World/GridPosition.js';
 import { Unit } from '../../Battle/Unit/Unit.js';
 import { createCustomEncounter } from '../../Battle/encounters/createCustomEncounter.js';
 import { ExecuteOperationsTool } from './ExecuteOperationsTool.js';
-import { MoveUnitTool } from './MoveUnitTool.js';
+import { MoveUnitTool, type MovementRecord } from './MoveUnitTool.js';
 import { jsonResult } from './toolHelpers.js';
 
 function fixture() {
@@ -58,10 +58,14 @@ test('内部调用顺序执行并共享修改，成功返回整组已提交结�
     assert.equal(committedOp.name, '准备并施法');
     assert.equal(committedOp.narration, '法师完成了施法。');
     assert.deepEqual(committedOp.results.map((entry: { index: number }) => entry.index), [1, 2, 3, 4, 5, 6]);
-    const committedEvent = updates.find((entry): entry is { operationEvent: string; movements: unknown[] } =>
+    const committedEvent = updates.find((entry): entry is { operationEvent: string; movements: MovementRecord[] } =>
         typeof entry === 'object' && entry !== null && (entry as { operationEvent?: string }).operationEvent === 'operation_committed');
     assert.ok(committedEvent);
-    assert.deepEqual(committedEvent.movements, [
+    const [movement] = committedEvent.movements;
+    assert.ok(movement?.path);
+    assert.deepEqual(movement.path[0], movement.from);
+    assert.deepEqual(movement.path.at(-1), movement.to);
+    assert.deepEqual(committedEvent.movements.map(({ path, ...fields }) => fields), [
         { unitId: unit.id, from: { x: 0, y: 0 }, to: { x: 2, y: 3 }, style: 'walk', afterAction: true },
     ]);
     assert.equal(world.battleState.phase, 'acting');
