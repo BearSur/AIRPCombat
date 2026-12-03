@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>战斗图标 · 线描试样</title><style>
+
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bone:#ebe1cb;--gold:#d9b56c;--line:#504535}
+body{margin:0;background:#15120f;color:var(--bone);font:15px/1.5 "Songti SC",serif}
+main{max-width:1120px;margin:auto;padding:clamp(20px,4vw,48px)}
+h1{font-size:clamp(27px,4vw,40px);letter-spacing:.07em;margin:0;color:var(--gold)}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+header p,small{font:12px/1.6 system-ui;color:#c2b6a3;margin:0}
+section{border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(130px,1fr) 4fr;gap:18px;padding:16px 0}
+h2{font-size:22px;margin:6px 0;color:var(--gold)}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+figure{margin:0;background:#211c17;border:1px solid #40372d;border-radius:5px;padding:10px 12px}
+.large{height:80px;display:grid;place-items:center}.large svg{width:64px;height:64px}
+svg{display:block;fill:none;stroke:currentColor}
+.incised svg{stroke-width:1.45;stroke-linejoin:miter;stroke-linecap:square}.incised .detail{stroke-width:1}
+.ink svg{stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}.ink .detail{stroke-width:.9}
+.forged svg{stroke-width:2;stroke-linecap:square;stroke-linejoin:bevel}
+figcaption{border-top:1px solid #40372d;padding-top:7px;display:flex;align-items:center;justify-content:space-between;gap:4px}
+code{font:11px monospace;color:#b2a595;margin-left:.4em}.slot{height:29px;width:29px;display:grid;place-items:center;background:#191511;border-radius:4px}.slot svg{width:21px;height:21px}
+@media(max-width:850px){section{grid-template-columns:1fr;gap:9px}h2{margin:0}.caption{display:flex;align-items:baseline;gap:10px}}
+@media(max-width:570px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}header{gap:5px}section{padding:13px 0}}
+
+</style></head><body><main><header><h1>战斗图标 · 线描试样</h1><p>放大稿 64 px　／　右下角快捷栏尺寸 21 px</p></header>
+<section class="incised"><div class="caption"><h2>猎人刻印</h2><small>偏锋、断口与斜刻痕</small></div><div class="cards">
+<figure>
+  <div class="large"><svg viewBox="0 0 32 32" aria-hidden="true"><g id="incised-potion"><path d="M11 4 18 3 19 7 12 8Z M12 8 13 12 7 17 8 27 12 29 24 26 23 16 18 12 17 8"/><path class="detail" d="M10 20 21 17 M10 24 14 22 M13 5.5 16 5"/></g></svg></div>
+  <figcaption><span>药水<code>potion</code></span><span class="slot"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#incised-potion"/></svg></span></figcaption>
+</figure>
+<figure>
+  <div class="large"><svg viewBox="0 0 32 32" aria-hidden="true"><g id="incised-sword"><path d="M10 20 21 6 28 2 26 10 14 22Z M7 17 17 24 15 26 6 20Z M9 22 4 27 6 30 12 24"/><path class="detail" d="M14 18 24 7 M6 26 9 27"/></g></svg></div>
+  <figcaption><span>剑<code>sword</code></span><span class="slot"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#incised-sword"/></svg></span></figcaption>
+</figure>
+<figure>
+  <div class="large"><svg viewBox="0 0 32 32" aria-hidden="true"><g id="incised-flame"><path d="M15 29 8 25 5 19 9 10 10 17 17 8 17 2 24 11 22 17 27 13 26 21 22 27Z"/><path class="detail" d="M14 25 12 21 18 14 17 20 21 18 18 24"/></g></svg></div>
+  <figcaption><span>火焰<code>flame</code></span><span class="slot"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#incised-flame"/></svg></span></figcaption>
+</figure>
+<figure>
+  <div class="large"><svg viewBox="0 0 32 32" aria-hidden="true"><g id="incised-boots"><path d="M8 4 20 5 18 15 21 19 27 21 29 25 26 28 5 27 4 21 7 15Z"/><path class="detail" d="M7 9 18 11 M7 13 16 15 M5 23 15 24 19 23 M23 27 24 25"/></g></svg></div>
+  <figcaption><span>靴子<code>boots</code></span><span class="slot"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#incised-boots"/></svg></span></figcaption>
+</figure>
+</div></section>
+<section class="ink"><div class="caption"><h2>野外手册墨线</h2><small>圆弧轮廓与细笔结构线</small></div><div class="cards">
+<figure>
+  <div class="large"><svg viewBox="0 0 32 32" aria-hidden="true"><g id="ink-potion"><path d="M12 3Q16 2 20 3L19 7Q16 8 13 7Z M13 8Q14 12 11 14C1 21 7 29 15 29C25 30 29 21 21 15Q18 13 19 8"/><path class="detail" d="M12 9Q16 10 21 8 M20 9Q23 9 23 12 M8 21Q12 23 17 21T24 21 M10 23Q10 25 12 26"/></g></svg></div>
+  <figcaption><span>药水<code>potion</code></span><span class="slot"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#ink-potion"/></svg></span></figcaption>
+</figure>
+<figure>
+  <div class="large"><svg viewBox="0 0 32 32" aria-hidden="true"><g id="ink-sword"><path d="M11 20Q17 11 28 3Q26 12 14 22Z M6 17Q8 15 10 18Q13 22 18 23Q20 23 19 26 M10 22 5 27Q4 30 7 29L13 24"/><path class="detail" d="M15 18Q22 11 25 7 M8 24 10 25"/></g></svg></div>
+  <figcaption><span>剑<code>sword</code></span><span class="slot"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#ink-sword"/></svg></span></figcaption>
+</figure>
+<figure>
+  <div class="large"><svg viewBox="0 0 32 32" aria-hidden="true"><g id="ink-flame"><path d="M14 29C6 28 4 21 8 15Q9 21 12 18C9 12 20 10 18 3C24 8 24 14 21 18Q25 17 26 12C29 21 24 29 17 29Z"/><path class="detail" d="M15 26C12 24 13 21 17 17Q16 21 19 21Q21 24 18 26"/></g></svg></div>
+  <figcaption><span>火焰<code>flame</code></span><span class="slot"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#ink-flame"/></svg></span></figcaption>
+</figure>
+<figure>
+  <div class="large"><svg viewBox="0 0 32 32" aria-hidden="true"><g id="ink-boots"><path d="M7 5Q12 4 19 6L17 15Q18 20 25 21Q30 22 28 26Q21 29 6 26Q4 23 6 18Q8 12 7 5Z"/><path class="detail" d="M8 8Q13 9 18 9 M13 12 17 13 M12 15 16 16 M6 23Q16 27 27 24 M8 19Q12 19 13 24"/></g></svg></div>
+  <figcaption><span>靴子<code>boots</code></span><span class="slot"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#ink-boots"/></svg></span></figcaption>
+</figure>
+</div></section>
+<section class="forged"><div class="caption"><h2>锻铁徽记</h2><small>厚线、切角与大块留白</small></div><div class="cards">
+<figure>
+  <div class="large"><svg viewBox="0 0 32 32" aria-hidden="true"><g id="forged-potion"><path d="M11 4H21V8H11Z M13 8V12L6 18V24L11 29H21L26 24V18L19 12V8"/><path class="detail" d="M10 20 13 23H19L22 20"/></g></svg></div>
+  <figcaption><span>药水<code>potion</code></span><span class="slot"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#forged-potion"/></svg></span></figcaption>
+</figure>
+<figure>
+  <div class="large"><svg viewBox="0 0 32 32" aria-hidden="true"><g id="forged-sword"><path d="M12 19 22 6 29 3 26 11 15 22Z M7 16 18 25 M10 22 5 27 M4 26 7 29"/><path class="detail" d="M20 14 24 9"/></g></svg></div>
+  <figcaption><span>剑<code>sword</code></span><span class="slot"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#forged-sword"/></svg></span></figcaption>
+</figure>
+<figure>
+  <div class="large"><svg viewBox="0 0 32 32" aria-hidden="true"><g id="forged-flame"><path d="M16 29 8 25 5 18 10 12 11 17 17 9 18 3 24 11 23 17 27 15 27 22 22 28Z"/><path class="detail" d="M13 23 17 17 19 21 17 25Z"/></g></svg></div>
+  <figcaption><span>火焰<code>flame</code></span><span class="slot"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#forged-flame"/></svg></span></figcaption>
+</figure>
+<figure>
+  <div class="large"><svg viewBox="0 0 32 32" aria-hidden="true"><g id="forged-boots"><path d="M7 5H20L18 16 22 20H26L29 23V27H5V20L7 17Z"/><path class="detail" d="M8 10H18 M6 22H14L17 24H27"/></g></svg></div>
+  <figcaption><span>靴子<code>boots</code></span><span class="slot"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#forged-boots"/></svg></span></figcaption>
+</figure>
+</div></section>
+</main></body></html>
