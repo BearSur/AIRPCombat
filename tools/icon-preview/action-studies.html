@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>动作瞬间 · 战斗图标试样</title>
+<style>
+* { box-sizing: border-box }
+:root { color-scheme: dark; --ink: #ebe1cb; --gold: #d9b56c; --rule: #4c4034 }
+body { margin: 0; background: #15120f; color: var(--ink); font: 15px/1.6 "Songti SC", serif }
+main { max-width: 1100px; margin: auto; padding: clamp(20px,5vw,64px) }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; flex-wrap: wrap; border-bottom: 1px solid var(--rule); margin-bottom: 24px; padding-bottom: 16px }
+h1,h2,p { margin: 0 } h1 { font-weight: 600; font-size: clamp(30px,4vw,46px); letter-spacing: .1em }
+header p, small { color: #c0b29c; font: 13px/1.5 system-ui }
+section { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px }
+figure { margin: 0; border: 1px solid var(--rule); border-radius: 4px; background: radial-gradient(ellipse at 45% 40%,#30271f,#211b16 72%); padding: 16px 22px }
+.study { display: grid; place-items: center; height: 144px }
+svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round }
+.study svg { width: 130px; height: 130px; stroke-width: 2.35 }
+.trace { stroke-width: 1.55 }
+figcaption { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--rule); padding-top: 10px; gap: 10px }
+h2 { color: var(--gold); font-size: 22px; font-weight: 600 }
+.slot { display: grid; place-items: center; flex: none; background: #17130f; width: 36px; height: 36px; border: 1px solid var(--rule); border-radius: 5px }
+.slot svg { width: 21px; height: 21px; stroke-width: 3.4 }
+@media(max-width:620px) { section { grid-template-columns: 1fr } .study { height: 125px } }
+</style>
+</head>
+<body><main>
+<header><h1>动作瞬间</h1><p>线描放大稿　／　右下角为 21 px 快捷栏预览</p></header>
+<section aria-label="四种战斗动作">
+<figure>
+<div class="study"><svg viewBox="0 0 64 64" aria-hidden="true"><g id="spill">
+  <g transform="rotate(114 25 28)">
+    <path d="M19 10h12v5H19z M21 16v5c0 4-9 8-9 15 0 8 6 13 14 13s13-6 13-13c0-7-10-11-10-15v-5"/>
+    <path class="trace" d="M19 24q3 6 7 13l5 10 M16 37q0 5 4 7"/>
+  </g>
+  <path d="M41 35q10 3 11 11 M52 50q-5 5-2 7t3-7z"/>
+  <path class="trace" d="M8 15q5-6 13-7 M8 10l5-4"/>
+</g></svg></div>
+<figcaption><div><h2>倾泼</h2><small>瓶身翻转，药液划弧落下。</small></div><span class="slot"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#spill"/></svg></span></figcaption>
+</figure>
+<figure>
+<div class="study"><svg viewBox="0 0 64 64" aria-hidden="true"><g id="cleave">
+  <path d="m8 9 4-4 9 12-4 4z M11 23l12-11 2 3-12 10z M18 22l5-5 19 19 5 10-9-5z"/>
+  <path class="trace" d="M24 23l15 15 M35 6q13 10 14 26 M43 7q8 6 10 15"/>
+  <path d="m11 52 22-6 8 1 4 6 3-5 11-2 M43 45l-6-2 M51 42l4-6"/>
+</g></svg></div>
+<figcaption><div><h2>劈斩</h2><small>剑锋落下，接触处崩开一道缺口。</small></div><span class="slot"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#cleave"/></svg></span></figcaption>
+</figure>
+<figure>
+<div class="study"><svg viewBox="0 0 64 64" aria-hidden="true"><g id="gust">
+  <path d="M13 48c-6-7-2-14 5-19 2-2 4-5 4-8 3 4 3 7 1 11 6-3 8-11 20-12 6 0 12-4 16-8-2 10-10 15-17 19 4 0 7-1 11-3-4 13-17 21-30 21"/>
+  <path d="M18 45q4-9 18-12-3 7-12 12"/>
+  <path class="trace" d="m8 52 20-2 9 2 M5 22l9-4 M6 29l5-2 M47 16l5-4"/>
+</g></svg></div>
+<figcaption><div><h2>风卷火</h2><small>火根贴地，火舌被风扯向右上方。</small></div><span class="slot"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#gust"/></svg></span></figcaption>
+</figure>
+<figure>
+<div class="study"><svg viewBox="0 0 64 64" aria-hidden="true"><g id="push">
+  <path d="m29 7 13 7-9 15q-1 3 3 6l8 5q8 3 8 8l-4 3-15-3-20-11 2-6 6-4z"/>
+  <path d="m16 32 18 12 14 3 M28 13l10 5"/>
+  <path class="trace" d="m29 23 6 3 M26 28l6 3 M46 53l12 2 M7 50l17-5 M5 42l10-2"/>
+  <path d="m12 53 4-3 2 4z M24 52l3-2"/>
+</g></svg></div>
+<figcaption><div><h2>蹬地</h2><small>前掌压地，脚跟抬起，砂石向后飞。</small></div><span class="slot"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#push"/></svg></span></figcaption>
+</figure>
+</section></main></body></html>
