@@ -21,6 +21,7 @@ export interface SkillCostSpec {
 // 创建技能时的配置；规则文字交给 Agent 理解。
 export interface SkillOptions {
     id: string;
+    iconKey?: string;
     definitionId?: string;
     kind?: BasicSkillKind;
     name: string;
@@ -98,6 +99,7 @@ export function cloneSkillCostSpec(costSpec: SkillCostSpec, skillName: string): 
 
 export class Skill {
     readonly id: string;
+    declare iconKey?: string;
     declare readonly definitionId?: string;
     declare readonly kind?: BasicSkillKind;
     name: string;
@@ -128,6 +130,7 @@ export class Skill {
         const remainingCooldown = options.remainingCooldown ?? (cooldownRounds === undefined ? undefined : 0);
 
         this.id = options.id;
+        if (options.iconKey) this.iconKey = options.iconKey;
         if (options.definitionId !== undefined) this.definitionId = options.definitionId;
         if (options.kind !== undefined) this.kind = options.kind;
         this.name = options.name;
@@ -150,6 +153,7 @@ export class Skill {
     toJSON() {
         return {
             id: this.id,
+            ...(this.iconKey === undefined ? {} : { iconKey: this.iconKey }),
             ...(this.definitionId === undefined ? {} : { definitionId: this.definitionId }),
             ...(this.kind === undefined ? {} : { kind: this.kind }),
             name: this.name,

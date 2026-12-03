@@ -108,6 +108,8 @@ const fetchedModelsByPreset = new Map();
 
 let promptTemplates = null;
 let promptTemplatesLoading = false;
+let modRuntimeApi = null;
+let modRuntimeLoading = false;
 let promptAgentTab = 'battle';
 let advancedPromptSectionOpen = false;
 const expandedPromptEntries = new Set();
@@ -257,7 +259,37 @@ function ensureSettings() {
     if (!validPromptIds.has(stored.activePromptPresetId)) {
         stored.activePromptPresetId = stored.promptPresets[0].id;
     }
+    stored.enabledPluginIds = Array.isArray(stored.enabledPluginIds)
+        ? [...new Set(stored.enabledPluginIds.filter(id => typeof id === 'string' && id.trim()))]
+        : [];
+    stored.mods = Array.isArray(stored.mods)
+        ? stored.mods
+            .filter(entry => entry && typeof entry === 'object' && 'package' in entry)
+            .map((entry, index) => {
+                const manifestId = typeof entry.package?.manifest?.id === 'string' && entry.package.manifest.id.trim()
+                    ? entry.package.manifest.id.trim()
+                    : (typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim() : `imported_${index + 1}`);
+                return {
+                    id: manifestId,
+                    enabled: entry.enabled !== false,
+                    source: 'imported',
+                    package: entry.package,
+                };
+            })
+        : [];
     return stored;
+}
+
+function getPluginRuntimeConfig() {
+    const settings = ensureSettings();
+    return {
+        enabledPluginIds: [...settings.enabledPluginIds],
+        mods: settings.mods.map(entry => ({
+            package: entry.package,
+            enabled: entry.enabled !== false,
+            source: 'imported',
+        })),
+    };
 }
 
 function getActivePromptPreset() {
@@ -381,6 +413,9 @@ settingsDialog.innerHTML = `
             </button>
             <button type="button" class="menu_button" role="tab" data-st-tab="prompts">
                 <i class="fa-solid fa-file-lines"></i> 提示词
+            </button>
+            <button type="button" class="menu_button" role="tab" data-st-tab="mods">
+                <i class="fa-solid fa-puzzle-piece"></i> 插件与 MOD
             </button>
         </nav>
 
@@ -569,6 +604,45 @@ settingsDialog.innerHTML = `
                     </button>
                 </div>
                 <div class="airp-pr-groups" data-pr-groups></div>
+            </div>
+        </section>
+
+        <section class="airp-st-pane" data-st-pane="mods" hidden>
+            <div class="airp-st-box">
+                <div class="airp-st-box-head">
+                    <span>内置功能插件</span>
+                    <span class="airp-pr-summary-badge" data-mod-summary>加载中…</span>
+                </div>
+                <div class="airp-mod-list" data-mod-plugins></div>
+                <p class="airp-st-help">
+                    关闭不需要的插件可避免向 AI 暴露多余工具和规则提示词；开局后本局启用的插件与 MOD 清单会锁定。
+                </p>
+            </div>
+
+            <div class="airp-st-box">
+                <div class="airp-st-box-head">
+                    <span>L2 数据 MOD 包（按从上到下顺序覆盖合并）</span>
+                </div>
+                <div class="airp-pr-bar">
+                    <button type="button" class="menu_button" data-mod-import-btn>
+                        <i class="fa-solid fa-file-import"></i> 导入 JSON 文件
+                    </button>
+                    <button type="button" class="menu_button" data-mod-paste-btn>
+                        <i class="fa-solid fa-clipboard"></i> 粘贴 JSON 导入
+                    </button>
+                    <input type="file" accept=".json,application/json" data-mod-import-file hidden>
+                </div>
+                <div class="airp-mod-paste-box" data-mod-paste-box hidden>
+                    <textarea class="text_pole" data-mod-paste-input placeholder='{"manifest":{"id":"mod.example","name":"示例拓展包","version":"1.0.0"},"contributes":{}}'></textarea>
+                    <div class="airp-pr-bar">
+                        <button type="button" class="menu_button" data-mod-paste-submit>
+                            <i class="fa-solid fa-check"></i> 校验并导入
+                        </button>
+                        <button type="button" class="menu_button" data-mod-paste-cancel>取消</button>
+                    </div>
+                </div>
+                <div class="airp-st-notice" data-mod-notice hidden></div>
+                <div class="airp-mod-list" data-mod-list></div>
             </div>
         </section>
     </div>
@@ -884,6 +958,7 @@ function renderSettings() {
     edDeleteBtn.disabled = settings.presets.length <= 1;
     renderModelPicker(current);
     renderPromptSettings();
+    renderModSettings();
 }
 
 function escapeHtml(text) {
@@ -1699,6 +1774,233 @@ function renderPromptSettings() {
     }
 }
 
+const modSummaryEl = settingsDialog.querySelector('[data-mod-summary]');
+const modPluginsEl = settingsDialog.querySelector('[data-mod-plugins]');
+const modListEl = settingsDialog.querySelector('[data-mod-list]');
+const modNoticeEl = settingsDialog.querySelector('[data-mod-notice]');
+const modImportBtn = settingsDialog.querySelector('[data-mod-import-btn]');
+const modImportFile = settingsDialog.querySelector('[data-mod-import-file]');
+const modPasteBtn = settingsDialog.querySelector('[data-mod-paste-btn]');
+const modPasteBox = settingsDialog.querySelector('[data-mod-paste-box]');
+const modPasteInput = settingsDialog.querySelector('[data-mod-paste-input]');
+const modPasteSubmit = settingsDialog.querySelector('[data-mod-paste-submit]');
+const modPasteCancel = settingsDialog.querySelector('[data-mod-paste-cancel]');
+
+function showModNotice(text = '', isError = false) {
+    if (!text) {
+        modNoticeEl.hidden = true;
+        modNoticeEl.textContent = '';
+        modNoticeEl.classList.remove('is-error');
+        return;
+    }
+    modNoticeEl.hidden = false;
+    modNoticeEl.textContent = text;
+    modNoticeEl.classList.toggle('is-error', isError);
+}
+
+async function ensureModRuntimeLoaded() {
+    if (modRuntimeApi) return modRuntimeApi;
+    if (modRuntimeLoading) return null;
+    modRuntimeLoading = true;
+    modPluginsEl.innerHTML = '<div class="airp-st-help">正在加载插件与 MOD 校验器…</div>';
+    try {
+        modRuntimeApi = await getRuntime();
+        if (settingsTab === 'mods') renderModSettings();
+        return modRuntimeApi;
+    } catch (error) {
+        const message = error instanceof Error ? error.message : '加载插件运行时失败';
+        modPluginsEl.innerHTML = `<div class="airp-st-notice is-error">${escapeHtml(message)}</div>`;
+        return null;
+    } finally {
+        modRuntimeLoading = false;
+    }
+}
+
+function renderModSettings() {
+    const settings = ensureSettings();
+    if (!modRuntimeApi) {
+        modSummaryEl.textContent = `已存 MOD ${settings.mods.length}`;
+        if (settingsTab === 'mods') void ensureModRuntimeLoaded();
+        return;
+    }
+    const descriptors = Array.isArray(modRuntimeApi.BUILTIN_PLUGIN_DESCRIPTORS)
+        ? modRuntimeApi.BUILTIN_PLUGIN_DESCRIPTORS
+        : [];
+    const availableIds = descriptors.filter(item => item.available).map(item => item.id);
+    const enabledSet = new Set(settings.enabledPluginIds.filter(id => availableIds.includes(id)));
+    const preview = modRuntimeApi.resolveModBundle(
+        {
+            enabledPluginIds: [...enabledSet],
+            mods: settings.mods.map(entry => ({ package: entry.package, enabled: true, source: 'imported' })),
+        },
+        availableIds,
+    );
+    const loadedCount = settings.mods.filter((entry, index) => entry.enabled !== false && preview.mods[index]?.status === 'loaded').length;
+    modSummaryEl.textContent = `启用插件 ${enabledSet.size} · 生效 MOD ${loadedCount}/${settings.mods.length}`;
+
+    if (!descriptors.length) {
+        modPluginsEl.innerHTML = '<div class="airp-st-help">暂无内置插件。</div>';
+    } else {
+        modPluginsEl.replaceChildren(...descriptors.map(plugin => {
+            const row = document.createElement('label');
+            row.className = 'airp-mod-row' + (plugin.available ? '' : ' is-disabled');
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = enabledSet.has(plugin.id);
+            checkbox.disabled = !plugin.available;
+            checkbox.addEventListener('change', () => {
+                const next = new Set(ensureSettings().enabledPluginIds);
+                if (checkbox.checked) next.add(plugin.id);
+                else next.delete(plugin.id);
+                ensureSettings().enabledPluginIds = [...next];
+                saveSettings();
+                renderModSettings();
+            });
+            const info = document.createElement('div');
+            info.className = 'airp-mod-info';
+            const head = document.createElement('div');
+            head.className = 'airp-mod-head';
+            head.innerHTML = `<strong>${escapeHtml(plugin.name)}</strong><span class="airp-mod-tag">${escapeHtml(plugin.id)}</span>`
+                + (plugin.available ? '' : '<span class="airp-mod-tag is-warn">暂未开放</span>');
+            const desc = document.createElement('div');
+            desc.className = 'airp-mod-meta';
+            desc.textContent = plugin.description;
+            info.append(head, desc);
+            row.append(checkbox, info);
+            return row;
+        }));
+    }
+
+    if (!settings.mods.length) {
+        modListEl.innerHTML = '<div class="airp-st-help">尚未导入任何 L2 MOD 包。导入后可在此开关或调整覆盖顺序。</div>';
+        return;
+    }
+    modListEl.replaceChildren(...settings.mods.map((entry, index) => {
+        const summary = preview.mods[index] ?? { id: entry.id, name: entry.id, version: '', status: 'invalid', reason: '无法解析' };
+        const enabled = entry.enabled !== false;
+        const effectiveStatus = summary.status === 'invalid' ? 'invalid' : (enabled ? summary.status : 'skipped');
+        const effectiveReason = summary.status === 'invalid' ? summary.reason : (enabled ? summary.reason : '已停用');
+
+        const row = document.createElement('div');
+        row.className = 'airp-mod-row' + (enabled ? '' : ' is-disabled');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = enabled;
+        checkbox.disabled = summary.status === 'invalid';
+        checkbox.addEventListener('change', () => {
+            entry.enabled = checkbox.checked;
+            saveSettings();
+            renderModSettings();
+        });
+
+        const info = document.createElement('div');
+        info.className = 'airp-mod-info';
+        const head = document.createElement('div');
+        head.className = 'airp-mod-head';
+        const statusCls = effectiveStatus === 'loaded' ? 'is-ok' : effectiveStatus === 'invalid' ? 'is-err' : 'is-warn';
+        const statusText = effectiveStatus === 'loaded' ? '已加载' : effectiveStatus === 'invalid' ? '格式无效' : '已跳过';
+        head.innerHTML = `<strong>${escapeHtml(summary.name || entry.id)}</strong>`
+            + (summary.version ? `<span class="airp-mod-tag">v${escapeHtml(summary.version)}</span>` : '')
+            + `<span class="airp-mod-tag ${statusCls}">${statusText}</span>`;
+        const meta = document.createElement('div');
+        meta.className = 'airp-mod-meta';
+        meta.textContent = effectiveReason ? `${entry.id} · ${effectiveReason}` : entry.id;
+        info.append(head, meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'airp-mod-actions';
+        const upBtn = document.createElement('button');
+        upBtn.type = 'button';
+        upBtn.className = 'menu_button';
+        upBtn.title = '上移';
+        upBtn.textContent = '↑';
+        upBtn.disabled = index === 0;
+        upBtn.addEventListener('click', () => {
+            const list = ensureSettings().mods;
+            [list[index - 1], list[index]] = [list[index], list[index - 1]];
+            saveSettings();
+            renderModSettings();
+        });
+        const downBtn = document.createElement('button');
+        downBtn.type = 'button';
+        downBtn.className = 'menu_button';
+        downBtn.title = '下移';
+        downBtn.textContent = '↓';
+        downBtn.disabled = index === settings.mods.length - 1;
+        downBtn.addEventListener('click', () => {
+            const list = ensureSettings().mods;
+            [list[index], list[index + 1]] = [list[index + 1], list[index]];
+            saveSettings();
+            renderModSettings();
+        });
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'menu_button airp-st-danger';
+        delBtn.title = '删除 MOD';
+        delBtn.innerHTML = '<i class="fa-solid fa-trash"></i>';
+        delBtn.addEventListener('click', () => {
+            ensureSettings().mods.splice(index, 1);
+            saveSettings();
+            showModNotice(`已删除 MOD：${entry.id}`);
+            renderModSettings();
+        });
+        actions.append(upBtn, downBtn, delBtn);
+        row.append(checkbox, info, actions);
+        return row;
+    }));
+}
+
+async function importModPackageText(rawText) {
+    showModNotice('');
+    const runtime = await ensureModRuntimeLoaded();
+    if (!runtime) return false;
+    let parsed;
+    try {
+        parsed = JSON.parse(rawText);
+    } catch {
+        showModNotice('JSON 解析失败，请检查括号与引号格式。', true);
+        return false;
+    }
+    const check = runtime.validateModPackage(parsed);
+    if (!check.ok) {
+        showModNotice(check.error || 'MOD 格式校验未通过', true);
+        return false;
+    }
+    const settings = ensureSettings();
+    const id = check.value.manifest.id;
+    if (settings.mods.some(item => item.id === id)) {
+        showModNotice(`MOD ID 已存在：${id}，请先删除旧项后再导入。`, true);
+        return false;
+    }
+    settings.mods.push({ id, enabled: true, source: 'imported', package: check.value });
+    saveSettings();
+    renderModSettings();
+    showModNotice(`已导入 MOD：${check.value.manifest.name}（${id}）`);
+    return true;
+}
+
+modImportBtn.addEventListener('click', () => modImportFile.click());
+modImportFile.addEventListener('change', async () => {
+    const file = modImportFile.files?.[0];
+    modImportFile.value = '';
+    if (!file) return;
+    await importModPackageText(await file.text());
+});
+modPasteBtn.addEventListener('click', () => {
+    modPasteBox.hidden = !modPasteBox.hidden;
+    if (!modPasteBox.hidden) modPasteInput.focus();
+});
+modPasteCancel.addEventListener('click', () => {
+    modPasteBox.hidden = true;
+    modPasteInput.value = '';
+});
+modPasteSubmit.addEventListener('click', async () => {
+    if (await importModPackageText(modPasteInput.value)) {
+        modPasteBox.hidden = true;
+        modPasteInput.value = '';
+    }
+});
+
 prSelect.addEventListener('change', () => {
     const settings = ensureSettings();
     settings.activePromptPresetId = prSelect.value;
@@ -2443,6 +2745,7 @@ async function launchBattle(setupDescription, messageId) {
                 battle: activePromptPreset.battle,
             },
             prepared?.participants,
+            getPluginRuntimeConfig(),
         );
         if (job !== controller || chatKey() !== owner) {
             await match.session.close();

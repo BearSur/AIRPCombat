@@ -1,3 +1,6 @@
+import { describeProp, PropActionError, terrainState } from '../Battle/plugins/terrainProps/index.js';
+import { findFastestPath } from '../Battle/World/pathfinding.js';
+import type { PluginHost, PluginPlayerAction } from '../Battle/plugins/index.js';
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../Battle/BattleFlow.js';
@@ -34,6 +37,7 @@ const actionCostLabels = {
 };
 
 export type ActionTarget =
+    | { kind: 'prop'; propId: string }
     | { kind: 'unit'; unitId: string }
     | { kind: 'cell'; x: number; y: number }
     | { kind: 'units'; unitIds: string[] }
@@ -41,6 +45,7 @@ export type ActionTarget =
     | { kind: 'self' };
 
 export type BattleAction =
+    | PluginPlayerAction
     | { kind: 'move'; x: number; y: number }
     | { kind: 'skill'; skillId: string; target: ActionTarget }
     | { kind: 'item'; itemId: string; target: ActionTarget }
@@ -72,6 +77,9 @@ function parseActionTarget(rawTarget: unknown): ActionTarget {
         throw new WebBattleError(400, '缺少有效的目标参数 target');
     }
     switch (rawTarget.kind) {
+        case 'prop':
+            if (isNonEmptyId(rawTarget.propId)) return { kind: 'prop', propId: rawTarget.propId };
+            break;
         case 'unit':
             if (isNonEmptyId(rawTarget.unitId)) return { kind: 'unit', unitId: rawTarget.unitId };
             break;
@@ -98,11 +106,17 @@ function parseActionTarget(rawTarget: unknown): ActionTarget {
     throw new WebBattleError(400, '目标参数 target 类型或字段无效');
 }
 
-export function parseBattleAction(rawAction: unknown): BattleAction {
+export function parseBattleAction(rawAction: unknown, host?: PluginHost): BattleAction {
     if (!isActionRecord(rawAction)) {
         throw new WebBattleError(400, '无法识别战斗操作');
     }
     switch (rawAction.kind) {
+        case 'pluginAction': {
+            const { pluginId, action, payload } = rawAction;
+            if (!isNonEmptyId(pluginId) || !isNonEmptyId(action)) break;
+            if (payload !== undefined && !isActionRecord(payload)) break;
+            return { kind: 'pluginAction', pluginId, action, ...(payload && { payload }) };
+        }
         case 'move':
             if (isSafeInt(rawAction.x) && isSafeInt(rawAction.y)) {
                 return { kind: 'move', x: rawAction.x, y: rawAction.y };
@@ -139,6 +153,10 @@ export function parseBattleAction(rawAction: unknown): BattleAction {
             const trimmedReason = rawAction.reason?.trim().slice(0, 120);
             return trimmedReason ? { kind: 'settle', reason: trimmedReason } : { kind: 'settle' };
         }
+        default: {
+            const pluginAction = host?.parsePlayerAction(rawAction);
+            if (pluginAction) return pluginAction;
+        }
     }
     throw new WebBattleError(400, '战斗操作类型或参数无效');
 }
@@ -170,15 +188,21 @@ const buffIconKeys: Record<BuffCategory, string> = {
     passive: 'sun',
 };
 
+function legacySkillIcon(encounter: Encounter, skill: Unit['skills'][number]) {
+    return encounter.skillIcons?.get(skill.id) ?? assetFor(contentCatalog.skills, skill.definitionId)?.iconKey;
+}
+
 function unitView(unit: Unit, encounter: Encounter) {
+    const legacyPortrait = encounter.portraits?.get(unit.id) ?? assetFor(contentCatalog.units, unit.definitionId)?.portraitKey;
     return {
         id: unit.id,
         definitionId: unit.definitionId,
         name: unit.name,
         level: unit.level,
         teamId: unit.teamId,
-        portraitKey: encounter.portraits?.get(unit.id) ?? assetFor(contentCatalog.units, unit.definitionId)?.portraitKey,
-        portraitUrl: encounter.portraitUrls?.get(unit.id),
+        controller: unit.controller ?? (encounter.playerUnitIds.includes(unit.id) ? 'player' : 'agent'),
+        portraitKey: Object.hasOwn(unit, 'portraitKey') ? unit.portraitKey : legacyPortrait,
+        portraitUrl: Object.hasOwn(unit, 'portraitUrl') ? unit.portraitUrl : encounter.portraitUrls?.get(unit.id),
         position: { x: unit.gridPosition.x, y: unit.gridPosition.y },
         stats: unit.stats,
         resources: Object.fromEntries(Object.entries(unit.resources).map(([key, resource]) => [key, { ...resource }])),
@@ -200,7 +224,7 @@ function unitView(unit: Unit, encounter: Encounter) {
             remainingUses: skill.remainingUses,
             effect: Object.fromEntries(skill.effect),
             specialRules: Object.fromEntries(skill.specialRules),
-            iconKey: encounter.skillIcons?.get(skill.id) ?? assetFor(contentCatalog.skills, skill.definitionId)?.iconKey,
+            iconKey: skill.iconKey ?? legacySkillIcon(encounter, skill),
         })),
         items: unit.items.map(item => ({
             id: item.id,
@@ -402,6 +426,18 @@ function resolveActionTargetDescription(
         return { targetPhrase: '对自身', radiusClause };
     }
 
+    if (target.kind === 'prop') {
+        const prop = terrainState(world)?.props.find(entry => entry.id === target.propId);
+        if (!prop) throw new WebBattleError(400, '目标物件不存在');
+        if (targeting.mode === 'cell') throw new WebBattleError(400, '该技能或物品必须指定一个空地格子');
+        const pos = prop.gridPosition;
+        if (isDirectionalTargeting(targeting) && pos.x === actorPos.x && pos.y === actorPos.y) {
+            throw new WebBattleError(400, '方向型范围技能必须指定目标方向格');
+        }
+        const radiusClause = targeting.mode === 'area' ? formatAreaCoverage(world, actorPos, pos, targeting) : '';
+        return { targetPhrase: '对场景物件' + describeProp(prop), radiusClause };
+    }
+
     if (targeting.mode === 'unit') {
         const describeUnit = (id: string) => {
             const unit = assertLivingUnit(id);
@@ -502,7 +538,10 @@ export class BattlePageSession {
     constructor(private readonly encounter: Encounter, private readonly runtime: WebBattleRuntime) {
         this.session = new BattleSession(encounter, runtime.agent);
         this.flow = new BattleFlow(encounter.world);
-        const forwardActivity = createAgentActivityForwarder<BattleViewSnapshot>('battle', event => this.emit(event), this.id);
+        const forwardActivity = createAgentActivityForwarder<BattleViewSnapshot>(
+            'battle', event => this.emit(event), this.id,
+            (name, args) => encounter.world.pluginHost.findToolActivityLabel(encounter.world, name, args),
+        );
         this.unsubscribe = runtime.agent.subscribe?.(event => {
             if (event.type === 'tool_execution_update' && event.toolName === 'execute_operations') {
                 const details = event.partialResult?.details;
@@ -685,10 +724,19 @@ export class BattlePageSession {
         }
     }
 
+    get pluginHost() { return this.encounter.world.pluginHost; }
+
     snapshot(busy: boolean) {
-        const { world, title, playerUnitIds, turnOrder, map } = this.encounter;
-        const { battleMap, battleState } = world;
+        const { world, title, turnOrder, map } = this.encounter;
+        const { battleMap, battleState, pluginHost, resolvedMods } = world;
+        const enabled = [...new Set([...pluginHost.pluginIds, ...(resolvedMods?.enabledPluginIds ?? [])])];
+        const mods = [...(resolvedMods?.mods ?? [])];
+        const catalog = pluginHost.serializeCatalog(world);
+        const extensions = pluginHost.serializeClientState(world);
         return {
+            ...(enabled.length || mods.length ? { plugins: { enabled, mods } } : {}),
+            ...(Object.keys(catalog).length ? { catalog } : {}),
+            ...(Object.keys(extensions).length ? { extensions } : {}),
             battleId: this.id,
             revision: this.revision,
             title,
@@ -697,7 +745,7 @@ export class BattlePageSession {
             height: battleMap.height,
             heights: battleMap.grids.map(row => row.map(grid => grid.height)),
             units: world.units.map(unit => unitView(unit, this.encounter)),
-            playerUnitIds: [...playerUnitIds],
+            playerUnitIds: this.session.playerUnitIds,
             aiControlledPlayerUnitIds: this.session.getAiControlledPlayerUnitIds(),
             turnOrder: battleState.phase === 'preparing' ? [...turnOrder] : [...battleState.turnOrder],
             delayedUnitIds: [...(battleState.delayedUnitIds ?? [])],
@@ -728,6 +776,17 @@ export class BattlePageSession {
         const actor = currentUnit.name + '（' + currentUnit.id + '）';
 
         switch (action.kind) {
+            case 'pluginAction': {
+                let instruction: string | undefined;
+                try {
+                    instruction = world.pluginHost.handlePlayerAction(world, currentUnit, action);
+                } catch (error) {
+                    if (error instanceof PropActionError) throw new WebBattleError(400, error.message);
+                    throw error;
+                }
+                if (instruction === undefined) throw new WebBattleError(400, '插件未注册或不支持玩家行动：' + action.pluginId);
+                return instruction;
+            }
             case 'move': {
                 const { x, y } = action;
                 if (x < 0 || y < 0 || x >= world.battleMap.width || y >= world.battleMap.height) {
@@ -737,7 +796,16 @@ export class BattlePageSession {
                     && (unit.resources.HP?.current ?? 0) > 0)) {
                     throw new WebBattleError(400, '目标格已有存活单位');
                 }
-                return actor + '移动到 (' + x + ', ' + y + ')。本条只移动，保持当前回合。';
+                const route = findFastestPath(world, currentUnit, { x, y });
+                if (!route.reachable) throw new WebBattleError(400, '目标格不可达');
+                const hazards = route.hazards.map(cell => {
+                    const labels = cell.items.map(item => item.label).join('、');
+                    return `(${cell.x}, ${cell.y}) ${labels}`;
+                });
+                const attackers = route.opportunityAttackers.map(enemy => `${enemy.unitName}（${enemy.unitId}）`);
+                return `${actor}移动到 (${x}, ${y})，消耗 ${route.moveCost} MOVE。`
+                    + `沿途特殊格：${hazards.join('；') || '无'}。潜在借机攻击者：${attackers.join('、') || '无'}。`
+                    + '本条只移动，保持当前回合。';
             }
             case 'skill': {
                 const skill = currentUnit.skills.find(candidate => candidate.id === action.skillId);

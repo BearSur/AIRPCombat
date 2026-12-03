@@ -46,6 +46,7 @@ import {
   toggleUnitSelection,
 } from '../selection.js';
 import { autoControlButtonHtml, bindAutoControlButtons, bar } from './panels.js';
+import { nearbyInteractiveProps } from '../board/pluginLayers.js';
 
 export function showTip(element, entry, options) {
   const tip = $('#tip');
@@ -391,6 +392,12 @@ export function renderDock(dockElement = $('#dock')) {
     <span>${ui.page + 1}/${ui.pages}</span>
     <button type="button" data-page="1" class="pg-btn" aria-label="下一页"${ui.page === ui.pages - 1 ? ' disabled' : ''}>${icon('chevR')}</button></span>` : '';
   const hasPendingMove = Boolean(!isInspecting && !selected && ui.pendingMoveCell);
+  const interactProps = !isInspecting && !selected && !hasPendingMove && !isAutoControlled(unit) && canAct()
+    ? nearbyInteractiveProps(unit)
+    : [];
+  const interactHintHtml = interactProps.length
+    ? interactProps.map(prop => `<button type="button" class="hint-cast-btn dock-interact-btn" data-interact-prop="${html(prop.id)}" title="${html(prop.description || prop.name)}">互动：${html(prop.interactLabel || '交互')}（${html(prop.name)}）</button>`).join('')
+    : '';
   const hintHtml = isInspecting
     ? '<span>只读查看 · 悬停看详情 · <b>再点头像 / 右键</b> 收起</span>'
     : isAutoControlled(unit)
@@ -399,7 +406,7 @@ export function renderDock(dockElement = $('#dock')) {
         ? renderSelectedHint(selected)
         : hasPendingMove
           ? '<span>已选中移动落点 · <b>再次点击确认移动</b> · 右键取消</span>'
-          : '';
+          : interactHintHtml;
   const delayReason = isInspecting ? '' : delayTurnUnavailableReason();
   const endHtml = isInspecting
     ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="返回当前行动角色（ESC / 右键）">
@@ -440,6 +447,12 @@ export function renderDock(dockElement = $('#dock')) {
   }
   const castSelfBtn = dock.querySelector('[data-cast-self]');
   if (castSelfBtn) castSelfBtn.onclick = () => submitSelectedAction({ kind: 'self' });
+  for (const btn of dock.querySelectorAll('[data-interact-prop]')) {
+    btn.onclick = () => {
+      hideTip();
+      hooks.sendAction({ kind: 'interact', propId: btn.dataset.interactProp });
+    };
+  }
   if (multi) {
     dock.querySelector('[data-cast-multi]').onclick = submitMultiTargets;
     dock.querySelector('[data-undo-target]').onclick = () => {

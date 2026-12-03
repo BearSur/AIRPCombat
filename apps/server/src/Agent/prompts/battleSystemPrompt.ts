@@ -20,9 +20,10 @@ export function buildBattleRulesPrompt(promptPatch?: AgentPromptPatch): string {
 export function buildBattleSystemPrompt(
     battleContext: Encounter | string = '',
     promptPatch?: AgentPromptPatch,
+    groups: readonly PromptGroup[] = [],
 ): string {
     if (typeof battleContext === 'string') {
-        return [buildAgentPrompt(applyPromptPatch(battleAgentPromptGroups, promptPatch)), battleContext]
+        return [buildAgentPrompt(applyPromptPatch([...battleAgentPromptGroups, ...groups], promptPatch)), battleContext]
             .filter(Boolean)
             .join('\n\n');
     }
@@ -33,6 +34,6 @@ export function buildBattleSystemPrompt(
         teamId: unit.teamId,
         controller: playerUnitIds.includes(unit.id) ? 'player' : 'agent',
     }));
-    const rules = buildBattleRulesPrompt(promptPatch);
+    const rules = buildAgentPrompt(applyPromptPatch([...battleSystemPromptGroups, ...groups], promptPatch));
     return `${rules}\n\n${JSON.stringify({ title, scene, turnOrder, roster })}`;
 }

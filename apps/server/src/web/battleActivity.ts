@@ -138,7 +138,11 @@ function readClosedJsonString(source: string, openQuoteIndex: number): string | 
     return undefined;
 }
 
-export function formatToolLabel(toolName: string, args?: unknown): string {
+type ToolLabelResolver = (toolName: string, args: unknown) => string | undefined;
+
+export function formatToolLabel(toolName: string, args?: unknown, toolLabelResolver?: ToolLabelResolver): string {
+    const pluginLabel = toolLabelResolver?.(toolName, args);
+    if (pluginLabel !== undefined) return pluginLabel;
     if (toolName === 'execute_operations') {
         const record = readRecord(args);
         if (Array.isArray(record?.operations) && record.operations.length > 0) {
@@ -262,7 +266,9 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
     scope: ActivityScope,
     emit: ActivityListener<TSnapshot>,
     battleId?: string,
+    toolLabelResolver?: ToolLabelResolver,
 ): (event: AgentEvent) => void {
+    const labelFor = (name: string, args?: unknown) => formatToolLabel(name, args, toolLabelResolver);
     const streamingCalls = new Map<number, PendingStreamToolCall>();
     const knownLabels = new Map<string, string>();
 
@@ -299,7 +305,7 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
                 };
                 streamingCalls.set(assistantEvent.contentIndex, pending);
                 if (pending.toolName && pending.toolName !== 'execute_operations' && pending.toolName !== 'submit_encounter') {
-                    emitPlan(pending, formatToolLabel(pending.toolName));
+                    emitPlan(pending, labelFor(pending.toolName));
                 }
                 return;
             }
@@ -328,7 +334,7 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
                     const extractedTitle = extractClosedJsonStringField(pending.argumentsBuffer, 'title');
                     if (extractedTitle) emitPlan(pending, `生成战场：${extractedTitle}`);
                 } else if (pending.toolName && !pending.emittedLabel) {
-                    emitPlan(pending, formatToolLabel(pending.toolName));
+                    emitPlan(pending, labelFor(pending.toolName));
                 }
                 return;
             }
@@ -342,20 +348,20 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
                 };
                 pending.toolCallId = toolCall.id;
                 pending.toolName = toolCall.name;
-                emitPlan(pending, formatToolLabel(toolCall.name, toolCall.arguments));
+                emitPlan(pending, labelFor(toolCall.name, toolCall.arguments));
                 streamingCalls.delete(assistantEvent.contentIndex);
                 return;
             }
             return;
         }
         if (event.type === 'tool_execution_start') {
-            const label = formatToolLabel(event.toolName, event.args);
+            const label = labelFor(event.toolName, event.args);
             knownLabels.set(event.toolCallId, label);
             emit({ type: 'tool_start', scope, battleId, toolCallId: event.toolCallId, toolName: event.toolName, label });
             return;
         }
         if (event.type === 'tool_execution_end') {
-            const label = knownLabels.get(event.toolCallId) ?? formatToolLabel(event.toolName);
+            const label = knownLabels.get(event.toolCallId) ?? labelFor(event.toolName);
             knownLabels.delete(event.toolCallId);
             emit({
                 type: 'tool_end',

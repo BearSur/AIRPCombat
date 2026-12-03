@@ -21,6 +21,9 @@ export interface Stats {
 
 export interface UnitOptions {
   id: string;
+  portraitKey?: string;
+  portraitUrl?: string;
+  controller?: 'player' | 'agent';
   definitionId?: string;
   name: string;
   level?: number;
@@ -38,10 +41,13 @@ export interface UnitOptions {
 export class Unit {
   readonly id: string;
   declare readonly definitionId?: string;
+  declare portraitKey?: string;
+  declare portraitUrl?: string;
+  declare controller?: 'player' | 'agent';
   teamId:string='';
   name: string;
   declare level?: number;
-  readonly stats: Stats;
+  stats: Stats;
   // 缺少键表示没有这种资源；后续修改也须保持 0 <= current <= max，且数值有限。
   resources: Record<string, Resource>;
 
@@ -73,6 +79,9 @@ export class Unit {
     }
 
     this.id = options.id;
+    if (options.portraitKey !== undefined) this.portraitKey = options.portraitKey;
+    if (options.portraitUrl !== undefined) this.portraitUrl = options.portraitUrl;
+    if (options.controller !== undefined) this.controller = options.controller;
     if (options.definitionId !== undefined) this.definitionId = options.definitionId;
     this.name = options.name;
     if (options.level !== undefined) this.level = options.level;

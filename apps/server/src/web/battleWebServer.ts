@@ -1,16 +1,20 @@
+import { LocalModStore, parsePluginConfig } from './localModStore.js';
+import { resolveModBundle, availableBuiltinIds, composePromptPatches } from '../Battle/mods/index.js';
+import { sanitizeAgentPromptPatch, type AgentPromptPatch } from '../Agent/prompts/promptCustomization.js';
+import type { PluginHost } from '../Battle/plugins/index.js';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Agent } from '@earendil-works/pi-agent-core';
-import { createWorldAgent } from '../Agent/createWorldAgent.js';
-import { prepareEncounter } from '../Agent/prepareEncounter.js';
+import { createWorldAgentWithPatch } from '../Agent/createWorldAgent.js';
+import { prepareEncounterWithPatch } from '../Agent/prepareEncounter.js';
 import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
 import { getAgentStats, setAgentLog, trackAgentMetrics } from '../Agent/telemetry/aiMetrics.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
-import type { ActivityListener, BattleStreamEvent } from './battleActivity.js';
+import type { BattleStreamEvent } from './battleActivity.js';
 import { BattlePageSession, parseBattleAction, WebBattleError } from './battlePageSession.js';
 import type { BattleAction, BattleViewSnapshot, WebBattleRuntime } from './battlePageSession.js';
 
@@ -49,20 +53,23 @@ export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, lo
     };
 }
 
-function createLiveRuntime(encounter: Encounter): WebBattleRuntime {
-    const agent = createWorldAgent(encounter.world, encounter);
+function createLiveRuntime(encounter: Encounter, battlePromptPatch?: AgentPromptPatch): WebBattleRuntime {
+    const agent = createWorldAgentWithPatch(encounter.world, encounter, battlePromptPatch);
     return createLoggedBattleRuntime(encounter, agent);
 }
 
 export function createBattleWebServer({
     publicDirectory = defaultPublicDirectory,
+    modsDirectory,
     createRuntime = createLiveRuntime,
-    prepareFromDescription = prepareEncounter,
+    prepareFromDescription = prepareEncounterWithPatch,
 }: {
     publicDirectory?: string;
+    modsDirectory?: string;
     createRuntime?: typeof createLiveRuntime;
-    prepareFromDescription?: (description: string, options?: { onActivity?: ActivityListener }) => Promise<Encounter>;
+    prepareFromDescription?: typeof prepareEncounterWithPatch;
 } = {}) {
+    const modStore = new LocalModStore(modsDirectory);
     let battle: BattlePageSession | undefined;
     let unsubscribeBattle: (() => void) | undefined;
     let startingBattle = false;
@@ -117,6 +124,26 @@ export function createBattleWebServer({
     async function handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
         validateRequestOrigin(request);
         const { pathname } = new URL(request.url ?? '/', 'http://localhost');
+        if (pathname === '/api/mods' && request.method === 'GET') {
+            sendJson(response, 200, modStore.getState());
+            return;
+        }
+        if (pathname === '/api/mods/import' && request.method === 'POST') {
+            const raw = await readJson(request, 1024 * 1024);
+            sendJson(response, 200, modStore.importMod(isRecord(raw) && 'package' in raw ? raw.package : raw));
+            return;
+        }
+        if (pathname === '/api/mods/config' && request.method === 'PUT') {
+            sendJson(response, 200, modStore.updateConfig(await readJson(request, 64 * 1024)));
+            return;
+        }
+        if (pathname.startsWith('/api/mods/') && request.method === 'DELETE') {
+            let id: string;
+            try { id = decodeURIComponent(pathname.slice('/api/mods/'.length)); }
+            catch { throw new WebBattleError(400, 'MOD ID 编码无效'); }
+            sendJson(response, 200, modStore.removeImportedMod(id));
+            return;
+        }
         if (pathname === '/api/battle/stream') {
             if (request.method !== 'GET') throw new WebBattleError(405, '此接口支持 GET');
             response.writeHead(200, {
@@ -138,8 +165,8 @@ export function createBattleWebServer({
             }
             return;
         }
-        if (pathname === '/api/battle') {
-            if (request.method === 'GET') {
+        if (pathname === '/api/battle' || pathname === '/api/battle/start') {
+            if (request.method === 'GET' && pathname === '/api/battle') {
                 sendJson(response, 200, { battle: battle?.view ?? null });
                 return;
             }
@@ -147,13 +174,18 @@ export function createBattleWebServer({
             if (startingBattle || battle?.busy) throw new WebBattleError(409, '战斗正在开局或结算，请等待当前操作完成');
             startingBattle = true;
             try {
-                const description = await readBattleDescription(request);
+                const input = await readBattleStart(request);
+                const resolvedMods = input.pluginConfig === undefined ? modStore.resolveForBattle()
+                    : resolveModBundle(parsePluginConfig(input.pluginConfig), availableBuiltinIds);
+                const setupPromptPatch = composePromptPatches(input.setupPromptPatch, resolvedMods.setupPromptPatches);
+                const battlePromptPatch = composePromptPatches(input.battlePromptPatch, resolvedMods.battlePromptPatches);
                 let newBattle: BattlePageSession;
                 try {
-                    const encounter = await prepareFromDescription(description, {
+                    const encounter = await prepareFromDescription(input.description, {
+                        resolvedMods, setupPromptPatch,
                         onActivity: event => broadcastStreamEvent(event as BattleStreamEvent<BattleViewSnapshot | null>),
                     });
-                    const runtime = createRuntime(encounter);
+                    const runtime = createRuntime(encounter, battlePromptPatch);
                     newBattle = new BattlePageSession(encounter, runtime);
                 } catch (error) {
                     throw new WebBattleError(503, error instanceof Error ? error.message : '无法创建战斗会话');
@@ -172,7 +204,7 @@ export function createBattleWebServer({
         }
         if (pathname === '/api/battle/action') {
             if (request.method !== 'POST') throw new WebBattleError(405, '此接口支持 POST');
-            const { battleId, revision, action } = parseCommand(await readJson(request));
+            const { battleId, revision, action } = parseCommand(await readJson(request), battle?.pluginHost);
             if (startingBattle) throw new WebBattleError(409, '正在准备新战斗，请等待开局完成');
             const activeBattle = battle;
             if (!activeBattle || activeBattle.id !== battleId) throw new WebBattleError(409, '当前战斗已更换，请查看最新战斗');
@@ -251,7 +283,7 @@ function isWithinDirectory(directory: string, filePath: string): boolean {
     return relativePath !== '' && relativePath !== '..' && !relativePath.startsWith('..' + sep) && !isAbsolute(relativePath);
 }
 
-async function readBattleDescription(request: IncomingMessage): Promise<string> {
+async function readBattleStart(request: IncomingMessage) {
     if (!request.headers['transfer-encoding'] && Number(request.headers['content-length'] ?? 0) === 0) {
         throw new WebBattleError(400, '开局需要非空的 description 文本');
     }
@@ -259,7 +291,12 @@ async function readBattleDescription(request: IncomingMessage): Promise<string> 
     if (!isRecord(input) || !isId(input.description)) {
         throw new WebBattleError(400, '开局需要非空的 description 文本');
     }
-    return input.description;
+    return {
+        description: input.description,
+        pluginConfig: input.pluginConfig,
+        setupPromptPatch: input.setupPromptPatch === undefined ? undefined : sanitizeAgentPromptPatch(input.setupPromptPatch),
+        battlePromptPatch: input.battlePromptPatch === undefined ? undefined : sanitizeAgentPromptPatch(input.battlePromptPatch),
+    };
 }
 
 async function readJson(request: IncomingMessage, maxBytes = 4096): Promise<unknown> {
@@ -295,10 +332,10 @@ function isId(value: unknown): value is string {
     return typeof value === 'string' && value.trim().length > 0;
 }
 
-function parseCommand(value: unknown): { battleId: string; revision: number; action: BattleAction } {
+function parseCommand(value: unknown, host?: PluginHost): { battleId: string; revision: number; action: BattleAction } {
     if (!isRecord(value) || !isId(value.battleId) || !isInteger(value.revision) || value.revision < 0 || !isRecord(value.action)) {
         throw new WebBattleError(400, '战斗操作需要 battleId、revision 和 action');
     }
     const { battleId, revision, action } = value;
-    return { battleId, revision, action: parseBattleAction(action) };
+    return { battleId, revision, action: parseBattleAction(action, host) };
 }

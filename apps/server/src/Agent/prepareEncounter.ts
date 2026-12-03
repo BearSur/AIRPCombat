@@ -1,7 +1,10 @@
+import type { ForgeOptions } from '../Battle/plugins/dynamicEntities/index.js';
+import type { BattlePlugin } from '../Battle/plugins/types.js';
+import { createBuiltinPlugins, composePromptPatches, type ResolvedModBundle } from '../Battle/mods/index.js';
 import type { AgentEvent, AgentTool } from '@earendil-works/pi-agent-core';
 import type { TextContent, ImageContent } from '@earendil-works/pi-ai';
 import { BattleFlow } from '../Battle/BattleFlow.js';
-import { createCustomEncounter, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
+import { createCustomEncounter, baseEncounterSchema, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { createAgentActivityForwarder } from '../web/battleActivity.js';
 import type { ActivityListener } from '../web/battleActivity.js';
@@ -20,23 +23,37 @@ export interface SetupParticipant {
     portraitUrl?: string;
 }
 
-export async function prepareEncounter(description: string, {
+interface SetupOptions extends Pick<ForgeOptions, 'forgeAgentFactory' | 'forgeSystemPrompt'> {
+    createAgent?: typeof createDeepSeekAgent;
+    logDirectory?: string;
+    onActivity?: ActivityListener;
+    onAgentEvent?: (event: AgentEvent) => void;
+    setupPromptPatch?: AgentPromptPatch;
+    plugins?: readonly BattlePlugin[];
+    resolvedMods?: ResolvedModBundle;
+    participants?: readonly SetupParticipant[];
+    timeoutMs?: number;
+}
+
+export function prepareEncounter(description: string, options: SetupOptions = {}): Promise<Encounter> {
+    const setupPromptPatch = composePromptPatches(options.setupPromptPatch, options.resolvedMods?.setupPromptPatches ?? []);
+    return prepareEncounterWithPatch(description, { ...options, setupPromptPatch });
+}
+
+// Web 建局前已按加载顺序合成补丁；此入口直接使用本局的最终规则。
+export async function prepareEncounterWithPatch(description: string, {
     createAgent = createDeepSeekAgent,
     logDirectory,
     onActivity,
     onAgentEvent,
     setupPromptPatch,
     participants,
+    resolvedMods,
+    forgeAgentFactory = createAgent,
+    forgeSystemPrompt,
+    plugins = resolvedMods ? createBuiltinPlugins(resolvedMods.enabledPluginIds, resolvedMods, { forgeAgentFactory, forgeSystemPrompt }) : [],
     timeoutMs = 120_000,
-}: {
-    createAgent?: typeof createDeepSeekAgent;
-    logDirectory?: string;
-    onActivity?: ActivityListener;
-    onAgentEvent?: (event: AgentEvent) => void;
-    setupPromptPatch?: AgentPromptPatch;
-    participants?: readonly SetupParticipant[];
-    timeoutMs?: number;
-} = {}): Promise<Encounter> {
+}: SetupOptions = {}): Promise<Encounter> {
     if (!description.trim()) throw new Error('战斗描述不能为空');
     let encounter: Encounter | undefined;
     let lastToolError: string | undefined;
@@ -44,7 +61,7 @@ export async function prepareEncounter(description: string, {
         name: 'submit_encounter',
         label: '提交开战配置',
         description: '提交地图、角色、技能和开局的物品、装备与状态，每个单位按行动顺序出现一次。',
-        parameters: customEncounterSchema,
+        parameters: plugins.some(plugin => plugin.id === 'builtin.dynamic-entities') ? customEncounterSchema : baseEncounterSchema,
         async execute(_toolCallId, input, signal) {
             signal?.throwIfAborted();
             if (encounter) throw new Error('开战配置已提交');
@@ -79,12 +96,13 @@ export async function prepareEncounter(description: string, {
             for (const person of participants ?? []) {
                 if (person.portraitUrl) portraitUrls.set(person.key, person.portraitUrl);
             }
-            encounter = createCustomEncounter(input, portraitUrls);
+            encounter = createCustomEncounter(input, portraitUrls, plugins, resolvedMods);
             return jsonResult({ accepted: true });
         },
     };
     const needsLocalPortraits = !participants || participants.some(person => !person.portraitUrl);
-    const agent = trackAgentMetrics(createAgent(buildSetupAgentPrompt(setupPromptPatch, needsLocalPortraits), [submitEncounter]));
+    const groups = plugins.flatMap(plugin => plugin.getPromptGroups?.('setup') ?? []);
+    const agent = trackAgentMetrics(createAgent(buildSetupAgentPrompt(setupPromptPatch, needsLocalPortraits, groups), [submitEncounter]));
     let setupError: string | null = null;
     const log = new AiCallLog(logDirectory, () => ({
         agentRole: 'setup',

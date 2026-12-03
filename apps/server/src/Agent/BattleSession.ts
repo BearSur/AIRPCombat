@@ -46,13 +46,20 @@ export class BattleSession {
         agent.toolExecution = 'sequential';
     }
 
+    get playerUnitIds(): string[] {
+        const { world, playerUnitIds } = this.encounter;
+        return world.units.filter(unit => unit.controller === undefined
+            ? playerUnitIds.includes(unit.id) : unit.controller === 'player').map(unit => unit.id);
+    }
+
     getAiControlledPlayerUnitIds(): string[] {
-        return [...this.aiControlledPlayerUnitIds];
+        const current = new Set(this.playerUnitIds);
+        return [...this.aiControlledPlayerUnitIds].filter(id => current.has(id));
     }
 
     // 切换玩家角色的托管状态，返回集合是否发生变化。
     setUnitAutoControl(unitId: string, enabled: boolean): boolean {
-        if (!this.encounter.playerUnitIds.includes(unitId)) {
+        if (!this.playerUnitIds.includes(unitId)) {
             throw new RangeError(`角色不属于本场玩家可控角色：${unitId}`);
         }
         if (!enabled) return this.aiControlledPlayerUnitIds.delete(unitId);
@@ -66,7 +73,7 @@ export class BattleSession {
         const currentUnitId = new BattleFlow(this.encounter.world).currentUnitId;
         const currentUnit = this.encounter.world.units.find(candidate => candidate.id === currentUnitId);
         return this.encounter.world.battleState.phase === 'acting' && currentUnitId !== null
-            && this.encounter.playerUnitIds.includes(currentUnitId) && (currentUnit?.resources.HP?.current ?? 0) > 0
+            && this.playerUnitIds.includes(currentUnitId) && (currentUnit?.resources.HP?.current ?? 0) > 0
             && !this.aiControlledPlayerUnitIds.has(currentUnitId);
     }
 
@@ -90,7 +97,7 @@ export class BattleSession {
         const previousFinishTurn = agent.finishTurn;
         const previousTools = agent.state.tools;
         const playerPlan = playerInput === undefined ? undefined
-            : new PlayerActionPlan(this.encounter.world, this.encounter.playerUnitIds, playerInput);
+            : new PlayerActionPlan(this.encounter.world, this.playerUnitIds, playerInput);
         const requestTools = playerPlan && previousTools ? [...previousTools, playerPlan] : undefined;
         let operationStartPhaseKey = turnPhaseKey(this.encounter);
         const toolCallLimit = resolveToolCallLimit(this.encounter.world.units.length);

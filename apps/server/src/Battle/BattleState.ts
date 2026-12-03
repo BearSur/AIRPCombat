@@ -1,6 +1,7 @@
 export type BattlePhase = 'preparing' | 'turn_start' | 'acting' | 'turn_end' | 'finished';
 
 export interface BattleState {
+    turnDiagonalSteps?: Record<string, number>;
     phase: BattlePhase;
     // 当前轮数，准备时为 0，开战后从 1 开始。
     round: number;

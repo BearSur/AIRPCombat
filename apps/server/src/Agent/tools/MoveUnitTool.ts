@@ -4,6 +4,9 @@ import type { World } from '../../Battle/World/World.js';
 import type { Unit } from '../../Battle/Unit/Unit.js';
 import { readObject } from './toolHelpers.js';
 
+import { findFastestPath } from '../../Battle/World/pathfinding.js';
+import type { GridCoord2D } from '../../Battle/World/radiusHelper.js';
+
 export const MOVE_STYLES = ['walk', 'charge', 'jump', 'fly', 'burrow', 'teleport', 'forced'] as const;
 export type MoveStyle = (typeof MOVE_STYLES)[number];
 
@@ -12,6 +15,7 @@ export type MovementRecord = {
     from: { x: number; y: number };
     to: { x: number; y: number };
     style: MoveStyle;
+    path?: GridCoord2D[];
     afterAction?: boolean;
 };
 
@@ -56,7 +60,7 @@ export class MoveUnitTool implements AgentTool {
         };
     }
 
-    public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
+    public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult<MovementRecord>> {
         readObject(params, ['unitId', 'x', 'y', 'style']);
         if (typeof params !== 'object' || params === null) {
             throw new Error('移动参数必须是对象');
@@ -95,8 +99,6 @@ export class MoveUnitTool implements AgentTool {
 
         const originX = unit.gridPosition.x;
         const originY = unit.gridPosition.y;
-        unit.gridPosition.x = destinationX;
-        unit.gridPosition.y = destinationY;
 
         const textBlock: TextContent = {
             type: 'text',
@@ -112,7 +114,18 @@ export class MoveUnitTool implements AgentTool {
             style: moveStyle,
         };
 
-        const result: AgentToolResult = {
+        if (moveStyle === 'walk' && (originX !== destinationX || originY !== destinationY)) {
+            const preview = findFastestPath(this.world, unit, movement.to);
+            if (preview.reachable) {
+                movement.path = preview.path;
+                (this.world.battleState.turnDiagonalSteps ??= {})[unit.id] = preview.endDiagonalSteps;
+            }
+        }
+        unit.gridPosition.x = destinationX;
+        unit.gridPosition.y = destinationY;
+        this.world.pluginHost.emitUnitMoved({ world: this.world, ...movement });
+
+        const result: AgentToolResult<MovementRecord> = {
             content: content,
             details: movement,
         };

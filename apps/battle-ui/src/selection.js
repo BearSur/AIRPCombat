@@ -148,12 +148,16 @@ export function syncSelectionOnTurnChange(battle, { isNewBattle = false, changed
       state.dockOpen = true;
       state.tab = 'skills';
     } else if (state.selectedUnitId && !findUnit(state.selectedUnitId, battle)) {
+      resetSelectedAction();
+      clearMapIntents(state);
       state.selectedUnitId = null;
       syncInspectId(state);
     }
     return;
   }
   if (state.selectedUnitId && !findUnit(state.selectedUnitId, battle)) {
+    resetSelectedAction();
+    clearMapIntents(state);
     state.selectedUnitId = null;
     syncInspectId(state);
   }

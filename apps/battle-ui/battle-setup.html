@@ -85,6 +85,65 @@
     }
     .setup-step.done { border-color: rgba(143, 209, 137, .4); color: #9fe39a; background: rgba(98, 177, 88, .12); }
     .setup-step.err { border-color: rgba(241, 168, 154, .45); color: #f1a89a; background: rgba(216, 73, 61, .14); }
+    .mod-panel {
+      margin-top: 1rem;
+      border-radius: .6rem;
+      border: 1px solid #4d4436;
+      background: #1b1813;
+      padding: .65rem .9rem;
+    }
+    .mod-panel summary {
+      display: flex;
+      align-items: center;
+      gap: .6rem;
+      cursor: pointer;
+      user-select: none;
+      font-weight: 600;
+      color: #e2bc79;
+    }
+    .mod-summary-badge {
+      margin-left: auto;
+      font-size: .8rem;
+      font-weight: 400;
+      color: rgba(237, 231, 219, .7);
+    }
+    .mod-body { margin-top: .8rem; display: flex; flex-direction: column; gap: .9rem; }
+    .mod-section-title { font-size: .9rem; font-weight: 600; color: #e2bc79; margin: 0 0 .45rem; }
+    .mod-list { display: flex; flex-direction: column; gap: .45rem; }
+    .mod-row {
+      display: flex;
+      align-items: flex-start;
+      gap: .65rem;
+      padding: .55rem .7rem;
+      border-radius: .45rem;
+      border: 1px solid #3c352a;
+      background: #221f19;
+    }
+    .mod-row.is-disabled { opacity: .68; }
+    .mod-row input[type="checkbox"] { margin-top: .25rem; accent-color: #d9b56e; }
+    .mod-info { flex: 1; min-width: 0; }
+    .mod-title { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: .92rem; }
+    .mod-meta { font-size: .8rem; color: rgba(237, 231, 219, .62); margin-top: .15rem; }
+    .mod-tag {
+      font-size: .74rem;
+      padding: .08rem .42rem;
+      border-radius: 99px;
+      border: 1px solid #594e3c;
+      color: rgba(237, 231, 219, .8);
+    }
+    .mod-tag.ok { border-color: rgba(143, 209, 137, .45); color: #9fe39a; background: rgba(98, 177, 88, .12); }
+    .mod-tag.warn { border-color: rgba(233, 187, 99, .5); color: #f0ca78; background: rgba(217, 165, 68, .14); }
+    .mod-tag.err { border-color: rgba(241, 168, 154, .5); color: #f1a89a; background: rgba(216, 73, 61, .14); }
+    .mod-row-actions { display: flex; gap: .3rem; flex: none; }
+    .mod-row-actions button { padding: .2rem .5rem; font-size: .8rem; background: #2c271f; color: inherit; }
+    .mod-import-bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .5rem; }
+    .mod-import-bar button { padding: .35rem .75rem; font-size: .86rem; background: #2c271f; color: inherit; }
+    .mod-paste-box { display: flex; flex-direction: column; gap: .45rem; margin-bottom: .5rem; }
+    .mod-paste-box[hidden] { display: none; }
+    .mod-paste-box textarea { min-height: 7rem; font-family: ui-monospace, monospace; font-size: .84rem; }
+    .mod-notice { margin: 0; font-size: .84rem; color: #9fe39a; }
+    .mod-notice[data-error] { color: #f1a89a; }
+    .mod-empty { font-size: .85rem; color: rgba(237, 231, 219, .55); margin: 0; }
     :focus-visible { outline: 2px solid #efcf90; outline-offset: 3px; }
   </style>
 </head>
@@ -94,6 +153,35 @@
     <form id="setup">
       <label for="description">角色卡与战斗描述</label>
       <textarea id="description" required placeholder="粘贴战斗名、地图、角色属性、站位和技能效果"></textarea>
+      <details id="mod-panel" class="mod-panel">
+        <summary>
+          <span>插件与 L2 MOD 配置</span>
+          <span id="mod-summary-badge" class="mod-summary-badge">加载中…</span>
+        </summary>
+        <div class="mod-body">
+          <div>
+            <p class="mod-section-title">内置功能插件</p>
+            <div id="plugin-list" class="mod-list"></div>
+          </div>
+          <div>
+            <p class="mod-section-title">L2 数据 MOD（按从上到下顺序覆盖合并）</p>
+            <div class="mod-import-bar">
+              <button type="button" id="mod-import-file-btn">导入 JSON 文件</button>
+              <button type="button" id="mod-paste-toggle-btn">粘贴 JSON 导入</button>
+              <input type="file" id="mod-import-file" accept=".json,application/json" hidden>
+            </div>
+            <div id="mod-paste-box" class="mod-paste-box" hidden>
+              <textarea id="mod-paste-input" placeholder='{"manifest":{"id":"mod.example","name":"示例包","version":"1.0.0"},"contributes":{}}'></textarea>
+              <div class="mod-import-bar">
+                <button type="button" id="mod-paste-submit">校验并导入</button>
+                <button type="button" id="mod-paste-cancel">取消</button>
+              </div>
+            </div>
+            <p id="mod-notice" class="mod-notice" hidden></p>
+            <div id="mod-list" class="mod-list"></div>
+          </div>
+        </div>
+      </details>
       <div class="actions">
         <button type="submit">开战</button>
         <button id="fill-example" type="button">填入示例</button>
@@ -126,6 +214,250 @@
     const submit = form.querySelector('[type="submit"]');
     const fillExample = document.querySelector('#fill-example');
     const status = document.querySelector('#status');
+    const modSummaryBadge = document.querySelector('#mod-summary-badge');
+    const pluginListEl = document.querySelector('#plugin-list');
+    const modListEl = document.querySelector('#mod-list');
+    const modNoticeEl = document.querySelector('#mod-notice');
+    const modImportFileBtn = document.querySelector('#mod-import-file-btn');
+    const modImportFile = document.querySelector('#mod-import-file');
+    const modPasteToggleBtn = document.querySelector('#mod-paste-toggle-btn');
+    const modPasteBox = document.querySelector('#mod-paste-box');
+    const modPasteInput = document.querySelector('#mod-paste-input');
+    const modPasteSubmit = document.querySelector('#mod-paste-submit');
+    const modPasteCancel = document.querySelector('#mod-paste-cancel');
+    let modState = { builtinPlugins: [], mods: [], enabledPluginIds: [] };
+
+    function setModNotice(text, isError = false) {
+      if (!text) {
+        modNoticeEl.hidden = true;
+        modNoticeEl.textContent = '';
+        delete modNoticeEl.dataset.error;
+        return;
+      }
+      modNoticeEl.hidden = false;
+      modNoticeEl.textContent = text;
+      if (isError) modNoticeEl.dataset.error = '';
+      else delete modNoticeEl.dataset.error;
+    }
+
+    function renderModPanel() {
+      const enabledCount = modState.enabledPluginIds.length;
+      const loadedMods = modState.mods.filter(mod => mod.status === 'loaded').length;
+      modSummaryBadge.textContent = `启用插件 ${enabledCount} · 生效 MOD ${loadedMods}/${modState.mods.length}`;
+
+      if (!modState.builtinPlugins.length) {
+        pluginListEl.innerHTML = '<p class="mod-empty">暂无内置插件。</p>';
+      } else {
+        pluginListEl.replaceChildren(...modState.builtinPlugins.map(plugin => {
+          const row = document.createElement('label');
+          row.className = 'mod-row' + (plugin.available ? '' : ' is-disabled');
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.checked = modState.enabledPluginIds.includes(plugin.id);
+          checkbox.disabled = !plugin.available;
+          checkbox.addEventListener('change', () => {
+            const next = new Set(modState.enabledPluginIds);
+            if (checkbox.checked) next.add(plugin.id);
+            else next.delete(plugin.id);
+            void saveModConfig({ enabledPluginIds: [...next] });
+          });
+          const info = document.createElement('div');
+          info.className = 'mod-info';
+          const title = document.createElement('div');
+          title.className = 'mod-title';
+          const nameEl = document.createElement('strong');
+          nameEl.textContent = plugin.name;
+          const idTag = document.createElement('span');
+          idTag.className = 'mod-tag';
+          idTag.textContent = plugin.id;
+          title.append(nameEl, idTag);
+          if (!plugin.available) {
+            const pendingTag = document.createElement('span');
+            pendingTag.className = 'mod-tag warn';
+            pendingTag.textContent = '暂未开放';
+            title.append(pendingTag);
+          }
+          const desc = document.createElement('div');
+          desc.className = 'mod-meta';
+          desc.textContent = plugin.description;
+          info.append(title, desc);
+          row.append(checkbox, info);
+          return row;
+        }));
+      }
+
+      if (!modState.mods.length) {
+        modListEl.innerHTML = '<p class="mod-empty">未检测到本地 mods/*.json 或已导入的 L2 MOD。</p>';
+        return;
+      }
+      modListEl.replaceChildren(...modState.mods.map((mod, index) => {
+        const row = document.createElement('div');
+        row.className = 'mod-row' + (mod.enabled ? '' : ' is-disabled');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = Boolean(mod.enabled);
+        checkbox.disabled = mod.status === 'invalid';
+        checkbox.addEventListener('change', () => {
+          const nextMods = modState.mods.map((item, i) => ({
+            id: item.id,
+            enabled: i === index ? checkbox.checked : Boolean(item.enabled),
+          }));
+          void saveModConfig({ mods: nextMods });
+        });
+        const info = document.createElement('div');
+        info.className = 'mod-info';
+        const title = document.createElement('div');
+        title.className = 'mod-title';
+        const nameEl = document.createElement('strong');
+        nameEl.textContent = mod.name || mod.id || '未命名 MOD';
+        title.append(nameEl);
+        if (mod.version) {
+          const verTag = document.createElement('span');
+          verTag.className = 'mod-tag';
+          verTag.textContent = 'v' + mod.version;
+          title.append(verTag);
+        }
+        const sourceTag = document.createElement('span');
+        sourceTag.className = 'mod-tag';
+        sourceTag.textContent = mod.source === 'local' ? '本地目录' : '已导入';
+        const statusTag = document.createElement('span');
+        statusTag.className = 'mod-tag ' + (mod.status === 'loaded' ? 'ok' : mod.status === 'invalid' ? 'err' : 'warn');
+        statusTag.textContent = mod.status === 'loaded' ? '已加载' : mod.status === 'invalid' ? '格式无效' : '已跳过';
+        title.append(sourceTag, statusTag);
+        const meta = document.createElement('div');
+        meta.className = 'mod-meta';
+        meta.textContent = mod.reason ? `${mod.id} · ${mod.reason}` : mod.id;
+        info.append(title, meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'mod-row-actions';
+        const upBtn = document.createElement('button');
+        upBtn.type = 'button';
+        upBtn.textContent = '↑';
+        upBtn.title = '上移';
+        upBtn.disabled = index === 0;
+        upBtn.addEventListener('click', () => void moveMod(index, -1));
+        const downBtn = document.createElement('button');
+        downBtn.type = 'button';
+        downBtn.textContent = '↓';
+        downBtn.title = '下移';
+        downBtn.disabled = index === modState.mods.length - 1;
+        downBtn.addEventListener('click', () => void moveMod(index, 1));
+        actions.append(upBtn, downBtn);
+        if (mod.source === 'imported') {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.textContent = '删除';
+          delBtn.addEventListener('click', () => void removeMod(mod.id));
+          actions.append(delBtn);
+        }
+        row.append(checkbox, info, actions);
+        return row;
+      }));
+    }
+
+    async function loadModState() {
+      try {
+        const res = await fetch('/api/mods');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || '无法读取 MOD 配置');
+        modState = data;
+        renderModPanel();
+      } catch (error) {
+        modSummaryBadge.textContent = '读取失败';
+        setModNotice(error instanceof Error ? error.message : '无法读取 MOD 配置', true);
+      }
+    }
+
+    async function saveModConfig(patch) {
+      setModNotice('');
+      try {
+        const res = await fetch('/api/mods/config', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || '保存 MOD 配置失败');
+        modState = data;
+        renderModPanel();
+      } catch (error) {
+        setModNotice(error instanceof Error ? error.message : '保存 MOD 配置失败', true);
+      }
+    }
+
+    async function moveMod(index, delta) {
+      const target = index + delta;
+      if (target < 0 || target >= modState.mods.length) return;
+      const list = modState.mods.map(item => ({ id: item.id, enabled: Boolean(item.enabled) }));
+      const [moved] = list.splice(index, 1);
+      list.splice(target, 0, moved);
+      await saveModConfig({ mods: list });
+    }
+
+    async function importModText(rawText) {
+      setModNotice('');
+      let parsed;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        setModNotice('JSON 解析失败，请检查格式。', true);
+        return false;
+      }
+      try {
+        const res = await fetch('/api/mods/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ package: parsed }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || '导入 MOD 失败');
+        modState = data;
+        renderModPanel();
+        setModNotice('MOD 已导入并校验通过。');
+        return true;
+      } catch (error) {
+        setModNotice(error instanceof Error ? error.message : '导入 MOD 失败', true);
+        return false;
+      }
+    }
+
+    async function removeMod(modId) {
+      setModNotice('');
+      try {
+        const res = await fetch('/api/mods/' + encodeURIComponent(modId), { method: 'DELETE' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || '删除 MOD 失败');
+        modState = data;
+        renderModPanel();
+        setModNotice('已删除 MOD：' + modId);
+      } catch (error) {
+        setModNotice(error instanceof Error ? error.message : '删除 MOD 失败', true);
+      }
+    }
+
+    modImportFileBtn.addEventListener('click', () => modImportFile.click());
+    modImportFile.addEventListener('change', async () => {
+      const file = modImportFile.files?.[0];
+      modImportFile.value = '';
+      if (!file) return;
+      await importModText(await file.text());
+    });
+    modPasteToggleBtn.addEventListener('click', () => {
+      modPasteBox.hidden = !modPasteBox.hidden;
+      if (!modPasteBox.hidden) modPasteInput.focus();
+    });
+    modPasteCancel.addEventListener('click', () => {
+      modPasteBox.hidden = true;
+      modPasteInput.value = '';
+    });
+    modPasteSubmit.addEventListener('click', async () => {
+      if (await importModText(modPasteInput.value)) {
+        modPasteBox.hidden = true;
+        modPasteInput.value = '';
+      }
+    });
+    void loadModState();
     const activityBox = document.querySelector('#setup-activity');
     const activityToggle = document.querySelector('#setup-activity-toggle');
     const activityStage = document.querySelector('#setup-activity-stage');

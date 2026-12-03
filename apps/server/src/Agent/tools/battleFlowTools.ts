@@ -78,12 +78,14 @@ class AdvancePhaseTool implements AgentTool {
             throw new Error('toPhase 必须是可推进的目标阶段');
         }
         const previousRound = this.world.battleState.round;
-        const resourceChanges = this.flow.advancePhase(toPhase);
-        if(previousRound<this.world.battleState.round){
-            return jsonResult(battleSummary(this.world));
+        const extras: Record<string, unknown> = {};
+        const resourceChanges = this.flow.advancePhase(toPhase, extras);
+        if (previousRound < this.world.battleState.round) {
+            return jsonResult({ ...extras, ...battleSummary(this.world) });
         }
         const state = this.world.battleState;
         return jsonResult({
+            ...extras,
             phase:state.phase,
             round:state.round,
             turnIndex:state.turnIndex,

@@ -1,3 +1,5 @@
+import { resolveModBundle, availableBuiltinIds, composePromptPatches, type PluginRuntimeConfig } from '../server/src/Battle/mods/index.js';
+export { BUILTIN_PLUGIN_DESCRIPTORS, validateModPackage, resolveModBundle, composePromptPatches } from '../server/src/Battle/mods/index.js';
 import { Agent } from '@earendil-works/pi-agent-core';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { createModels } from '@earendil-works/pi-ai';
@@ -419,13 +421,24 @@ export function previewSystemPrompt(agentRole: PromptAgentRole, patch?: AgentPro
     return `${rules}\n\n[程序运行时自动附加：本场遭遇 { title, scene, turnOrder, roster } JSON]`;
 }
 
-export async function createBattle(
+export async function prepareBattle(description: string, options: Parameters<typeof prepareEncounter>[1] = {}, pluginConfig?: PluginRuntimeConfig) {
+    if (!pluginConfig) return prepareEncounter(description, options);
+    const resolvedMods = resolveModBundle(pluginConfig, availableBuiltinIds);
+    return prepareEncounter(description, { ...options, resolvedMods });
+}
+
+interface BattleRuntimeOptions {
+    onActivity?: ActivityListener;
+    promptOverrides?: PromptPresetOverrides;
+    participants?: readonly SetupParticipant[];
+    pluginConfig?: PluginRuntimeConfig;
+}
+
+export async function createBattleRuntime(
     description: string,
     settingsOrConfig: ModelSettings | BattleModelConfig,
     signal: AbortSignal,
-    onActivity?: ActivityListener,
-    promptOverrides?: PromptPresetOverrides,
-    participants?: readonly SetupParticipant[],
+    { onActivity, promptOverrides, participants, pluginConfig }: BattleRuntimeOptions = {},
 ) {
     signal.throwIfAborted();
     const config: BattleModelConfig = isBattleModelConfig(settingsOrConfig)
@@ -437,22 +450,24 @@ export async function createBattle(
     const createBattleAgent = createAgentFactory(config.battle, signal);
     const log = new BattleCallLog([config.setup.apiKey, config.battle.apiKey]);
     let stopSetupLogging: (() => void) | undefined;
-    const encounter = await prepareEncounter(description, {
+    const encounter = await prepareBattle(description, {
         onActivity,
         setupPromptPatch,
         participants,
         timeoutMs: SETUP_TIMEOUT_MS,
+        forgeAgentFactory: createSetupAgent,
         createAgent(systemPrompt, tools) {
             const agent = createSetupAgent(systemPrompt, tools);
             stopSetupLogging = log.trackAgent(agent, 'setup');
             return agent;
         },
-    }).finally(() => stopSetupLogging?.());
+    }, pluginConfig).finally(() => stopSetupLogging?.());
     signal.throwIfAborted();
 
     const { world } = encounter;
+    const patch = composePromptPatches(battlePromptPatch, world.resolvedMods?.battlePromptPatches ?? []);
     const agent = attachOperationScheduling(createBattleAgent(
-        buildBattleSystemPrompt(encounter, battlePromptPatch),
+        buildBattleSystemPrompt(encounter, patch, world.pluginHost.getPromptGroups('battle')),
         [createGetWorldStateTool(world), ...createBattleTools(world)],
     ));
     const stopBattleLogging = log.trackAgent(agent, 'battle', () => ({
@@ -495,6 +510,7 @@ export async function createBattle(
                 : view.narrations.map(entry => ({ round: 0, text: entry.text }));
             return formatBattleRecord({
                 title: encounter.title,
+                onFormatBattleRecord: record => world.pluginHost.emitFormatBattleRecord(world, record),
                 playerUnitIds: view.playerUnitIds,
                 openingUnits,
                 finalUnits: view.units,
@@ -503,6 +519,18 @@ export async function createBattle(
             });
         },
     };
+}
+
+export function createBattle(
+    description: string,
+    settingsOrConfig: ModelSettings | BattleModelConfig,
+    signal: AbortSignal,
+    onActivity?: ActivityListener,
+    promptOverrides?: PromptPresetOverrides,
+    participants?: readonly SetupParticipant[],
+    pluginConfig?: PluginRuntimeConfig,
+) {
+    return createBattleRuntime(description, settingsOrConfig, signal, { onActivity, promptOverrides, participants, pluginConfig });
 }
 
 export async function boardRequest(session: BattlePageSession | undefined, path: string, options?: RequestInit) {
@@ -515,7 +543,7 @@ export async function boardRequest(session: BattlePageSession | undefined, path:
             || !('action' in command)) {
             throw new WebBattleError(409, '战斗状态已更换，请查看当前棋盘');
         }
-        await session.act(command.revision, parseBattleAction(command.action));
+        await session.act(command.revision, parseBattleAction(command.action, session.pluginHost));
         return Response.json({ battle: session.view });
     } catch (error) {
         return Response.json({

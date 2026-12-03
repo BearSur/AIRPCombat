@@ -205,56 +205,152 @@ export function targetMarkerLabel(marker, targeting) {
   return targeting.allowDuplicate ? `×${marker.count}` : String(marker.index);
 }
 
-export function findGridPath(from, to, unitId, battle = ui.battle) {
-  if (!battle || (from.x === to.x && from.y === to.y)) return [from];
-  const width = battle.width;
-  const height = battle.height;
+export function previewFastestPath(from, to, unitId, battle = ui.battle) {
+  const unreachable = { reachable: false, moveCost: Infinity, path: [], hazards: [], opportunityAttackers: [] };
+  if (!battle || !from || !to) return unreachable;
+  const { width, height } = battle;
+  const onMap = (x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < width && y < height;
+  if (!onMap(from.x, from.y) || !onMap(to.x, to.y)) return unreachable;
+  if (from.x === to.x && from.y === to.y) {
+    return { reachable: true, moveCost: 0, path: [{ x: from.x, y: from.y }], hazards: [], opportunityAttackers: [] };
+  }
+
   const key = (x, y) => `${x},${y}`;
-  const startKey = key(from.x, from.y);
-  const targetKey = key(to.x, to.y);
-  const blocked = new Set(
-    battle.units
-      .filter(unit => unit.id !== unitId && alive(unit))
-      .map(unit => key(unit.position.x, unit.position.y)),
+  const mover = findUnit(unitId, battle);
+  const startDiag = battle.turnDiagonalSteps?.[unitId] ?? 0;
+  const occupied = new Set(
+    battle.units.filter(u => u.id !== unitId && alive(u)).map(u => key(u.position.x, u.position.y)),
   );
-  const dirs = [
-    [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
-    [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414],
-  ];
-  const h = (x, y) => Math.hypot(to.x - x, to.y - y);
-  const open = [{ x: from.x, y: from.y, g: 0, f: h(from.x, from.y) }];
-  const gScore = new Map([[startKey, 0]]);
-  const prev = new Map([[startKey, null]]);
-  const closed = new Set();
+
+  const ext = battle.extensions?.['builtin.terrain-props'] ?? null;
+  const cat = battle.catalog?.['builtin.terrain-props'] ?? null;
+  const terrainMap = new Map((ext?.terrains ?? []).map(item => [key(item.x, item.y), item.terrainId]));
+  const surfaceCells = new Map();
+  for (const surface of ext?.surfaceEffects ?? []) {
+    for (const cell of surface.cells ?? []) {
+      const ck = key(cell.x, cell.y);
+      const list = surfaceCells.get(ck) ?? [];
+      list.push(surface);
+      surfaceCells.set(ck, list);
+    }
+  }
+  const propCells = new Map();
+  for (const prop of ext?.props ?? []) {
+    const ck = key(prop.gridPosition.x, prop.gridPosition.y);
+    const list = propCells.get(ck) ?? [];
+    list.push(prop);
+    propCells.set(ck, list);
+  }
+
+  function evalStep(fx, fy, tx, ty) {
+    if (!onMap(tx, ty) || occupied.has(key(tx, ty))) return null;
+    const rise = cellHeightAt(tx, ty, battle) - cellHeightAt(fx, fy, battle);
+    if (Math.abs(rise) > 1) return null;
+
+    let extra = rise > 0 ? 1 : 0;
+    const hazards = [];
+    if (cat) {
+      const terrainId = terrainMap.get(key(tx, ty)) ?? 'normal';
+      const terrain = cat.terrains?.[terrainId];
+      if (terrain) {
+        if (terrain.passable === false) return null;
+        if (terrainId !== 'normal' && (terrain.hazardLabel || terrain.extraMoveCost > 0)) {
+          hazards.push(terrain.hazardLabel || terrain.name);
+        }
+      }
+      let difficultCost = terrainId === 'difficult' ? (terrain?.extraMoveCost ?? 0) : 0;
+      let otherCost = terrainId === 'difficult' ? 0 : (terrain?.extraMoveCost ?? 0);
+      for (const surface of surfaceCells.get(key(tx, ty)) ?? []) {
+        const preset = cat.surfaceEffects?.[surface.type];
+        const cost = preset?.extraMoveCost ?? 0;
+        if (surface.type === 'rubble' || surface.type === 'web') difficultCost = Math.max(difficultCost, cost);
+        else otherCost += cost;
+        hazards.push(preset?.hazardLabel || surface.name);
+      }
+      extra += difficultCost + otherCost;
+    }
+    for (const prop of propCells.get(key(tx, ty)) ?? []) {
+      if (prop.blocksMovement) return null;
+      hazards.push(prop.hazardLabel || prop.name);
+    }
+    return { extra, hazards };
+  }
+
+  const startNode = { x: from.x, y: from.y, cost: 0, diag: startDiag, steps: 0, prev: null, hazards: [] };
+  const nodeKey = n => `${n.x},${n.y},${n.diag % 2}`;
+  const best = new Map([[nodeKey(startNode), startNode]]);
+  const open = [startNode];
+  const cheaper = (a, b) => a.cost < b.cost || (a.cost === b.cost && a.steps < b.steps);
 
   while (open.length) {
-    open.sort((a, b) => a.f - b.f);
-    const cur = open.shift();
-    const ck = key(cur.x, cur.y);
-    if (closed.has(ck)) continue;
-    closed.add(ck);
-    if (ck === targetKey) break;
-    for (const [dx, dy, cost] of dirs) {
-      const nx = cur.x + dx;
-      const ny = cur.y + dy;
-      const nk = key(nx, ny);
-      if (nx < 0 || ny < 0 || nx >= width || ny >= height || closed.has(nk)) continue;
-      if (blocked.has(nk) && nk !== targetKey) continue;
-      if (dx !== 0 && dy !== 0 && blocked.has(key(cur.x + dx, cur.y)) && blocked.has(key(cur.x, cur.y + dy))) continue;
-      const ng = cur.g + cost;
-      if (ng < (gScore.get(nk) ?? Infinity)) {
-        gScore.set(nk, ng);
-        prev.set(nk, { x: cur.x, y: cur.y });
-        open.push({ x: nx, y: ny, g: ng, f: ng + h(nx, ny) });
+    open.sort((a, b) => (a.cost - b.cost) || (a.steps - b.steps));
+    const node = open.shift();
+    if (best.get(nodeKey(node)) !== node) continue;
+    if (node.x === to.x && node.y === to.y) {
+      const path = [];
+      const hazardSet = new Set();
+      for (let cur = node; cur; cur = cur.prev) {
+        path.push({ x: cur.x, y: cur.y });
+        for (const label of cur.hazards) hazardSet.add(label);
+      }
+      path.reverse();
+      const controlled = new Set(['眩晕', '冻结', '睡眠', '石化', '昏迷', '强控']);
+      const opportunityAttackers = [];
+      if (mover) {
+        const raised = p => ({ x: p.x, y: p.y, height: cellHeightAt(p.x, p.y, battle) });
+        const pts = path.map(raised);
+        for (const enemy of battle.units) {
+          if (enemy.teamId === mover.teamId || !alive(enemy)) continue;
+          if (enemy.buffs?.some(b => b.remainingRounds !== 0 && controlled.has(b.name))) continue;
+          const ep = raised(enemy.position);
+          for (let i = 1; i < pts.length; i++) {
+            if (gridDistance3D121(ep, pts[i - 1]) === 1 && gridDistance3D121(ep, pts[i]) > 1) {
+              opportunityAttackers.push(enemy.name);
+              break;
+            }
+          }
+        }
+      }
+      return {
+        reachable: true,
+        moveCost: node.cost,
+        path,
+        hazards: [...hazardSet],
+        opportunityAttackers,
+      };
+    }
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nx = node.x + dx;
+        const ny = node.y + dy;
+        const step = evalStep(node.x, node.y, nx, ny);
+        if (!step) continue;
+        const diagonal = dx !== 0 && dy !== 0;
+        if (diagonal && !evalStep(node.x, node.y, nx, node.y) && !evalStep(node.x, node.y, node.x, ny)) continue;
+        const next = {
+          x: nx,
+          y: ny,
+          cost: node.cost + 1 + (diagonal ? node.diag % 2 : 0) + step.extra,
+          diag: node.diag + (diagonal ? 1 : 0),
+          steps: node.steps + 1,
+          prev: node,
+          hazards: step.hazards,
+        };
+        const nk = nodeKey(next);
+        const prevBest = best.get(nk);
+        if (prevBest && !cheaper(next, prevBest)) continue;
+        best.set(nk, next);
+        open.push(next);
       }
     }
   }
-  if (!prev.has(targetKey)) return [from, to];
-  const path = [];
-  let cur = to;
-  while (cur) {
-    path.push(cur);
-    cur = prev.get(key(cur.x, cur.y));
-  }
-  return path.reverse();
+  return unreachable;
+}
+
+export function findGridPath(from, to, unitId, battle = ui.battle) {
+  const preview = previewFastestPath(from, to, unitId, battle);
+  if (preview.reachable && preview.path.length) return preview.path;
+  if (!battle || (from.x === to.x && from.y === to.y)) return [from];
+  return [from, to];
 }

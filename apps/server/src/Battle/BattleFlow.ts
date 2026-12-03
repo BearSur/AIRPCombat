@@ -54,6 +54,37 @@ export class BattleFlow {
         state.phase = 'turn_start';
     }
 
+    appendUnitToTurnOrder(unitId: string): number {
+        const state = this.world.battleState;
+        if (state.phase === 'preparing' || state.phase === 'finished') throw new Error('战斗尚未进行');
+        if (!this.world.units.some(unit => unit.id === unitId)) throw new Error('单位不存在：' + unitId);
+        if (state.turnOrder.includes(unitId)) throw new Error('单位已在行动顺序中');
+        const index = state.turnOrder.push(unitId) - 1;
+        if (state.turnIndex === null) {
+            state.turnIndex = index;
+            state.phase = 'turn_start';
+        }
+        return index;
+    }
+
+    removeUnitFromTurnOrder(unitId: string): { removedIndex: number; wasCurrentUnit: boolean } {
+        const state = this.world.battleState;
+        const index = state.turnOrder.indexOf(unitId);
+        const current = state.turnIndex;
+        if (index < 0) throw new Error('单位不在行动顺序中');
+        state.turnOrder.splice(index, 1);
+        if (state.delayedUnitIds) state.delayedUnitIds = state.delayedUnitIds.filter(id => id !== unitId);
+        if (current !== null && index < current) state.turnIndex = current - 1;
+        if (index === current) {
+            state.phase = 'turn_start';
+            if (!state.turnOrder.length) state.turnIndex = null;
+            else if (index === state.turnOrder.length) {
+                this.startNextRound({});
+            }
+        }
+        return { removedIndex: index, wasCurrentUnit: current === index };
+    }
+
     // 重排行动顺序，同时保留当前行动单位及其阶段。
     setTurnOrder(turnOrder: readonly string[]): void {
         const state = this.world.battleState;
@@ -123,7 +154,7 @@ export class BattleFlow {
     }
 
     // 校验目标阶段后前进一步，每次停在新的阶段等待结算。
-    advancePhase(toPhase: BattlePhase) {
+    advancePhase(toPhase: BattlePhase, extras: Record<string, unknown> = {}) {
         const state = this.world.battleState;
         if (state.phase === 'preparing' || state.phase === 'finished') {
             throw new Error('准备或结束阶段不能推进回合');
@@ -135,7 +166,7 @@ export class BattleFlow {
 
         switch (state.phase) {
             case 'turn_start': {
-                const resourceChanges = this.refreshTurnStart();
+                const resourceChanges = this.refreshTurnStart(extras);
                 state.phase = toPhase;
                 return resourceChanges;
             }
@@ -148,9 +179,7 @@ export class BattleFlow {
                 }
                 const nextTurnIndex = state.turnIndex + 1;
                 if (nextTurnIndex === state.turnOrder.length) {
-                    state.turnIndex = 0;
-                    state.round += 1;
-                    delete state.delayedUnitIds;
+                    this.startNextRound(extras);
                 } else {
                     state.turnIndex = nextTurnIndex;
                 }
@@ -160,12 +189,23 @@ export class BattleFlow {
         }
     }
 
+    private startNextRound(extras: Record<string, unknown>): void {
+        const state = this.world.battleState;
+        this.world.pluginHost.emitRoundEnd({ world: this.world, round: state.round, extras });
+        state.turnIndex = 0;
+        state.round += 1;
+        delete state.delayedUnitIds;
+    }
+
     // 当前单位存活时，刷新行动资源并将正在冷却的技能推进一轮。
-    private refreshTurnStart() {
+    private refreshTurnStart(extras: Record<string, unknown>) {
         const currentUnitId = this.currentUnitId;
         const unit = this.world.units.find(unit => unit.id === currentUnitId);
         if (!unit || (unit.resources.HP?.current ?? 0) <= 0) return [];
-        if (!this.world.battleState.delayedUnitIds?.includes(unit.id)) {
+        const state = this.world.battleState;
+        (state.turnDiagonalSteps ??= {})[unit.id] = 0;
+        const isDelayed = state.delayedUnitIds?.includes(unit.id) ?? false;
+        if (!isDelayed) {
             for (const skill of unit.skills) {
                 const cooldown = skill.remainingCooldown ?? 0;
                 if (cooldown > 0) skill.remainingCooldown = cooldown - 1;
@@ -186,6 +226,7 @@ export class BattleFlow {
             value.max = max;
             resourceChanges.push({ unitId: unit.id, resource, before, current: max, actualDelta: max - before, previousMax, max });
         }
+        this.world.pluginHost.emitTurnStart({ world: this.world, unitId: unit.id, isDelayed, extras });
         return resourceChanges;
     }
 

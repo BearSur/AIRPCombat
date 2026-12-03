@@ -28,7 +28,7 @@ export function loadBattleMap(mapId: string) {
         grid.height = height;
     }
     return {
-        battleMap,
+        battleMap, seeds: { terrains: definition.terrains, props: definition.props },
         presentation: { id: mapId, image: definition.image, imageAspectRatio: definition.imageAspectRatio },
     };
 }

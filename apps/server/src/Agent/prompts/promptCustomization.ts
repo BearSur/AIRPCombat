@@ -80,7 +80,8 @@ export function sanitizeAgentPromptPatch(rawPatch: unknown): AgentPromptPatch {
                 ? record.id.trim()
                 : `custom_${customEntries.length + 1}`;
             let entryId = rawId;
-            while (seenIds.has(entryId)) entryId = `${rawId}_${seenIds.size + 1}`;
+            let suffix = seenIds.size + 1;
+            while (seenIds.has(entryId)) entryId = `${rawId}_${suffix++}`;
             seenIds.add(entryId);
             const groupId = typeof record.groupId === 'string' ? record.groupId.trim() : '';
             const name = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : '自定义条目';
