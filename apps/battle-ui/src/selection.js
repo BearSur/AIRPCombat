@@ -17,10 +17,12 @@ import { resolveSelectedAction, sameCell } from './targeting.js';
 export function clearMovePreview(state = ui) {
   state.pendingMoveCell = null;
   state.pendingMovePath = null;
+  state.cellTipExpanded = false;
 }
 
 export function clearCellSelection(state = ui) {
   state.selectedMapCell = null;
+  state.cellTipExpanded = false;
 }
 
 export function clearMapIntents(state = ui) {
@@ -186,6 +188,7 @@ export function handleEmptyOrUnitCellClick(cell, hitUnit = null, state = ui) {
     state.pendingMoveCell = { x: cell.x, y: cell.y };
     state.pendingMovePath = null;
     state.selectedMapCell = null;
+    state.cellTipExpanded = false;
     return { type: 'previewMove', cell: { x: cell.x, y: cell.y } };
   }
 
@@ -194,6 +197,7 @@ export function handleEmptyOrUnitCellClick(cell, hitUnit = null, state = ui) {
     return { type: 'centerCell', cell: { x: cell.x, y: cell.y } };
   }
   state.selectedMapCell = { x: cell.x, y: cell.y };
+  state.cellTipExpanded = false;
   clearMovePreview(state);
   return { type: 'selectCell', cell: { x: cell.x, y: cell.y } };
 }

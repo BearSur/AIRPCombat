@@ -68,6 +68,187 @@ export function propsAt(x, y, battle = ui.battle) {
   return ext.props.filter(prop => prop.gridPosition?.x === x && prop.gridPosition?.y === y);
 }
 
+/**
+ * 汇总选中格的非普通基底地形与动态地表信息，合并为单一可折叠提示数据；
+ * 普通地面且无动态地表时返回 null。
+ */
+export function buildSelectedCellTerrainInfo(cell, battle = ui.battle) {
+  if (!cell || !battle) return null;
+  const cat = getTerrainCatalog(battle);
+  const rawTerrain = terrainAt(cell.x, cell.y, battle);
+  const terrain = rawTerrain && rawTerrain.id !== 'normal' ? rawTerrain : null;
+  const surfaces = surfacesAt(cell.x, cell.y, battle);
+  if (!terrain && surfaces.length === 0) return null;
+
+  const entries = [];
+  let hasDanger = false;
+  let accentColor = '';
+  let iconKey = '';
+
+  if (terrain) {
+    const tags = [];
+    if (terrain.passable === false) tags.push('不可步行');
+    if ((terrain.extraMoveCost ?? 0) > 0) tags.push(`移动 +${terrain.extraMoveCost}`);
+    if (terrain.hazardLabel) {
+      tags.push(terrain.hazardLabel);
+      hasDanger = true;
+    }
+    if (terrain.visual?.color) accentColor = terrain.visual.color;
+    entries.push({
+      kind: 'terrain',
+      badge: '地形',
+      name: terrain.name || terrain.id,
+      color: terrain.visual?.color || '#c8b48e',
+      tags,
+      rules: terrain.rules || '',
+      extraLines: [],
+    });
+  }
+
+  for (const surface of surfaces) {
+    const preset = cat?.surfaceEffects?.[surface.type];
+    const color = surface.visual?.color ?? preset?.visual?.color ?? '#e08b3b';
+    const sIcon = surface.visual?.iconKey ?? preset?.visual?.iconKey ?? '';
+    const tags = [];
+    if ((preset?.extraMoveCost ?? 0) > 0) tags.push(`移动 +${preset.extraMoveCost}`);
+    if (surface.remainingRounds !== null && surface.remainingRounds !== undefined) {
+      tags.push(`剩余 ${surface.remainingRounds} 轮`);
+    }
+    if (preset?.hazardLabel) {
+      tags.push(preset.hazardLabel);
+      hasDanger = true;
+    }
+    accentColor = color;
+    if (!iconKey && sIcon && PROP_SVG[sIcon]) iconKey = sIcon;
+    const extraLines = [
+      ...Object.values(surface.effect ?? {}),
+      ...Object.values(surface.specialRules ?? {}),
+    ].filter(Boolean);
+    entries.push({
+      kind: 'surface',
+      badge: '地表',
+      name: surface.name || preset?.name || surface.type,
+      color,
+      tags,
+      rules: surface.description || preset?.rules || '',
+      extraLines,
+    });
+  }
+
+  const names = entries.map(entry => entry.name);
+  const chipLabel = names.length <= 2
+    ? names.join(' · ')
+    : `${names.slice(0, 2).join(' · ')} +${names.length - 2}`;
+
+  return {
+    cell: { x: cell.x, y: cell.y },
+    chipLabel,
+    accentColor: accentColor || '#e2bc79',
+    iconKey,
+    hasDanger,
+    entries,
+  };
+}
+
+/** 图层 5：仅针对被点击选中格子的可折叠「地形/地表」小提示（默认缩略，点击展开） */
+export function renderProjectedCellTip(board, scene, battle = ui.battle) {
+  const layer = $('#cell-tip');
+  if (!layer) return;
+  const actor = currentUnit(battle);
+  const selected = canAct() ? resolveSelectedAction(actor) : null;
+  const activeCell = selected ? null : (ui.pendingMoveCell ?? ui.selectedMapCell);
+  const info = board && scene && activeCell ? buildSelectedCellTerrainInfo(activeCell, battle) : null;
+  if (!info) {
+    if (layer.dataset.sig) {
+      layer.replaceChildren();
+      layer.dataset.sig = '';
+    }
+    return;
+  }
+
+  const expanded = Boolean(ui.cellTipExpanded);
+  const sig = JSON.stringify([
+    info.cell.x,
+    info.cell.y,
+    expanded,
+    info.chipLabel,
+    info.entries.map(entry => [entry.kind, entry.name, entry.tags.join(','), entry.rules]),
+  ]);
+
+  let anchor = layer.firstElementChild;
+  if (layer.dataset.sig !== sig || !anchor) {
+    layer.dataset.sig = sig;
+    anchor = document.createElement('div');
+    anchor.className = 'cell-tip-anchor';
+    anchor.addEventListener('pointerdown', event => event.stopPropagation());
+    anchor.addEventListener('click', event => event.stopPropagation());
+
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'cell-tip-chip'
+      + (info.hasDanger ? ' is-danger' : '')
+      + (expanded ? ' is-open' : '');
+    chip.style.setProperty('--tip-accent', info.accentColor);
+    chip.setAttribute('aria-expanded', String(expanded));
+    const iconSvg = info.iconKey && PROP_SVG[info.iconKey]
+      ? `<svg class="cell-tip-ic" viewBox="0 0 24 24" aria-hidden="true">${PROP_SVG[info.iconKey]}</svg>`
+      : `<span class="cell-tip-dot" aria-hidden="true"></span>`;
+    chip.innerHTML = `${iconSvg}<span class="cell-tip-lbl">${html(info.chipLabel)}</span><span class="cell-tip-chev" aria-hidden="true">${expanded ? '▴' : '▾'}</span>`;
+    chip.addEventListener('click', event => {
+      event.stopPropagation();
+      ui.cellTipExpanded = !ui.cellTipExpanded;
+      hooks.renderOverlay();
+    });
+    anchor.append(chip);
+
+    if (expanded) {
+      const card = document.createElement('div');
+      card.className = 'cell-tip-card';
+      const head = document.createElement('div');
+      head.className = 'cell-tip-head';
+      head.innerHTML = `<b>地形与地表</b><span>(${info.cell.x}, ${info.cell.y})</span>`;
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'cell-tip-close';
+      closeBtn.setAttribute('aria-label', '收起提示');
+      closeBtn.textContent = '×';
+      closeBtn.addEventListener('click', event => {
+        event.stopPropagation();
+        ui.cellTipExpanded = false;
+        hooks.renderOverlay();
+      });
+      head.append(closeBtn);
+      card.append(head);
+
+      const list = document.createElement('div');
+      list.className = 'cell-tip-list';
+      for (const entry of info.entries) {
+        const item = document.createElement('div');
+        item.className = `cell-tip-item is-${entry.kind}`;
+        item.style.setProperty('--item-accent', entry.color);
+        const tagsHtml = entry.tags.length
+          ? `<div class="cell-tip-tags">${entry.tags.map(tag => `<span>${html(tag)}</span>`).join('')}</div>`
+          : '';
+        const rulesHtml = entry.rules ? `<p class="cell-tip-desc">${html(entry.rules)}</p>` : '';
+        const extrasHtml = entry.extraLines.map(line => `<p class="cell-tip-desc">${html(line)}</p>`).join('');
+        item.innerHTML = `<div class="cell-tip-item-h"><i class="cell-tip-kind">${html(entry.badge)}</i><strong>${html(entry.name)}</strong></div>${tagsHtml}${rulesHtml}${extrasHtml}`;
+        list.append(item);
+      }
+      card.append(list);
+      anchor.append(card);
+    }
+    layer.replaceChildren(anchor);
+  }
+
+  const z = tileZ(board, scene, info.cell.x, info.cell.y);
+  const [rawX, rawY] = scene.project(info.cell.x + 0.86, info.cell.y + 0.2, z);
+  const sx = Math.max(16, Math.min(scene.screenWidth - 16, rawX));
+  const sy = Math.max(16, Math.min(scene.screenHeight - 16, rawY));
+  anchor.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
+  anchor.classList.toggle('flip-left', sx > scene.screenWidth - 250);
+  anchor.classList.toggle('flip-down', sy < 190);
+}
+
 function tileZ(board, scene, x, y) {
   const tile = board.tiles[y * board.width + x];
   return (tile ? tile.renderLevel : toRenderLevel(cellHeightAt(x, y))) * scene.heightScale;

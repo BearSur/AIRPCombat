@@ -204,3 +204,193 @@
 #hud .dock-interact-btn:hover {
   background: rgba(217, 181, 108, 0.38);
 }
+
+/* 选中格旁可折叠「地形/地表」小提示层 */
+#cell-tip {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.cell-tip-anchor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+  user-select: none;
+  z-index: 1;
+}
+
+.cell-tip-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px 0 6px;
+  border-radius: 99px;
+  border: 1px solid var(--tip-accent, rgba(226, 188, 121, 0.72));
+  background: rgba(18, 15, 12, 0.92);
+  color: #f4ead6;
+  font: 600 11px/1 system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.52);
+  transform: translate(6px, -50%);
+  transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.cell-tip-anchor.flip-left .cell-tip-chip {
+  transform: translate(calc(-100% - 6px), -50%);
+}
+
+.cell-tip-chip:hover,
+.cell-tip-chip.is-open {
+  background: rgba(34, 28, 21, 0.96);
+  box-shadow: 0 0 0 1px var(--tip-accent, rgba(226, 188, 121, 0.72)), 0 6px 18px rgba(0, 0, 0, 0.62);
+}
+
+.cell-tip-chip.is-danger {
+  border-color: rgba(242, 124, 102, 0.88);
+}
+
+.cell-tip-ic {
+  width: 13px;
+  height: 13px;
+  stroke: var(--tip-accent, #e2bc79);
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+.cell-tip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tip-accent, #e2bc79);
+  flex: none;
+}
+
+.cell-tip-chev {
+  font-size: 9px;
+  color: rgba(235, 225, 203, 0.72);
+}
+
+.cell-tip-card {
+  position: absolute;
+  left: 6px;
+  bottom: 18px;
+  width: 224px;
+  max-width: min(240px, calc(100vw - 24px));
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(226, 188, 121, 0.48);
+  background: rgba(17, 15, 12, 0.95);
+  color: #efe5d1;
+  font: 12px/1.45 system-ui, sans-serif;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.62);
+}
+
+.cell-tip-anchor.flip-left .cell-tip-card {
+  left: auto;
+  right: 6px;
+}
+
+.cell-tip-anchor.flip-down .cell-tip-card {
+  bottom: auto;
+  top: 18px;
+}
+
+.cell-tip-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(235, 225, 203, 0.14);
+}
+
+.cell-tip-head b {
+  font-size: 12.5px;
+  color: #f6e1b2;
+}
+
+.cell-tip-head span {
+  font-size: 11px;
+  color: rgba(235, 225, 203, 0.62);
+}
+
+.cell-tip-close {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: rgba(235, 225, 203, 0.72);
+  font-size: 15px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.cell-tip-close:hover {
+  background: rgba(235, 225, 203, 0.12);
+  color: #fff;
+}
+
+.cell-tip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cell-tip-item {
+  padding-left: 7px;
+  border-left: 2px solid var(--item-accent, #e2bc79);
+}
+
+.cell-tip-item-h {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cell-tip-kind {
+  font-style: normal;
+  font-size: 9.5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(235, 225, 203, 0.12);
+  color: rgba(235, 225, 203, 0.84);
+}
+
+.cell-tip-item-h strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff4df;
+}
+
+.cell-tip-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.cell-tip-tags span {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: rgba(226, 188, 121, 0.15);
+  color: #f4d697;
+}
+
+.cell-tip-desc {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: rgba(235, 225, 203, 0.84);
+}

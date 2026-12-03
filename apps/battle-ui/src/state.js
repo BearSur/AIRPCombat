@@ -95,6 +95,7 @@ export const ui = {
   selectedMapCell: null,
   pendingMoveCell: null,
   pendingMovePath: null,
+  cellTipExpanded: false,
   viewMode: 'top', // 'top' = 90° 俯视, 'raised' = 3D 立体
   logOpen: false,
   pillOpen: loadAiPillOpen(),

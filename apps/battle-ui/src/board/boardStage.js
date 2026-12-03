@@ -32,7 +32,7 @@ import {
   syncTokensDom,
 } from './tokens.js';
 import { renderProjectedHeightLabels, renderProjectedOverlay } from './overlay.js';
-import { renderProjectedProps } from './pluginLayers.js';
+import { renderProjectedCellTip, renderProjectedProps } from './pluginLayers.js';
 
 const WALL_SIDES = [
   { dx: 1, dy: 0, edge: [1, 2], dark: true },
@@ -271,6 +271,7 @@ function drawFrame(time) {
   syncTokensDom(projections, sceneCamera);
   renderProjectedProps(board, sceneCamera);
   renderProjectedOverlay(board, sceneCamera);
+  renderProjectedCellTip(board, sceneCamera);
   renderProjectedHeightLabels(board, sceneCamera);
   hooks.onStageFrame?.(sceneCamera, board);
 }
@@ -478,7 +479,8 @@ export function renderOverlay() {
   if (board && sceneCamera) {
     renderProjectedProps(board, sceneCamera);
     renderProjectedOverlay(board, sceneCamera);
-    } else {
+    renderProjectedCellTip(board, sceneCamera);
+  } else {
     scheduleDraw(false);
   }
 }
@@ -587,7 +589,7 @@ export function initStage() {
   setupRenderer(gpuCanvas, canvas2d);
 
   function startDrag(event) {
-    if (event.target?.closest?.('.board-prop')) return;
+    if (event.target?.closest?.('.board-prop, .cell-tip-anchor')) return;
     if (![0, 2].includes(event.button) || pointers.has(event.pointerId) || pointers.size >= 2) return;
     if (pointers.size && (event.pointerType !== 'touch' || [...pointers.values()].some(p => p.type !== 'touch'))) return;
     pointers.set(event.pointerId, {
