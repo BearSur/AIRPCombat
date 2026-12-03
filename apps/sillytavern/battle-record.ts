@@ -1,3 +1,5 @@
+import type { BattleRecordHookInput } from '../server/src/Battle/plugins/types.js';
+
 export const RECORD_HEADER = '【AIRPCombat 战斗已结算】';
 
 export interface BattleRecordParticipant {
@@ -27,6 +29,7 @@ export interface BattleLogEntry {
 }
 
 export interface BattleRecordInput {
+    onFormatBattleRecord?: (record: BattleRecordHookInput) => void;
     title: string;
     playerUnitIds: readonly string[];
     openingUnits: readonly BattleRecordParticipant[];
@@ -219,6 +222,8 @@ export function formatBattleRecord(input: BattleRecordInput): string {
         unitNamesById.set(unit.id, unit.name);
     }
 
+    const appendixLines: string[] = [];
+    input.onFormatBattleRecord?.({ unitNames: unitNamesById, appendixLines });
     const title = input.title.trim();
     const header = title ? `${RECORD_HEADER}${title}` : RECORD_HEADER;
     const endReason = input.endReason?.trim()
@@ -232,6 +237,7 @@ export function formatBattleRecord(input: BattleRecordInput): string {
         formatLogsSection(input.logs, unitNamesById),
         `战斗结果：${endReason}`,
         formatFinalStatusSection(input.finalUnits),
+        replaceUnitReferences(appendixLines.join('\n'), unitNamesById),
     ].filter((section): section is string => Boolean(section));
 
     return sections.join('\n\n').replaceAll('{{', '｛｛');

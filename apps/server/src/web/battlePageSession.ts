@@ -188,15 +188,21 @@ const buffIconKeys: Record<BuffCategory, string> = {
     passive: 'sun',
 };
 
+function legacySkillIcon(encounter: Encounter, skill: Unit['skills'][number]) {
+    return encounter.skillIcons?.get(skill.id) ?? assetFor(contentCatalog.skills, skill.definitionId)?.iconKey;
+}
+
 function unitView(unit: Unit, encounter: Encounter) {
+    const legacyPortrait = encounter.portraits?.get(unit.id) ?? assetFor(contentCatalog.units, unit.definitionId)?.portraitKey;
     return {
         id: unit.id,
         definitionId: unit.definitionId,
         name: unit.name,
         level: unit.level,
         teamId: unit.teamId,
-        portraitKey: encounter.portraits?.get(unit.id) ?? assetFor(contentCatalog.units, unit.definitionId)?.portraitKey,
-        portraitUrl: encounter.portraitUrls?.get(unit.id),
+        controller: unit.controller ?? (encounter.playerUnitIds.includes(unit.id) ? 'player' : 'agent'),
+        portraitKey: Object.hasOwn(unit, 'portraitKey') ? unit.portraitKey : legacyPortrait,
+        portraitUrl: Object.hasOwn(unit, 'portraitUrl') ? unit.portraitUrl : encounter.portraitUrls?.get(unit.id),
         position: { x: unit.gridPosition.x, y: unit.gridPosition.y },
         stats: unit.stats,
         resources: Object.fromEntries(Object.entries(unit.resources).map(([key, resource]) => [key, { ...resource }])),
@@ -218,7 +224,7 @@ function unitView(unit: Unit, encounter: Encounter) {
             remainingUses: skill.remainingUses,
             effect: Object.fromEntries(skill.effect),
             specialRules: Object.fromEntries(skill.specialRules),
-            iconKey: encounter.skillIcons?.get(skill.id) ?? assetFor(contentCatalog.skills, skill.definitionId)?.iconKey,
+            iconKey: skill.iconKey ?? legacySkillIcon(encounter, skill),
         })),
         items: unit.items.map(item => ({
             id: item.id,
@@ -721,7 +727,7 @@ export class BattlePageSession {
     get pluginHost() { return this.encounter.world.pluginHost; }
 
     snapshot(busy: boolean) {
-        const { world, title, playerUnitIds, turnOrder, map } = this.encounter;
+        const { world, title, turnOrder, map } = this.encounter;
         const { battleMap, battleState, pluginHost, resolvedMods } = world;
         const enabled = [...new Set([...pluginHost.pluginIds, ...(resolvedMods?.enabledPluginIds ?? [])])];
         const mods = [...(resolvedMods?.mods ?? [])];
@@ -739,7 +745,7 @@ export class BattlePageSession {
             height: battleMap.height,
             heights: battleMap.grids.map(row => row.map(grid => grid.height)),
             units: world.units.map(unit => unitView(unit, this.encounter)),
-            playerUnitIds: [...playerUnitIds],
+            playerUnitIds: this.session.playerUnitIds,
             aiControlledPlayerUnitIds: this.session.getAiControlledPlayerUnitIds(),
             turnOrder: battleState.phase === 'preparing' ? [...turnOrder] : [...battleState.turnOrder],
             delayedUnitIds: [...(battleState.delayedUnitIds ?? [])],

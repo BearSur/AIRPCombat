@@ -1,9 +1,10 @@
+import type { ForgeOptions } from '../Battle/plugins/dynamicEntities/index.js';
 import type { BattlePlugin } from '../Battle/plugins/types.js';
 import { createBuiltinPlugins, composePromptPatches, type ResolvedModBundle } from '../Battle/mods/index.js';
 import type { AgentEvent, AgentTool } from '@earendil-works/pi-agent-core';
 import type { TextContent, ImageContent } from '@earendil-works/pi-ai';
 import { BattleFlow } from '../Battle/BattleFlow.js';
-import { createCustomEncounter, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
+import { createCustomEncounter, baseEncounterSchema, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { createAgentActivityForwarder } from '../web/battleActivity.js';
 import type { ActivityListener } from '../web/battleActivity.js';
@@ -22,7 +23,7 @@ export interface SetupParticipant {
     portraitUrl?: string;
 }
 
-interface SetupOptions {
+interface SetupOptions extends Pick<ForgeOptions, 'forgeAgentFactory' | 'forgeSystemPrompt'> {
     createAgent?: typeof createDeepSeekAgent;
     logDirectory?: string;
     onActivity?: ActivityListener;
@@ -48,7 +49,9 @@ export async function prepareEncounterWithPatch(description: string, {
     setupPromptPatch,
     participants,
     resolvedMods,
-    plugins = resolvedMods ? createBuiltinPlugins(resolvedMods.enabledPluginIds, resolvedMods) : [],
+    forgeAgentFactory = createAgent,
+    forgeSystemPrompt,
+    plugins = resolvedMods ? createBuiltinPlugins(resolvedMods.enabledPluginIds, resolvedMods, { forgeAgentFactory, forgeSystemPrompt }) : [],
     timeoutMs = 120_000,
 }: SetupOptions = {}): Promise<Encounter> {
     if (!description.trim()) throw new Error('战斗描述不能为空');
@@ -58,7 +61,7 @@ export async function prepareEncounterWithPatch(description: string, {
         name: 'submit_encounter',
         label: '提交开战配置',
         description: '提交地图、角色、技能和开局的物品、装备与状态，每个单位按行动顺序出现一次。',
-        parameters: customEncounterSchema,
+        parameters: plugins.some(plugin => plugin.id === 'builtin.dynamic-entities') ? customEncounterSchema : baseEncounterSchema,
         async execute(_toolCallId, input, signal) {
             signal?.throwIfAborted();
             if (encounter) throw new Error('开战配置已提交');

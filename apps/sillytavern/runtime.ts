@@ -455,6 +455,7 @@ export async function createBattleRuntime(
         setupPromptPatch,
         participants,
         timeoutMs: SETUP_TIMEOUT_MS,
+        forgeAgentFactory: createSetupAgent,
         createAgent(systemPrompt, tools) {
             const agent = createSetupAgent(systemPrompt, tools);
             stopSetupLogging = log.trackAgent(agent, 'setup');
@@ -509,6 +510,7 @@ export async function createBattleRuntime(
                 : view.narrations.map(entry => ({ round: 0, text: entry.text }));
             return formatBattleRecord({
                 title: encounter.title,
+                onFormatBattleRecord: record => world.pluginHost.emitFormatBattleRecord(world, record),
                 playerUnitIds: view.playerUnitIds,
                 openingUnits,
                 finalUnits: view.units,
