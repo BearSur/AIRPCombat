@@ -1,6 +1,7 @@
 import type { BattlePlugin, StepHazard } from '../types.js';
 import type { ResolvedModBundle } from '../../mods/types.js';
 import { getCellHeight, gridDistance3D121, type GridCoord2D } from '../../World/radiusHelper.js';
+import { terrainPropsPromptGroups } from '../../../Agent/prompts/definitions/terrainPropsPromptGroups.js';
 import { resolveCatalog } from './catalog.js';
 import { cellKey, captureSnapshot, tickDuration } from './state.js';
 import { pluginId, type MapProp, type TerrainPropsState } from './types.js';
@@ -61,6 +62,7 @@ export function createTerrainPropsPlugin(bundle: ResolvedModBundle): BattlePlugi
         },
         getExternalTools: previewTool,
         getOperationTools: operationTools,
+        getPromptGroups: role => (role === 'battle' ? [...terrainPropsPromptGroups] : []),
         contributeWorldView: (_, state, view) => contributeWorldView(state, view),
         serializeCatalog: (_, state) => ({ terrains: state.terrains, surfaceEffects: state.surfacePresets, propPresets: state.propPresets }),
         serializeClientState: (_, state) => serializeClientState(state),
