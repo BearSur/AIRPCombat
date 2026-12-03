@@ -158,6 +158,7 @@ export function syncTokensDom(projections, scene) {
         <div class="token-pin" aria-hidden="true"></div>
         <div class="token-body">
           <div class="halo"></div><div class="face">${portrait(unit)}</div>
+          <span class="morph-badge" aria-hidden="true" hidden>${icon('spark')}</span>
           <div class="hpb"><div class="hpb-inner"><i class="hp-fill"></i></div>
             <div class="sh-shell" hidden></div><span class="sh-mark" aria-hidden="true" hidden>${icon('shield')}</span></div>
           <div class="sts"></div>
@@ -190,6 +191,9 @@ export function syncTokensDom(projections, scene) {
     token.classList.toggle('inspected', isSelected);
     token.classList.toggle('dead', isDead);
     token.classList.toggle('has-shield', hasShield);
+    token.classList.toggle('is-transformed', Boolean(unit.transformed));
+    const morphBadge = token.querySelector('.morph-badge');
+    if (morphBadge) morphBadge.hidden = !unit.transformed;
 
     token.style.transform = `translate3d(${sx.toFixed(2)}px, ${sy.toFixed(2)}px, 0) scale(${tokenScale.toFixed(4)})`;
     token.style.zIndex = String(10 + index + (runtime.animatingUnitIds.has(unit.id) ? 200 : 0));

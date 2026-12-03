@@ -83,11 +83,14 @@ export function renderMedal(unit, isInspecting = false) {
   const shieldHtml = shield.current > 0
     ? `<span class="shield-badge" data-resource="SHIELD" title="临时护盾 ${shield.current}（优先吸收直接伤害）">${icon('shield')}<span>${shield.current}</span></span>`
     : '';
+  const morphHtml = unit.transformed
+    ? `<span class="morph-medal-badge" title="当前处于变身形态">${icon('spark')}<span>变身</span></span>`
+    : '';
   return `<div class="medal">
-    <div class="medal-frame${isAlive ? '' : ' down'}" style="--lost-pct:${lostPct}">
+    <div class="medal-frame${isAlive ? '' : ' down'}${unit.transformed ? ' transformed' : ''}" style="--lost-pct:${lostPct}">
       ${portrait(unit)}
       ${lostPct > 0 && isAlive ? '<div class="dmg-wash" aria-hidden="true"></div>' : ''}
-    </div>${levelHtml}${shieldHtml}${badgeHtml}</div>`;
+    </div>${levelHtml}${shieldHtml}${morphHtml}${badgeHtml}</div>`;
 }
 
 export function renderResources(unit) {
