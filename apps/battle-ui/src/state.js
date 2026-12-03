@@ -95,6 +95,7 @@ export const ui = {
   selectedMapCell: null,
   pendingMoveCell: null,
   pendingMovePath: null,
+  pendingJumpCell: null,
   cellTipExpanded: false,
   viewMode: 'top', // 'top' = 90° 俯视, 'raised' = 3D 立体
   logOpen: false,
@@ -289,6 +290,7 @@ export function heightCellColors(height) {
 export function resetSelectedAction() {
   ui.selectedAction = null;
   ui.multiTargets = [];
+  ui.pendingJumpCell = null;
 }
 
 export async function loadPortraits() {

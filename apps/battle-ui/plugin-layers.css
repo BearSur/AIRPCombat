@@ -44,6 +44,38 @@
   stroke: rgba(224, 92, 82, 0.92);
 }
 
+.jump-preview-arc {
+  fill: none;
+  stroke: rgba(126, 214, 248, 0.94);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 2px 6px rgba(10, 16, 24, 0.65));
+}
+
+.jump-preview-arc.is-warn {
+  stroke: rgba(244, 140, 88, 0.95);
+}
+
+.jump-preview-arc.is-hover {
+  stroke-dasharray: 6 4;
+  opacity: 0.78;
+}
+
+.jump-blocked-line {
+  stroke: rgba(235, 92, 82, 0.88);
+  stroke-width: 2.2;
+  stroke-dasharray: 4 4;
+  stroke-linecap: round;
+}
+
+.jump-block-dot {
+  fill: #ef5b50;
+  stroke: rgba(20, 10, 9, 0.92);
+  stroke-width: 1.6;
+}
+
+
 .move-preview-warn {
   font: 600 11px/1.2 system-ui, sans-serif;
   fill: #ffbe86;

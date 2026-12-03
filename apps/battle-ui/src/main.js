@@ -18,6 +18,7 @@ import {
 import {
   isDirectionalTargeting,
   isMultiTarget,
+  resolveJumpPreview,
   resolveSelectedAction,
   sameCell,
 } from './targeting.js';
@@ -88,6 +89,28 @@ function clickCell(cell, hitUnit = null) {
   const selected = canAct() ? resolveSelectedAction() : null;
   if (selected) {
     const { mode } = selected.targeting;
+    if (selected.kind === 'skill' && selected.entry.kind === 'jump') {
+      const actor = currentUnit();
+      if (!actor || sameCell(cell, actor.position)) return;
+      if (ui.pendingJumpCell) {
+        const preview = resolveJumpPreview(actor, ui.pendingJumpCell, ui.battle);
+        if (preview.canConfirm && (sameCell(ui.pendingJumpCell, cell) || sameCell(preview.destCell, cell))) {
+          ui.pendingJumpCell = null;
+          submitSelectedAction({ kind: 'cell', x: preview.destCell.x, y: preview.destCell.y });
+          return;
+        }
+        if (!preview.canConfirm && sameCell(ui.pendingJumpCell, cell)) {
+          ui.pendingJumpCell = null;
+          renderDock();
+          renderOverlay();
+          return;
+        }
+      }
+      ui.pendingJumpCell = { x: cell.x, y: cell.y };
+      renderDock();
+      renderOverlay();
+      return;
+    }
     if (isMultiTarget(selected.targeting)) {
       if (mode === 'unit' && unit) pickMultiTarget({ kind: 'unit', unitId: unit.id }, selected.targeting);
       if (mode === 'cell' && !unit) pickMultiTarget({ kind: 'cell', x: cell.x, y: cell.y }, selected.targeting);

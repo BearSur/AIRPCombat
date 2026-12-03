@@ -25,9 +25,14 @@ export function clearCellSelection(state = ui) {
   state.cellTipExpanded = false;
 }
 
+export function clearJumpPreview(state = ui) {
+  state.pendingJumpCell = null;
+}
+
 export function clearMapIntents(state = ui) {
   clearMovePreview(state);
   clearCellSelection(state);
+  clearJumpPreview(state);
 }
 
 /**
@@ -207,6 +212,10 @@ export function handleEmptyOrUnitCellClick(cell, hitUnit = null, state = ui) {
  * 选中技能 → 移动预览 → 预选居中格 → 取消选中角色并收起底栏
  */
 export function stepCancelSelection(state = ui) {
+  if (state.pendingJumpCell) {
+    clearJumpPreview(state);
+    return 'clearedJumpPreview';
+  }
   if (resolveSelectedAction(currentUnit(state.battle), state)) {
     resetSelectedAction();
     return 'clearedAction';

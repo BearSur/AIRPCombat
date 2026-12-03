@@ -354,3 +354,243 @@ export function findGridPath(from, to, unitId, battle = ui.battle) {
   if (!battle || (from.x === to.x && from.y === to.y)) return [from];
   return [from, to];
 }
+
+/**
+ * 本地跳跃预判（模式 B）：
+ * 复用 1-2-1 平面距离 + 爬升消耗、射线高度/高大障碍阻挡与 MOVE 预算，
+ * 若目标格被阻挡、超预算或不可站立，自动沿射线截断到最远合法落点；
+ * 中间格不输出危险浮字，仅回报起跳借机与最终落点状态（地形/地表/陷阱/坠落伤害）。
+ */
+export function resolveJumpPreview(actor, targetCell, battle = ui.battle) {
+  const moveLeft = actor ? resource(actor, 'MOVE').current : 0;
+  const empty = {
+    reachable: false,
+    canConfirm: false,
+    clipped: false,
+    targetCell,
+    destCell: targetCell,
+    blockedAt: null,
+    blockedReason: '',
+    fromHeight: 0,
+    toHeight: 0,
+    planarDistance: 0,
+    climbCost: 0,
+    moveCost: 0,
+    moveLeft,
+    dropHeight: 0,
+    fallDamageDice: 0,
+    landingTerrainNames: [],
+    landingDangerLabels: [],
+    takeoffOpportunityAttackers: [],
+    hasDanger: false,
+  };
+  if (!actor || !targetCell || !battle) return empty;
+  const { width, height } = battle;
+  const onMap = (x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < width && y < height;
+  const from = actor.position;
+  if (!onMap(from.x, from.y) || !onMap(targetCell.x, targetCell.y)) return empty;
+  if (from.x === targetCell.x && from.y === targetCell.y) return empty;
+
+  const key = (x, y) => `${x},${y}`;
+  const fromHeight = cellHeightAt(from.x, from.y, battle);
+  const occupied = new Set(
+    battle.units.filter(u => u.id !== actor.id && alive(u)).map(u => key(u.position.x, u.position.y)),
+  );
+  const ext = battle.extensions?.['builtin.terrain-props'] ?? null;
+  const cat = battle.catalog?.['builtin.terrain-props'] ?? null;
+  const terrainMap = new Map((ext?.terrains ?? []).map(item => [key(item.x, item.y), item.terrainId]));
+  const surfaceCells = new Map();
+  for (const surface of ext?.surfaceEffects ?? []) {
+    for (const cell of surface.cells ?? []) {
+      const ck = key(cell.x, cell.y);
+      const list = surfaceCells.get(ck) ?? [];
+      list.push(surface);
+      surfaceCells.set(ck, list);
+    }
+  }
+  const propCells = new Map();
+  for (const prop of ext?.props ?? []) {
+    const ck = key(prop.gridPosition.x, prop.gridPosition.y);
+    const list = propCells.get(ck) ?? [];
+    list.push(prop);
+    propCells.set(ck, list);
+  }
+
+  function isCellStandable(x, y) {
+    if (!onMap(x, y) || (x === from.x && y === from.y)) return false;
+    if (occupied.has(key(x, y))) return false;
+    if (cat) {
+      const terrainId = terrainMap.get(key(x, y)) ?? 'normal';
+      const terrain = cat.terrains?.[terrainId];
+      if (terrain && terrain.passable === false) return false;
+    }
+    for (const prop of propCells.get(key(x, y)) ?? []) {
+      if (prop.blocksMovement) return false;
+    }
+    return true;
+  }
+
+  function blocksAir(x, y, clearanceHeight) {
+    if (cellHeightAt(x, y, battle) > clearanceHeight) return 'height';
+    for (const prop of propCells.get(key(x, y)) ?? []) {
+      if (prop.blocksLineOfSight) return 'prop';
+    }
+    return null;
+  }
+
+  function evaluateRay(to) {
+    const toHeight = cellHeightAt(to.x, to.y, battle);
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const planarDistance = gridDistance121(dx, dy);
+    const climbCost = Math.max(0, toHeight - fromHeight);
+    const moveCost = planarDistance + climbCost;
+    const dropHeight = Math.max(0, fromHeight - toHeight);
+    const fallDamageDice = dropHeight >= 3 ? dropHeight - 2 : 0;
+    const clearanceHeight = Math.max(fromHeight, toHeight);
+    const steps = Math.max(Math.abs(dx), Math.abs(dy));
+    let blocker = null;
+    for (let step = 1; step < steps; step++) {
+      const cx = Math.round(from.x + (dx * step) / steps);
+      const cy = Math.round(from.y + (dy * step) / steps);
+      if ((cx === from.x && cy === from.y) || (cx === to.x && cy === to.y)) continue;
+      const reason = blocksAir(cx, cy, clearanceHeight);
+      if (reason) {
+        blocker = { x: cx, y: cy, reason };
+        break;
+      }
+    }
+    return { to, fromHeight, toHeight, planarDistance, climbCost, moveCost, dropHeight, fallDamageDice, blocker };
+  }
+
+  const full = evaluateRay(targetCell);
+  let chosen = null;
+  let clipped = false;
+  let blockedAt = null;
+  let blockedReason = '';
+
+  if (!full.blocker && full.moveCost <= moveLeft && isCellStandable(targetCell.x, targetCell.y)) {
+    chosen = full;
+  } else {
+    blockedAt = full.blocker ? { x: full.blocker.x, y: full.blocker.y } : { x: targetCell.x, y: targetCell.y };
+    blockedReason = full.blocker
+      ? (full.blocker.reason === 'prop' ? '路径被高大障碍阻挡' : '路径被更高地形阻挡')
+      : (full.moveCost > moveLeft ? '超出剩余移动力' : '目标格不可站立');
+
+    // 沿起终点射线提取去重候选格，仅在首个空中阻挡点之前寻找最远合法落点
+    const dx = targetCell.x - from.x;
+    const dy = targetCell.y - from.y;
+    const steps = Math.max(Math.abs(dx), Math.abs(dy));
+    const rayCells = [];
+    const seen = new Set([key(from.x, from.y)]);
+    for (let step = 1; step <= steps; step++) {
+      const cx = Math.round(from.x + (dx * step) / steps);
+      const cy = Math.round(from.y + (dy * step) / steps);
+      const ck = key(cx, cy);
+      if (seen.has(ck)) continue;
+      seen.add(ck);
+      rayCells.push({ x: cx, y: cy });
+    }
+
+    let searchEnd = rayCells.length - 1;
+    if (full.blocker) {
+      const blockIdx = rayCells.findIndex(cell => cell.x === full.blocker.x && cell.y === full.blocker.y);
+      searchEnd = blockIdx >= 0 ? blockIdx - 1 : rayCells.length - 2;
+    } else if (!isCellStandable(targetCell.x, targetCell.y) || full.moveCost > moveLeft) {
+      searchEnd = rayCells.length - 2;
+    }
+
+    for (let i = searchEnd; i >= 0; i--) {
+      const cand = rayCells[i];
+      if (!isCellStandable(cand.x, cand.y)) continue;
+      const candEval = evaluateRay(cand);
+      if (!candEval.blocker && candEval.moveCost <= moveLeft) {
+        chosen = candEval;
+        clipped = true;
+        break;
+      }
+    }
+  }
+
+  if (!chosen) {
+    return {
+      ...empty,
+      fromHeight,
+      toHeight: full.toHeight,
+      planarDistance: full.planarDistance,
+      climbCost: full.climbCost,
+      moveCost: full.moveCost,
+      dropHeight: full.dropHeight,
+      fallDamageDice: full.fallDamageDice,
+      blockedAt,
+      blockedReason,
+    };
+  }
+
+  const dest = chosen.to;
+  const addUnique = (list, value) => {
+    if (value && !list.includes(value)) list.push(value);
+  };
+  const landingTerrainNames = [];
+  const landingDangerLabels = [];
+  if (cat) {
+    const terrainId = terrainMap.get(key(dest.x, dest.y)) ?? 'normal';
+    const terrain = cat.terrains?.[terrainId];
+    if (terrain && terrainId !== 'normal') {
+      addUnique(landingTerrainNames, terrain.name);
+      if (terrain.hazardLabel) addUnique(landingDangerLabels, terrain.hazardLabel);
+    }
+    for (const surface of surfaceCells.get(key(dest.x, dest.y)) ?? []) {
+      const preset = cat.surfaceEffects?.[surface.type];
+      addUnique(landingTerrainNames, surface.name || preset?.name);
+      if (preset?.hazardLabel) addUnique(landingDangerLabels, preset.hazardLabel);
+    }
+  }
+  for (const prop of propCells.get(key(dest.x, dest.y)) ?? []) {
+    if (!prop.blocksMovement) {
+      addUnique(landingTerrainNames, prop.name);
+      if (prop.hazardLabel) addUnique(landingDangerLabels, prop.hazardLabel);
+    }
+  }
+  if (chosen.fallDamageDice > 0) {
+    addUnique(landingDangerLabels, `坠伤 ${chosen.fallDamageDice}d3`);
+  }
+
+  const disengaged = actor.buffs?.some(b => b.remainingRounds !== 0 && b.name === '脱离');
+  const controlled = new Set(['眩晕', '冻结', '睡眠', '石化', '昏迷', '强控']);
+  const takeoffOpportunityAttackers = [];
+  if (!disengaged) {
+    const fromCoord = { x: from.x, y: from.y, height: fromHeight };
+    const destCoord = { x: dest.x, y: dest.y, height: chosen.toHeight };
+    for (const enemy of battle.units) {
+      if (enemy.teamId === actor.teamId || !alive(enemy)) continue;
+      if (enemy.buffs?.some(b => b.remainingRounds !== 0 && controlled.has(b.name))) continue;
+      const ep = { x: enemy.position.x, y: enemy.position.y, height: cellHeightAt(enemy.position.x, enemy.position.y, battle) };
+      if (gridDistance3D121(ep, fromCoord) === 1 && gridDistance3D121(ep, destCoord) > 1) {
+        takeoffOpportunityAttackers.push(enemy.name);
+      }
+    }
+  }
+
+  return {
+    reachable: true,
+    canConfirm: chosen.moveCost > 0,
+    clipped,
+    targetCell,
+    destCell: { x: dest.x, y: dest.y },
+    blockedAt,
+    blockedReason,
+    fromHeight: chosen.fromHeight,
+    toHeight: chosen.toHeight,
+    planarDistance: chosen.planarDistance,
+    climbCost: chosen.climbCost,
+    moveCost: chosen.moveCost,
+    moveLeft,
+    dropHeight: chosen.dropHeight,
+    fallDamageDice: chosen.fallDamageDice,
+    landingTerrainNames,
+    landingDangerLabels,
+    takeoffOpportunityAttackers,
+    hasDanger: landingDangerLabels.length > 0 || takeoffOpportunityAttackers.length > 0,
+  };
+}

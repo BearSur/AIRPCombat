@@ -39,6 +39,7 @@ import {
   isDirectionalTargeting,
   isMultiTarget,
   multiTargetKey,
+  resolveJumpPreview,
   resolveSelectedAction,
   targetingLabel,
 } from '../targeting.js';
@@ -233,6 +234,17 @@ export function renderSelectedHint(selected) {
   }
   const { targeting } = selected;
   const { mode } = targeting;
+  if (selected.kind === 'skill' && selected.entry.kind === 'jump') {
+    if (ui.pendingJumpCell) {
+      const preview = resolveJumpPreview(currentUnit(), ui.pendingJumpCell, ui.battle);
+      if (preview.canConfirm) {
+        const clipTag = preview.clipped ? `（已截断至 (${preview.destCell.x}, ${preview.destCell.y})）` : '';
+        return `<span>再次点击确认跳跃 · 耗 <b>${preview.moveCost} MOVE</b>${clipTag}</span>`;
+      }
+      return `<span>${html(preview.blockedReason || '目标不可跃达')} · 点击其他格重选</span>`;
+    }
+    return `<span>点击目标格预览跳跃（再次点击确认） · <b>${name}</b></span>`;
+  }
   if (mode === 'unit') return `<span>选择目标角色 · <b>${name}</b></span>`;
   if (mode === 'cell') return `<span>选择空地落点 · <b>${name}</b></span>`;
   if (mode === 'area') {
