@@ -328,6 +328,7 @@ function propTipEntry(prop) {
   if (prop.hp) details.push(`耐久 ${prop.hp.current}/${prop.hp.max}`);
   if (prop.blocksMovement) details.push('阻挡移动');
   if (prop.blocksLineOfSight) details.push('阻挡视线');
+  if (prop.pushable) details.push('可推挤');
   if (prop.interactive) details.push(`可交互：${prop.interactLabel || '交互'}`);
   return {
     name: prop.name,
@@ -354,7 +355,25 @@ export function nearbyInteractiveProps(actor = currentUnit(), battle = ui.battle
   return ext.props.filter(prop => canInteractProp(prop, actor, battle));
 }
 
-/** 图层 4：棋盘物件立牌层（贴地/站立错层排版 + 血条 + 悬停规则卡 + 点选/交互） */
+export function canShoveProp(prop, actor, battle = ui.battle, state = ui) {
+  if (!prop?.pushable || !canAct(state) || !actor || !alive(actor)) return false;
+  const a = { ...actor.position, height: cellHeightAt(actor.position.x, actor.position.y, battle) };
+  const p = { ...prop.gridPosition, height: cellHeightAt(prop.gridPosition.x, prop.gridPosition.y, battle) };
+  return gridDistance3D121(a, p) <= 1;
+}
+
+export function isPropTargetableByAction(prop, selected, actor, battle = ui.battle, state = ui) {
+  if (!prop || !selected || isEvacuationProp(prop)) return false;
+  if (selected.kind === 'skill' && selected.entry?.kind === 'shove') {
+    return canShoveProp(prop, actor, battle, state);
+  }
+  return selected.targeting?.mode !== 'self' && selected.targeting?.mode !== 'cell';
+}
+
+const propMoveTimers = new Map();
+const propMetaMap = new WeakMap();
+
+/** 图层 4：棋盘物件立牌层（按 ID 复用 DOM 支持推挤位移动画 + 血条 + 悬停规则卡 + 点选/交互） */
 export function renderProjectedProps(board, scene, battle = ui.battle) {
   const layer = $('#props');
   syncTerrainLayerToggleButton(battle);
@@ -369,9 +388,17 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
 
   const actor = currentUnit(battle);
   const selected = canAct() ? resolveSelectedAction(actor) : null;
-  const propTargetable = Boolean(selected && selected.targeting.mode !== 'self' && selected.targeting.mode !== 'cell');
+  const isShoveSelected = Boolean(selected?.kind === 'skill' && selected.entry?.kind === 'shove');
 
-  layer.replaceChildren(...props.map(prop => {
+  const existingById = new Map();
+  for (const child of [...layer.children]) {
+    const id = child.dataset?.propId;
+    if (id) existingById.set(id, child);
+  }
+  const activeIds = new Set();
+
+  for (const prop of props) {
+    activeIds.add(prop.id);
     const { x, y } = prop.gridPosition;
     const z = tileZ(board, scene, x, y);
     const offsetX = prop.blocksMovement ? 0.5 : 0.26;
@@ -379,70 +406,120 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
     const [sx, sy] = scene.project(x + offsetX, y + offsetY, z);
 
     const isEvac = isEvacuationProp(prop);
-    const el = document.createElement('div');
-    el.className = 'board-prop'
-      + (prop.blocksMovement ? '' : ' is-ground')
-      + (isEvac ? ' is-evacuation' : '')
-      + (propTargetable && !isEvac ? ' is-targetable' : '');
-    el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -65%)`;
+    const targetable = isPropTargetableByAction(prop, selected, actor, battle);
+    const showInteract = !selected && canInteractProp(prop, actor, battle);
+    const gridPosKey = `${x},${y}`;
 
-    const badge = document.createElement('div');
-    badge.className = 'board-prop-badge';
-    if (prop.visual?.color) badge.style.borderColor = prop.visual.color;
-    badge.innerHTML = propIconMarkup(prop, cat);
-    el.append(badge);
-
-    if (prop.remainingRounds !== null && prop.remainingRounds !== undefined) {
-      const rounds = document.createElement('span');
-      rounds.className = 'board-prop-rounds';
-      rounds.textContent = String(prop.remainingRounds);
-      el.append(rounds);
-    }
-
-    if (prop.hp && prop.hp.max > 0) {
-      const hpBar = document.createElement('div');
-      hpBar.className = 'board-prop-hp';
-      const fill = document.createElement('i');
-      const pct = Math.max(0, Math.min(100, (prop.hp.current / prop.hp.max) * 100));
-      fill.style.width = `${pct.toFixed(0)}%`;
-      hpBar.append(fill);
-      el.append(hpBar);
-    }
-
-    if (!selected && canInteractProp(prop, actor, battle)) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'board-prop-interact';
-      btn.textContent = prop.interactLabel || '交互';
-      btn.addEventListener('pointerdown', event => event.stopPropagation());
-      btn.addEventListener('click', event => {
+    let el = existingById.get(prop.id);
+    const isNew = !el;
+    if (!el) {
+      el = document.createElement('div');
+      el.dataset.propId = prop.id;
+      el.dataset.gridPos = gridPosKey;
+      el.addEventListener('pointerdown', event => event.stopPropagation());
+      el.addEventListener('pointerenter', () => {
+        const meta = propMetaMap.get(el);
+        if (meta) hooks.showTip(el, propTipEntry(meta.prop));
+      });
+      el.addEventListener('pointerleave', () => hooks.hideTip());
+      el.addEventListener('click', event => {
         event.stopPropagation();
         hooks.hideTip();
-        hooks.sendAction({ kind: 'interact', propId: prop.id });
+        const meta = propMetaMap.get(el);
+        if (!meta) return;
+        if (meta.targetable) {
+          hooks.submitPropTarget?.(meta.prop);
+          return;
+        }
+        if (!meta.selected && canInteractProp(meta.prop, meta.actor, meta.battle)) {
+          hooks.sendAction({ kind: 'interact', propId: meta.prop.id });
+          return;
+        }
+        hooks.clickCell({ x: meta.prop.gridPosition.x, y: meta.prop.gridPosition.y }, null);
       });
-      el.append(btn);
+      layer.append(el);
     }
 
-    el.addEventListener('pointerdown', event => event.stopPropagation());
-    el.addEventListener('pointerenter', () => {
-      hooks.showTip(el, propTipEntry(prop));
-    });
-    el.addEventListener('pointerleave', () => hooks.hideTip());
-    el.addEventListener('click', event => {
-      event.stopPropagation();
-      hooks.hideTip();
-      if (propTargetable && !isEvac) {
-        hooks.submitPropTarget?.(prop);
-        return;
+    // 仅当物件逻辑格坐标变化（例如被推挤位移）时开启平滑位移动画，日常镜头平移零延迟
+    if (!isNew && el.dataset.gridPos !== gridPosKey) {
+      el.dataset.gridPos = gridPosKey;
+      el.classList.add('is-moving');
+      clearTimeout(propMoveTimers.get(prop.id));
+      propMoveTimers.set(prop.id, setTimeout(() => {
+        el.classList.remove('is-moving');
+        propMoveTimers.delete(prop.id);
+      }, 360));
+    }
+
+    propMetaMap.set(el, { prop, targetable, selected, actor, battle });
+
+    el.classList.add('board-prop');
+    el.classList.toggle('is-ground', !prop.blocksMovement);
+    el.classList.toggle('is-evacuation', isEvac);
+    el.classList.toggle('is-targetable', targetable);
+    el.classList.toggle('is-pushable', isShoveSelected && targetable);
+    el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -65%)`;
+
+    const contentSig = JSON.stringify([
+      prop.name,
+      prop.category,
+      prop.visual?.iconKey ?? '',
+      prop.visual?.color ?? '',
+      prop.remainingRounds ?? null,
+      prop.hp ? [prop.hp.current, prop.hp.max] : null,
+      showInteract,
+      prop.interactLabel ?? '',
+    ]);
+    if (el.dataset.contentSig !== contentSig) {
+      el.dataset.contentSig = contentSig;
+      el.replaceChildren();
+
+      const badge = document.createElement('div');
+      badge.className = 'board-prop-badge';
+      if (prop.visual?.color && !isEvac) badge.style.borderColor = prop.visual.color;
+      badge.innerHTML = propIconMarkup(prop, cat);
+      el.append(badge);
+
+      if (prop.remainingRounds !== null && prop.remainingRounds !== undefined) {
+        const rounds = document.createElement('span');
+        rounds.className = 'board-prop-rounds';
+        rounds.textContent = String(prop.remainingRounds);
+        el.append(rounds);
       }
-      if (canInteractProp(prop, actor, battle)) {
-        hooks.sendAction({ kind: 'interact', propId: prop.id });
-        return;
+
+      if (prop.hp && prop.hp.max > 0) {
+        const hpBar = document.createElement('div');
+        hpBar.className = 'board-prop-hp';
+        const fill = document.createElement('i');
+        const pct = Math.max(0, Math.min(100, (prop.hp.current / prop.hp.max) * 100));
+        fill.style.width = `${pct.toFixed(0)}%`;
+        hpBar.append(fill);
+        el.append(hpBar);
       }
-      hooks.clickCell({ x, y }, null);
-    });
-    return el;
-  }));
+
+      if (showInteract) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'board-prop-interact';
+        btn.textContent = prop.interactLabel || '交互';
+        btn.addEventListener('pointerdown', event => event.stopPropagation());
+        btn.addEventListener('click', event => {
+          event.stopPropagation();
+          hooks.hideTip();
+          hooks.sendAction({ kind: 'interact', propId: prop.id });
+        });
+        el.append(btn);
+      }
+    }
+  }
+
+  for (const [id, el] of existingById) {
+    if (!activeIds.has(id)) {
+      clearTimeout(propMoveTimers.get(id));
+      propMoveTimers.delete(id);
+      el.remove();
+    }
+  }
 }
 
 export function syncTerrainLayerToggleButton(battle = ui.battle) {

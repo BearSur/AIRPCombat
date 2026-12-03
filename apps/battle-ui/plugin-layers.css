@@ -114,7 +114,11 @@
   align-items: center;
   gap: 2px;
   user-select: none;
-  transition: transform 80ms linear, filter 120ms ease;
+  transition: filter 120ms ease;
+}
+
+.board-prop.is-moving {
+  transition: transform 320ms cubic-bezier(0.22, 0.88, 0.32, 1), filter 120ms ease;
 }
 
 .board-prop:hover {
@@ -123,6 +127,17 @@
 
 .board-prop.is-targetable .board-prop-badge {
   box-shadow: 0 0 0 2px rgba(236, 198, 124, 0.95), 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+
+.board-prop.is-pushable .board-prop-badge {
+  border-color: rgba(255, 186, 98, 0.98);
+  box-shadow: 0 0 0 2px rgba(255, 178, 86, 0.95), 0 0 14px rgba(242, 146, 62, 0.65), 0 4px 12px rgba(0, 0, 0, 0.55);
+  animation: pushablePropPulse 1.3s ease-in-out infinite;
+}
+
+@keyframes pushablePropPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.09); }
 }
 
 .board-prop-badge {
