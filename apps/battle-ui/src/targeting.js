@@ -93,7 +93,20 @@ export function resolveSelectedAction(unit = currentUnit(), state = ui) {
   };
 }
 
-export function actionUnavailableReason(unit, kind, entry) {
+export function isEvacuationProp(prop) {
+  return Boolean(prop && (prop.category === 'evacuation' || prop.visual?.iconKey === 'exit'));
+}
+
+export function isUnitOnEvacuationPoint(unit, battle = ui.battle) {
+  if (!unit || !alive(unit) || !battle) return false;
+  const props = battle.extensions?.['builtin.terrain-props']?.props;
+  if (!Array.isArray(props) || !props.length) return false;
+  return props.some(prop => isEvacuationProp(prop)
+    && prop.gridPosition?.x === unit.position?.x
+    && prop.gridPosition?.y === unit.position?.y);
+}
+
+export function actionUnavailableReason(unit, kind, entry, battle = ui.battle) {
   if (!unit || !entry) return '当前无法操作';
   if (kind === 'item') return (entry.count ?? 0) > 0 ? '' : '物品数量已耗尽';
   if (kind === 'equipment') return '';
@@ -111,6 +124,11 @@ export function actionUnavailableReason(unit, kind, entry) {
     }
     if (entry.kind === 'shove' && resource(unit, 'BONUS_ACTION').current <= 0) {
       return '本回合没有可用的附赠动作';
+    }
+    if (entry.kind === 'evacuate') {
+      if (resource(unit, 'ACTION').current <= 0) return '本回合没有可用的动作';
+      if (resource(unit, 'BONUS_ACTION').current <= 0) return '本回合没有可用的附赠动作';
+      if (!isUnitOnEvacuationPoint(unit, battle)) return '需先移动至绿色撤离点上';
     }
     if (entry.costSpec && !entry.costSpec.conditional) {
       const { action: actionCost, actionAmount = 1, resources } = entry.costSpec;
@@ -136,7 +154,7 @@ export function actionUnavailableReason(unit, kind, entry) {
 
 export function actionAvailable(unit, kind, entry, state = ui) {
   if (!canAct(state) || !entry) return false;
-  return actionUnavailableReason(unit, kind, entry) === '';
+  return actionUnavailableReason(unit, kind, entry, state.battle) === '';
 }
 
 export function delayTurnUnavailableReason(state = ui) {

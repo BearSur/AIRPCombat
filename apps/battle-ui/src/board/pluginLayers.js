@@ -1,7 +1,9 @@
 import { html } from '../icons.js';
 import { $, alive, canAct, cellHeightAt, currentUnit, hooks, ui } from '../state.js';
-import { gridDistance3D121, resolveSelectedAction } from '../targeting.js';
+import { gridDistance3D121, isEvacuationProp, isUnitOnEvacuationPoint, resolveSelectedAction } from '../targeting.js';
 import { quad, toRenderLevel } from './camera.js';
+
+export { isEvacuationProp, isUnitOnEvacuationPoint };
 
 export const TERRAIN_PLUGIN_ID = 'builtin.terrain-props';
 
@@ -21,6 +23,7 @@ const PROP_SVG = {
   rubble: '<polygon points="3,18 7,11 12,18"/><polygon points="11,18 15,9 21,18"/>',
   web: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16M6 6l12 12M18 6L6 18"/>',
   smoke: '<path d="M6 16a4 4 0 0 1 1-7.8A5 5 0 0 1 16.5 9a3.5 3.5 0 0 1 .5 7z"/>',
+  exit: '<path d="M4 20V4h8.5v3.5M4 20h8.5v-3"/><circle cx="15.2" cy="6.5" r="1.4"/><path d="M11.8 11.2l3.1-1.9 2.4 2.4 2.7-.5"/><path d="M14.9 9.3l-1.4 4.5 2.5 2.5V20"/><path d="M13.5 13.8l-2.8 2.4"/>',
 };
 
 let terrainLayerOn = true;
@@ -300,6 +303,14 @@ export function buildPluginOverlayShapes(board, scene, battle = ui.battle) {
     }
   }
 
+  if (Array.isArray(ext.props)) {
+    for (const prop of ext.props) {
+      if (!isEvacuationProp(prop) || !prop.gridPosition) continue;
+      const pts = projectedQuadPoints(board, scene, prop.gridPosition.x, prop.gridPosition.y, 0.05);
+      shapes.push(`<polygon class="evac-zone-poly" points="${pts}"/>`);
+    }
+  }
+
   return shapes;
 }
 
@@ -367,10 +378,12 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
     const offsetY = prop.blocksMovement ? 0.5 : 0.78;
     const [sx, sy] = scene.project(x + offsetX, y + offsetY, z);
 
+    const isEvac = isEvacuationProp(prop);
     const el = document.createElement('div');
     el.className = 'board-prop'
       + (prop.blocksMovement ? '' : ' is-ground')
-      + (propTargetable ? ' is-targetable' : '');
+      + (isEvac ? ' is-evacuation' : '')
+      + (propTargetable && !isEvac ? ' is-targetable' : '');
     el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -65%)`;
 
     const badge = document.createElement('div');
@@ -418,7 +431,7 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
     el.addEventListener('click', event => {
       event.stopPropagation();
       hooks.hideTip();
-      if (propTargetable) {
+      if (propTargetable && !isEvac) {
         hooks.submitPropTarget?.(prop);
         return;
       }

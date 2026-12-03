@@ -533,6 +533,18 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .slot.off .ic, .slot.off .at { opacity: .3; }
 .slot.off .cost { opacity: .45; }
 .slot.sel { background: linear-gradient(180deg, rgba(217, 181, 108, .28), rgba(217, 181, 108, .08)); box-shadow: inset 0 0 0 1.5px var(--gold), 0 0 14px rgba(217, 181, 108, .35); }
+.slot.evacuate-ready {
+  background: linear-gradient(180deg, rgba(42, 188, 106, .34), rgba(20, 118, 66, .16));
+  box-shadow: inset 0 0 0 1.5px rgba(72, 234, 144, .92), 0 0 16px rgba(46, 212, 122, .45);
+  color: #e6fff0;
+  animation: evacSlotGlow 1.6s ease-in-out infinite;
+}
+.slot.evacuate-ready .ic { color: #5ff2a2; }
+.slot.evacuate-ready .nm { color: #d9ffe9; font-weight: 600; }
+@keyframes evacSlotGlow {
+  0%, 100% { box-shadow: inset 0 0 0 1.5px rgba(72, 234, 144, .78), 0 0 10px rgba(46, 212, 122, .32); }
+  50% { box-shadow: inset 0 0 0 1.5px rgba(126, 255, 180, 1), 0 0 20px rgba(62, 232, 138, .65); }
+}
 .slot.passive { background: transparent; box-shadow: inset 0 0 0 1px rgba(171, 134, 232, .3); }
 .slot.passive.used .ic { opacity: .3; }
 .slot .at { position: absolute; left: 5px; top: 5px; width: 6px; height: 6px; }
@@ -862,7 +874,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
   .delaybtn { height: 26px; padding: 0 7px; font-size: 10.5px; }
   .deck { order: 3; flex: 1 0 100%; width: 100%; gap: 5px; }
   .tabs { height: 22px; }
-  .hint { display: none; }
+  .hint:not(:has(.hint-cast-btn)) { display: none; }
   .pager { margin-left: auto; }
   .pg-btn { width: 24px; height: 24px; }
   .grid-pg { width: 26px; }

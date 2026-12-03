@@ -19,6 +19,21 @@
   stroke-linejoin: round;
 }
 
+.evac-zone-poly {
+  pointer-events: none;
+  fill: rgba(42, 198, 114, 0.28);
+  stroke: rgba(94, 244, 160, 0.95);
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+  stroke-linejoin: round;
+  animation: evacZonePulse 1.8s ease-in-out infinite;
+}
+
+@keyframes evacZonePulse {
+  0%, 100% { fill-opacity: 0.22; stroke-opacity: 0.72; }
+  50% { fill-opacity: 0.42; stroke-opacity: 1; }
+}
+
 .surface-badge {
   font: 600 10px/1 system-ui, sans-serif;
   fill: #fff7e6;
@@ -127,6 +142,16 @@
   height: 22px;
   border-radius: 99px;
   opacity: 0.92;
+}
+
+.board-prop.is-evacuation .board-prop-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border-color: rgba(94, 244, 160, 0.95);
+  background: linear-gradient(180deg, rgba(24, 138, 76, 0.95), rgba(14, 92, 50, 0.95));
+  color: #ecfff4;
+  box-shadow: 0 0 12px rgba(46, 214, 122, 0.55), 0 3px 10px rgba(0, 0, 0, 0.5);
 }
 
 .board-prop-badge svg {

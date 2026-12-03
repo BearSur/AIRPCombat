@@ -180,7 +180,9 @@ export function slotHTML(entry, index, unit, isInspecting = false) {
   const readonly = isInspecting || !actionKind;
   const equipCls = isEquipment ? (entry.isEquipped ? ' equipped' : ' unequipped') : '';
   const buffCls = isBuff ? (isPassive ? ' st passive' : entry.category === 'debuff' ? ' st bad' : ' st') : '';
-  const skillCls = `${cooling ? ' cooling' : ''}${exhausted ? ' exhausted' : ''}`;
+  const evacuateReady = !isInspecting && actionKind === 'skill' && entry.kind === 'evacuate'
+    && actionAvailable(unit, actionKind, entry);
+  const skillCls = `${cooling ? ' cooling' : ''}${exhausted ? ' exhausted' : ''}${evacuateReady ? ' evacuate-ready' : ''}`;
   const classes = `slot${readonly ? ' readonly' : ''}${equipCls}${buffCls}${skillCls}${selected ? ' sel' : ''}`;
   const content = `${icon(iconKey)}<span class="nm">${html(entry.name)}</span>
     ${badge !== undefined ? `<span class="cnt${isEquipment ? ' eq' : ''}">${html(badge)}</span>` : ''}`;
@@ -357,7 +359,7 @@ export function selectAction(kind, id) {
   const list = kind === 'item' ? unit?.items : kind === 'equipment' ? unit?.equipments : unit?.skills;
   const entry = list?.find(candidate => candidate.id === id);
   if (!actionAvailable(unit, kind, entry)) return;
-  if (kind === 'skill' && ['dash', 'defend', 'disengage'].includes(entry.kind)) {
+  if (kind === 'skill' && ['dash', 'defend', 'disengage', 'evacuate'].includes(entry.kind)) {
     hooks.sendAction({ kind: 'skill', skillId: entry.id, target: { kind: 'self' } });
     return;
   }
