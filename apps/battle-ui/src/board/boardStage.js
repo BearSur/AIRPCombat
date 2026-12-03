@@ -28,6 +28,7 @@ import {
   syncTokensDom,
 } from './tokens.js';
 import { renderProjectedHeightLabels, renderProjectedOverlay } from './overlay.js';
+import { renderProjectedProps } from './pluginLayers.js';
 
 const WALL_SIDES = [
   { dx: 1, dy: 0, edge: [1, 2], dark: true },
@@ -250,6 +251,7 @@ function drawFrame(time) {
   }
 
   syncTokensDom(projections, sceneCamera);
+  renderProjectedProps(board, sceneCamera);
   renderProjectedOverlay(board, sceneCamera);
   renderProjectedHeightLabels(board, sceneCamera);
   hooks.onStageFrame?.(sceneCamera, board);
@@ -456,6 +458,7 @@ export function renderHeightMap() {
 
 export function renderOverlay() {
   if (board && sceneCamera) {
+    renderProjectedProps(board, sceneCamera);
     renderProjectedOverlay(board, sceneCamera);
   } else {
     scheduleDraw(false);

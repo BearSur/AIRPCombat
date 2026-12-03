@@ -14,12 +14,14 @@ import {
 import {
   cellsInArea,
   isDirectionalTargeting,
+  previewFastestPath,
   resolveSelectedAction,
   sameCell,
   selectedTargetMarkers,
   targetMarkerLabel,
 } from '../targeting.js';
 import { quad, toRenderLevel } from './camera.js';
+import { buildPluginOverlayShapes, surfacesAt, terrainAt } from './pluginLayers.js';
 import { applyTokenTargetingClasses } from './tokens.js';
 
 function cellPolygon(board, scene, x, y, cls, inset = 0.08) {
@@ -44,7 +46,7 @@ export function renderProjectedOverlay(board, scene) {
   const hoveredUnit = cell && unitAt(cell);
   const actor = currentUnit();
   const selected = canAct() ? resolveSelectedAction(actor) : null;
-  const shapes = [];
+  const shapes = buildPluginOverlayShapes(board, scene, ui.battle);
   const coveredCellKeys = new Set();
   const markers = selectedTargetMarkers(selected?.targeting);
 
@@ -53,14 +55,42 @@ export function renderProjectedOverlay(board, scene) {
     shapes.push(cellPolygon(board, scene, ui.selectedMapCell.x, ui.selectedMapCell.y, 'dest cell-pick', 0.05));
   }
 
-  // 两步移动目标格高亮与确认提示（不画路径线、不显示格数）
+  // 两步移动：第 1 下直接预览最速路径、MOVE 消耗与沿途危险/借机提示
   if (!selected && ui.pendingMoveCell && inMap(ui.pendingMoveCell)) {
     const dest = ui.pendingMoveCell;
     const tile = board.tiles[dest.y * board.width + dest.x];
     const z = (tile ? tile.renderLevel : 0) * scene.heightScale;
     const destPt = scene.project(dest.x + 0.5, dest.y + 0.5, z);
-    shapes.push(cellPolygon(board, scene, dest.x, dest.y, 'dest preview-dest', 0.06));
-    shapes.push(`<text class="dist" x="${destPt[0].toFixed(1)}" y="${(destPt[1] - 16).toFixed(1)}" text-anchor="middle">再次点击确认移动</text>`);
+    const preview = actor ? previewFastestPath(actor.position, dest, actor.id, ui.battle) : null;
+    const moveLeft = actor ? resource(actor, 'MOVE').current : Infinity;
+    const overBudget = Boolean(preview?.reachable && preview.moveCost > moveLeft);
+    const hasRisk = Boolean(preview?.hazards?.length || preview?.opportunityAttackers?.length);
+
+    if (preview?.reachable && preview.path.length >= 2) {
+      const pts = preview.path.map(step => {
+        const st = board.tiles[step.y * board.width + step.x];
+        const sz = (st ? st.renderLevel : toRenderLevel(cellHeightAt(step.x, step.y))) * scene.heightScale;
+        const [px, py] = scene.project(step.x + 0.5, step.y + 0.5, sz);
+        return `${px.toFixed(1)},${py.toFixed(1)}`;
+      }).join(' ');
+      const lineCls = overBudget ? 'move-preview-line is-bad' : hasRisk ? 'move-preview-line is-warn' : 'move-preview-line';
+      shapes.push(`<polyline class="${lineCls}" points="${pts}"/>`);
+    }
+
+    const polyCls = !preview?.reachable || overBudget ? 'dest bad' : 'dest preview-dest';
+    shapes.push(cellPolygon(board, scene, dest.x, dest.y, polyCls, 0.06));
+    const mainLabel = !preview?.reachable
+      ? '路径不可达'
+      : overBudget
+        ? `需 ${preview.moveCost} MOVE（剩余 ${moveLeft}）`
+        : `再次点击确认 · ${preview.moveCost} MOVE`;
+    shapes.push(`<text class="dist" x="${destPt[0].toFixed(1)}" y="${(destPt[1] - 16).toFixed(1)}" text-anchor="middle">${html(mainLabel)}</text>`);
+    if (preview?.reachable && hasRisk) {
+      const notes = [];
+      if (preview.hazards.length) notes.push(preview.hazards.slice(0, 2).join('/'));
+      if (preview.opportunityAttackers.length) notes.push('借机:' + preview.opportunityAttackers.slice(0, 2).join('/'));
+      shapes.push(`<text class="move-preview-warn${overBudget ? ' is-bad' : ''}" x="${destPt[0].toFixed(1)}" y="${(destPt[1] - 32).toFixed(1)}" text-anchor="middle">${html('⚠ ' + notes.join(' · '))}</text>`);
+    }
   }
 
   if (selected) {
@@ -149,6 +179,14 @@ export function renderProjectedHeightLabels(board, scene) {
 
       parts.push(`<text class="hm-lbl${isCenter ? ' center' : ''}" x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" ` +
         `font-size="${fontSize.toFixed(1)}" fill="#000000" opacity="${opacity}">${html(label)}</text>`);
+      if (isCenter) {
+        const terrain = terrainAt(x, y, battle);
+        const surfaces = surfacesAt(x, y, battle);
+        const tags = [terrain?.name, ...surfaces.map(s => s.name)].filter(Boolean);
+        if (tags.length) {
+          parts.push(`<text class="move-preview-warn" x="${cx.toFixed(1)}" y="${(cy + 18).toFixed(1)}" text-anchor="middle">${html(tags.join(' · '))}</text>`);
+        }
+      }
     }
   }
   heightLabels.innerHTML = parts.join('');

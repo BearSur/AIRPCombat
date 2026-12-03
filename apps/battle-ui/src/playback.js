@@ -189,7 +189,7 @@ export function spawnFloatAt(unitId, text, cls) {
 }
 
 export async function playMovement(movement, token, { keepEndPose = false } = {}) {
-  const { unitId, from, to, style = 'walk' } = movement;
+  const { unitId, from, to, style = 'walk', path: serverPath } = movement;
   if (!from || !to || (from.x === to.x && from.y === to.y)) return;
   const unit = findUnit(unitId);
   const foe = unit ? !isFriendly(unit) : false;
@@ -476,8 +476,10 @@ export async function playMovement(movement, token, { keepEndPose = false } = {}
       return;
     }
 
-    // 默认 walk：8 方向斜走寻路 + 逐格平滑插值（含 Z 轴上下台阶）+ 实时 3D 投影虚线轨迹
-    const path = findGridPath(from, to, unitId);
+    // 默认 walk：优先采用后端最速路径（防穿陡崖），兜底走同口径前端最速寻路
+    const path = Array.isArray(serverPath) && serverPath.length >= 2
+      ? serverPath
+      : findGridPath(from, to, unitId);
     const totalSteps = path.length - 1;
     const stepMs = totalSteps > 5 ? 115 : 145;
     const stepPauseMs = totalSteps > 5 ? 40 : 65;

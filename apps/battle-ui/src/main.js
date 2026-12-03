@@ -477,6 +477,7 @@ Object.assign(hooks, {
   inspectUnitInDock,
   exitDockInspect,
   clearSelectedAction,
+  submitPropTarget: prop => submitSelectedAction({ kind: 'prop', propId: prop.id }),
   hideTip,
   showTip,
 });
