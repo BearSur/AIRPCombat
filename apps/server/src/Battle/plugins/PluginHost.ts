@@ -1,3 +1,6 @@
+import type { Unit } from '../Unit/Unit.js';
+import type { PluginPlayerAction } from './types.js';
+import type { ResolvedModBundle } from '../mods/types.js';
 import type { World } from '../World/World.js';
 import type {
     BattlePlugin, BattleRecordHookInput, MoveStepHookInput, PluginExternalTool, PluginOperationTool,
@@ -32,6 +35,33 @@ export class PluginHost {
         for (const plugin of this.#plugins) {
             if (plugin.createState) world.pluginStates.set(plugin.id, plugin.createState(world));
         }
+    }
+
+    get pluginIds(): string[] {
+        return this.#plugins.map(plugin => plugin.id);
+    }
+
+    applyModBundle(world: World, bundle: ResolvedModBundle): void {
+        for (const plugin of this.#plugins) plugin.applyModBundle?.(world.pluginStates.get(plugin.id), bundle);
+    }
+
+    getPromptGroups(role: 'setup' | 'battle') {
+        return this.#plugins.flatMap(plugin => plugin.getPromptGroups?.(role) ?? []);
+    }
+
+    parsePlayerAction(rawAction: unknown): PluginPlayerAction | null {
+        for (const plugin of this.#plugins) {
+            const action = plugin.parsePlayerAction?.(rawAction);
+            if (action?.pluginId === plugin.id) return action;
+        }
+        return null;
+    }
+
+    handlePlayerAction(world: World, actorUnit: Unit, input: PluginPlayerAction): string | undefined {
+        const plugin = this.#plugins.find(candidate => candidate.id === input.pluginId);
+        return plugin?.handlePlayerAction?.(world.pluginStates.get(plugin.id), {
+            world, actorUnit, action: input.action, payload: input.payload,
+        });
     }
 
     getState<T>(world: World, pluginId: string): T | undefined {
