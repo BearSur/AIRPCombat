@@ -158,27 +158,34 @@
   background: rgba(217, 181, 108, 0.25);
 }
 
-#terrain-layer-toggle {
+#hud #terrain-layer-toggle {
   position: fixed;
   top: 58px;
   right: 16px;
   z-index: 26;
-  padding: 5px 10px;
+  pointer-events: auto;
+  padding: 6px 12px;
   border-radius: 99px;
-  border: 1px solid rgba(226, 188, 121, 0.42);
-  background: rgba(20, 17, 13, 0.86);
+  border: 1px solid rgba(226, 188, 121, 0.48);
+  background: rgba(20, 17, 13, 0.88);
   color: #e8dcc6;
   font: 600 12px/1.2 system-ui, sans-serif;
   cursor: pointer;
   backdrop-filter: blur(8px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
 }
 
-#terrain-layer-toggle.is-on {
-  border-color: rgba(226, 188, 121, 0.85);
-  background: rgba(189, 145, 68, 0.26);
+#hud #terrain-layer-toggle:hover {
+  border-color: rgba(242, 211, 146, 0.9);
+  background: rgba(42, 34, 24, 0.92);
+}
+
+#hud #terrain-layer-toggle.is-on {
+  border-color: rgba(226, 188, 121, 0.88);
+  background: rgba(189, 145, 68, 0.3);
   color: #ffe3ab;
 }
 
-#terrain-layer-toggle[hidden] {
+#hud #terrain-layer-toggle[hidden] {
   display: none;
 }
