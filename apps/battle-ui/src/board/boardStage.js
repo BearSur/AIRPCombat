@@ -568,6 +568,7 @@ export function initStage() {
   setupRenderer(gpuCanvas, canvas2d);
 
   function startDrag(event) {
+    if (event.target?.closest?.('.board-prop')) return;
     if (![0, 2].includes(event.button) || pointers.has(event.pointerId) || pointers.size >= 2) return;
     if (pointers.size && (event.pointerType !== 'touch' || [...pointers.values()].some(p => p.type !== 'touch'))) return;
     pointers.set(event.pointerId, {

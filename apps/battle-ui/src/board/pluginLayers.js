@@ -131,25 +131,35 @@ function propIconMarkup(prop, cat) {
   return `<span>${html(fallback)}</span>`;
 }
 
-function propTooltipText(prop) {
-  const parts = [];
-  if (prop.description) parts.push(prop.description);
-  if (prop.hp) parts.push(`耐久：${prop.hp.current}/${prop.hp.max}`);
-  if (prop.remainingRounds !== null && prop.remainingRounds !== undefined) {
-    parts.push(`剩余轮数：${prop.remainingRounds}`);
-  }
-  if (prop.blocksMovement) parts.push('阻挡移动');
-  if (prop.blocksLineOfSight) parts.push('阻挡视线');
-  for (const [k, v] of Object.entries(prop.effect ?? {})) parts.push(`${k}：${v}`);
-  for (const [k, v] of Object.entries(prop.specialRules ?? {})) parts.push(`${k}：${v}`);
-  return parts.join('\n');
+function propTipEntry(prop) {
+  const details = [];
+  if (prop.hp) details.push(`耐久 ${prop.hp.current}/${prop.hp.max}`);
+  if (prop.blocksMovement) details.push('阻挡移动');
+  if (prop.blocksLineOfSight) details.push('阻挡视线');
+  if (prop.interactive) details.push(`可交互：${prop.interactLabel || '交互'}`);
+  return {
+    name: prop.name,
+    type: '场景物件',
+    target: `(${prop.gridPosition.x}, ${prop.gridPosition.y})`,
+    range: details.join(' · ') || undefined,
+    description: prop.description || '',
+    remainingRounds: prop.remainingRounds,
+    effect: prop.effect ?? {},
+    specialRules: prop.specialRules ?? {},
+  };
 }
 
-function canInteractProp(prop, actor, battle) {
-  if (!prop.interactive || !canAct() || !actor || !alive(actor)) return false;
+export function canInteractProp(prop, actor, battle = ui.battle) {
+  if (!prop?.interactive || !canAct() || !actor || !alive(actor)) return false;
   const a = { ...actor.position, height: cellHeightAt(actor.position.x, actor.position.y, battle) };
   const p = { ...prop.gridPosition, height: cellHeightAt(prop.gridPosition.x, prop.gridPosition.y, battle) };
   return gridDistance3D121(a, p) <= 1;
+}
+
+export function nearbyInteractiveProps(actor = currentUnit(), battle = ui.battle) {
+  const ext = getTerrainExtension(battle);
+  if (!ext?.props?.length || !actor) return [];
+  return ext.props.filter(prop => canInteractProp(prop, actor, battle));
 }
 
 /** 图层 4：棋盘物件立牌层（贴地/站立错层排版 + 血条 + 悬停规则卡 + 点选/交互） */
@@ -210,6 +220,7 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
       btn.type = 'button';
       btn.className = 'board-prop-interact';
       btn.textContent = prop.interactLabel || '交互';
+      btn.addEventListener('pointerdown', event => event.stopPropagation());
       btn.addEventListener('click', event => {
         event.stopPropagation();
         hooks.hideTip();
@@ -218,8 +229,9 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
       el.append(btn);
     }
 
-    el.addEventListener('pointerenter', event => {
-      hooks.showTip(event, prop.name, propTooltipText(prop));
+    el.addEventListener('pointerdown', event => event.stopPropagation());
+    el.addEventListener('pointerenter', () => {
+      hooks.showTip(el, propTipEntry(prop));
     });
     el.addEventListener('pointerleave', () => hooks.hideTip());
     el.addEventListener('click', event => {
