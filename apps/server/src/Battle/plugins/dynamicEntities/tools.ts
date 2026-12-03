@@ -36,7 +36,7 @@ const reason = opt(text);
 const spawnSchema = obj({ blueprintKey, x: nonnegative, y: nonnegative, name: opt(text), teamId: opt(text),
     controller: opt(controllerSchema), summonerId: opt(text), hpCurrent: opt(positive), reason });
 const transformSchema = obj({ unitId, blueprintKey, name: opt(text), hpMode: opt(oneOf(['keep_ratio', 'keep_value', 'reset_full'])),
-    keepBuffs: opt(bool()), keepInventory: opt(bool()), reason });
+    keepPortrait: opt(bool()), keepBuffs: opt(bool()), keepInventory: opt(bool()), reason });
 const grantFields = { unitId, blueprintKey, reason };
 const grantSchema = union([
     obj({ ...grantFields, kind: lit('skill') }),

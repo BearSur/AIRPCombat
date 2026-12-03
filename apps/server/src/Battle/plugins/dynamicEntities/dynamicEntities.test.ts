@@ -1,5 +1,6 @@
-import type { AgentTool, AgentEvent } from '@earendil-works/pi-agent-core';
+import { Agent, type AgentTool, type AgentEvent } from '@earendil-works/pi-agent-core';
 import { assert, test } from '../../../test/testApi.js';
+import { prepareEncounter } from '../../../Agent/prepareEncounter.js';
 import { BattlePageSession } from '../../../web/battlePageSession.js';
 import { ExecuteOperationsTool } from '../../../Agent/tools/ExecuteOperationsTool.js';
 import { Skill } from '../../Unit/skill.js';
@@ -95,6 +96,72 @@ test('形态原地替换，三种 HP 模式、行动消耗、物品与形态被�
     await run('transform_unit', { ...args, blueprintKey: 'mage', hpMode: 'reset_full', keepInventory: false });
     assert.deepEqual([actor.resources.HP!.current, actor.items.length, actor.buffInstance.length], [10, 0, 0]);
     assert.equal(actor.portraitUrl, '/mage.png');
+});
+
+test('无图形态继承头像，有图形态支持保留、替换与回滚，变回原形清除标记', async () => {
+    const { world, actor, run, state, encounter } = fixture();
+    const page = new BattlePageSession(encounter, { agent: { state: {}, toolExecution: 'sequential', abort() {}, async prompt() {} } });
+    const snapshot = new WorldSnapshot(world);
+    const change = (blueprintKey: string, keepPortrait = false) => run('transform_unit', { unitId: actor.id, blueprintKey, keepPortrait });
+    await change('stone');
+    assert.equal(page.view.units[0]?.transformed, true);
+    assert.equal(actor.portraitUrl, '/mage.png');
+    assert.equal(Object.hasOwn(actor, 'portraitKey'), false);
+    state.blueprints.units.get('stone')!.portraitKey = 'stone-image';
+    await change('stone', true);
+    assert.equal(actor.portraitUrl, '/mage.png');
+    await change('stone');
+    assert.equal(page.view.units[0]?.portraitUrl, undefined);
+    assert.equal(actor.portraitKey, 'stone-image');
+    await change('mage');
+    assert.equal(Object.hasOwn(actor, 'transformed'), false);
+    assert.equal(actor.portraitUrl, '/mage.png');
+    await change('stone');
+    snapshot.restore();
+    assert.equal(Object.hasOwn(actor, 'transformed'), false);
+    assert.equal(actor.portraitUrl, '/mage.png');
+});
+
+test('开局与 Forge 共用立绘解析器，失败时仍可锻造和变身', async () => {
+    const names: string[] = [];
+    const bundle = resolveModBundle({ enabledPluginIds: [pluginId] }, availableBuiltinIds);
+    const draftUnit = { stats, skills: [], hp: { max: 10 } };
+    const encounter = await prepareEncounter('立绘测试', {
+        resolvedMods: bundle,
+        createAgent: (_, tools) => {
+            const agent = new Agent({ streamFn() { throw new Error('离线测试'); } });
+            agent.prompt = async () => {
+                await tools[0]!.execute('setup', { title: '立绘测试', mapId: 'camp', units: [
+                    { ...draftUnit, name: '旅人', teamId: '蓝', controller: 'player', position: { x: 0, y: 0 } },
+                    { ...draftUnit, name: '守卫', teamId: '红', controller: 'agent', position: { x: 1, y: 0 }, portraitKey: 'garion-0091' },
+                ] });
+            };
+            return agent;
+        },
+        ...mockForge(async submit => {
+            await submit.execute('forge', { units: [form, { ...form, name: '幻影', blueprintKey: 'shade' }] });
+        }),
+        portraitResolver: async (request, signal) => {
+            assert.equal(request.kind, 'unit');
+            assert.ok(signal);
+            names.push(request.name);
+            if (request.name === '幻影') throw new Error('离线');
+            return { portraitUrl: '/' + request.name + '.png' };
+        },
+    });
+    const { world } = encounter;
+    const actor = world.units[0]!;
+    assert.equal(actor.portraitUrl, '/旅人.png');
+    const forge = world.pluginHost.collectExternalTools(world).find(entry => entry.tool.name === 'forge_blueprints')!;
+    await forge.tool.execute('forge', { requests: [{ kind: 'unit', brief: '石像' }, { kind: 'unit', brief: '幻影' }] });
+    const change = world.pluginHost.collectOperationTools(world).find(entry => entry.tool.name === 'transform_unit')!;
+    await change.tool.execute('change', { unitId: actor.id, blueprintKey: 'stone' });
+    assert.equal(actor.portraitUrl, '/石像.png');
+    await change.tool.execute('change', { unitId: actor.id, blueprintKey: 'shade' });
+    assert.equal(actor.portraitUrl, '/石像.png');
+    await change.tool.execute('change', { unitId: actor.id, blueprintKey: actor.initialBlueprintKey });
+    assert.equal(actor.portraitUrl, '/旅人.png');
+    assert.deepEqual(names, ['旅人', '石像', '幻影']);
 });
 
 test('蓝图赋予和移除使用实例 ID，禁止删除基础动作', async () => {

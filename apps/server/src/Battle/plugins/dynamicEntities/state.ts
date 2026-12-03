@@ -1,3 +1,4 @@
+import type { Unit } from '../../Unit/Unit.js';
 import type { World } from '../../World/World.js';
 import type { customEncounterSchema } from '../../encounters/createCustomEncounter.js';
 import { compile, type Static } from '@earendil-works/pi-schema';
@@ -43,12 +44,12 @@ export function registerBlueprint<T extends { blueprintKey: string }>(pool: Map<
 
 type OpeningUnit = Static<typeof customEncounterSchema>['units'][number];
 
-export function seedBlueprints(state: DynamicEntitiesState, opening: { definition: OpeningUnit; id: string }[],
+export function seedBlueprints(state: DynamicEntitiesState, opening: { definition: OpeningUnit; unit: Unit }[],
     seeds?: BlueprintPoolInput, portraits?: ReadonlyMap<string, string>) {
     const pool = state.blueprints;
-    for (const { definition, id } of opening) {
+    for (const { definition, unit } of opening) {
         const { unitKey, teamId, controller, position, ...form } = definition;
-        registerBlueprint(pool.units, { ...form, blueprintKey: unitKey ?? 'base_' + id,
+        unit.initialBlueprintKey = registerBlueprint(pool.units, { ...form, blueprintKey: unitKey ?? 'base_' + unit.id,
             defaultTeamId: teamId, defaultController: controller, portraitUrl: unitKey && portraits?.get(unitKey) });
     }
     if (!seeds) return;

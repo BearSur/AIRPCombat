@@ -93,7 +93,10 @@ export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?
     }
 
     const state = dynamicState(world);
-    if (state) seedBlueprints(state, unitsWithIds, input.blueprints, portraitUrlsByKey);
+    if (state) {
+        const opening = unitsWithIds.map(({ definition }, index) => ({ definition, unit: world.units[index]! }));
+        seedBlueprints(state, opening, input.blueprints, portraitUrlsByKey);
+    }
 
     return {
         title: input.title, scene: input.scene, world, map: presentation, playerUnitIds,

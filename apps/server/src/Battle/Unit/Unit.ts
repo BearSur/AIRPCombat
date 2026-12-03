@@ -41,6 +41,8 @@ export interface UnitOptions {
 export class Unit {
   readonly id: string;
   declare readonly definitionId?: string;
+  declare initialBlueprintKey?: string;
+  declare transformed?: boolean;
   declare portraitKey?: string;
   declare portraitUrl?: string;
   declare controller?: 'player' | 'agent';

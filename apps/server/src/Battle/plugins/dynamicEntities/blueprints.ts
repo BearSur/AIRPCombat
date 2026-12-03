@@ -38,13 +38,15 @@ export function instantiateUnitFromBlueprint(world: FactoryWorld, blueprint: Uni
     unit.teamId = team;
     const defaultController = blueprint.defaultController ?? 'agent';
     unit.controller = overrides.controller ?? defaultController;
-    unit.portraitUrl = blueprint.portraitUrl;
+    unit.initialBlueprintKey = blueprint.blueprintKey;
+    if (blueprint.portraitUrl?.trim()) unit.portraitUrl = blueprint.portraitUrl;
     for (const buff of unit.buffInstance) buff.sourceId = 'form:' + blueprint.blueprintKey;
     return unit;
 }
 
 interface TransformOptions {
     hpMode?: 'keep_ratio' | 'keep_value' | 'reset_full';
+    keepPortrait?: boolean;
     keepBuffs?: boolean;
     keepInventory?: boolean;
     name?: string;
@@ -78,6 +80,14 @@ export function applyTransformFromBlueprint(world: FactoryWorld, unit: Unit, blu
     unit.stats = form.stats;
     unit.resources = form.resources;
     unit.skills = form.skills;
-    unit.portraitKey = form.portraitKey;
-    unit.portraitUrl = blueprint.portraitUrl;
+    if (blueprint.blueprintKey === unit.initialBlueprintKey) delete unit.transformed;
+    else unit.transformed = true;
+    const key = blueprint.portraitKey?.trim();
+    const url = blueprint.portraitUrl?.trim();
+    if (!options.keepPortrait && (key || url)) {
+        if (key) unit.portraitKey = key;
+        else delete unit.portraitKey;
+        if (url) unit.portraitUrl = url;
+        else delete unit.portraitUrl;
+    }
 }

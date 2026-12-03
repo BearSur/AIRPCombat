@@ -1,3 +1,5 @@
+import { resolveMissingPortrait } from '../Battle/plugins/dynamicEntities/portraitResolver.js';
+import { dynamicState } from '../Battle/plugins/dynamicEntities/state.js';
 import type { ForgeOptions } from '../Battle/plugins/dynamicEntities/index.js';
 import type { BattlePlugin } from '../Battle/plugins/types.js';
 import { createBuiltinPlugins, composePromptPatches, type ResolvedModBundle } from '../Battle/mods/index.js';
@@ -23,7 +25,7 @@ export interface SetupParticipant {
     portraitUrl?: string;
 }
 
-interface SetupOptions extends Pick<ForgeOptions, 'forgeAgentFactory' | 'forgeSystemPrompt'> {
+interface SetupOptions extends Pick<ForgeOptions, 'forgeAgentFactory' | 'forgeSystemPrompt' | 'portraitResolver'> {
     createAgent?: typeof createDeepSeekAgent;
     logDirectory?: string;
     onActivity?: ActivityListener;
@@ -51,7 +53,8 @@ export async function prepareEncounterWithPatch(description: string, {
     resolvedMods,
     forgeAgentFactory = createAgent,
     forgeSystemPrompt,
-    plugins = resolvedMods ? createBuiltinPlugins(resolvedMods.enabledPluginIds, resolvedMods, { forgeAgentFactory, forgeSystemPrompt }) : [],
+    portraitResolver,
+    plugins = resolvedMods ? createBuiltinPlugins(resolvedMods.enabledPluginIds, resolvedMods, { forgeAgentFactory, forgeSystemPrompt, portraitResolver }) : [],
     timeoutMs = 120_000,
 }: SetupOptions = {}): Promise<Encounter> {
     if (!description.trim()) throw new Error('战斗描述不能为空');
@@ -96,7 +99,18 @@ export async function prepareEncounterWithPatch(description: string, {
             for (const person of participants ?? []) {
                 if (person.portraitUrl) portraitUrls.set(person.key, person.portraitUrl);
             }
-            encounter = createCustomEncounter(input, portraitUrls, plugins, resolvedMods);
+            const prepared = createCustomEncounter(input, portraitUrls, plugins, resolvedMods);
+            if (portraitResolver) {
+                const blueprints = dynamicState(prepared.world)?.blueprints.units;
+                await Promise.all(prepared.world.units.map(async unit => {
+                    await resolveMissingPortrait(unit, { name: unit.name, kind: 'unit' }, portraitResolver, signal);
+                    const original = unit.initialBlueprintKey && blueprints?.get(unit.initialBlueprintKey);
+                    if (original && unit.portraitKey) original.portraitKey = unit.portraitKey;
+                    if (original && unit.portraitUrl) original.portraitUrl = unit.portraitUrl;
+                }));
+                signal?.throwIfAborted();
+            }
+            encounter = prepared;
             return jsonResult({ accepted: true });
         },
     };

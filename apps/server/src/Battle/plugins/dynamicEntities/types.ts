@@ -4,10 +4,24 @@ import {
 } from '../../encounters/entitySchemas.js';
 import type { Unit } from '../../Unit/Unit.js';
 
+export interface PortraitResolveRequest {
+    name: string;
+    description?: string;
+    tags?: readonly string[];
+    kind: 'unit' | 'transform' | 'summon';
+}
+
+export interface PortraitResolveResult {
+    portraitUrl?: string;
+    portraitKey?: string;
+}
+
+export type PortraitResolver = (request: PortraitResolveRequest, signal?: AbortSignal) => Promise<PortraitResolveResult | null>;
+
 export const pluginId = 'builtin.dynamic-entities';
 export const controllerSchema = oneOf(['player', 'agent']);
 const key = { blueprintKey: text };
-export const unitBlueprintSchema = obj({ ...key, ...unitFields,
+export const unitBlueprintSchema = obj({ ...key, ...unitFields, portraitUrl: opt(text),
     defaultTeamId: opt(text), defaultController: opt(controllerSchema) });
 export const skillBlueprintSchema = obj({ ...key, ...skillFields });
 export const itemBlueprintSchema = union([obj({ ...key, ...catalogItemFields }), obj({ ...key, ...customItemFields })]);
@@ -19,7 +33,7 @@ export const blueprintPoolSchema = obj({
     equipments: opt(arr(equipmentBlueprintSchema)), items: opt(arr(itemBlueprintSchema)),
 });
 
-export type UnitBlueprint = Static<typeof unitBlueprintSchema> & { portraitUrl?: string };
+export type UnitBlueprint = Static<typeof unitBlueprintSchema>;
 export type SkillBlueprint = Static<typeof skillBlueprintSchema>;
 export type EquipmentBlueprint = Static<typeof equipmentBlueprintSchema>;
 export type ItemBlueprint = Static<typeof itemBlueprintSchema>;

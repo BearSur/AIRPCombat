@@ -3,12 +3,15 @@ import { arr, compile, obj, oneOf, opt, type Static } from '@earendil-works/pi-s
 import { text } from '../../encounters/entitySchemas.js';
 import { jsonResult } from '../../../Agent/tools/toolHelpers.js';
 import { forgeFallbackPrompt, forgeRetryPrompt } from '../../../Agent/prompts/forgeFallbackPrompt.js';
+import { resolveMissingPortrait } from './portraitResolver.js';
+import type { PortraitResolver } from './types.js';
 import { registerBlueprint, validateBlueprints } from './state.js';
 import { blueprintPoolSchema, type DynamicEntitiesState, type BlueprintPoolInput } from './types.js';
 import { unitSummary, skillSummary, itemSummary, equipmentSummary } from './summaries.js';
 
 type ForgeAgent = Pick<Agent, 'prompt' | 'abort' | 'finishTurn' | 'toolExecution'>;
 export interface ForgeOptions {
+    portraitResolver?: PortraitResolver;
     forgeAgentFactory?: (systemPrompt: string, tools: AgentTool[]) => ForgeAgent;
     forgeSystemPrompt?: string;
     timeoutMs?: number;
@@ -100,6 +103,11 @@ export function forgeTool(state: DynamicEntitiesState, options: ForgeOptions) {
             if (state.forgeCallCount >= 12) throw new Error('本局锻造已达 12 次上限');
             state.forgeCallCount++;
             const batch = await runForge(args.requests, options, signal);
+            signal?.throwIfAborted();
+            const unitRequests = args.requests.filter(request => request.kind === 'unit');
+            await Promise.all((batch.units ?? []).map((unit, index) => resolveMissingPortrait(unit, {
+                name: unit.name, kind: 'unit', description: unitRequests[index]?.brief,
+            }, options.portraitResolver, signal)));
             signal?.throwIfAborted();
             return jsonResult({ blueprints: storeBatch(state, batch) });
         },

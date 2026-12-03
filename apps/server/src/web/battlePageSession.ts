@@ -196,6 +196,7 @@ function legacySkillIcon(encounter: Encounter, skill: Unit['skills'][number]) {
 }
 
 function unitView(unit: Unit, encounter: Encounter) {
+    const hasFormPortrait = unit.transformed && (unit.portraitKey || unit.portraitUrl);
     const legacyPortrait = encounter.portraits?.get(unit.id) ?? assetFor(contentCatalog.units, unit.definitionId)?.portraitKey;
     return {
         id: unit.id,
@@ -204,8 +205,9 @@ function unitView(unit: Unit, encounter: Encounter) {
         level: unit.level,
         teamId: unit.teamId,
         controller: unit.controller ?? (encounter.playerUnitIds.includes(unit.id) ? 'player' : 'agent'),
-        portraitKey: Object.hasOwn(unit, 'portraitKey') ? unit.portraitKey : legacyPortrait,
-        portraitUrl: Object.hasOwn(unit, 'portraitUrl') ? unit.portraitUrl : encounter.portraitUrls?.get(unit.id),
+        ...(unit.transformed && { transformed: true }),
+        portraitKey: hasFormPortrait || Object.hasOwn(unit, 'portraitKey') ? unit.portraitKey : legacyPortrait,
+        portraitUrl: hasFormPortrait || Object.hasOwn(unit, 'portraitUrl') ? unit.portraitUrl : encounter.portraitUrls?.get(unit.id),
         position: { x: unit.gridPosition.x, y: unit.gridPosition.y },
         stats: unit.stats,
         resources: Object.fromEntries(Object.entries(unit.resources).map(([key, resource]) => [key, { ...resource }])),
