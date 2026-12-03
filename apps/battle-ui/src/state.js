@@ -3,6 +3,9 @@ import { apiFetch } from './transport.js';
 
 export const CELL_WIDTH = 60;
 export const PAGE_SIZE = 18;
+export const DOCK_ROWS = 2;
+export const DOCK_MIN_COLS = 3;
+export const DOCK_MAX_COLS = 9;
 export const HEIGHT_MAP_K = 4;
 export const HEIGHT_MAP_RADIUS = 2;
 export const HEIGHT_MAP_DEFAULT_OPACITY = 0.65;
@@ -82,6 +85,7 @@ export const ui = {
   prevPlayerTab: 'skills',
   page: 0,
   pages: 1,
+  dockCols: DOCK_MAX_COLS,
   selectedAction: null, // { kind: 'skill' | 'item' | 'equipment', id: string }
   multiTargets: [],
   hoveredCell: null,

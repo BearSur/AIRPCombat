@@ -42,6 +42,7 @@ import {
 } from './board/boardStage.js';
 import {
   clearSelectedAction,
+  computeDockCols,
   exitDockInspect,
   flipPage,
   hideTip,
@@ -511,6 +512,12 @@ function boot() {
       if (slot?.dataset.actionKind && slot?.dataset.actionId) {
         selectAction(slot.dataset.actionKind, slot.dataset.actionId);
       }
+    }
+  });
+
+  addEventListener('resize', () => {
+    if (ui.battle && computeDockCols() !== ui.dockCols) {
+      renderDock();
     }
   });
 

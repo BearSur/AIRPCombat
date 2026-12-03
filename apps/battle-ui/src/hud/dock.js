@@ -14,7 +14,9 @@ import {
 } from '../icons.js';
 import {
   $,
-  PAGE_SIZE,
+  DOCK_MAX_COLS,
+  DOCK_MIN_COLS,
+  DOCK_ROWS,
   activeControlUnit,
   alive,
   canAct,
@@ -115,17 +117,37 @@ export function extraResourceSlots(unit) {
     .map(([key, value]) => ({ ...value, key, extraResource: true }));
 }
 
-export function deckSlots(unit, extraResources) {
+/**
+ * 按当前视口宽度计算技能/状态网格列数：
+ * 角色数值区域始终优先保证宽度，剩余空间不足时减少每页列数并自动分页。
+ */
+export function computeDockCols(viewportWidth = globalThis.innerWidth || 1280) {
+  const width = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 1280;
+  if (width >= 1060) return DOCK_MAX_COLS;
+  if (width <= 680) {
+    const dockWidth = Math.max(260, width - 16);
+    const deckAvail = dockWidth - 18;
+    return clamp(Math.floor((deckAvail - 56) / 54), DOCK_MIN_COLS, 8);
+  }
+  const dockWidth = Math.min(1020, Math.max(320, width - 20));
+  const deckAvail = dockWidth - 266;
+  return clamp(Math.floor((deckAvail - 48) / 54), DOCK_MIN_COLS, DOCK_MAX_COLS);
+}
+
+export function deckSlots(unit, extraResources, cols = computeDockCols()) {
+  const safeCols = clamp(cols, DOCK_MIN_COLS, DOCK_MAX_COLS);
+  const pageSize = safeCols * DOCK_ROWS;
+  ui.dockCols = safeCols;
   const slots = ui.tab === 'buffs' ? [
     ...STATS.map(([key, label]) => ({ stat: label, value: unit.stats[key] })),
     ...extraResources,
     ...unit.buffs.filter(buff => buff.category === 'passive'),
     ...unit.buffs.filter(buff => buff.category !== 'passive'),
   ] : unit[ui.tab];
-  ui.pages = Math.max(1, Math.ceil(slots.length / PAGE_SIZE));
+  ui.pages = Math.max(1, Math.ceil(slots.length / pageSize));
   ui.page = clamp(ui.page, 0, ui.pages - 1);
-  const visible = slots.slice(ui.page * PAGE_SIZE, (ui.page + 1) * PAGE_SIZE);
-  while (visible.length < PAGE_SIZE) visible.push(null);
+  const visible = slots.slice(ui.page * pageSize, (ui.page + 1) * pageSize);
+  while (visible.length < pageSize) visible.push(null);
   return visible;
 }
 
@@ -382,15 +404,23 @@ export function renderDock(dockElement = $('#dock')) {
     return;
   }
   const extraResources = extraResourceSlots(unit);
-  const slots = deckSlots(unit, extraResources);
+  const cols = computeDockCols();
+  const slots = deckSlots(unit, extraResources, cols);
   const tabs = TABS.map(([key, label]) => `<button type="button" class="tab${ui.tab === key ? ' on' : ''}" data-tab="${key}"
     aria-pressed="${ui.tab === key}">${label}<sup>${unit[key].length + (key === 'buffs' ? extraResources.length : 0)}</sup></button>`).join('');
   const selected = !isInspecting ? resolveSelectedAction(unit) : null;
   const multi = isMultiTarget(selected?.targeting);
-  const pager = ui.pages > 1 ? `<span class="pager">
+  const hasPager = ui.pages > 1;
+  const pager = hasPager ? `<span class="pager">
     <button type="button" data-page="-1" class="pg-btn" aria-label="上一页"${ui.page === 0 ? ' disabled' : ''}>${icon('chevL')}</button>
-    <span>${ui.page + 1}/${ui.pages}</span>
-    <button type="button" data-page="1" class="pg-btn" aria-label="下一页"${ui.page === ui.pages - 1 ? ' disabled' : ''}>${icon('chevR')}</button></span>` : '';
+    <span class="pg-ind">${ui.page + 1}/${ui.pages}</span>
+    <button type="button" data-page="1" class="pg-btn" aria-label="下一页"${ui.page >= ui.pages - 1 ? ' disabled' : ''}>${icon('chevR')}</button></span>` : '';
+  const prevSideBtn = hasPager
+    ? `<button type="button" class="grid-pg prev" data-page="-1" aria-label="上一页"${ui.page === 0 ? ' disabled' : ''}>${icon('chevL')}</button>`
+    : '';
+  const nextSideBtn = hasPager
+    ? `<button type="button" class="grid-pg next" data-page="1" aria-label="下一页"${ui.page >= ui.pages - 1 ? ' disabled' : ''}>${icon('chevR')}</button>`
+    : '';
   const hasPendingMove = Boolean(!isInspecting && !selected && ui.pendingMoveCell);
   const interactProps = !isInspecting && !selected && !hasPendingMove && !isAutoControlled(unit) && canAct()
     ? nearbyInteractiveProps(unit)
@@ -412,13 +442,13 @@ export function renderDock(dockElement = $('#dock')) {
     ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="返回当前行动角色（ESC / 右键）">
         ${icon('chevL')}<span>返回操控</span><span class="ret-sub">${html(active?.name ?? '')}</span><kbd>ESC</kbd></button>`
     : `<button type="button" class="endbtn${canAct() ? '' : ' wait'}" data-end-turn${canAct() ? '' : ' disabled'}>
-        ${icon('hourglass')}<span>结束回合</span><kbd>SPACE</kbd></button>
+        ${icon('hourglass')}<span>结束回合</span></button>
       <button type="button" class="delaybtn" data-delay-turn title="${html(delayReason || '移至本轮末尾')}"${delayReason ? ' disabled' : ''}>
         ${icon('whirl')}<span>延迟行动</span></button>`;
   const inspectCls = isInspecting ? ` inspecting inspect-${unitRelation(unit)}` : '';
   dock.innerHTML = `${multi ? renderMultiTargetHint(selected) : ''}<div class="capsule glass${inspectCls}">${renderMedal(unit, isInspecting)}${renderResources(unit)}<div class="sep"></div>
     <div class="deck"><div class="tabs">${tabs}<div class="hint">${hintHtml}</div>${pager}</div>
-      <div class="grid">${slots.map((entry, index) => slotHTML(entry, index, unit, isInspecting)).join('')}</div></div>
+      <div class="grid-wrap${hasPager ? ' has-pager' : ''}" style="--grid-cols:${cols}">${prevSideBtn}<div class="grid">${slots.map((entry, index) => slotHTML(entry, index, unit, isInspecting)).join('')}</div>${nextSideBtn}</div></div>
     <div class="endwrap">${endHtml}</div></div>`;
   bindAutoControlButtons(dock);
   for (const tab of dock.querySelectorAll('[data-tab]')) {
