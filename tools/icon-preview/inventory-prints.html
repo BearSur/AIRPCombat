@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>器物与印记 · 重刻图标试样</title>
+<style>
+* { box-sizing: border-box }
+:root { color-scheme: dark; --ink:#281e16; --paper:#d0aa75; --bone:#ebe1cb; --muted:#bdaf99 }
+body { margin:0; background:#171410; color:var(--bone); font:16px/1.5 "Songti SC",serif }
+main { width:min(100%,1080px); margin:auto; padding:clamp(18px,4vw,50px) }
+header { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:8px; border-bottom:1px solid #514436; margin-bottom:20px; padding-bottom:16px }
+h1,h2,figure,p { margin:0 } h1 { font-size:clamp(30px,4vw,44px); letter-spacing:.05em }
+header p,.pair { font:12px/1.5 system-ui; color:var(--muted) }
+section { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:22px 12px }
+.plate { height:clamp(112px,14vw,158px); display:grid; place-items:center; background:var(--paper); color:var(--ink) }
+.plate svg { width:74%; height:80% } svg { display:block; fill:currentColor; fill-rule:evenodd }
+figcaption { padding:8px 1px; border-bottom:1px solid #493d31 } h2 { font-size:19px; display:flex; gap:8px; align-items:baseline }
+code { font:12px monospace; color:var(--muted) }
+.pair { display:flex; gap:7px; align-items:center; margin-top:6px }
+.slot { display:grid; place-items:center; width:31px; height:31px; border:1px solid #514436; border-radius:4px; background:#211b16; color:var(--bone) }
+.slot svg { width:21px; height:21px } .old { fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round }
+@media(max-width:720px){ section {grid-template-columns:repeat(2,minmax(0,1fr))} }
+</style>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+<!-- Uneven bevels and cut-out highlights keep the same drawing usable in either ink polarity. -->
+<g id="sword">
+  <path d="M20 43 48 9 61 2 57 17 28 49Z M25 43l29-33-5 10-22 25z"/>
+  <path d="m9 37 7 1 7 6 9 4 3 7-6-3-11-7-9-3z M17 45l5 3-11 12-5-3z M5 55l7 5-4 4-7-5z"/>
+</g>
+<g id="shield" transform="rotate(9 32 32)">
+  <path d="M32 3Q20 10 7 10l2 24q3 15 24 27 19-13 22-30l2-21Q43 10 32 3Z M32 9q-9 5-19 6l2 17q2 12 15 22-10-13-11-25l-1-11q8-1 14-5z M48 17 39 28 25 39 33 29z M46 26 38 35 30 40 36 33z"/>
+</g>
+<g id="flame">
+  <path d="M12 56C2 45 9 32 19 25c-1 8 0 10 2 12C23 22 38 17 39 2c8 10 6 20 1 29 8-4 12-11 14-17 8 18 1 36-13 44-9 5-21 5-29-2Z M19 54c8 3 17-3 21-12l-9 5c3-5 4-9 3-14-4 9-14 12-15 21Z"/>
+  <path d="m50 9 4-7 1 5-5 6z"/>
+</g>
+<g id="spark">
+  <path d="m38 1-2 23 17-10-11 15 20 4-23 5-12 25 2-24-22 10 15-16-20-4 24-4z M31 25l-6 7 6 2 5-6z"/>
+  <path d="m55 43 1 6 6 2-6 2-3 7-1-7-5-2 6-2z M13 13l3 6-6-3z"/>
+</g>
+<g id="helm">
+  <path d="M9 39c1-14 7-25 19-29l1-5 12 2-2 4c9 4 14 12 16 23l5 6-14 7-1 11-12 4-7-9-11-3 3-11z M15 32l5-2q3-11 12-16-12 3-17 18Z M21 36l18-3 15 3-16 3-4 7-3-6-10-2z M39 47l-5 9 6-3z"/>
+</g>
+<g id="potion" transform="rotate(17 32 32)">
+  <path d="M25 3h14l-1 7H26z M23 11h18v6l-3 2v6c0 4 12 9 14 18 3 10-3 17-13 18H25C13 60 8 52 12 42c3-9 14-13 14-18v-6l-3-2z M30 18v7c0 7-12 12-14 21q6-5 13-5t17-4c-5-5-12-8-12-13v-6z M16 50q1 7 9 8l-5-4z"/>
+</g>
+<g id="skull" transform="rotate(-9 32 32)">
+  <path d="M8 31C5 15 16 6 31 5c17-1 26 8 26 23l-3 10 2 5-8 6-5 1-2 9-7 2-1-8-3 1-1 7-6-2-2-10-6-1-6-7 2-5z M12 25l5-3q3-8 11-12-12 2-16 15Z M15 31q5-2 14 4-1 8-9 7-6-1-5-11Z M36 35l14-5q2 10-5 12-7 2-9-7Z M32 40l-5 9 5-1 4 1z"/>
+</g>
+<g id="hourglass" transform="rotate(11 32 32)">
+  <path d="m12 4 39 1-2 6-36-1z M14 54l36 1 2 6-41-1z M16 12l31 1q-1 11-10 17l-3 3 4 4q8 5 9 16l-31-1q1-11 10-17l3-3-4-4q-8-6-9-16Z M21 15q1 5 4 8l15-3 2-5z M31 36q-2 3-5 5-4 3-5 7l11-6 10 7q-1-5-6-9l-4-4z"/>
+</g>
+</defs></svg>
+<main><header><h1>器物与印记</h1><p>重刻试样　／　快捷栏对照 21 px</p></header>
+<section id="gallery" aria-label="八款图标对照"></section></main>
+<script src="../../apps/battle-ui/data.js"></script>
+<script>
+const entries = [
+  ['sword','长剑'], ['shield','盾牌'], ['flame','火焰'], ['spark','星芒'],
+  ['helm','头盔'], ['potion','药水'], ['skull','骷髅'], ['hourglass','沙漏'],
+];
+document.querySelector('#gallery').innerHTML = entries.map(([key, name]) => {
+  const print = `<svg viewBox="0 0 64 64" aria-hidden="true"><use href="#${key}"/></svg>`;
+  return `<figure><div class="plate">${print}</div><figcaption><h2>${name}<code>${key}</code></h2>
+    <div class="pair">现役<span class="slot"><svg class="old" viewBox="0 0 24 24" aria-hidden="true">${ICONS[key]}</svg></span>
+    重刻<span class="slot">${print}</span></div></figcaption></figure>`;
+}).join('');
+</script></body></html>
