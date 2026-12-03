@@ -748,6 +748,7 @@ export class BattlePageSession {
             playerUnitIds: this.session.playerUnitIds,
             aiControlledPlayerUnitIds: this.session.getAiControlledPlayerUnitIds(),
             turnOrder: battleState.phase === 'preparing' ? [...turnOrder] : [...battleState.turnOrder],
+            turnDiagonalSteps: { ...battleState.turnDiagonalSteps },
             delayedUnitIds: [...(battleState.delayedUnitIds ?? [])],
             round: battleState.round,
             phase: battleState.phase,
@@ -798,6 +799,10 @@ export class BattlePageSession {
                 }
                 const route = findFastestPath(world, currentUnit, { x, y });
                 if (!route.reachable) throw new WebBattleError(400, '目标格不可达');
+                const move = currentUnit.resources.MOVE;
+                if (move && route.moveCost > move.current) {
+                    throw new WebBattleError(400, `移动需要 ${route.moveCost} MOVE，当前仅剩 ${move.current} MOVE`);
+                }
                 const hazards = route.hazards.map(cell => {
                     const labels = cell.items.map(item => item.label).join('、');
                     return `(${cell.x}, ${cell.y}) ${labels}`;

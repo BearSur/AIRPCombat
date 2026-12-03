@@ -2,6 +2,7 @@ import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { compile } from '@earendil-works/pi-schema';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { MoveUnitTool } from '../Agent/tools/MoveUnitTool.js';
 import { ExecuteOperationsTool } from '../Agent/tools/ExecuteOperationsTool.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createCustomEncounter, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
@@ -795,4 +796,23 @@ test('空地多选校验地图边界、占位和重复坐标，倒下单位所�
     assert.match(prompts[0] ?? '', /向空地位置 \(0, 0\)（高度 [^)]+?）×2、\(3, 2\)（高度 [^)]+?）×1使用物品/);
     assert.match(prompts[1] ?? '', /向空地位置 \(0, 0\)（高度 [^)]+?）、\(3, 2\)（高度 [^)]+?）使用物品/);
     assert.match(prompts[2] ?? '', /向空地位置 \(0, 0\)（高度 [^)]+?）使用物品/);
+});
+
+test('同回合斜步在快照中累计，超出剩余 MOVE 的移动在调用 Agent 前拒绝', async () => {
+    const { world, player, session, prompts } = createActionFixture();
+    for (const row of world.battleMap.grids) for (const cell of row) cell.height = 0;
+    const move = new MoveUnitTool(world);
+    await move.execute('first', { unitId: player.id, x: 2, y: 2 });
+    const first = session.view.turnDiagonalSteps;
+    assert.equal(first[player.id], 1);
+    player.resources.MOVE!.current = 1;
+    const next = { kind: 'move', x: 3, y: 3 } as const;
+    await assert.rejects(session.act(session.view.revision, next), badRequest('移动需要 2 MOVE，当前仅剩 1 MOVE'));
+    assert.deepEqual(prompts, []);
+    player.resources.MOVE!.current = 2;
+    await session.act(session.view.revision, next);
+    assert.match(prompts[0]!, /消耗 2 MOVE/);
+    await move.execute('second', { unitId: player.id, x: 3, y: 3 });
+    assert.equal(session.view.turnDiagonalSteps[player.id], 2);
+    assert.equal(first[player.id], 1);
 });
