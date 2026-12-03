@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>冲击刻印 · 战斗图标试样</title>
+<style>
+* { box-sizing: border-box }
+:root { color-scheme: dark; --bone: #eadfcb; --muted: #b7aa94; --gold: #dab273; --line: #534637 }
+body { margin: 0; background: #191612; color: var(--bone); font: 16px/1.5 "Songti SC",serif }
+main { max-width: 1000px; margin: auto; padding: clamp(20px,4vw,48px) }
+header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 14px }
+h1,h2,h3,p,figure { margin: 0 } h1 { font-size: clamp(30px,4vw,44px); letter-spacing: .08em }
+header p,section p { color: var(--muted); font: 13px/1.65 system-ui }
+section { display: grid; grid-template-columns: minmax(112px,.85fr) 3fr; gap: 24px; border-bottom: 1px solid var(--line); padding: 19px 0 }
+h2 { color: var(--gold); font-size: 23px; margin: 5px 0 } .grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 13px }
+figure { min-width: 0 } .plate { width: 100%; aspect-ratio: 1.55; background: #c89c63; color: #251f18; display: grid; place-items: center }
+.plate svg { height: 82%; max-width: 96%; width: auto; aspect-ratio: 1 } svg { display: block; overflow: hidden; fill: currentColor }
+figcaption { display: flex; align-items: center; justify-content: space-between; padding: 7px 0 0 }
+.slot { width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 3px; display: grid; place-items: center; background: #201b17 }
+.slot svg { width: 21px; height: 21px }
+.draw { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: square; stroke-linejoin: bevel }
+.fine { stroke-width: 1.2 }
+@media(max-width:740px) { section { grid-template-columns: 1fr; gap: 10px } h2 { display: inline; margin-right: 12px } section p { display: inline } }
+@media(max-width:470px) { main { padding: 15px }.grid { gap: 7px }.plate { aspect-ratio: 1 }.slot { width: 25px; height: 25px } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+<!-- 刀背留白，剑脊的暗面和崩裂的接触面共用一个落点。 -->
+<g id="slash-line">
+  <path class="draw" d="M-4 7 9 1 58 54 62 64 50 58Z M10 8 49 48 M17 65l27-8 9 4 7 7 6-8 18-4"/>
+  <path d="m22 60 3-8 20 5z M66 54l7-21-4 21z M69 57l13-10-7 9z"/>
+  <path class="draw fine" d="M35 6q16 13 23 28 M43 4l13 13 M16 70l18-4"/>
+</g>
+<g id="slash-heavy">
+  <path fill-rule="evenodd" d="M-5 7 7-4 57 48 64 65 48 57Z M5 5l43 45 8 5-8-10Z"/>
+  <path d="m-3 70 32-13 14-1 9 6-23-1z M31 66l19-5 7 6-16-2z M60 69l6-9 20-8-3 7-14 6z M26 49l7-8 16 13z M69 52l4-25 5-5-5 29z M73 54l12-17v8z M46-2l12 14 2 10z"/>
+  <path class="draw fine" d="m10 55 11-3 M67 45l2-12 M35 5q15 9 22 22"/>
+</g>
+<!-- 投出的玻璃瓶撞上左下角；窄颈、断开的瓶腹和液滴构成轮廓。 -->
+<g id="throw-line">
+  <path class="draw" d="m36 24 8 6 6-8-8-6z M38 26l-5 6q-12-2-17 8l-2 7 8 2 3 7 9-6q7-5 4-13l5-7 M15 51l3 10 7-2-4-6z"/>
+  <path d="m14 58-10-7 3 6z M26 63l11 2-4-5z M12 62l-6 9 7-5z"/>
+  <path class="draw fine" d="m50 17 15-16 M50 32l19-21 M21 43q4-7 9-7 M3 64l9-3"/>
+</g>
+<g id="throw-heavy">
+  <path fill-rule="evenodd" d="m34 23 9-12 13 9-9 12z M40 22l7 5 3-5-7-5z M38 26l9 6-6 7q3 13-13 20l-5-10-12-1q2-17 19-18z M36 33q-13 0-18 10l7-3 10-3z"/>
+  <path d="m12 51 9 2 4 9-9 3z M11 57 0 45l1 9z M12 62l-15 8v6l17-12z M18 68l-4 14 8-14z M27 65l18 6-9-8z M23 41l3-2 1 2-4 2z M50 11 61-3h5z M54 29 81 0l-6 12z"/>
+  <path class="draw fine" d="m47 15 9-11 M55 34l15-15 M3 62l-5-1"/>
+</g>
+<!-- 前臂从左侧撞入，人体向右后仰，双脚离地。 -->
+<g id="shove-line">
+  <path class="draw" d="m-3 40 19-7 6-5 8 1 5 7-4 5-10 1-20 10 M20 34l6 3 6-2"/>
+  <path d="M53 21q3-5 8-3t3 8q-3 5-8 2t-3-7z"/>
+  <path class="draw" d="m55 30-6 1-7 12-10 4-6 12 6 2 7-10 13-3 6-9 7-2 7-9 M48 33l-7 4-4-5 M49 49l6 7 15-1-1-5-11-1"/>
+  <path d="m35 32-5-13 7 11z M37 42l-4 10 8-11z"/>
+</g>
+<g id="shove-heavy">
+  <path fill-rule="evenodd" d="m-4 38 19-6 7-6 10 1 6 8-4 7-12 2-25 11z M0 45l22-8 7 2-9 1z M23 30l8 5-3-5z"/>
+  <path d="M55 20q5-6 10-2 4 4 0 9-4 5-10 1-4-3 0-8z M53 29l7 5-7 11-10 5-8 1-8 13-8-3 11-16 11-4 5-9-6 3-5-5 5-2 4 1z M53 44l7 6 14-2 2 7-20 3-9-9z M56 32l8 4 12-11 2 5-13 13-11-5z"/>
+  <path d="m35 25-8-20 10 17z M38 24l1-15 4-5-2 17z M36 46l-4 13 9-15z M20 70l-15 4 13-7z"/>
+  <path class="draw fine" d="m9 27 9-4 M67 20l7-4 M52 63l14-1"/>
+</g>
+</defs></svg>
+<main><header><h1>冲击刻印</h1><p>赭底黑墨放大稿　／　深底浅线 21 px</p></header>
+<section><div><h2>线刻</h2><p>留住轮廓，用短线交代来势。</p></div><div class="grid">
+<figure><div class="plate"><svg aria-hidden="true" viewBox="0 0 80 80"><use href="#slash-line"/></svg></div><figcaption>劈斩<span class="slot"><svg aria-hidden="true" viewBox="0 0 80 80"><use href="#slash-line"/></svg></span></figcaption></figure>
+<figure><div class="plate"><svg aria-hidden="true" viewBox="0 0 80 80"><use href="#throw-line"/></svg></div><figcaption>掷瓶<span class="slot"><svg aria-hidden="true" viewBox="0 0 80 80"><use href="#throw-line"/></svg></span></figcaption></figure>
+<figure><div class="plate"><svg aria-hidden="true" viewBox="0 0 80 80"><use href="#shove-line"/></svg></div><figcaption>击退<span class="slot"><svg aria-hidden="true" viewBox="0 0 80 80"><use href="#shove-line"/></svg></span></figcaption></figure>
+</div></section>
+<section><div><h2>重刻</h2><p>加深迎力面，碎片随冲力散开。</p></div><div class="grid">
+<figure><div class="plate"><svg aria-hidden="true" viewBox="0 0 80 80"><use href="#slash-heavy"/></svg></div><figcaption>劈斩<span class="slot"><svg aria-hidden="true" viewBox="0 0 80 80"><use href="#slash-heavy"/></svg></span></figcaption></figure>
+<figure><div class="plate"><svg aria-hidden="true" viewBox="0 0 80 80"><use href="#throw-heavy"/></svg></div><figcaption>掷瓶<span class="slot"><svg aria-hidden="true" viewBox="0 0 80 80"><use href="#throw-heavy"/></svg></span></figcaption></figure>
+<figure><div class="plate"><svg aria-hidden="true" viewBox="0 0 80 80"><use href="#shove-heavy"/></svg></div><figcaption>击退<span class="slot"><svg aria-hidden="true" viewBox="0 0 80 80"><use href="#shove-heavy"/></svg></span></figcaption></figure>
+</div></section>
+</main></body></html>
