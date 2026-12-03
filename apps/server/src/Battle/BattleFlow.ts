@@ -54,6 +54,37 @@ export class BattleFlow {
         state.phase = 'turn_start';
     }
 
+    appendUnitToTurnOrder(unitId: string): number {
+        const state = this.world.battleState;
+        if (state.phase === 'preparing' || state.phase === 'finished') throw new Error('战斗尚未进行');
+        if (!this.world.units.some(unit => unit.id === unitId)) throw new Error('单位不存在：' + unitId);
+        if (state.turnOrder.includes(unitId)) throw new Error('单位已在行动顺序中');
+        const index = state.turnOrder.push(unitId) - 1;
+        if (state.turnIndex === null) {
+            state.turnIndex = index;
+            state.phase = 'turn_start';
+        }
+        return index;
+    }
+
+    removeUnitFromTurnOrder(unitId: string): { removedIndex: number; wasCurrentUnit: boolean } {
+        const state = this.world.battleState;
+        const index = state.turnOrder.indexOf(unitId);
+        const current = state.turnIndex;
+        if (index < 0) throw new Error('单位不在行动顺序中');
+        state.turnOrder.splice(index, 1);
+        if (state.delayedUnitIds) state.delayedUnitIds = state.delayedUnitIds.filter(id => id !== unitId);
+        if (current !== null && index < current) state.turnIndex = current - 1;
+        if (index === current) {
+            state.phase = 'turn_start';
+            if (!state.turnOrder.length) state.turnIndex = null;
+            else if (index === state.turnOrder.length) {
+                this.startNextRound({});
+            }
+        }
+        return { removedIndex: index, wasCurrentUnit: current === index };
+    }
+
     // 重排行动顺序，同时保留当前行动单位及其阶段。
     setTurnOrder(turnOrder: readonly string[]): void {
         const state = this.world.battleState;
@@ -148,10 +179,7 @@ export class BattleFlow {
                 }
                 const nextTurnIndex = state.turnIndex + 1;
                 if (nextTurnIndex === state.turnOrder.length) {
-                    this.world.pluginHost.emitRoundEnd({ world: this.world, round: state.round, extras });
-                    state.turnIndex = 0;
-                    state.round += 1;
-                    delete state.delayedUnitIds;
+                    this.startNextRound(extras);
                 } else {
                     state.turnIndex = nextTurnIndex;
                 }
@@ -159,6 +187,14 @@ export class BattleFlow {
                 return;
             }
         }
+    }
+
+    private startNextRound(extras: Record<string, unknown>): void {
+        const state = this.world.battleState;
+        this.world.pluginHost.emitRoundEnd({ world: this.world, round: state.round, extras });
+        state.turnIndex = 0;
+        state.round += 1;
+        delete state.delayedUnitIds;
     }
 
     // 当前单位存活时，刷新行动资源并将正在冷却的技能推进一轮。
