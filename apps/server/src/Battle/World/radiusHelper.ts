@@ -1,3 +1,4 @@
+import { cellKey, terrainState } from '../plugins/terrainProps/state.js';
 import type { Unit } from '../Unit/Unit.js';
 import { isDirectionalTargeting } from '../Unit/targeting.js';
 import type { ActionTargeting } from '../Unit/targeting.js';
@@ -60,6 +61,8 @@ export interface JumpEvaluation {
     readonly dropHeight: number;
     readonly fallDamageDice: number;
     readonly blockedByHeight: boolean;
+    readonly blockedAt?: GridCoord2D;
+    readonly blockedReason?: string;
 }
 
 /**
@@ -67,7 +70,8 @@ export interface JumpEvaluation {
  * 总 MOVE = 平面 1-2-1 距离 + max(0, 目标高度 - 起点高度)；
  * 直线路径上不得穿过高于起终点较高侧的地形；主动下跳高差超过 2 级时，超出部分每级承受 1d3。
  */
-export function evaluateJump(battleMap: BattleMap, from: GridCoord2D, to: GridCoord2D): JumpEvaluation {
+export function evaluateJump(battleMap: BattleMap, from: GridCoord2D, to: GridCoord2D,
+    obstacleAt?: (cell: GridCoord2D) => string | undefined): JumpEvaluation {
     const fromHeight = getCellHeight(battleMap, from.x, from.y);
     const toHeight = getCellHeight(battleMap, to.x, to.y);
     const dx = to.x - from.x;
@@ -80,16 +84,51 @@ export function evaluateJump(battleMap: BattleMap, from: GridCoord2D, to: GridCo
     const clearanceHeight = Math.max(fromHeight, toHeight);
     const steps = Math.max(Math.abs(dx), Math.abs(dy));
     let blockedByHeight = false;
+    let blockedAt: GridCoord2D | undefined;
+    let blockedReason: string | undefined;
     for (let step = 1; step < steps; step += 1) {
         const cx = Math.round(from.x + (dx * step) / steps);
         const cy = Math.round(from.y + (dy * step) / steps);
         if ((cx === from.x && cy === from.y) || (cx === to.x && cy === to.y)) continue;
         if (getCellHeight(battleMap, cx, cy) > clearanceHeight) {
             blockedByHeight = true;
+            blockedReason = '跳跃直线路径被更高地形阻挡，无法直接越过';
+        } else {
+            blockedReason = obstacleAt?.({ x: cx, y: cy });
+        }
+        if (blockedReason) {
+            blockedAt = { x: cx, y: cy };
             break;
         }
     }
-    return { fromHeight, toHeight, planarDistance, climbCost, moveCost, dropHeight, fallDamageDice, blockedByHeight };
+    return { fromHeight, toHeight, planarDistance, climbCost, moveCost, dropHeight, fallDamageDice, blockedByHeight,
+        ...(blockedAt && { blockedAt, blockedReason }) };
+}
+
+export function evaluateJumpInWorld(world: World, unit: Unit, to: GridCoord2D) {
+    const state = terrainState(world);
+    const matches = (a: GridCoord2D, b: GridCoord2D) => a.x === b.x && a.y === b.y;
+    const jump = evaluateJump(world.battleMap, unit.gridPosition, to, cell => {
+        const wall = state?.props.find(prop => prop.blocksLineOfSight && matches(prop.gridPosition, cell));
+        return wall && `跳跃直线路径被${wall.name}阻挡`;
+    });
+    const terrain = state?.terrains[state.terrainByCell.get(cellKey(to)) ?? 'normal'];
+    const props = state?.props.filter(prop => matches(prop.gridPosition, to)) ?? [];
+    const surfaces = state?.surfaceEffects.filter(surface => surface.cells.some(cell => matches(cell, to))) ?? [];
+    const landingHazards = [
+        ...(terrain && terrain.id !== 'normal' ? [`地形 ${terrain.name}：${terrain.rules}`] : []),
+        ...surfaces.map(surface => `地表 ${surface.name}：${surface.description} ${[...surface.effect.values(), ...surface.specialRules.values()].join('；')}`),
+        ...props.filter(prop => prop.category === 'trap' || prop.hazardLabel)
+            .map(prop => `物件 ${prop.name}：${prop.hazardLabel ?? ''} ${prop.description} ${[...prop.effect.values(), ...prop.specialRules.values()].join('；')}`),
+    ];
+    const obstacle = props.find(prop => prop.blocksMovement);
+    let reason: string | undefined;
+    if (!world.battleMap.grids[to.y]?.[to.x]) reason = '目标坐标超出地图范围';
+    else if (matches(unit.gridPosition, to)) reason = '跳跃目标格不能是当前所在格';
+    else if (world.units.some(other => (other.resources.HP?.current ?? 0) > 0 && matches(other.gridPosition, to))) reason = '目标格已有存活单位';
+    else if (terrain && !terrain.passable) reason = `目标格${terrain.name}无法立足`;
+    else if (obstacle) reason = `目标格被${obstacle.name}阻挡`;
+    return { ...jump, landingHazards, ...(!jump.blockedAt && reason && { blockedAt: { x: to.x, y: to.y }, blockedReason: reason }) };
 }
 
 /**

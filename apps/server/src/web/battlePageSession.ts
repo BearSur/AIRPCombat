@@ -11,7 +11,7 @@ import type { BuffCategory } from '../Battle/Unit/BuffInstance.js';
 import { getMaxTargets, isDirectionalTargeting, resolveActionTargeting } from '../Battle/Unit/targeting.js';
 import type { ActionTargeting } from '../Battle/Unit/targeting.js';
 import type { Unit } from '../Battle/Unit/Unit.js';
-import { evaluateJump, findUnitsInArea, getAreaCoveredCells, getCellHeight, gridDistance3D121 } from '../Battle/World/radiusHelper.js';
+import { evaluateJumpInWorld, findUnitsInArea, getAreaCoveredCells, getCellHeight, gridDistance3D121 } from '../Battle/World/radiusHelper.js';
 import type { GridCoord2D } from '../Battle/World/radiusHelper.js';
 import type { World } from '../Battle/World/World.js';
 import { BATTLE_INPUT_BOUNDARY_REASON, BattleSession } from '../Agent/BattleSession.js';
@@ -932,20 +932,8 @@ export class BattlePageSession {
                             throw new WebBattleError(400, '跳跃必须指定一个空地落点');
                         }
                         const { x, y } = action.target;
-                        if (x < 0 || y < 0 || x >= world.battleMap.width || y >= world.battleMap.height) {
-                            throw new WebBattleError(400, '目标坐标超出地图范围');
-                        }
-                        if (x === currentUnit.gridPosition.x && y === currentUnit.gridPosition.y) {
-                            throw new WebBattleError(400, '跳跃目标格不能是当前所在格');
-                        }
-                        if (world.units.some(unit => unit.gridPosition.x === x && unit.gridPosition.y === y
-                            && (unit.resources.HP?.current ?? 0) > 0)) {
-                            throw new WebBattleError(400, '目标格已有存活单位');
-                        }
-                        const jump = evaluateJump(world.battleMap, currentUnit.gridPosition, action.target);
-                        if (jump.blockedByHeight) {
-                            throw new WebBattleError(400, '跳跃直线路径被更高地形阻挡，无法直接越过');
-                        }
+                        const jump = evaluateJumpInWorld(world, currentUnit, action.target);
+                        if (jump.blockedReason) throw new WebBattleError(400, jump.blockedReason);
                         const move = currentUnit.resources.MOVE;
                         if (move && move.current < jump.moveCost) {
                             throw new WebBattleError(
@@ -959,6 +947,7 @@ export class BattlePageSession {
                         return `${actor}使用「${skill.name}」（${skill.id}，kind=jump）从 (${actorCoord.x}, ${actorCoord.y})（高度 ${jump.fromHeight}）跃向空地 (${x}, ${y})（高度 ${jump.toHeight}）。`
                             + `扣除 1 BONUS_ACTION 与 ${jump.moveCost} MOVE（平面距离 ${jump.planarDistance} + 爬升 ${jump.climbCost}），用 move_unit（style: 'jump'）移动至 (${x}, ${y})。`
                             + '若起跳离开存活且未被强控的敌方近战相邻范围且当前未处于「脱离」状态，按规则先结算敌方借机攻击。'
+                            + (jump.landingHazards.length ? `落点事实：${jump.landingHazards.join('；')}。` : '')
                             + fallClause + '本条只结算本次跳跃，保持当前回合。' + stateReminder;
                     }
                     case 'shove': {

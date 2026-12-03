@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MoveUnitTool } from '../Agent/tools/MoveUnitTool.js';
 import { ExecuteOperationsTool } from '../Agent/tools/ExecuteOperationsTool.js';
+import { availableBuiltinIds, createBuiltinPlugins, resolveModBundle } from '../Battle/mods/index.js';
+import { loadMapSeeds } from '../Battle/plugins/terrainProps/state.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createCustomEncounter, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
 import { getMaxTargets } from '../Battle/Unit/targeting.js';
@@ -35,8 +37,9 @@ function createEncounter(unitOverrides: Partial<UnitInput> = {}) {
     return createCustomEncounter(encounterInput(unitOverrides));
 }
 
-function createActionFixture(unitOverrides: Partial<UnitInput> = {}, extraUnits: ExtraUnit[] = []) {
-    const encounter = createCustomEncounter(encounterInput(unitOverrides, extraUnits));
+function createActionFixture(unitOverrides: Partial<UnitInput> = {}, extraUnits: ExtraUnit[] = [], pluginIds: string[] = []) {
+    const bundle = resolveModBundle({ enabledPluginIds: pluginIds, mods: [] }, availableBuiltinIds);
+    const encounter = createCustomEncounter(encounterInput(unitOverrides, extraUnits), undefined, createBuiltinPlugins(pluginIds, bundle));
     const [player, enemy] = encounter.world.units;
     assert.ok(player && enemy);
     const flow = new BattleFlow(encounter.world);
@@ -405,6 +408,21 @@ test('跳跃校验附赠动作、平面加爬升移动力、地形阻挡，并�
     world.battleMap.grids[2]![1]!.height = 1;
     await act('jump', { kind: 'cell', x: 1, y: 2 });
     assert.match(prompts[1] ?? '', /扣除 1 BONUS_ACTION 与 1 MOVE.*主动跳落高差 4 级.*掷 2d3 结算坠落伤害/);
+});
+
+test('跳跃拒绝不可站立地形与冰墙，告知 Agent 落点陷阱', async () => {
+    const { act, world, prompts } = createActionFixture({}, [], ['builtin.terrain-props']);
+    const to = { kind: 'cell', x: 1, y: 3 } as const;
+    for (const row of world.battleMap.grids) for (const cell of row) cell.height = 0;
+    loadMapSeeds(world, { terrains: [{ ...to, terrain: 'deep_water' }] });
+    await assert.rejects(act('jump', to), badRequest('目标格深水无法立足'));
+    loadMapSeeds(world, { terrains: [{ ...to, terrain: 'normal' }], props: [
+        { presetKey: 'bear_trap', gridPosition: to },
+    ] });
+    await act('jump', to);
+    assert.match(prompts[0]!, /落点事实.*捕兽夹.*踩踏/);
+    loadMapSeeds(world, { props: [{ name: '冰墙', blocksLineOfSight: true, gridPosition: { x: 1, y: 2 } }] });
+    await assert.rejects(act('jump', to), badRequest('跳跃直线路径被冰墙阻挡'));
 });
 
 test('推挤校验附赠动作与相邻距离，按算法二计算击退格数并区分友军免检定与敌方对抗', async () => {

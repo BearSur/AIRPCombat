@@ -232,7 +232,9 @@ test('evaluateJump 计算平面加爬升消耗、跨谷/高墙阻挡与主动跳
         dropHeight: 0, fallDamageDice: 0, blockedByHeight: false,
     });
     // 从 (1,1,h=0) 越过 (3,1,h=3) 跳到 (4,1,h=0)：中间高度 3 > max(0,0)，阻挡
-    assert.equal(evaluateJump(map, { x: 1, y: 1 }, { x: 4, y: 1 }).blockedByHeight, true);
+    const blocked = evaluateJump(map, { x: 1, y: 1 }, { x: 4, y: 1 });
+    assert.equal(blocked.blockedByHeight, true);
+    assert.deepEqual(blocked.blockedAt, { x: 2, y: 1 });
     // 从 (1,3,h=5) 跨低谷 (2,3,h=0) 跳到 (3,3,h=3)：高差 2 安全落地，无坠落伤
     assert.deepEqual(evaluateJump(map, { x: 1, y: 3 }, { x: 3, y: 3 }), {
         fromHeight: 5, toHeight: 3, planarDistance: 2, climbCost: 0, moveCost: 2,
