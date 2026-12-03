@@ -1,3 +1,4 @@
+import { loadMapSeeds } from '../plugins/terrainProps/index.js';
 import type { BattlePlugin } from '../plugins/types.js';
 import type { ResolvedModBundle } from '../mods/types.js';
 import { arr, bool, int, lit, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
@@ -347,8 +348,9 @@ function createInitialBuff(buff: Static<typeof encounterBuff>, id: string, sourc
 // 调用方先通过开局工具的参数 schema 校验，本函数检查跨字段约束并创建运行时对象。
 export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?: ReadonlyMap<string, string>,
     plugins?: readonly BattlePlugin[], resolvedMods?: ResolvedModBundle): Encounter {
-    const { battleMap, presentation } = loadBattleMap(input.mapId);
+    const { battleMap, presentation, seeds } = loadBattleMap(input.mapId);
     const world = new World(battleMap, undefined, plugins, resolvedMods);
+    loadMapSeeds(world, seeds);
     const playerUnitIds: string[] = [];
     const portraits = new Map<string, string>();
     const portraitUrls = new Map<string, string>();

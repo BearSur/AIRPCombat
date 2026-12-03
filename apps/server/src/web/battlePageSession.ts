@@ -1,3 +1,5 @@
+import { describeProp, PropActionError, terrainState } from '../Battle/plugins/terrainProps/index.js';
+import { findFastestPath } from '../Battle/World/pathfinding.js';
 import type { PluginHost, PluginPlayerAction } from '../Battle/plugins/index.js';
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
@@ -35,6 +37,7 @@ const actionCostLabels = {
 };
 
 export type ActionTarget =
+    | { kind: 'prop'; propId: string }
     | { kind: 'unit'; unitId: string }
     | { kind: 'cell'; x: number; y: number }
     | { kind: 'units'; unitIds: string[] }
@@ -74,6 +77,9 @@ function parseActionTarget(rawTarget: unknown): ActionTarget {
         throw new WebBattleError(400, '缺少有效的目标参数 target');
     }
     switch (rawTarget.kind) {
+        case 'prop':
+            if (isNonEmptyId(rawTarget.propId)) return { kind: 'prop', propId: rawTarget.propId };
+            break;
         case 'unit':
             if (isNonEmptyId(rawTarget.unitId)) return { kind: 'unit', unitId: rawTarget.unitId };
             break;
@@ -412,6 +418,18 @@ function resolveActionTargetDescription(
             ? ''
             : formatAreaCoverage(world, actorPos, actorPos, targeting);
         return { targetPhrase: '对自身', radiusClause };
+    }
+
+    if (target.kind === 'prop') {
+        const prop = terrainState(world)?.props.find(entry => entry.id === target.propId);
+        if (!prop) throw new WebBattleError(400, '目标物件不存在');
+        if (targeting.mode === 'cell') throw new WebBattleError(400, '该技能或物品必须指定一个空地格子');
+        const pos = prop.gridPosition;
+        if (isDirectionalTargeting(targeting) && pos.x === actorPos.x && pos.y === actorPos.y) {
+            throw new WebBattleError(400, '方向型范围技能必须指定目标方向格');
+        }
+        const radiusClause = targeting.mode === 'area' ? formatAreaCoverage(world, actorPos, pos, targeting) : '';
+        return { targetPhrase: '对场景物件' + describeProp(prop), radiusClause };
     }
 
     if (targeting.mode === 'unit') {
@@ -753,7 +771,13 @@ export class BattlePageSession {
 
         switch (action.kind) {
             case 'pluginAction': {
-                const instruction = world.pluginHost.handlePlayerAction(world, currentUnit, action);
+                let instruction: string | undefined;
+                try {
+                    instruction = world.pluginHost.handlePlayerAction(world, currentUnit, action);
+                } catch (error) {
+                    if (error instanceof PropActionError) throw new WebBattleError(400, error.message);
+                    throw error;
+                }
                 if (instruction === undefined) throw new WebBattleError(400, '插件未注册或不支持玩家行动：' + action.pluginId);
                 return instruction;
             }
@@ -766,7 +790,16 @@ export class BattlePageSession {
                     && (unit.resources.HP?.current ?? 0) > 0)) {
                     throw new WebBattleError(400, '目标格已有存活单位');
                 }
-                return actor + '移动到 (' + x + ', ' + y + ')。本条只移动，保持当前回合。';
+                const route = findFastestPath(world, currentUnit, { x, y });
+                if (!route.reachable) throw new WebBattleError(400, '目标格不可达');
+                const hazards = route.hazards.map(cell => {
+                    const labels = cell.items.map(item => item.label).join('、');
+                    return `(${cell.x}, ${cell.y}) ${labels}`;
+                });
+                const attackers = route.opportunityAttackers.map(enemy => `${enemy.unitName}（${enemy.unitId}）`);
+                return `${actor}移动到 (${x}, ${y})，消耗 ${route.moveCost} MOVE。`
+                    + `沿途特殊格：${hazards.join('；') || '无'}。潜在借机攻击者：${attackers.join('、') || '无'}。`
+                    + '本条只移动，保持当前回合。';
             }
             case 'skill': {
                 const skill = currentUnit.skills.find(candidate => candidate.id === action.skillId);

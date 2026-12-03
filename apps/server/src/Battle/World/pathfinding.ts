@@ -89,7 +89,7 @@ function collectAttackers(world: World, mover: Unit, path: GridCoord2D[]) {
     return attackers;
 }
 
-export function findFastestPath(world: World, unit: Unit, destination: GridCoord2D): MovePathPreview {
+export function findFastestPath(world: World, unit: Unit, destination: GridCoord2D, from: GridCoord2D = unit.gridPosition): MovePathPreview {
     const startDiagonals = world.battleState.turnDiagonalSteps?.[unit.id] ?? 0;
     const unreachable: MovePathPreview = {
         reachable: false, moveCost: Infinity, diagonalStepsAdded: 0, endDiagonalSteps: startDiagonals,
@@ -99,7 +99,7 @@ export function findFastestPath(world: World, unit: Unit, destination: GridCoord
     function onMap({ x, y }: GridCoord2D) {
         return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < map.width && y < map.height;
     }
-    if (!onMap(destination) || !onMap(unit.gridPosition)) return unreachable;
+    if (!onMap(destination) || !onMap(from)) return unreachable;
     const occupied = new Set(world.units.filter(other => other.id !== unit.id && (other.resources.HP?.current ?? 0) > 0)
         .map(other => cellKey(other.gridPosition)));
     function passableStep(from: GridCoord2D, to: GridCoord2D) {
@@ -110,7 +110,7 @@ export function findFastestPath(world: World, unit: Unit, destination: GridCoord
         if (!rule.blocked) return { extra: rule.extraMoveCost + Number(rise > 0), hazards: rule.hazards };
     }
 
-    const start: PathNode = { position: { ...unit.gridPosition }, cost: 0, diagonals: startDiagonals, steps: 0, hazards: [] };
+    const start: PathNode = { position: { x: from.x, y: from.y }, cost: 0, diagonals: startDiagonals, steps: 0, hazards: [] };
     const best = new Map([[nodeKey(start), start]]);
     const frontier = new Frontier();
     frontier.push(start);
