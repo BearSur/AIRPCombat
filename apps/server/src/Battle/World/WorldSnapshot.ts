@@ -116,9 +116,17 @@ function captureMap(map: BattleMap): RestoreAction {
 function captureBattleState(state: BattleState): RestoreAction {
     const savedFields = { ...state };
     const savedTurnOrder = state.turnOrder.slice();
+    const diagonals = { ...state.turnDiagonalSteps };
     const savedDelayedUnitIds = state.delayedUnitIds?.slice();
     return () => {
         Object.assign(state, savedFields);
+        if (savedFields.turnDiagonalSteps) {
+            const counts = savedFields.turnDiagonalSteps;
+            for (const key of Object.keys(counts)) delete counts[key];
+            Object.assign(counts, diagonals);
+        } else {
+            delete state.turnDiagonalSteps;
+        }
         state.turnOrder.length = 0;
         state.turnOrder.push(...savedTurnOrder);
         if (state.delayedUnitIds && savedDelayedUnitIds) {
@@ -146,6 +154,7 @@ export class WorldSnapshot {
         const restoreUnits = captureArray(originalUnits, captureUnit);
         const restoreBattleMap = captureMap(originalBattleMap);
         const restoreBattleState = captureBattleState(originalBattleState);
+        const restorePlugins = world.pluginHost.captureSnapshot(world);
         this.#restoreData = () => {
             world.units = originalUnits;
             world.battleMap = originalBattleMap;
@@ -153,6 +162,7 @@ export class WorldSnapshot {
             restoreUnits();
             restoreBattleMap();
             restoreBattleState();
+            restorePlugins();
         };
     }
 

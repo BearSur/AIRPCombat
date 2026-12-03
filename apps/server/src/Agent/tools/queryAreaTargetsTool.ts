@@ -5,6 +5,7 @@ import type { Unit } from '../../Battle/Unit/Unit.js';
 import type { BattleMap } from '../../Battle/World/BattleMap.js';
 import { findUnitsInArea, getCellHeight, gridDistance3D121 } from '../../Battle/World/radiusHelper.js';
 import type { GridCoord3D } from '../../Battle/World/radiusHelper.js';
+import type { SpatialWorld } from '../../Battle/World/radiusHelper.js';
 import type { World } from '../../Battle/World/World.js';
 import { findUnit, jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
 
@@ -108,7 +109,7 @@ function readCell(map: BattleMap, value: unknown, field: string): GridCoord3D {
 }
 
 // 计算单个候选的施法距离与命中名单。方向格无效时只标记当前候选。
-function queryCandidate(world: World, actor: Unit, origin: GridCoord3D, target: GridCoord3D, targeting: AreaTargeting) {
+function queryCandidate(world: SpatialWorld, actor: Unit, origin: GridCoord3D, target: GridCoord3D, targeting: AreaTargeting) {
     const distance3D = gridDistance3D121(origin, target);
     if (isDirectionalTargeting(targeting) && distance3D === 0) {
         return { target, distance3D, error: '方向型范围技能不能选择施法起点所在格，请指定方向格' };
@@ -197,11 +198,11 @@ export class QueryAreaTargetsTool implements AgentTool {
         }
 
         // 预演只替换查询用的施法者位置，沿用原有命中筛选和排序。
-        let queryWorld = this.world;
+        let queryWorld: SpatialWorld = this.world;
         if (origin.x !== actor.gridPosition.x || origin.y !== actor.gridPosition.y) {
             const movedActor = { ...actor, gridPosition: { x: origin.x, y: origin.y } };
             const units = this.world.units.map(unit => unit === actor ? movedActor : unit);
-            queryWorld = { ...this.world, units };
+            queryWorld = { battleMap: map, units };
         }
         const results = targets.map(target => queryCandidate(queryWorld, actor, origin, target, targeting));
         return jsonResult({ actorId, origin, targeting, results });

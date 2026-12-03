@@ -36,7 +36,7 @@ export function battleSummary(world: World) {
         };
         unitSummaries.push(unitSummary);
     }
-    const { delayedUnitIds, ...state } = world.battleState;
+    const { delayedUnitIds, turnDiagonalSteps: _diagonals, ...state } = world.battleState;
     const summary = {
         ...state,
         ...(delayedUnitIds?.length ? { delayedUnitIds } : {}),

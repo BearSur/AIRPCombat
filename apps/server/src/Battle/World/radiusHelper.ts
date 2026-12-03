@@ -4,10 +4,12 @@ import type { ActionTargeting } from '../Unit/targeting.js';
 import type { BattleMap } from './BattleMap.js';
 import type { World } from './World.js';
 
-export interface GridCoord2D {
+export type SpatialWorld = Pick<World, 'battleMap' | 'units'>;
+
+export type GridCoord2D = {
     x: number;
     y: number;
-}
+};
 
 export interface GridCoord3D extends GridCoord2D {
     height: number;
@@ -94,7 +96,7 @@ export function evaluateJump(battleMap: BattleMap, from: GridCoord2D, to: GridCo
  * 查询 3D 1-2-1 球体半径内的全部存活单位，按距离升序返回。
  */
 export function findUnitsInRadius(
-    world: World,
+    world: SpatialWorld,
     center: GridCoord2D,
     radius: number,
     options: FindUnitsInRadiusOptions = {},
@@ -186,7 +188,7 @@ export function getAreaCoveredCells(
 
 /** 以展开起点为基准列出覆盖区内的存活单位，按距离和 ID 排序。 */
 export function findUnitsInArea(
-    world: World,
+    world: SpatialWorld,
     actorPos: GridCoord2D,
     targetPos: GridCoord2D,
     targeting: AreaTargeting,
