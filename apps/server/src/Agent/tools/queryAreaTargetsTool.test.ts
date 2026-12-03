@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateToolArguments } from '@earendil-works/pi-ai';
 import type { ToolCall } from '@earendil-works/pi-ai';
+import { createBuiltinPlugins, resolveModBundle } from '../../Battle/mods/index.js';
+import { loadMapSeeds } from '../../Battle/plugins/terrainProps/state.js';
+import { pluginId } from '../../Battle/plugins/terrainProps/types.js';
+import type { BattlePlugin } from '../../Battle/plugins/types.js';
 import { Item } from '../../Battle/Unit/item.js';
 import { Skill } from '../../Battle/Unit/skill.js';
 import type { ActionTargeting } from '../../Battle/Unit/targeting.js';
@@ -29,8 +33,8 @@ function unitAt(id: string, x: number, y: number, teamId: string, hp = 10): Unit
     return unit;
 }
 
-function fixture() {
-    const world = new World(new BattleMap(8, 8));
+function fixture(plugins: BattlePlugin[] = []) {
+    const world = new World(new BattleMap(8, 8), undefined, plugins);
     const actor = unitAt(actorId, start.x, start.y, 'red');
     const skills: Record<string, ActionTargeting> = {
         circle: { mode: 'area', shape: 'circle', radius: 1 },
@@ -230,5 +234,31 @@ test('拒绝非法参数、缺失 ID 和适用不到范围的技能物品', asyn
         [{ ...valid, targeting: { ...area, range: 3 } }, /不支持的字段/],
     ] as const) {
         await assert.rejects(tool.execute('invalid', params), error);
+    }
+});
+
+test('从预演位置查询圆形和直线时逐候选返回环境交集', async () => {
+    const ids = [pluginId];
+    const { query, world } = fixture(createBuiltinPlugins(ids, resolveModBundle({ enabledPluginIds: ids }, ids)));
+    const from = { x: 3, y: 1 }, target = { x: 4, y: 1 }, next = { x: 5, y: 1 };
+    loadMapSeeds(world, {
+        terrains: [target, next].map(cell => ({ ...cell, terrain: 'foliage' })),
+        props: [{ presetKey: 'barrel_bomb', gridPosition: next }, { presetKey: 'lever', gridPosition: start }],
+    });
+    const surfaceTool = world.pluginHost.collectOperationTools(world).find(entry => entry.tool.name === 'set_surface_effect')!;
+    const { details: oil } = await surfaceTool.tool.execute('oil', { type: 'oil', cells: [next, start] });
+    for (const skillId of ['circle', 'line']) {
+        const { results: [hit, miss] } = await query({ from, skillId, targets: [target, { x: 0, y: 0 }] });
+        assert.deepEqual(hit.coveredProps, [{
+            id: 'prop_1', name: '黑火药桶', category: 'explosive', position: next, hp: { current: 10, max: 10 },
+            blocksMovement: true, blocksLineOfSight: false, rules: '被引燃时爆炸',
+        }]);
+        assert.deepEqual(hit.coveredSurfaces, [{
+            id: oil.id, type: 'oil', name: '油渍', overlapCells: [next], overlapCount: 1, rules: '遇火点燃',
+        }]);
+        assert.deepEqual(hit.coveredTerrains, [{
+            terrainId: 'foliage', name: '草丛', rules: '提供轻度隐蔽，可点燃', cells: [target, next], count: 2,
+        }]);
+        for (const key of ['coveredProps', 'coveredSurfaces', 'coveredTerrains']) assert.ok(!(key in miss));
     }
 });

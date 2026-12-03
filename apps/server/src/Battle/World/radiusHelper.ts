@@ -192,10 +192,10 @@ export function findUnitsInArea(
     actorPos: GridCoord2D,
     targetPos: GridCoord2D,
     targeting: AreaTargeting,
-    options?: FindUnitsInRadiusOptions,
+    options?: FindUnitsInRadiusOptions & { coveredCells?: GridCoord2D[] },
 ): UnitInRadius[] {
     if (targeting.radius === undefined) return [];
-    const cells = getAreaCoveredCells(world.battleMap, actorPos, targetPos, targeting);
+    const cells = options?.coveredCells ?? getAreaCoveredCells(world.battleMap, actorPos, targetPos, targeting);
     const coveredCellKeys = new Set(cells.map(({ x, y }) => `${x},${y}`));
     const start = getAreaStart(actorPos, targetPos, targeting);
     return findUnitsInRadius(world, start, targeting.radius, options)

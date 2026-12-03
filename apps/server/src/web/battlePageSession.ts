@@ -1,3 +1,4 @@
+import { collectAreaTerrainFacts } from '../Battle/plugins/terrainProps/areaQuery.js';
 import { describeProp, PropActionError, terrainState } from '../Battle/plugins/terrainProps/index.js';
 import { findFastestPath } from '../Battle/World/pathfinding.js';
 import type { PluginHost, PluginPlayerAction } from '../Battle/plugins/index.js';
@@ -10,7 +11,7 @@ import type { BuffCategory } from '../Battle/Unit/BuffInstance.js';
 import { getMaxTargets, isDirectionalTargeting, resolveActionTargeting } from '../Battle/Unit/targeting.js';
 import type { ActionTargeting } from '../Battle/Unit/targeting.js';
 import type { Unit } from '../Battle/Unit/Unit.js';
-import { evaluateJump, findUnitsInArea, getCellHeight, gridDistance3D121 } from '../Battle/World/radiusHelper.js';
+import { evaluateJump, findUnitsInArea, getAreaCoveredCells, getCellHeight, gridDistance3D121 } from '../Battle/World/radiusHelper.js';
 import type { GridCoord2D } from '../Battle/World/radiusHelper.js';
 import type { World } from '../Battle/World/World.js';
 import { BATTLE_INPUT_BOUNDARY_REASON, BattleSession } from '../Agent/BattleSession.js';
@@ -336,13 +337,28 @@ function formatAreaCoverage(
     targetPos: GridCoord2D,
     targeting: Extract<ActionTargeting, { mode: 'area' | 'self' }>,
 ): string {
-    const coveredUnits = findUnitsInArea(world, actorPos, targetPos, targeting);
+    const coveredCells = getAreaCoveredCells(world.battleMap, actorPos, targetPos, targeting);
+    const coveredUnits = findUnitsInArea(world, actorPos, targetPos, targeting, { coveredCells });
+    const { coveredProps, coveredSurfaces, coveredTerrains } = collectAreaTerrainFacts(world, coveredCells);
     const unitSummary = coveredUnits.length > 0
         ? coveredUnits
             .map(({ unit, distance, height }) =>
                 `${unit.name}（${unit.id}，位置 (${unit.gridPosition.x}, ${unit.gridPosition.y})，高度 ${height}，3D 距离 ${distance}）`)
             .join('、')
         : '无';
+    const sections = [`范围内的存活单位：${unitSummary}`];
+    if (coveredProps.length) {
+        const props = coveredProps.map(({ name, id, position, hp, category, blocksMovement, blocksLineOfSight, rules }) => {
+            const details = [id, `位置 (${position.x}, ${position.y})`, category, hp && `HP ${hp.current}/${hp.max}`,
+                blocksMovement && '阻挡移动', blocksLineOfSight && '阻挡视线', rules];
+            return `${name}（${details.filter(Boolean).join('，')}）`;
+        });
+        sections.push('范围内场景物件：' + props.join('、'));
+    }
+    if (coveredSurfaces.length) sections.push('范围内动态地表：' + coveredSurfaces.map(
+        s => `${s.name}（${s.id}，覆盖 ${s.overlapCount} 格，${s.rules}）`).join('、'));
+    if (coveredTerrains.length) sections.push('范围内特殊地形：' + coveredTerrains.map(
+        t => `${t.name}（${t.count} 格，${t.rules}）`).join('、'));
     const { radius, shape = 'circle' } = targeting;
     if (targeting.mode === 'area' && isDirectionalTargeting(targeting)) {
         const start = targeting.origin === 'target' ? targetPos : actorPos;
@@ -356,14 +372,14 @@ function formatAreaCoverage(
             const angle = targeting.angleDegrees ?? (shape === 'cone' ? 60 : 90);
             shapeDescription = `半径 ${radius} 格、角度 ${angle}° 的${name}`;
         }
-        return `起点为${startSource}：位置 (${start.x}, ${start.y})（高度 ${startHeight}），3D 1-2-1 ${shapeDescription}范围内的存活单位：${unitSummary}。`;
+        return `起点为${startSource}：位置 (${start.x}, ${start.y})（高度 ${startHeight}），3D 1-2-1 ${shapeDescription}${sections.join('；')}。`;
     }
     const center = targeting.mode === 'self' ? actorPos : targetPos;
     const centerHeight = getCellHeight(world.battleMap, center.x, center.y);
     const shapeDescription = shape === 'ring'
         ? `内半径 ${targeting.innerRadius ?? 1} 格、外半径 ${radius} 格的环形`
         : `半径 ${radius} 格`;
-    return `中心位置 (${center.x}, ${center.y})（高度 ${centerHeight}），3D 1-2-1 ${shapeDescription}范围内的存活单位：${unitSummary}。`;
+    return `中心位置 (${center.x}, ${center.y})（高度 ${centerHeight}），3D 1-2-1 ${shapeDescription}${sections.join('；')}。`;
 }
 
 // 按首次选中顺序列出目标，重复选靶时为每个目标保留选中次数。

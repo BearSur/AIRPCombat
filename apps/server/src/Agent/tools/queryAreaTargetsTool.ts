@@ -1,9 +1,10 @@
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
+import { collectAreaTerrainFacts } from '../../Battle/plugins/terrainProps/areaQuery.js';
 import { areaOrigins, areaShapes, isDirectionalTargeting } from '../../Battle/Unit/targeting.js';
 import type { ActionTargeting } from '../../Battle/Unit/targeting.js';
 import type { Unit } from '../../Battle/Unit/Unit.js';
 import type { BattleMap } from '../../Battle/World/BattleMap.js';
-import { findUnitsInArea, getCellHeight, gridDistance3D121 } from '../../Battle/World/radiusHelper.js';
+import { findUnitsInArea, getAreaCoveredCells, getCellHeight, gridDistance3D121 } from '../../Battle/World/radiusHelper.js';
 import type { GridCoord3D } from '../../Battle/World/radiusHelper.js';
 import type { SpatialWorld } from '../../Battle/World/radiusHelper.js';
 import type { World } from '../../Battle/World/World.js';
@@ -109,16 +110,18 @@ function readCell(map: BattleMap, value: unknown, field: string): GridCoord3D {
 }
 
 // 计算单个候选的施法距离与命中名单。方向格无效时只标记当前候选。
-function queryCandidate(world: SpatialWorld, actor: Unit, origin: GridCoord3D, target: GridCoord3D, targeting: AreaTargeting) {
+function queryCandidate(world: World, units: SpatialWorld['units'], actor: Unit, origin: GridCoord3D, target: GridCoord3D, targeting: AreaTargeting) {
     const distance3D = gridDistance3D121(origin, target);
     if (isDirectionalTargeting(targeting) && distance3D === 0) {
         return { target, distance3D, error: '方向型范围技能不能选择施法起点所在格，请指定方向格' };
     }
 
+    const coveredCells = getAreaCoveredCells(world.battleMap, origin, target, targeting);
+    const { coveredProps, coveredSurfaces, coveredTerrains } = collectAreaTerrainFacts(world, coveredCells);
     let allyCount = 0;
     let enemyCount = 0;
     const coveredUnits = [];
-    for (const { unit, distance, height } of findUnitsInArea(world, origin, target, targeting)) {
+    for (const { unit, distance, height } of findUnitsInArea({ battleMap: world.battleMap, units }, origin, target, targeting, { coveredCells })) {
         let relation: 'self' | 'ally' | 'enemy' = 'self';
         if (unit.id !== actor.id) {
             relation = unit.teamId === actor.teamId ? 'ally' : 'enemy';
@@ -137,13 +140,16 @@ function queryCandidate(world: SpatialWorld, actor: Unit, origin: GridCoord3D, t
             distance3D: distance,
         });
     }
-    return { target, distance3D, coveredUnits, enemyCount, allyCount };
+    return { target, distance3D, coveredUnits, enemyCount, allyCount,
+        ...(coveredProps.length && { coveredProps }), ...(coveredSurfaces.length && { coveredSurfaces }),
+        ...(coveredTerrains.length && { coveredTerrains }),
+    };
 }
 
 export class QueryAreaTargetsTool implements AgentTool {
     public name = 'query_area_targets';
     public label = '查询范围目标';
-    public description = '按 3D 1-2-1 几何规则批量查询范围技能或物品在 1～4 个候选落点或方向格的射程距离与覆盖存活单位名单。只读，不修改状态，可与 roll_dice 同轮调用。';
+    public description = '按 3D 1-2-1 几何规则批量查询范围技能或物品在 1～4 个候选落点或方向格的射程距离与覆盖的存活单位、场景物件、动态地表与特殊地形。只读，不修改状态，可与 roll_dice 同轮调用。';
     public parameters = {
         type: 'object',
         additionalProperties: false,
@@ -198,13 +204,12 @@ export class QueryAreaTargetsTool implements AgentTool {
         }
 
         // 预演只替换查询用的施法者位置，沿用原有命中筛选和排序。
-        let queryWorld: SpatialWorld = this.world;
+        let units: SpatialWorld['units'] = this.world.units;
         if (origin.x !== actor.gridPosition.x || origin.y !== actor.gridPosition.y) {
             const movedActor = { ...actor, gridPosition: { x: origin.x, y: origin.y } };
-            const units = this.world.units.map(unit => unit === actor ? movedActor : unit);
-            queryWorld = { battleMap: map, units };
+            units = this.world.units.map(unit => unit === actor ? movedActor : unit);
         }
-        const results = targets.map(target => queryCandidate(queryWorld, actor, origin, target, targeting));
+        const results = targets.map(target => queryCandidate(this.world, units, actor, origin, target, targeting));
         return jsonResult({ actorId, origin, targeting, results });
     }
 }

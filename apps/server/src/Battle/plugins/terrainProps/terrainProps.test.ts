@@ -255,3 +255,31 @@ test('多层 MOD 覆盖保留默认外观，沿途借机名单与静态危险独
     assert.equal(route.hazards[0]?.items[0]?.label, '木质地面');
     assert.deepEqual(route.opportunityAttackers, [{ unitId: enemy.id, unitName: enemy.name, triggerFrom: b }]);
 });
+
+test('玩家圆形和直线指令包含覆盖的物件、地表交集和特殊地形计数', async () => {
+    const { world, actor, encounter, run } = fixture();
+    const flow = new BattleFlow(world);
+    flow.startBattle([actor.id]);
+    flow.advancePhase('acting');
+    const far = { x: 5, y: 0 };
+    await run('spawn_prop', { presetKey: 'barrel_bomb', positions: [b] });
+    await run('spawn_prop', { presetKey: 'lever', positions: [far] });
+    await run('set_surface_effect', { type: 'oil', cells: [c, far] });
+    await run('set_terrain', { terrainId: 'foliage', cells: [b, c, far] });
+    const prompts: string[] = [];
+    const session = new BattlePageSession(encounter, {
+        recordPlayerInput: text => prompts.push(text),
+        agent: { state: {}, toolExecution: 'sequential', abort() {}, async prompt() {} },
+    });
+    for (const shape of ['circle', 'line'] as const) {
+        const item = new Item({ id: shape, name: '火球', description: '', targeting: { mode: 'area', shape, radius: 2 } });
+        actor.items.push(item);
+        await session.act(session.view.revision, { kind: 'item', itemId: item.id, target: { kind: 'cell', ...b } });
+        const prompt = prompts.at(-1)!;
+        assert.match(prompt, /范围内场景物件：黑火药桶（prop_1，位置 \(1, 0\).*HP 10\/10.*阻挡移动.*被引燃时爆炸/);
+        assert.match(prompt, /范围内动态地表：油渍（.*覆盖 1 格，遇火点燃/);
+        assert.match(prompt, /范围内特殊地形：草丛（2 格，提供轻度隐蔽，可点燃/);
+        assert.doesNotMatch(prompt, /普通地面|机关拉杆/);
+    }
+    await session.close();
+});
