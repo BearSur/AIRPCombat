@@ -44,7 +44,7 @@
     });
   }
 
-  // apps/battle-ui/src/icons.js
+  // apps/battle-ui/data.js
   var ICONS = {
     sword: '<path d="M20 4l-1.2 4.2L10 17l-3-3 8.8-8.8z"/><path d="M5 12.5l6.5 6.5"/><path d="M7.5 16.5L4 20"/>',
     dagger: '<path d="M18.5 5.5L17.8 9 12 14.8 9.2 12 15 6.2z"/><path d="M7.5 10.5l6 6"/><path d="M10 14l-5 5"/>',
@@ -101,6 +101,10 @@
     terrain: '<path d="M12 4L3.5 8.5 12 13l8.5-4.5z"/><path d="M3.5 12.5L12 17l8.5-4.5"/><path d="M3.5 16.5L12 21l8.5-4.5" opacity=".7"/>',
     cube3d: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>'
   };
+  globalThis.AIRPCombatIcons = ICONS;
+
+  // apps/battle-ui/src/icons.js
+  var ICONS2 = globalThis.AIRPCombatIcons;
   var TABS = [
     ["skills", "\u6280\u80FD"],
     ["items", "\u7269\u54C1"],
@@ -133,8 +137,8 @@
     "'": "&#39;"
   })[char]);
   var own = (table, key) => Object.hasOwn(table, key) ? table[key] : void 0;
-  var icon = (key, fallback = "spark") => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${own(ICONS, key) ?? ICONS[fallback]}</svg>`;
-  var buffIconKey = (buff) => own(ICONS, buff.iconKey) ? buff.iconKey : own(BUFF_CATEGORY_ICONS, buff.category) ?? DEFAULT_ICONS.buffs;
+  var icon = (key, fallback = "spark") => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${own(ICONS2, key) ?? ICONS2[fallback]}</svg>`;
+  var buffIconKey = (buff) => own(ICONS2, buff.iconKey) ? buff.iconKey : own(BUFF_CATEGORY_ICONS, buff.category) ?? DEFAULT_ICONS.buffs;
   var escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
   // apps/battle-ui/src/state.js
@@ -3147,7 +3151,7 @@
     } else if (actionKind === "skill" && entry.remainingUses !== void 0) {
       badge = entry.maxUses === void 0 ? `${entry.remainingUses}` : `${entry.remainingUses}/${entry.maxUses}`;
     }
-    const iconKey = isBuff ? buffIconKey(entry) : own(ICONS, entry.iconKey) ? entry.iconKey : DEFAULT_ICONS[ui.tab];
+    const iconKey = isBuff ? buffIconKey(entry) : own(ICONS2, entry.iconKey) ? entry.iconKey : DEFAULT_ICONS[ui.tab];
     const selected = !isInspecting && Boolean(actionKind) && ui.selectedAction?.kind === actionKind && ui.selectedAction?.id === entry.id;
     const readonly = isInspecting || !actionKind;
     const equipCls = isEquipment ? entry.isEquipped ? " equipped" : " unequipped" : "";

@@ -73,7 +73,7 @@
       { id: 'magic', name: '魔法与元素', keys: 'wind vine heal sun bolt flame snow moon spark drop' },
       { id: 'gear', name: '装备与穿戴', keys: 'boots helm armor gloves ring amulet cloak staff' },
       { id: 'supplies', name: '物品与补给', keys: 'potion bomb scroll herb rope key gem coin book torch bread quiver' },
-      { id: 'actions', name: '动作与界面', keys: 'eyeoff hand back whirl chevL chevR hourglass feet skull' },
+      { id: 'actions', name: '动作与界面', keys: 'eyeoff hand back whirl jump chevL chevR hourglass feet skull terrain cube3d' },
     ].map(({ id, name, keys }) => ({ id, name, icons: keys.split(' ').filter(key => remainingIcons.delete(key)) }));
     if (remainingIcons.size) categories.push({ id: 'other', name: '其他', icons: [...remainingIcons] });
 
