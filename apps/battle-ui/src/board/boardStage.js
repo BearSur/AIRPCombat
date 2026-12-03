@@ -14,9 +14,13 @@ import {
 import {
   DEFAULT_CAMERA,
   HEIGHT_PER_LEVEL,
+  absorbPanIntoFocus,
   buildSceneCamera,
+  moveCameraFocus,
+  panScreenDeltaToFocus,
   pickTerrain,
   quad,
+  smoothStep,
   toRenderLevel,
 } from './camera.js';
 import { createGpuTerrain } from './terrainWebgl.js';
@@ -198,15 +202,29 @@ function stepAnimations(time) {
 
   if (pressedCamKeys.size > 0 && board) {
     const dtSec = dt > 0 ? dt / 1000 : 1 / 60;
-    const panSpeed = 640 * dtSec;
-    const yawSpeed = 1.85 * dtSec;
-    if (pressedCamKeys.has('KeyW')) freeCamera.panY += panSpeed;
-    if (pressedCamKeys.has('KeyS')) freeCamera.panY -= panSpeed;
-    if (pressedCamKeys.has('KeyA')) freeCamera.panX += panSpeed;
-    if (pressedCamKeys.has('KeyD')) freeCamera.panX -= panSpeed;
+    const moveRight = (pressedCamKeys.has('KeyD') ? 1 : 0) - (pressedCamKeys.has('KeyA') ? 1 : 0);
+    const moveForward = (pressedCamKeys.has('KeyW') ? 1 : 0) - (pressedCamKeys.has('KeyS') ? 1 : 0);
+    if (moveRight !== 0 || moveForward !== 0) {
+      if (sceneCamera) absorbPanIntoFocus(board, freeCamera, sceneCamera, instant ? 1 : 0.35);
+      const len = Math.hypot(moveRight, moveForward);
+      const cellsPerSec = 10.5 / clamp(freeCamera.zoom, 0.45, 2.5);
+      const effectiveYaw = freeCamera.yaw * smoothStep(0.23, 1, progress);
+      const zBlend = instant ? 1 : (1 - Math.exp(-8 * dtSec));
+      moveCameraFocus(
+        board,
+        freeCamera,
+        (moveRight / len) * cellsPerSec * dtSec,
+        (moveForward / len) * cellsPerSec * dtSec,
+        effectiveYaw,
+        zBlend,
+      );
+    }
     if (ui.viewMode === 'raised') {
-      if (pressedCamKeys.has('KeyQ')) freeCamera.yaw -= yawSpeed;
-      if (pressedCamKeys.has('KeyE')) freeCamera.yaw += yawSpeed;
+      const yawDir = (pressedCamKeys.has('KeyE') ? 1 : 0) - (pressedCamKeys.has('KeyQ') ? 1 : 0);
+      if (yawDir !== 0) {
+        if (sceneCamera) absorbPanIntoFocus(board, freeCamera, sceneCamera, 1);
+        freeCamera.yaw += yawDir * 1.85 * dtSec;
+      }
     }
     cameraAnim = null;
     moving = true;
@@ -460,7 +478,7 @@ export function renderOverlay() {
   if (board && sceneCamera) {
     renderProjectedProps(board, sceneCamera);
     renderProjectedOverlay(board, sceneCamera);
-  } else {
+    } else {
     scheduleDraw(false);
   }
 }
@@ -519,6 +537,7 @@ function zoomAt(factor, clientX, clientY) {
 
 function orbitBy(dx, dy) {
   cameraAnim = null;
+  if (board && sceneCamera) absorbPanIntoFocus(board, freeCamera, sceneCamera, 1);
   freeCamera.yaw += dx * 0.008;
   freeCamera.pitch = clamp(freeCamera.pitch + dy * 0.007, 0.14, 1.39);
   scheduleDraw(true);
@@ -626,8 +645,13 @@ export function initStage() {
     } else if (pointer.orbit && ui.viewMode === 'raised') {
       orbitBy(dx, dy);
     } else {
-      freeCamera.panX += dx;
-      freeCamera.panY += dy;
+      if (board && sceneCamera) {
+        absorbPanIntoFocus(board, freeCamera, sceneCamera, 0.35);
+        panScreenDeltaToFocus(board, freeCamera, dx, dy, sceneCamera, 0.35);
+      } else {
+        freeCamera.panX += dx;
+        freeCamera.panY += dy;
+      }
       scheduleDraw(true);
     }
   }
@@ -706,8 +730,13 @@ export function initStage() {
       zoomAt(Math.exp(-clamp(dy, -350, 350) * 0.0018), event.clientX, event.clientY);
       return;
     }
-    freeCamera.panX -= dx;
-    freeCamera.panY -= dy;
+    if (board && sceneCamera) {
+      absorbPanIntoFocus(board, freeCamera, sceneCamera, 0.35);
+      panScreenDeltaToFocus(board, freeCamera, -dx, -dy, sceneCamera, 0.35);
+    } else {
+      freeCamera.panX -= dx;
+      freeCamera.panY -= dy;
+    }
     scheduleDraw(true);
   }, { passive: false });
 

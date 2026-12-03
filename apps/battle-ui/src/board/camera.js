@@ -29,6 +29,66 @@ export function toRenderLevel(level) {
   return clamp(Number.isFinite(level) ? level : 0, -RENDER_LEVEL_LIMIT, RENDER_LEVEL_LIMIT);
 }
 
+export function groundRenderLevelAt(board, x, y) {
+  if (!board?.tiles?.length || !board.width || !board.height) return 0;
+  const gx = clamp(Math.floor(x), 0, board.width - 1);
+  const gy = clamp(Math.floor(y), 0, board.height - 1);
+  const tile = board.tiles[gy * board.width + gx];
+  return tile ? tile.renderLevel : 0;
+}
+
+/**
+ * 沿当前屏幕朝向在世界地平面上移动真实相机焦点 (focusX, focusY, focusZ)。
+ * rightCells > 0 向屏幕右方移动；forwardCells > 0 向屏幕上方（前方）移动。
+ */
+export function moveCameraFocus(board, freeCamera, rightCells, forwardCells, effectiveYaw = 0, zBlend = 1) {
+  if (!board || !freeCamera) return;
+  const cosYaw = Math.cos(effectiveYaw);
+  const sinYaw = Math.sin(effectiveYaw);
+  const dx = rightCells * cosYaw - forwardCells * sinYaw;
+  const dy = -rightCells * sinYaw - forwardCells * cosYaw;
+  freeCamera.focusX = clamp(freeCamera.focusX + dx, 0, board.width);
+  freeCamera.focusY = clamp(freeCamera.focusY + dy, 0, board.height);
+  const targetZ = groundRenderLevelAt(board, freeCamera.focusX, freeCamera.focusY);
+  const blend = clamp(zBlend, 0, 1);
+  freeCamera.focusZ += (targetZ - freeCamera.focusZ) * blend;
+}
+
+/**
+ * 将屏幕像素平移量 (dxPx, dyPx)（地图向屏幕右下移动为正）折算为世界地平面焦点位移。
+ */
+export function panScreenDeltaToFocus(board, freeCamera, dxPx, dyPx, sceneCamera, zBlend = 1) {
+  if (!board || !freeCamera) return false;
+  const scale = sceneCamera?.screen?.[2];
+  if (!Number.isFinite(scale) || scale <= 0) return false;
+  const turn = sceneCamera?.turn ?? 0;
+  const effectiveYaw = freeCamera.yaw * turn;
+  const effectivePitch = freeCamera.pitch * turn;
+  const cosPitch = Math.max(0.28, Math.cos(effectivePitch));
+  const rightCells = -dxPx / scale;
+  const forwardCells = dyPx / (scale * cosPitch);
+  moveCameraFocus(board, freeCamera, rightCells, forwardCells, effectiveYaw, zBlend);
+  return true;
+}
+
+/**
+ * 将残余的 2D 屏幕偏移 (panX, panY) 吸收进真实世界焦点，保持旋转中心锁定在屏幕中央。
+ */
+export function absorbPanIntoFocus(board, freeCamera, sceneCamera, zBlend = 1) {
+  if (!board || !freeCamera || !sceneCamera) return false;
+  if (Math.abs(freeCamera.panX) < 0.01 && Math.abs(freeCamera.panY) < 0.01) {
+    freeCamera.panX = 0;
+    freeCamera.panY = 0;
+    return false;
+  }
+  const applied = panScreenDeltaToFocus(board, freeCamera, freeCamera.panX, freeCamera.panY, sceneCamera, zBlend);
+  if (applied) {
+    freeCamera.panX = 0;
+    freeCamera.panY = 0;
+  }
+  return applied;
+}
+
 export function viewProjection({ width, height, distance }, yaw, pitch, strength, pivot) {
   const cosYaw = Math.cos(yaw);
   const sinYaw = Math.sin(yaw);

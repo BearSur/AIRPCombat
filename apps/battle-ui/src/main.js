@@ -42,7 +42,6 @@ import {
 } from './board/boardStage.js';
 import {
   clearSelectedAction,
-  endTurn,
   exitDockInspect,
   flipPage,
   hideTip,
@@ -501,10 +500,7 @@ function boot() {
     }
     if (event.target.closest?.('button, input, textarea, [contenteditable]')) return;
     if (!ui.battle) return;
-    if (event.code === 'Space' && !ui.dockInspectId) {
-      event.preventDefault();
-      endTurn();
-    } else if ((event.key === 'h' || event.key === 'H') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if ((event.key === 'h' || event.key === 'H') && !event.ctrlKey && !event.metaKey && !event.altKey) {
       toggleHeightMap();
     } else if ((event.key === 'v' || event.key === 'V') && !event.ctrlKey && !event.metaKey && !event.altKey) {
       toggleViewMode();

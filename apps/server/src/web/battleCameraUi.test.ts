@@ -48,6 +48,28 @@ type CameraModule = {
         y: number,
         scene: unknown,
     ) => { x: number; y: number; renderLevel: number } | null;
+    moveCameraFocus: (
+        board: { width: number; height: number; tiles: { x: number; y: number; renderLevel: number }[] },
+        freeCamera: { focusX: number; focusY: number; focusZ: number },
+        rightCells: number,
+        forwardCells: number,
+        effectiveYaw?: number,
+        zBlend?: number,
+    ) => void;
+    panScreenDeltaToFocus: (
+        board: { width: number; height: number; tiles: { x: number; y: number; renderLevel: number }[] },
+        freeCamera: { yaw: number; pitch: number; focusX: number; focusY: number; focusZ: number },
+        dxPx: number,
+        dyPx: number,
+        scene: unknown,
+        zBlend?: number,
+    ) => boolean;
+    absorbPanIntoFocus: (
+        board: { width: number; height: number; tiles: { x: number; y: number; renderLevel: number }[] },
+        freeCamera: { yaw: number; pitch: number; panX: number; panY: number; focusX: number; focusY: number; focusZ: number },
+        scene: unknown,
+        zBlend?: number,
+    ) => boolean;
 };
 
 function makeBoard(width: number, height: number, heightAt: (x: number, y: number) => number, toRenderLevel: (n: number) => number) {
@@ -130,4 +152,36 @@ test('3D 射线拾取准确命中高台格，且 2D/3D 过渡参数符合定稿�
     assert.equal(picked.x, 8);
     assert.equal(picked.y, 7);
     assert.equal(picked.renderLevel, 4);
+});
+
+test('WASD 与平移直接驱动真实世界焦点 (focusX, focusY, focusZ)，且旋转中心随视点移动', async () => {
+    const cam = await import(new URL('../../../battle-ui/src/board/camera.js', import.meta.url).href) as CameraModule;
+    const board = makeBoard(16, 16, (x, y) => (x >= 10 ? 3 : 0), cam.toRenderLevel);
+
+    // 1. 俯视 (yaw=0)：W 向前 (-Y)，D 向右 (+X)，并自动跟上高台地面高度 focusZ
+    const free2d = { ...cam.DEFAULT_CAMERA, focusX: 8, focusY: 8, focusZ: 0 };
+    cam.moveCameraFocus(board, free2d, 3, 2, 0, 1);
+    assert.ok(Math.abs(free2d.focusX - 11) < 1e-9);
+    assert.ok(Math.abs(free2d.focusY - 6) < 1e-9);
+    assert.equal(free2d.focusZ, 3);
+
+    // 2. 旋转 90° (yaw = π/2)：向右应沿 -Y，向前应沿 -X，且不会越出地图边界
+    const free3d = { ...cam.DEFAULT_CAMERA, yaw: Math.PI / 2, focusX: 8, focusY: 8, focusZ: 0 };
+    cam.moveCameraFocus(board, free3d, 2, 0, Math.PI / 2, 1);
+    assert.ok(Math.abs(free3d.focusX - 8) < 1e-9);
+    assert.ok(Math.abs(free3d.focusY - 6) < 1e-9);
+    cam.moveCameraFocus(board, free3d, 0, 20, Math.PI / 2, 1);
+    assert.equal(free3d.focusX, 0);
+
+    // 3. absorbPanIntoFocus 将残余屏幕平移无跳变地吸收进真实焦点，确保旋转中心锁在屏幕中央
+    const freePan = { ...cam.DEFAULT_CAMERA, yaw: 0, pitch: 0, panX: 50, panY: 0, focusX: 8, focusY: 8, focusZ: 0 };
+    const beforeScene = cam.buildSceneCamera(board, { ...freePan }, 0, 1000, 700);
+    const scale = (beforeScene as unknown as { screen: [number, number, number] }).screen[2];
+    const [worldCenterX] = beforeScene.project(8 - 50 / scale, 8, 0);
+    assert.ok(Math.abs(worldCenterX - 500) < 1e-6);
+
+    assert.equal(cam.absorbPanIntoFocus(board, freePan, beforeScene, 1), true);
+    assert.equal(freePan.panX, 0);
+    assert.equal(freePan.panY, 0);
+    assert.ok(Math.abs(freePan.focusX - (8 - 50 / scale)) < 1e-6);
 });
