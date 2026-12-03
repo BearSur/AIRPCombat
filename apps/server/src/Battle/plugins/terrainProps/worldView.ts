@@ -4,7 +4,11 @@ import type { MapProp, SurfaceEffect, Terrain, TerrainPropsState } from './types
 import { cellKey } from './state.js';
 
 export function serializeEntity(entity: MapProp | SurfaceEffect) {
-    return structuredClone({ ...entity, effect: Object.fromEntries(entity.effect), specialRules: Object.fromEntries(entity.specialRules) });
+    return structuredClone({
+        ...entity,
+        ...('gridPosition' in entity && { pushable: entity.pushable ?? false }),
+        effect: Object.fromEntries(entity.effect), specialRules: Object.fromEntries(entity.specialRules),
+    });
 }
 
 export function serializeClientState(state: TerrainPropsState) {

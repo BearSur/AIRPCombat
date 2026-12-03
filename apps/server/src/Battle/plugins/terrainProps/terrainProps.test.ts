@@ -283,3 +283,42 @@ test('玩家圆形和直线指令包含覆盖的物件、地表交集和特殊�
     }
     await session.close();
 });
+
+test('推挤读取物件实例的可推动属性，并用三维距离校验相邻', async () => {
+    const { world, actor, encounter, run } = fixture();
+    const flow = new BattleFlow(world);
+    flow.startBattle([actor.id]);
+    flow.advancePhase('acting');
+    const shove = new Skill({ ...actor.skills[0]!, id: 'shove', name: '推挤', kind: 'shove' });
+    actor.skills.push(shove);
+    const prompts: string[] = [];
+    const session = new BattlePageSession(encounter, {
+        recordPlayerInput: text => prompts.push(text),
+        agent: { state: {}, toolExecution: 'sequential', abort() {}, async prompt() {} },
+    });
+    const push = (propId: string) => session.act(session.view.revision, {
+        kind: 'skill', skillId: shove.id, target: { kind: 'prop', propId },
+    });
+    const bad = (message: string) => (err: unknown) =>
+        err instanceof WebBattleError && err.status === 400 && err.message === message;
+    const spawn = async (presetKey: string, pushable?: boolean) =>
+        (await run('spawn_prop', { presetKey, positions: [b], ...(pushable !== undefined && { pushable }) }))[0];
+    for (const prop of [await spawn('boulder'), await spawn('barrel_bomb'), await spawn('lever', true)]) {
+        await push(prop.id);
+        assert.match(prompts.at(-1)!, new RegExp(prop.name + '.*' + prop.id));
+        assert.match(prompts.at(-1)!, /扣除 1 BONUS_ACTION.*力量调整值 2.*力量检定.*方向 \(1, 0\).*基础位移 2 格.*update_prop.*gridPosition.*碾压.*滚落.*碰撞.*爆炸/);
+    }
+    for (const prop of [await spawn('ice_wall'), await spawn('lever'), await spawn('boulder', false)]) {
+        await assert.rejects(push(prop.id), bad('该物件无法被推挤移动'));
+    }
+    const snapshot = JSON.parse(JSON.stringify(session.view.extensions))[pluginId];
+    assert.deepEqual(snapshot.props.map((prop: { pushable: boolean }) => prop.pushable),
+        [true, true, true, false, false, false]);
+    await assert.rejects(push('missing'), bad('目标物件不存在'));
+    const [far] = await run('spawn_prop', { presetKey: 'boulder', positions: [c] });
+    await assert.rejects(push(far.id), bad('推挤只能对相邻 1 格内的物件使用'));
+    world.battleMap.grids[b.y]![b.x]!.height = 2;
+    await assert.rejects(push(snapshot.props[0].id), bad('推挤只能对相邻 1 格内的物件使用'));
+    assert.equal(prompts.length, 3);
+    await session.close();
+});

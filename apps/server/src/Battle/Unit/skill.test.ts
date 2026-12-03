@@ -185,7 +185,7 @@ test('自定义开局补齐基础动作并按 kind 统一规则，保留角色�
       targeting: { mode: 'cell' }, effect: /平面 1-2-1 距离.*1d3.*借机攻击/,
     },
     {
-      kind: 'shove', name: '推挤', iconKey: 'hand', target: '一名相邻存活角色', range: '1 格',
+      kind: 'shove', name: '推挤', iconKey: 'hand', target: '相邻 1 格内的存活角色或可推动场景物件', range: '1 格',
       cost: '1 BONUS_ACTION，0 MP，0 SP', actionCost: 'BONUS_ACTION', targeting: { mode: 'unit' },
       effect: /力量调整值.*floor\(力量调整值 \/ 2\).*碰撞与坠落/,
     },

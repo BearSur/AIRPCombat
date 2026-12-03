@@ -32,7 +32,7 @@ export function spawnProp(world: World, state: TerrainPropsState, seed: MapPropS
     if (!preset && !fields.name) throw new Error('自定义物件需要 name');
     const { rules = '', id: _presetId, ...defaults } = preset ?? {};
     const prop = {
-        name: '物件', category: 'obstacle', blocksMovement: false, description: rules, remainingRounds: null,
+        name: '物件', category: 'obstacle', pushable: false, blocksMovement: false, description: rules, remainingRounds: null,
         ...structuredClone(defaults), ...structuredClone(fields), presetKey,
         visual: structuredClone({ ...preset?.visual, ...fields.visual }), gridPosition: checkedCells(world, [gridPosition])[0]!,
         effect: new Map(Object.entries(effect ?? {})), specialRules: new Map(Object.entries(specialRules ?? {})),

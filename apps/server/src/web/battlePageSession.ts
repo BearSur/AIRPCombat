@@ -962,9 +962,25 @@ export class BattlePageSession {
                             + fallClause + '本条只结算本次跳跃，保持当前回合。' + stateReminder;
                     }
                     case 'shove': {
-                        const targetUnit = assertAdjacentLivingTarget(skill.name, false);
                         const strengthMod = Math.floor((currentUnit.stats.strength - 10) / 2);
                         const pushCells = 1 + Math.max(0, Math.floor(strengthMod / 2));
+                        if (action.target.kind === 'prop') {
+                            const { propId } = action.target;
+                            const prop = terrainState(world)?.props.find(entry => entry.id === propId);
+                            if (!prop) throw new WebBattleError(400, '目标物件不存在');
+                            const { x, y } = prop.gridPosition;
+                            const height = getCellHeight(world.battleMap, x, y);
+                            if (gridDistance3D121(actorCoord, { x, y, height }) > 1) {
+                                throw new WebBattleError(400, '推挤只能对相邻 1 格内的物件使用');
+                            }
+                            if (prop.pushable !== true) throw new WebBattleError(400, '该物件无法被推挤移动');
+                            const dx = Math.sign(x - actorCoord.x);
+                            const dy = Math.sign(y - actorCoord.y);
+                            return instruction + `目标为场景物件${describeProp(prop)}。扣除 1 BONUS_ACTION，力量调整值 ${strengthMod}。`
+                                + `按物件重量与规则决定直接推动或进行力量检定。成功后沿远离推挤者的方向 (${dx}, ${dy}) 推动，基础位移 ${pushCells} 格。`
+                                + `用 update_prop 更新 ${propId} 的 gridPosition，按规则结算沿途碾压、下坡滚落、碰撞或爆炸，保持当前回合。` + stateReminder;
+                        }
+                        const targetUnit = assertAdjacentLivingTarget(skill.name, false);
                         if (targetUnit.teamId === currentUnit.teamId) {
                             return `${actor}对相邻友军${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=shove）。`
                                 + `扣除 1 BONUS_ACTION；目标为友军免检定必成功，将其沿远离推挤者方向强制位移至多 ${pushCells} 格`

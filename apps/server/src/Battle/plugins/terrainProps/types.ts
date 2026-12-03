@@ -13,7 +13,7 @@ export const terrainSchema = obj({
 });
 export const surfaceSchema = obj({ ...identity, ...movement });
 const propFeatures = {
-    blocksLineOfSight: opt(bool()), hp: opt(hpSchema), tags: opt(arr(text)),
+    pushable: opt(bool()), blocksLineOfSight: opt(bool()), hp: opt(hpSchema), tags: opt(arr(text)),
     interactive: opt(bool()), interactLabel: opt(text), hazardLabel: opt(text),
 };
 export const propSchema = obj({ ...identity, ...propFeatures, category: text, blocksMovement: bool() });
@@ -55,6 +55,7 @@ export interface MapProp extends MapEntity {
     gridPosition: GridCoord2D;
     blocksMovement: boolean;
     blocksLineOfSight?: boolean;
+    pushable?: boolean;
     hp?: Static<typeof hpSchema>;
     tags?: string[];
     groupId?: string;

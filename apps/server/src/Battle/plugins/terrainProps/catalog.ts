@@ -37,9 +37,9 @@ export const DEFAULT_SURFACE_EFFECTS: SurfacePreset[] = [
 ];
 
 export const DEFAULT_PROP_PRESETS: PropPreset[] = [
-    { id: 'barrel_bomb', name: '黑火药桶', category: 'explosive', rules: '被引燃时爆炸', blocksMovement: true, hp: { current: 10, max: 10 },
+    { id: 'barrel_bomb', pushable: true, name: '黑火药桶', category: 'explosive', rules: '被引燃时爆炸', blocksMovement: true, hp: { current: 10, max: 10 },
         visual: { iconKey: 'bomb', color: '#d9534f' } },
-    { id: 'boulder', name: '滚石', category: 'obstacle', rules: '占格阻挡移动', blocksMovement: true, hp: { current: 25, max: 25 },
+    { id: 'boulder', pushable: true, name: '滚石', category: 'obstacle', rules: '占格阻挡移动', blocksMovement: true, hp: { current: 25, max: 25 },
         visual: { iconKey: 'boulder', color: '#8f8b84' } },
     { id: 'ice_wall', name: '冰霜之墙', category: 'structure', rules: '阻挡移动与视线', blocksMovement: true, hp: { current: 20, max: 20 }, blocksLineOfSight: true,
         visual: { iconKey: 'ice_wall', color: '#7ad3f5' } },
