@@ -9,6 +9,8 @@ const light = Uint8Array.from(atob(scene.light), c => c.charCodeAt(0));
 const air = {name: 'air', level: 0};
 const empty = name => ['air', 'void_air', 'cave_air'].includes(name);
 const plant = name => ['short_grass', 'poppy'].includes(name);
+const leaves = name => name.endsWith('_leaves');
+const trunk = name => name.endsWith('_log') || name.endsWith('_wood');
 const fluid = name => name === 'water' || name === 'lava';
 function index(x, y, z) {
   if (x < 0 || y < 0 || z < 0 || x >= width || y >= height || z >= depth) return -1;
@@ -143,17 +145,27 @@ function appendSpawner(spawner, quad) {
 function makeMesh() {
   const tops = [];
   const selectable = new Int32Array(width*depth).fill(-1);
+  const canopy = new Uint8Array(width*depth);
+  let lowestGround = height;
   for (let z = 0; z < depth; z++) for (let x = 0; x < width; x++) {
     let y = height - 1;
     while (y >= 0 && empty(at(x,y,z).name)) y--;
     if (y >= 0) tops.push(y);
-    // Flowers and grass decorate the square beneath them.
-    while (y >= 0 && (empty(at(x,y,z).name) || plant(at(x,y,z).name))) y--;
-    selectable[x+z*width] = y;
+    const column = x+z*width;
+    while (y >= 0) {
+      const name = at(x,y,z).name;
+      if (leaves(name)) canopy[column] = 1;
+      else if (!empty(name) && !plant(name)) break;
+      y--;
+    }
+    if (y >= 0 && !(canopy[column] && trunk(at(x,y,z).name))) {
+      selectable[column] = y;
+      lowestGround = Math.min(lowestGround,y);
+    }
   }
   tops.sort((a,b) => a-b);
   const surface = tops[Math.floor(tops.length / 2)] ?? 0;
-  const floor = Math.max(0, Math.min(tops[0] ?? 0, surface - 4));
+  const floor = Math.max(0, Math.min(tops[0] ?? 0, surface - 4, lowestGround));
   const groups = new Map();
   const caveCounts = new Uint32Array(height);
   // Vertices are appended bottom-up. Prefix counts let the slider change only draw ranges.
@@ -186,7 +198,7 @@ function makeMesh() {
     for (let face = 0; face < directions.length; face++) {
       const [dx,dy,dz] = directions[face];
       const next = at(x+dx,y+dy,z+dz).name;
-      const covered = next === name || !(empty(next) || plant(next) || next === 'oak_leaves' || next === 'water');
+      const covered = next === name || !(empty(next) || plant(next) || leaves(next) || next === 'water');
       const bottom = dy === -1;
       const surfaceBase = bottom && y === floor && covered;
       if (covered && face !== 0 && !surfaceBase) continue;
@@ -215,7 +227,10 @@ function makeMesh() {
       const cap = surfaceBase ? 'base' : (covered ? 'cut' : '');
       const ao = covered || wet ? undefined : cornerOcclusion(x,y,z,directions[face],points);
       const column = x + z*width;
-      const tile = face === 0 && selectable[column] === y ? column+1 : 0;
+      // Negative IDs are pickable canopy faces; only the positive ground face gets the outline.
+      let tile = 0;
+      if (face === 0 && selectable[column] === y) tile = column+1;
+      if (canopy[column] && leaves(name) && y > selectable[column]) tile = -(column+1);
       quad(key,points,uv,getTint(wet ? name : key),surfaceBase ? 1 : sky,emit,
         [1,.76,.87,.86,.73,.68][face],name === 'water' ? .78 : 1,y,cap,directions[face],ao,null,tile);
     }
@@ -228,7 +243,7 @@ function makeMesh() {
     for (let y = 1; y <= height; y++) ends[y] += ends[y-1];
   }
   const caveLayer = caveCounts.indexOf(Math.max(...caveCounts));
-  return {surface, floor, groups, caveLayer: caveCounts[caveLayer] ? caveLayer : null};
+  return {surface, floor, groups, selectable, canopy, caveLayer: caveCounts[caveLayer] ? caveLayer : null};
 }
 
 async function start() {
@@ -298,6 +313,19 @@ async function start() {
       flat in int cellId;
       uniform bool pickPass;
       uniform int hovered;
+      uniform vec3 revealCenter;
+      bool hiddenInFrontOfGround() {
+        if (revealCenter.y < 0. || viewDirection.y <= .00001 || cellId == hovered) return false;
+        float dy = worldPos.y - revealCenter.y;
+        if (dy <= .001) return false;
+        // Intersect the orthographic sightline with the selected tile's plane.
+        vec2 offset = worldPos.xz - dy * viewDirection.xz / viewDirection.y - revealCenter.xz;
+        float extent = max(abs(offset.x),abs(offset.y));
+        if (extent >= .7) return false;
+        float coverage = smoothstep(.51,.70,extent);
+        float noise = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+        return coverage <= noise;
+      }
       vec4 highlight(vec4 base) {
         if (cellId == 0 || cellId != hovered) return base;
         vec2 uv = fract(worldPos.xz);
@@ -324,12 +352,15 @@ async function start() {
         float row=(frame+clamp(tex.y,0.001,0.999))/frames;
         vec4 pixel=texture(atlas,vec2(clamp(tex.x,0.001,0.999),row));
         pixel.a*=opacity;
-        if(pixel.a<.1) discard;
+        // Treat canopy pixels as one stable pick surface even with cutout leaf textures.
+        if(pixel.a<.1 && !(pickPass && cellId < 0)) discard;
         if(shadowPass) {frag=vec4(1.); return;}
         if(pickPass) {
-          frag = vec4(float(cellId & 255),float((cellId >> 8) & 255),float((cellId >> 16) & 255),255.) / 255.;
+          int target = abs(cellId);
+          frag = vec4(float(target & 255),float((target >> 8) & 255),float((target >> 16) & 255),255.) / 255.;
           return;
         }
+        if(hiddenInFrontOfGround()) discard;
         vec3 sun=vec3(.95,.98,1.)*lights.x*daylight;
         vec3 lamp=vec3(1.,.76,.48)*pow(lights.y,1.6);
         vec3 level=min(vec3(1.15),.13+max(max(sun,lamp),vec3(inspection)))*lights.z;
@@ -368,8 +399,8 @@ async function start() {
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
-  const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection','shadowPass','volume','enhanced','shadowMap','water','seconds','viewDirection','entityCeiling','motionMode','motionAngle','axis','pivot','life','hovered','pickPass'].map(k=>[k,gl.getUniformLocation(program,k)]));
-  const {surface, floor, groups, caveLayer} = makeMesh();
+  const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection','shadowPass','volume','enhanced','shadowMap','water','seconds','viewDirection','entityCeiling','motionMode','motionAngle','axis','pivot','life','hovered','pickPass','revealCenter'].map(k=>[k,gl.getUniformLocation(program,k)]));
+  const {surface, floor, groups, selectable, canopy, caveLayer} = makeMesh();
   const textureCache = new Map();
   const materialKeys = new Set([...groups.values()].map(group => group.key));
   async function loadTexture(material) {
@@ -698,6 +729,8 @@ async function start() {
           renderBatches(layer,cut,true);
           gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
           hovered = pixel[0] + 256*pixel[1] + 65536*pixel[2];
+          const ground = selectable[hovered-1];
+          if (ground < 0 || (cut && ground > layer)) hovered = 0;
           gl.uniform1i(loc.pickPass,0);
           gl.bindFramebuffer(gl.FRAMEBUFFER,null);
           gl.viewport(0,0,w,h);
@@ -708,6 +741,12 @@ async function start() {
     } else {
       hovered = 0;
       pickState = '';
+    }
+    const column = hovered-1;
+    if (hovered && canopy[column]) {
+      gl.uniform3f(loc.revealCenter,column%width+.5,selectable[column]+1,Math.floor(column/width)+.5);
+    } else {
+      gl.uniform3f(loc.revealCenter,0,-1,0);
     }
     gl.uniform1i(loc.hovered,hovered);
     renderBatches(layer,cut,false);
