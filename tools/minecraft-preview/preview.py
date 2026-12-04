@@ -73,7 +73,12 @@ def load_region(path):
         if entity.get('id') == 'minecraft:zombie':
             zombies.append(dict(position=[n + delta for n, delta in zip(entity['Pos'], shift)],
                                 rotation=entity.get('Rotation', [0, 0]), baby=bool(entity.get('IsBaby'))))
-    return size, palette, cells, zombies
+    # Block entities already use minimum-corner coordinates in the block array.
+    spawners = [
+        dict(position=[tile[k] for k in 'xyz'], mob=tile.get('SpawnData', {}).get('entity', {}).get('id'))
+        for tile in region.get('TileEntities', []) if tile.get('id') == 'minecraft:mob_spawner'
+    ]
+    return size, palette, cells, zombies, spawners
 
 
 def lighting(size, names, cells):
@@ -110,11 +115,14 @@ def lighting(size, names, cells):
     return base64.b64encode(bytes((a << 4) | b for a, b in zip(sky, emitted))).decode()
 
 
-def textures(jar, names, resource_pack, zombies):
+def textures(jar, names, resource_pack, zombies, spawners):
     wanted = set(names) | {'grass_block_top', 'grass_block_side', 'oak_log_top', 'water_still',
                            'water_flow', 'lava_still', 'lava_flow', 'dirt', 'stone'}
     paths = {name: f'assets/minecraft/textures/block/{name}.png' for name in sorted(wanted)}
-    if zombies:
+    if spawners:
+        for sprite in ('flame', 'generic_4'):
+            paths['particle/' + sprite] = f'assets/minecraft/textures/particle/{sprite}.png'
+    if zombies or any(cage['mob'] == 'minecraft:zombie' for cage in spawners):
         paths['entity/zombie'] = 'assets/minecraft/textures/entity/zombie/zombie.png'
     result = {}
     sources = [jar, resource_pack] if resource_pack else [jar]
@@ -151,11 +159,11 @@ def main():
         bare_bones = args.jar.parent / 'resourcepacks/Bare Bones 1.21.11.zip'
         if bare_bones.is_file():
             resource_pack = bare_bones
-    size, palette, cells, zombies = load_region(args.sample)
+    size, palette, cells, zombies, spawners = load_region(args.sample)
     names = [state['Name'].removeprefix('minecraft:') for state in palette]
-    scene = dict(name=args.sample.name, size=size, palette=palette, cells=cells, zombies=zombies,
+    scene = dict(name=args.sample.name, size=size, palette=palette, cells=cells, zombies=zombies, spawners=spawners,
                  materialName=resource_pack.stem if resource_pack else '原版材质',
-                 light=lighting(size, names, cells), textures=textures(args.jar, names, resource_pack, zombies))
+                 light=lighting(size, names, cells), textures=textures(args.jar, names, resource_pack, zombies, spawners))
     html = (HERE / 'index.html').read_text().replace('/*SCENE*/null', json.dumps(scene).replace('<', r'\u003c'))
     html = html.replace('/*VIEWER*/', (HERE / 'viewer.js').read_text())
     output = args.output or Path(tempfile.mkdtemp(prefix='airp-minecraft-')) / 'preview.html'

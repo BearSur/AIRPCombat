@@ -72,14 +72,16 @@ function cornerOcclusion(x, y, z, normal, points) {
 }
 
 // Humanoid parts use the zombie skin's 64×64 atlas; model units are sixteenths of a block.
-function appendZombie(zombie, quad) {
+function appendZombie(zombie, quad, miniature = false) {
   const [x,y,z] = zombie.position;
   const [yaw,pitch] = zombie.rotation.map(degrees => degrees * Math.PI / 180);
-  const scale = (zombie.baby ? .5 : 1) / 16;
+  const scale = (miniature ? .31 : (zombie.baby ? .5 : 1)) / 16;
+  const phase = x * 2.31 + z * 1.73;
+  const spin = {kind:'spin', pivot:zombie.position, axis:[0,1,0], phase};
   const layer = Math.max(0, Math.min(height-1, Math.floor(y)));
   const clampCell = (n, limit) => Math.max(0, Math.min(limit-1, Math.floor(n)));
   const illumination = light[index(clampCell(x,width),clampCell(y+1,height),clampCell(z,depth))];
-  function box(pivot, bounds, dimensions, atlas, tilt = 0, mirrored = false) {
+  function box(pivot, bounds, dimensions, atlas, tilt = 0, mirrored = false, joint = null) {
     const [w,h,d] = dimensions;
     const [u,v] = atlas;
     const [left,low,back] = bounds;
@@ -95,10 +97,16 @@ function appendZombie(zombie, quad) {
     const corners = [[left,low,back],[right,low,back],[right,low,front],[left,low,front],
                      [left,high,back],[right,high,back],[right,high,front],[left,high,front]]
       .map(point => rotate(point).map((n,i) => zombie.position[i] + (n+origin[i])*scale));
+    let motion = miniature ? spin : null;
+    if (!miniature && joint) {
+      const axis = joint === 'head' ? [0,1,0] : [Math.cos(yaw),0,Math.sin(yaw)];
+      const center = origin.map((n,i) => zombie.position[i] + n*scale);
+      motion = {kind:joint, pivot:center, axis, phase:phase+(mirrored ? 2.2 : 0)};
+    }
     function face(indices,normal,tx,ty,tw,th) {
       const uv = [[tx,ty+th],[tx+tw,ty+th],[tx+tw,ty],[tx,ty]].map(([a,b])=>[a/64,b/64]);
       quad('entity/zombie',indices.map(i=>corners[i]),uv,[1,1,1],
-           (illumination>>4)/15,(illumination&15)/15,1,1,layer,'',rotate(normal));
+           (illumination>>4)/15,miniature ? 1 : (illumination&15)/15,1,1,layer,'',rotate(normal),undefined,motion);
     }
     face([3,2,6,7],[0,0,1],u+d,v+d,w,h);
     face([1,0,4,5],[0,0,-1],u+2*d+w,v+d,w,h);
@@ -107,12 +115,29 @@ function appendZombie(zombie, quad) {
     face([7,6,5,4],[0,1,0],u+d,v,w,d);
     face([0,1,2,3],[0,-1,0],u+d+w,v,w,d);
   }
-  box([0,24,0],[-4,0,-4],[8,8,8],[0,0],pitch);
+  box([0,24,0],[-4,0,-4],[8,8,8],[0,0],pitch,false,'head');
   box([0,12,0],[-4,0,-2],[8,12,4],[16,16]);
-  box([-6,23,0],[-2,-10,-2],[4,12,4],[40,16],-1.45);
-  box([6,23,0],[-2,-10,-2],[4,12,4],[40,16],-1.45,true);
+  box([-6,23,0],[-2,-10,-2],[4,12,4],[40,16],-1.45,false,'arm');
+  box([6,23,0],[-2,-10,-2],[4,12,4],[40,16],-1.45,true,'arm');
   box([-2,0,0],[-2,0,-2],[4,12,4],[0,16]);
   box([2,0,0],[-2,0,-2],[4,12,4],[0,16],0,true);
+}
+
+function appendSpawner(spawner, quad) {
+  const [x,y,z] = spawner.position;
+  if (spawner.mob === 'minecraft:zombie') {
+    appendZombie({position:[x+.5,y+.17,z+.5], rotation:[0,0]}, quad, true);
+  }
+  for (let i=0; i<7; i++) {
+    const smoke = i >= 4;
+    const phase = i*.618 + x*.13 + z*.29;
+    const pivot = [x+.5+.32*Math.cos(phase*11), y+.18, z+.5+.32*Math.sin(phase*11)];
+    const size = smoke ? .095 : .075;
+    const points = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>[pivot[0]+a*size,pivot[1]+b*size,pivot[2]]);
+    const motion = {kind:smoke ? 'smoke':'flame', pivot, phase};
+    quad(smoke ? 'particle/generic_4':'particle/flame', points, [[0,1],[1,1],[1,0],[0,0]],
+         smoke ? [.51,.51,.52]:[1,1,1], 0,1,1, smoke ? .72:1,y,'',[0,1,0],undefined,motion);
+  }
 }
 
 function makeMesh() {
@@ -128,9 +153,9 @@ function makeMesh() {
   const groups = new Map();
   const caveCounts = new Uint32Array(height);
   // Vertices are appended bottom-up. Prefix counts let the slider change only draw ranges.
-  function quad(key, points, uv, tint, sky, emit, shade, alpha, layer, cap = '', normal = [0,1,0], ao = [1,1,1,1]) {
-    const id = key + ':' + cap;
-    if (!groups.has(id)) groups.set(id, {key, cap, vertices: [], ends: new Uint32Array(height + 1)});
+  function quad(key, points, uv, tint, sky, emit, shade, alpha, layer, cap = '', normal = [0,1,0], ao = [1,1,1,1], motion = null) {
+    const id = motion || key + ':' + cap;
+    if (!groups.has(id)) groups.set(id, {key, cap, motion, vertices: [], ends: new Uint32Array(height + 1)});
     const {vertices, ends} = groups.get(id);
     ends[layer + 1] += 6;
     for (const j of [0,1,2,0,2,3]) {
@@ -192,6 +217,7 @@ function makeMesh() {
   for (const zombie of [...scene.zombies].sort((a,b)=>a.position[1]-b.position[1])) {
     appendZombie(zombie, quad);
   }
+  for (const spawner of scene.spawners) appendSpawner(spawner, quad);
   for (const {ends} of groups.values()) {
     for (let y = 1; y <= height; y++) ends[y] += ends[y-1];
   }
@@ -214,18 +240,39 @@ async function start() {
       layout(location=2) in vec3 tint; layout(location=3) in vec4 lighting;
       uniform vec3 center; uniform vec2 angles, scale; uniform float span;
       out vec2 tex; out vec3 color; out vec4 lights;
+      uniform int motionMode;
+      uniform vec3 pivot, axis;
+      uniform float motionAngle, life;
+      out float opacity;
+      vec3 rotateJoint(vec3 v) {
+        float c=cos(motionAngle), s=sin(motionAngle);
+        return v*c + cross(axis,v)*s + axis*dot(axis,v)*(1.-c);
+      }
       void main(){
-        vec3 v=p-center;
+        vec3 pos=p, normal=normalAO.xyz;
+        opacity=1.;
+        if (motionMode==1) {
+          pos=pivot+rotateJoint(p-pivot);
+          normal=rotateJoint(normal);
+        } else if (motionMode==2) {
+          vec3 right=vec3(cos(angles.x),0.,-sin(angles.x));
+          vec3 up=vec3(-sin(angles.x)*sin(angles.y),cos(angles.y),-cos(angles.x)*sin(angles.y));
+          vec2 offset=(p.xy-pivot.xy)*(.5+.65*life);
+          pos=pivot+right*offset.x+up*offset.y;
+          pos+=vec3(.07*sin(life*5.+motionAngle),life*axis.y,.05*cos(life*4.+motionAngle));
+          opacity=smoothstep(0.,.14,life)*(1.-smoothstep(.65,1.,life));
+        }
+        vec3 v=pos-center;
         float s=sin(angles.x), c=cos(angles.x), a=sin(angles.y), b=cos(angles.y);
         float right=c*v.x-s*v.z, forward=s*v.x+c*v.z;
         gl_Position=vec4(right*scale.x,(v.y*b-forward*a)*scale.y,-(v.y*a+forward*b)/span,1.);
         // This shear projects every ray toward the fixed sun to one shadow texel.
         vec2 shear = vec2(.72,.50);
-        vec2 shadowUV = (p.xz + p.y*shear + 1.) / (volume.xz + volume.y*shear + 2.);
-        shadowPos = vec3(shadowUV, (volume.y + 1. - p.y)/(volume.y + 2.));
+        vec2 shadowUV = (pos.xz + pos.y*shear + 1.) / (volume.xz + volume.y*shear + 2.);
+        shadowPos = vec3(shadowUV, (volume.y + 1. - pos.y)/(volume.y + 2.));
         if(shadowPass) gl_Position = vec4(shadowPos*2.-1.,1.);
         tex=uv; color=tint; lights=lighting;
-        worldPos=p; surfaceInfo=normalAO;
+        worldPos=pos; surfaceInfo=vec4(normal,normalAO.w);
       }`],
     [gl.FRAGMENT_SHADER, `#version 300 es
       precision highp float;
@@ -237,6 +284,7 @@ async function start() {
       uniform highp sampler2DShadow shadowMap;
       uniform vec3 viewDirection, volume;
       uniform float seconds, entityCeiling;
+      in float opacity;
 
       float sunlight() {
         // Bias each receiver away from its own plane, including the PCF footprint.
@@ -254,6 +302,7 @@ async function start() {
         if (!shadowPass && worldPos.y > entityCeiling) discard;
         float row=(frame+clamp(tex.y,0.001,0.999))/frames;
         vec4 pixel=texture(atlas,vec2(clamp(tex.x,0.001,0.999),row));
+        pixel.a*=opacity;
         if(pixel.a<.1) discard;
         if(shadowPass) {frag=vec4(1.); return;}
         vec3 sun=vec3(.95,.98,1.)*lights.x*daylight;
@@ -294,7 +343,7 @@ async function start() {
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
-  const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection','shadowPass','volume','enhanced','shadowMap','water','seconds','viewDirection','entityCeiling'].map(k=>[k,gl.getUniformLocation(program,k)]));
+  const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection','shadowPass','volume','enhanced','shadowMap','water','seconds','viewDirection','entityCeiling','motionMode','motionAngle','axis','pivot','life'].map(k=>[k,gl.getUniformLocation(program,k)]));
   const {surface, floor, groups, caveLayer} = makeMesh();
   const materials = new Map();
   const materialKeys = new Set([...groups.values()].map(group => group.key));
@@ -312,7 +361,7 @@ async function start() {
     const order = material.animation.frames ?? Array.from({length:frames},(_,i)=>i);
     materials.set(key, {texture, frames, order, duration:50*(material.animation.frametime ?? 1)});
   }));
-  const batches = [...groups.values()].map(({key, cap, vertices, ends}) => {
+  const batches = [...groups.values()].map(({key, cap, vertices, ends, motion}) => {
     const vao=gl.createVertexArray();
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
@@ -321,7 +370,7 @@ async function start() {
       gl.enableVertexAttribArray(id);
       gl.vertexAttribPointer(id,count,gl.FLOAT,false,64,offset*4);
     }
-    return {key, cap, vao, ends, ...materials.get(key)};
+    return {key, cap, vao, ends, motion, ...materials.get(key)};
   });
   batches.sort((a,b)=>Number(a.key.startsWith('water_'))-Number(b.key.startsWith('water_')));
   // Bake once using the full, uncut selection; changing the inspection layer cannot move the sun.
@@ -347,7 +396,7 @@ async function start() {
   gl.clear(gl.DEPTH_BUFFER_BIT);
   gl.uniform1i(loc.shadowPass,1);
   for (const batch of batches) {
-    if (batch.cap || batch.key.startsWith('water_') || batch.key === 'nether_portal') continue;
+    if (batch.cap || batch.key.startsWith('particle/') || batch.key.startsWith('water_') || batch.key === 'nether_portal') continue;
     gl.bindVertexArray(batch.vao);
     gl.bindTexture(gl.TEXTURE_2D,batch.texture);
     gl.uniform1f(loc.frames,batch.frames);
@@ -477,6 +526,28 @@ async function start() {
     e.preventDefault();
     zoom=Math.min(3,Math.max(.5,zoom*Math.exp(-e.deltaY*.001)));
   };
+  function applyMotion(motion, time) {
+    if (!motion) {
+      gl.uniform1i(loc.motionMode,0);
+      return;
+    }
+    gl.uniform3fv(loc.pivot,motion.pivot);
+    if (motion.kind === 'smoke' || motion.kind === 'flame') {
+      const smoke = motion.kind === 'smoke';
+      gl.uniform1i(loc.motionMode,2);
+      gl.uniform1f(loc.life,(time*(smoke ? .58 : .88)+motion.phase)%1);
+      gl.uniform3f(loc.axis,0,smoke ? 1.13 : .74,0);
+      gl.uniform1f(loc.motionAngle,motion.phase*6.28);
+      return;
+    }
+    let angle;
+    if (motion.kind === 'spin') angle = time*1.55 + motion.phase;
+    else if (motion.kind === 'head') angle = .22*Math.sin(time*.93+motion.phase);
+    else angle = .16*Math.sin(time*1.85+motion.phase);
+    gl.uniform1i(loc.motionMode,1);
+    gl.uniform3fv(loc.axis,motion.axis);
+    gl.uniform1f(loc.motionAngle,angle);
+  }
   function draw(now) {
     moveKeys(Math.min(.05, (now-last)/1000));
     if (running) elapsed+=now-last;
@@ -506,7 +577,8 @@ async function start() {
       if (end === first) continue;
       gl.bindVertexArray(b.vao);
       gl.bindTexture(gl.TEXTURE_2D,b.texture);
-      gl.uniform1f(loc.entityCeiling,cut && b.key === 'entity/zombie' ? layer+1 : height+4);
+      applyMotion(b.motion,elapsed/1000);
+      gl.uniform1f(loc.entityCeiling,cut && (b.key.startsWith('particle/') || b.key === 'entity/zombie') ? layer+1 : height+4);
       gl.uniform1i(loc.water,b.key.startsWith('water_'));
       gl.uniform1f(loc.frame,b.order[Math.floor(elapsed/b.duration)%b.order.length]);
       gl.uniform1f(loc.frames,b.frames);
