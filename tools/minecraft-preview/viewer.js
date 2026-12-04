@@ -47,7 +47,7 @@ function getTint(name) {
   return [1, 1, 1];
 }
 
-const directions = [[0,1,0], [0,0,-1], [1,0,0], [0,0,1], [-1,0,0]];
+const directions = [[0,1,0], [0,0,-1], [1,0,0], [0,0,1], [-1,0,0], [0,-1,0]];
 function makeMesh() {
   const tops = [];
   for (let z = 0; z < depth; z++) for (let x = 0; x < width; x++) {
@@ -61,8 +61,8 @@ function makeMesh() {
   const groups = new Map();
   const caveCounts = new Uint32Array(height);
   // Vertices are appended bottom-up. Prefix counts let the slider change only draw ranges.
-  function quad(key, points, uv, tint, sky, emit, shade, alpha, layer, cap = false) {
-    const id = cap ? key + ':cap' : key;
+  function quad(key, points, uv, tint, sky, emit, shade, alpha, layer, cap = '') {
+    const id = key + ':' + cap;
     if (!groups.has(id)) groups.set(id, {key, cap, vertices: [], ends: new Uint32Array(height + 1)});
     const {vertices, ends} = groups.get(id);
     ends[layer + 1] += 6;
@@ -91,17 +91,20 @@ function makeMesh() {
       const [dx,dy,dz] = directions[face];
       const next = at(x+dx,y+dy,z+dz).name;
       const covered = next === name || !(empty(next) || plant(next) || next === 'oak_leaves' || next === 'water');
-      if (covered && face !== 0) continue;
+      const bottom = dy === -1;
+      const surfaceBase = bottom && y === floor && covered;
+      if (covered && face !== 0 && !surfaceBase) continue;
       const pos = index(x+dx,y+dy,z+dz);
       const faceLight = pos < 0 ? 0xf0 : light[pos];
       const sky = (faceLight >> 4)/15;
       const emit = Math.max(selfLight & 15, faceLight & 15)/15;
       const edge = face-1, end = (edge+1)%4;
-      const points = face === 0 ? top : [base[edge],base[end],top[end],top[edge]];
-      let key = textureName(name,face === 0);
+      const points = bottom ? base : (face === 0 ? top : [base[edge],base[end],top[end],top[edge]]);
+      let key = textureName(name,dy !== 0);
+      if (bottom && name === 'grass_block') key = 'dirt';
       let uv = face === 0 ? [[0,0],[1,0],[1,1],[0,1]] : sideUV;
       if (wet) {
-        const flowing = face !== 0 || state.level !== 0;
+        const flowing = !bottom && (face !== 0 || state.level !== 0);
         key = name + (flowing ? '_flow' : '_still');
         if (flowing && face === 0) {
           const downhillX = top[0][1]+top[3][1]-top[1][1]-top[2][1];
@@ -113,7 +116,9 @@ function makeMesh() {
           ]);
         }
       }
-      quad(key,points,uv,getTint(wet ? name : key),sky,emit,[1,.76,.87,.86,.73][face],name === 'water' ? .78 : 1,y,covered);
+      const cap = surfaceBase ? 'base' : (covered ? 'cut' : '');
+      quad(key,points,uv,getTint(wet ? name : key),surfaceBase ? 1 : sky,emit,
+        [1,.76,.87,.86,.73,.68][face],name === 'water' ? .78 : 1,y,cap);
     }
   }
   for (const {ends} of groups.values()) {
@@ -167,8 +172,8 @@ async function start() {
   const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection'].map(k=>[k,gl.getUniformLocation(program,k)]));
   const {surface, floor, groups, caveLayer} = makeMesh();
   const materials = new Map();
-  const keys = new Set([...groups.values()].map(group => group.key));
-  await Promise.all([...keys].map(async key => {
+  const materialKeys = new Set([...groups.values()].map(group => group.key));
+  await Promise.all([...materialKeys].map(async key => {
     const material = scene.textures[key];
     const img = new Image();
     img.src = 'data:image/png;base64,'+material.png;
@@ -211,17 +216,78 @@ async function start() {
   layerControl.oninput = () => selectLayer(Number(layerControl.value));
   $('cave').hidden = caveLayer === null;
   $('cave').onclick = () => selectLayer(caveLayer);
-  let yaw, pitch, zoom;
-  function reset(){ yaw=-.45; pitch=.85; zoom=1; selectLayer(height); }
+  const halfTurn = Math.PI;
+  const quarterTurn = Math.PI / 2;
+  const views = {
+    front: [0, 0], back: [halfTurn, 0],
+    left: [-quarterTurn, 0], right: [quarterTurn, 0],
+    top: [0, quarterTurn], bottom: [0, -quarterTurn],
+  };
+  const viewButtons = [...$('views').querySelectorAll('button')];
+  function markView(name) {
+    for (const button of viewButtons) button.setAttribute('aria-pressed', String(button.dataset.view === name));
+  }
+  let yaw, pitch, zoom, offsetX, offsetY, offsetZ;
+  function reset() {
+    yaw = -.45; pitch = .85; zoom = 1;
+    offsetX = offsetY = offsetZ = 0;
+    selectLayer(height);
+    markView(null);
+  }
   reset();
   $('reset').onclick=reset;
+  for (const button of viewButtons) {
+    button.onclick = () => {
+      [yaw, pitch] = views[button.dataset.view];
+      markView(button.dataset.view);
+      canvas.focus({preventScroll:true});
+    };
+  }
   let running=true, elapsed=0, last=performance.now();
   $('pause').onclick=()=>{running=!running; $('pause').textContent=running?'暂停动画':'继续动画';};
-  canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
-  canvas.onpointermove=e=>{
-    if (canvas.hasPointerCapture(e.pointerId)) {
-      yaw-=e.movementX*.008;
-      pitch=Math.min(Math.PI/2,Math.max(.18,pitch+e.movementY*.006));
+
+  // Right and up are the same orthonormal basis as the projection shader.
+  function pan(right, up) {
+    offsetX += right * Math.cos(yaw) - up * Math.sin(yaw) * Math.sin(pitch);
+    offsetY += up * Math.cos(pitch);
+    offsetZ -= right * Math.sin(yaw) + up * Math.cos(yaw) * Math.sin(pitch);
+  }
+  const span = Math.hypot(width, depth);
+  const keys = new Set();
+  const movementKeys = new Set(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyA','KeyD','KeyW','KeyS','KeyQ','KeyE']);
+  window.addEventListener('keydown', e => {
+    if (!movementKeys.has(e.code) || e.ctrlKey || e.metaKey || e.altKey ||
+        e.target.matches?.('input,textarea,select,[contenteditable="true"]')) return;
+    e.preventDefault();
+    keys.add(e.code);
+  });
+  window.addEventListener('keyup', e => keys.delete(e.code));
+  window.addEventListener('blur', () => keys.clear());
+  document.addEventListener('visibilitychange', () => keys.clear());
+  function moveKeys(seconds) {
+    const step = span * .52 * seconds / zoom;
+    const down = (...codes) => Number(codes.some(code => keys.has(code)));
+    pan(step*(down('ArrowRight','KeyD')-down('ArrowLeft','KeyA')),
+        step*(down('ArrowUp','KeyW')-down('ArrowDown','KeyS')));
+    offsetY += step*(down('KeyE')-down('KeyQ'));
+  }
+  let dragMode;
+  canvas.oncontextmenu = e => e.preventDefault();
+  canvas.onpointerdown = e => {
+    if (!e.isPrimary) return;
+    canvas.focus({preventScroll:true});
+    canvas.setPointerCapture(e.pointerId);
+    dragMode = e.button !== 0 || e.shiftKey ? 'pan' : 'orbit';
+  };
+  canvas.onpointermove = e => {
+    if (!canvas.hasPointerCapture(e.pointerId)) return;
+    if (dragMode === 'pan') {
+      const pixelsPerBlock = .925 * zoom * Math.min(canvas.clientWidth, canvas.clientHeight) / span;
+      pan(-e.movementX/pixelsPerBlock, e.movementY/pixelsPerBlock);
+    } else if (e.movementX || e.movementY) {
+      yaw -= e.movementX*.008;
+      pitch = Math.max(-quarterTurn, Math.min(quarterTurn, pitch+e.movementY*.006));
+      markView(null);
     }
   };
   canvas.onwheel=e=>{
@@ -229,6 +295,7 @@ async function start() {
     zoom=Math.min(3,Math.max(.5,zoom*Math.exp(-e.deltaY*.001)));
   };
   function draw(now) {
+    moveKeys(Math.min(.05, (now-last)/1000));
     if (running) elapsed+=now-last;
     last=now;
     const ratio=Math.min(devicePixelRatio||1,2);
@@ -237,19 +304,18 @@ async function start() {
     gl.viewport(0,0,w,h);
     gl.clearColor(.095,.13,.15,1);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    const span=Math.hypot(width,depth);
     const unit=1.85*zoom/span*Math.min(w,h);
     gl.uniform2f(loc.scale,unit/w,unit/h);
     gl.uniform2f(loc.angles,yaw,pitch);
     const layer = Number(layerControl.value);
     const cut = layer < height;
-    gl.uniform3f(loc.center,width/2,cut ? Math.min(surface, layer) : surface,depth/2);
+    gl.uniform3f(loc.center,width/2+offsetX,(cut ? Math.min(surface, layer) : surface)+offsetY,depth/2+offsetZ);
     gl.uniform1f(loc.inspection,cut ? .52 : 0);
-    gl.uniform1f(loc.span,height+span);
+    gl.uniform1f(loc.span,height+span+Math.hypot(offsetX,offsetY,offsetZ));
     gl.uniform1f(loc.daylight,Number($('day').value));
     for (const b of batches) {
-      if (b.cap && !cut) continue;
-      const first = b.ends[b.cap ? layer : (cut ? 0 : floor)];
+      if ((b.cap === 'cut' && !cut) || (b.cap === 'base' && cut)) continue;
+      const first = b.ends[b.cap === 'cut' ? layer : (cut ? 0 : floor)];
       const end = b.ends[cut ? layer + 1 : height];
       if (end === first) continue;
       gl.bindVertexArray(b.vao);
