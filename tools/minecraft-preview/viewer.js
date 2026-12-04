@@ -316,11 +316,11 @@ async function start() {
       uniform float revealWidth;
       bool hiddenInFrontOfGround() {
         if (cellId >= 0 || revealCenter.y < 0. || viewDirection.y <= .00001) return false;
-        float dy = worldPos.y - revealCenter.y;
-        if (dy <= .001) return false;
-        // Intersect the orthographic sightline with the selected tile's plane.
-        vec2 offset = worldPos.xz - dy * viewDirection.xz / viewDirection.y - revealCenter.xz;
-        float extent = max(abs(offset.x),abs(offset.y));
+        vec3 offset = worldPos - revealCenter;
+        float towardCamera = dot(offset, viewDirection);
+        if (offset.y <= .001 || towardCamera <= 0.) return false;
+        // Distance to the viewing ray, in blocks, gives a circular screen footprint.
+        float extent = length(offset - towardCamera * viewDirection);
         float radius = revealWidth * .5;
         if (extent >= radius) return false;
         float coverage = smoothstep(radius * .73, radius, extent);
@@ -515,7 +515,7 @@ async function start() {
   const revealValue = $('revealValue');
   function updateRevealWidth() {
     gl.uniform1f(loc.revealWidth, revealWidth.valueAsNumber);
-    revealWidth.setAttribute('aria-valuetext', revealWidth.value + ' 格');
+    revealWidth.setAttribute('aria-valuetext', revealWidth.value + ' 格直径');
   }
   revealWidth.oninput = () => {
     revealValue.value = revealWidth.value;
