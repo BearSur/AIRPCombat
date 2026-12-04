@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>林道伏击 · 图标实战预览</title>
+  <link rel="stylesheet" href="../../apps/battle-ui/style.css">
+  <style>
+    #demo-board {
+      position: absolute;
+      left: 50%;
+      top: 44%;
+      height: min(calc(100dvh - 114px), 120vw);
+      aspect-ratio: 2 / 3;
+      transform: translate(-50%, -48%);
+      background: url("../../apps/battle-ui/assets/maps/forest-camp.png") center / 100% 100% no-repeat;
+      box-shadow: 0 0 60px rgba(0, 0, 0, .65);
+      isolation: isolate;
+    }
+    #tokens .token {
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    #tokens .token:focus-visible { outline: 2px solid var(--gold); outline-offset: 5px; border-radius: 50% }
+    #hud #demo-context {
+      top: 20px;
+      right: 20px;
+      max-width: 280px;
+      padding: 8px 12px;
+      border-radius: 9px;
+      color: var(--bone-2);
+      text-align: right;
+    }
+    #demo-context h1 { font: 600 15px var(--serif); letter-spacing: .05em; color: var(--gold); margin-bottom: 3px }
+    #demo-message { position: fixed; inset: 36% 15% auto; text-align: center; color: var(--bone) }
+    @media (max-width: 700px) {
+      #demo-board { top: 48%; height: min(calc(100dvh - 240px), 138vw) }
+      #hud #demo-context { top: 79px; right: 8px; padding: 4px 8px }
+      #demo-context h1 { margin: 0; font-size: 12px }
+      #demo-context p { display: none }
+    }
+    @media (max-width: 680px) {
+      #log { bottom: 265px }
+      #log:not(.open) .log-b { display: none }
+    }
+  </style>
+</head>
+<body>
+  <div id="view" aria-label="固定俯视战场">
+    <div id="backdrop"></div>
+    <div id="demo-board" aria-hidden="true"></div>
+    <div id="tokens" class="stage-layer"></div>
+    <div id="fx" class="stage-layer" aria-hidden="true"></div>
+  </div>
+  <main id="hud">
+    <div class="shade shade-top"></div>
+    <div class="shade shade-bottom"></div>
+    <div class="shade shade-left"></div>
+    <div id="initiative" aria-label="行动顺序"></div>
+    <div id="party" aria-label="队伍与状态"></div>
+    <header id="demo-context" class="glass">
+      <h1>林道伏击 · 图标实战预览</h1>
+      <p>点头像看技能 · 点状态图标看效果</p>
+    </header>
+    <div id="log"></div>
+    <div id="dock"></div>
+    <div id="tip" role="tooltip"></div>
+  </main>
+  <p id="demo-message" role="status">正在加载图标…</p>
+  <script type="module" src="./battle-demo.js"></script>
+</body>
+</html>
