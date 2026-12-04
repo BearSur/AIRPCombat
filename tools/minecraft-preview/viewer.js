@@ -345,10 +345,9 @@ async function start() {
   gl.useProgram(program);
   const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection','shadowPass','volume','enhanced','shadowMap','water','seconds','viewDirection','entityCeiling','motionMode','motionAngle','axis','pivot','life'].map(k=>[k,gl.getUniformLocation(program,k)]));
   const {surface, floor, groups, caveLayer} = makeMesh();
-  const materials = new Map();
+  const textureCache = new Map();
   const materialKeys = new Set([...groups.values()].map(group => group.key));
-  await Promise.all([...materialKeys].map(async key => {
-    const material = scene.textures[key];
+  async function loadTexture(material) {
     const img = new Image();
     img.src = 'data:image/png;base64,'+material.png;
     await img.decode();
@@ -359,8 +358,8 @@ async function start() {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
     const frames = img.height/img.width;
     const order = material.animation.frames ?? Array.from({length:frames},(_,i)=>i);
-    materials.set(key, {texture, frames, order, duration:50*(material.animation.frametime ?? 1)});
-  }));
+    return {texture, frames, order, duration:50*(material.animation.frametime ?? 1)};
+  }
   const batches = [...groups.values()].map(({key, cap, vertices, ends, motion}) => {
     const vao=gl.createVertexArray();
     gl.bindVertexArray(vao);
@@ -370,10 +369,10 @@ async function start() {
       gl.enableVertexAttribArray(id);
       gl.vertexAttribPointer(id,count,gl.FLOAT,false,64,offset*4);
     }
-    return {key, cap, vao, ends, motion, ...materials.get(key)};
+    return {key, cap, vao, ends, motion};
   });
   batches.sort((a,b)=>Number(a.key.startsWith('water_'))-Number(b.key.startsWith('water_')));
-  // Bake once using the full, uncut selection; changing the inspection layer cannot move the sun.
+  // Rebuild shadows from the full selection when a pack changes cutout textures.
   gl.uniform3f(loc.volume,width,height,depth);
   gl.uniform1i(loc.shadowMap,1);
   const shadowSize = Math.min(2048, gl.getParameter(gl.MAX_TEXTURE_SIZE));
@@ -386,29 +385,71 @@ async function start() {
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   const shadowTarget = gl.createFramebuffer();
-  gl.bindFramebuffer(gl.FRAMEBUFFER,shadowTarget);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,shadowTexture,0);
-  gl.drawBuffers([gl.NONE]);
-  gl.readBuffer(gl.NONE);
-  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('无法创建太阳阴影贴图');
-  gl.enable(gl.DEPTH_TEST);
-  gl.viewport(0,0,shadowSize,shadowSize);
-  gl.clear(gl.DEPTH_BUFFER_BIT);
-  gl.uniform1i(loc.shadowPass,1);
-  for (const batch of batches) {
-    if (batch.cap || batch.key.startsWith('particle/') || batch.key.startsWith('water_') || batch.key === 'nether_portal') continue;
-    gl.bindVertexArray(batch.vao);
-    gl.bindTexture(gl.TEXTURE_2D,batch.texture);
-    gl.uniform1f(loc.frames,batch.frames);
-    gl.drawArrays(gl.TRIANGLES,0,batch.ends[height]);
+  function bakeShadows() {
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D,null);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,shadowTarget);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,shadowTexture,0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('无法创建太阳阴影贴图');
+    gl.enable(gl.DEPTH_TEST);
+    gl.viewport(0,0,shadowSize,shadowSize);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.uniform1i(loc.shadowPass,1);
+    gl.uniform1i(loc.motionMode,0);
+    gl.uniform1f(loc.frame,0);
+    for (const batch of batches) {
+      if (batch.cap || batch.key.startsWith('particle/') || batch.key.startsWith('water_') || batch.key === 'nether_portal') continue;
+      gl.bindVertexArray(batch.vao);
+      gl.bindTexture(gl.TEXTURE_2D,batch.texture);
+      gl.uniform1f(loc.frames,batch.frames);
+      gl.drawArrays(gl.TRIANGLES,0,batch.ends[height]);
+    }
+    gl.uniform1i(loc.shadowPass,0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D,shadowTexture);
+    gl.activeTexture(gl.TEXTURE0);
   }
-  gl.uniform1i(loc.shadowPass,0);
-  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-  gl.deleteFramebuffer(shadowTarget);
-  gl.activeTexture(gl.TEXTURE1);
-  gl.bindTexture(gl.TEXTURE_2D,shadowTexture);
-  gl.activeTexture(gl.TEXTURE0);
-  $('meta').textContent = [scene.name, width+' × '+depth+' 格', scene.materialName].join(' · ');
+  const selector = $('materialPack');
+  for (const [index, pack] of scene.packs.entries()) {
+    selector.add(new Option(pack.name, String(index)));
+  }
+  let request = 0, activePack = scene.selectedPack;
+  async function selectPack(index) {
+    const revision = ++request;
+    const pack = scene.packs[index];
+    const assets = new Map();
+    let matched = 0;
+    for (const key of materialKeys) {
+      if (pack.overrides[key]) matched++;
+      const source = pack.overrides[key] ?? scene.textures[key];
+      if (!textureCache.has(source)) textureCache.set(source,loadTexture(source));
+      assets.set(key,textureCache.get(source));
+    }
+    const loaded = new Map(await Promise.all([...assets].map(async ([key, asset]) => [key, await asset])));
+    if (revision !== request) return;
+    for (const batch of batches) Object.assign(batch,loaded.get(batch.key));
+    bakeShadows();
+    activePack = index;
+    $('packNotice').hidden = index === 0;
+    $('packNotice').textContent = matched ? '匹配 '+matched+' 张贴图' : '此选区无匹配贴图，显示原版';
+  }
+  $('meta').textContent = scene.name+' · '+width+' × '+depth+' 格';
+  selector.value = String(activePack);
+  await selectPack(activePack);
+  selector.disabled = scene.packs.length < 2;
+  selector.onchange = () => {
+    const index = Number(selector.value);
+    selectPack(index).catch(error => {
+      if (Number(selector.value) !== index) return;
+      selector.value = String(activePack);
+      $('packNotice').hidden = false;
+      $('packNotice').textContent = '材质切换失败（'+error.message+'）';
+    });
+  };
   $('status').hidden=true;
   gl.enable(gl.DEPTH_TEST);
   gl.enable(gl.BLEND);

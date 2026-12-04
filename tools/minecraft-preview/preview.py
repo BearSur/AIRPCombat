@@ -5,6 +5,7 @@ import gzip
 import io
 import json
 import struct
+import sys
 import tempfile
 import zipfile
 from collections import deque
@@ -115,7 +116,7 @@ def lighting(size, names, cells):
     return base64.b64encode(bytes((a << 4) | b for a, b in zip(sky, emitted))).decode()
 
 
-def textures(jar, names, resource_pack, zombies, spawners):
+def texture_paths(names, zombies, spawners):
     wanted = set(names) | {'grass_block_top', 'grass_block_side', 'oak_log_top', 'water_still',
                            'water_flow', 'lava_still', 'lava_flow', 'dirt', 'stone'}
     paths = {name: f'assets/minecraft/textures/block/{name}.png' for name in sorted(wanted)}
@@ -124,19 +125,21 @@ def textures(jar, names, resource_pack, zombies, spawners):
             paths['particle/' + sprite] = f'assets/minecraft/textures/particle/{sprite}.png'
     if zombies or any(cage['mob'] == 'minecraft:zombie' for cage in spawners):
         paths['entity/zombie'] = 'assets/minecraft/textures/entity/zombie/zombie.png'
+    return paths
+
+
+def read_textures(source, paths):
     result = {}
-    sources = [jar, resource_pack] if resource_pack else [jar]
-    for source in sources:
-        with zipfile.ZipFile(source) as archive:
-            entries = set(archive.namelist())
-            for name, path in paths.items():
-                if path not in entries:
-                    continue
-                meta = path + '.mcmeta'
-                result[name] = {
-                    'png': base64.b64encode(archive.read(path)).decode(),
-                    'animation': json.loads(archive.read(meta)).get('animation', {}) if meta in entries else {},
-                }
+    with zipfile.ZipFile(source) as archive:
+        entries = set(archive.namelist())
+        for name, path in paths.items():
+            if path not in entries:
+                continue
+            meta = path + '.mcmeta'
+            result[name] = {
+                'png': base64.b64encode(archive.read(path)).decode(),
+                'animation': json.loads(archive.read(meta)).get('animation', {}) if meta in entries else {},
+            }
     return result
 
 
@@ -155,15 +158,29 @@ def main():
     resource_pack = args.resource_pack
     if resource_pack is not None and not resource_pack.is_file():
         parser.error(f'找不到资源包 {resource_pack}')
-    if resource_pack is None and not args.vanilla:
-        bare_bones = args.jar.parent / 'resourcepacks/Bare Bones 1.21.11.zip'
-        if bare_bones.is_file():
-            resource_pack = bare_bones
     size, palette, cells, zombies, spawners = load_region(args.sample)
     names = [state['Name'].removeprefix('minecraft:') for state in palette]
+    paths = texture_paths(names, zombies, spawners)
+    vanilla = read_textures(args.jar, paths)
+    packs = [dict(name='原版材质', overrides={})]
+    selected = 0
+    if not args.vanilla:
+        candidates = {p.resolve() for p in (args.jar.parent / 'resourcepacks').glob('*.zip')}
+        if resource_pack:
+            candidates.add(resource_pack.resolve())
+        for candidate in sorted(candidates, key=lambda p: (p.stat().st_mtime_ns, p.name)):
+            try:
+                overrides = read_textures(candidate, paths)
+            except (OSError, ValueError, zipfile.BadZipFile) as error:
+                if resource_pack and candidate == resource_pack.resolve():
+                    parser.error(str(error))
+                print(f'跳过资源包 {candidate.name}（{error}）', file=sys.stderr)
+                continue
+            packs.append(dict(name=candidate.stem, overrides=overrides))
+            if not resource_pack or candidate == resource_pack.resolve():
+                selected = len(packs) - 1
     scene = dict(name=args.sample.name, size=size, palette=palette, cells=cells, zombies=zombies, spawners=spawners,
-                 materialName=resource_pack.stem if resource_pack else '原版材质',
-                 light=lighting(size, names, cells), textures=textures(args.jar, names, resource_pack, zombies, spawners))
+                 packs=packs, selectedPack=selected, textures=vanilla, light=lighting(size, names, cells))
     html = (HERE / 'index.html').read_text().replace('/*SCENE*/null', json.dumps(scene).replace('<', r'\u003c'))
     html = html.replace('/*VIEWER*/', (HERE / 'viewer.js').read_text())
     output = args.output or Path(tempfile.mkdtemp(prefix='airp-minecraft-')) / 'preview.html'
