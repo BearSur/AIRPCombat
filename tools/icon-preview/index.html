@@ -69,11 +69,12 @@
 
     const remainingIcons = new Set(Object.keys(ICONS));
     const categories = [
-      { id: 'combat', name: '武器与战斗', keys: 'sword dagger axe hammer bow arrow volley target shield bash horn parry' },
-      { id: 'magic', name: '魔法与元素', keys: 'wind vine heal sun bolt flame snow moon spark drop' },
-      { id: 'gear', name: '装备与穿戴', keys: 'boots helm armor gloves ring amulet cloak staff' },
-      { id: 'supplies', name: '物品与补给', keys: 'potion bomb scroll herb rope key gem coin book torch bread quiver' },
-      { id: 'actions', name: '动作与界面', keys: 'eyeoff hand back whirl jump chevL chevR hourglass feet skull terrain cube3d' },
+      { id: 'combat', name: '武器与战斗', keys: 'sword dagger axe hammer spear bow crossbow arrow volley fist claw bite slash target shield bash horn parry whirl' },
+      { id: 'magic', name: '魔法与元素', keys: 'flame snow bolt wind earth vine drop poison acid psychic ward wave orb sun moon spark heal music' },
+      { id: 'status', name: '状态与效果', keys: 'chain dizzy bleed fear heart rage sleep silence crack skull eye eyeoff' },
+      { id: 'gear', name: '装备与穿戴', keys: 'boots helm armor gloves ring amulet cloak staff quiver' },
+      { id: 'supplies', name: '物品与补给', keys: 'potion bomb scroll herb rope key gem coin book torch bread bag' },
+      { id: 'actions', name: '动作与界面', keys: 'hand back jump portal wing hood paw feet exit delay hourglass chevL chevR terrain cube3d' },
     ].map(({ id, name, keys }) => ({ id, name, icons: keys.split(' ').filter(key => remainingIcons.delete(key)) }));
     if (remainingIcons.size) categories.push({ id: 'other', name: '其他', icons: [...remainingIcons] });
 

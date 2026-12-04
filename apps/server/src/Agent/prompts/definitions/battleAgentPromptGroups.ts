@@ -218,7 +218,7 @@ export const battleAgentPromptGroups: readonly PromptGroup[] = [
                 name: 'Buff 修改',
                 enabled: true,
                 content: `
-由你按规则判断状态何时触发、怎样叠加、何时扣减持续时间和解除，再用 add_buff（无需 definitionId，均按名称与规则创建）、update_buff（支持同时或单独更新 remainingRounds、stacks、maxStacks、category、sourceType 与效果说明）或 remove_buff 写入需要的修改。category 可选 buff / debuff / special / passive。这些工具只按指令修改状态，不会代你结算。
+由你按规则判断状态何时触发、怎样叠加、何时扣减持续时间和解除，再用 add_buff（无需 definitionId，均按名称与规则创建）、update_buff（支持同时或单独更新 remainingRounds、stacks、maxStacks、category、sourceType、iconKey 与效果说明）或 remove_buff 写入需要的修改。category 可选 buff / debuff / special / passive；添加或更新状态时可按语义选填 iconKey（如中毒用 poison、燃烧用 flame、冰冻/减速用 snow、流血用 bleed、束缚用 chain、眩晕用 dizzy、恐惧用 fear、狂暴用 rage、睡眠用 sleep、沉默用 silence、破甲用 crack 等），无合适项可省略。这些工具只按指令修改状态，不会代你结算。
                 `.trim()
             },
             {

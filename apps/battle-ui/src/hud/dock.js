@@ -470,7 +470,7 @@ export function renderDock(dockElement = $('#dock')) {
     : `<button type="button" class="endbtn${canAct() ? '' : ' wait'}" data-end-turn${canAct() ? '' : ' disabled'}>
         ${icon('hourglass')}<span>结束回合</span></button>
       <button type="button" class="delaybtn" data-delay-turn title="${html(delayReason || '移至本轮末尾')}"${delayReason ? ' disabled' : ''}>
-        ${icon('whirl')}<span>延迟行动</span></button>`;
+        ${icon('delay')}<span>延迟行动</span></button>`;
   const inspectCls = isInspecting ? ` inspecting inspect-${unitRelation(unit)}` : '';
   dock.innerHTML = `${multi ? renderMultiTargetHint(selected) : ''}<div class="capsule glass${inspectCls}">${renderMedal(unit, isInspecting)}${renderResources(unit)}<div class="sep"></div>
     <div class="deck"><div class="tabs">${tabs}<div class="hint">${hintHtml}</div>${pager}</div>

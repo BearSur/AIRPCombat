@@ -4,6 +4,14 @@ export type BuffCategory = typeof buffCategories[number];
 export const buffSourceTypes = ['physical', 'magic', 'mental', 'environment'] as const;
 export type BuffSourceType = typeof buffSourceTypes[number];
 
+// 战中 add_buff / update_buff 可选的高频状态图标子集（控制对局 Agent 工具 schema 体积）。
+export const buffIconKeys = [
+    'shield', 'ward', 'heart', 'boots', 'wing', 'hood', 'eye', 'sun', 'spark', 'paw',
+    'flame', 'snow', 'bolt', 'poison', 'acid', 'bleed',
+    'chain', 'vine', 'dizzy', 'fear', 'rage', 'sleep', 'silence', 'crack', 'eyeoff', 'skull',
+] as const;
+export type BuffIconKey = typeof buffIconKeys[number];
+
 export function validateBuffStacks(
     fields: { stacks?: unknown; maxStacks?: unknown },
 ): asserts fields is Pick<BuffInstanceOptions, 'stacks' | 'maxStacks'> {
@@ -41,6 +49,7 @@ export interface BuffInstanceOptions {
     maxStacks?: number;
     category?: BuffCategory;
     sourceType?: BuffSourceType;
+    iconKey?: string;
 }
 
 export class BuffInstance {
@@ -56,6 +65,7 @@ export class BuffInstance {
     declare maxStacks?: number;
     declare category?: BuffCategory;
     declare sourceType?: BuffSourceType;
+    declare iconKey?: string;
 
     constructor(options: BuffInstanceOptions) {
         validateBuffStacks(options);
@@ -72,6 +82,7 @@ export class BuffInstance {
         if (options.maxStacks !== undefined) this.maxStacks = options.maxStacks;
         if (category !== undefined) this.category = category;
         if (sourceType !== undefined) this.sourceType = sourceType;
+        if (options.iconKey) this.iconKey = options.iconKey;
     }
 
     // JSON.stringify 世界时自动调用，将两个 Map 的全部条目输出为普通对象。
@@ -88,6 +99,7 @@ export class BuffInstance {
             ...(this.maxStacks === undefined ? {} : { maxStacks: this.maxStacks }),
             ...(this.category === undefined ? {} : { category: this.category }),
             ...(this.sourceType === undefined ? {} : { sourceType: this.sourceType }),
+            ...(this.iconKey === undefined ? {} : { iconKey: this.iconKey }),
         };
     }
 }

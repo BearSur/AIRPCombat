@@ -106,7 +106,7 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 id: 'assets',
                 name: '头像与图标',
                 enabled: true,
-                content: '根据头像的名称、外观描述和标签，为角色挑选头像。角色卡指定头像标签时，先按标签筛选，再根据角色描述挑选。把选中的头像 id 填入 portraitKey。选用合适的现有技能图标。角色属性和技能效果按输入创建，素材键只负责外观。',
+                content: '根据头像的名称、外观描述和标签，为角色挑选头像。角色卡指定头像标签时，先按标签筛选，再根据角色描述挑选。把选中的头像 id 填入 portraitKey。从可用 iconKeys 中为技能、自定义物品、自定义装备以及初始状态/被动挑选语义贴合的图标填入 iconKey。角色属性和技能效果按输入创建，素材键只负责外观。',
             },
         ],
     },

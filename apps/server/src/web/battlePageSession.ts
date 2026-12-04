@@ -240,7 +240,7 @@ function unitView(unit: Unit, encounter: Encounter) {
             targeting: item.targeting,
             effect: Object.fromEntries(item.effect),
             specialRules: Object.fromEntries(item.specialRules),
-            iconKey: assetFor(contentCatalog.items, item.definitionId)?.iconKey,
+            iconKey: item.iconKey ?? assetFor(contentCatalog.items, item.definitionId)?.iconKey,
         })),
         equipments: unit.equipments.map(equipment => ({
             id: equipment.id,
@@ -252,7 +252,7 @@ function unitView(unit: Unit, encounter: Encounter) {
             isEquipped: equipment.isEquipped,
             effect: Object.fromEntries(equipment.effect),
             specialRules: Object.fromEntries(equipment.specialRules),
-            iconKey: assetFor(contentCatalog.equipments, equipment.definitionId)?.iconKey,
+            iconKey: equipment.iconKey ?? assetFor(contentCatalog.equipments, equipment.definitionId)?.iconKey,
         })),
         buffs: unit.buffInstance.map(buff => ({
             id: buff.id,
@@ -265,7 +265,7 @@ function unitView(unit: Unit, encounter: Encounter) {
             sourceType: buff.sourceType,
             effect: Object.fromEntries(buff.effect),
             specialRules: Object.fromEntries(buff.specialRules),
-            iconKey: buff.category === undefined ? undefined : buffIconKeys[buff.category],
+            iconKey: buff.iconKey ?? (buff.category === undefined ? undefined : buffIconKeys[buff.category]),
         })),
     };
 }

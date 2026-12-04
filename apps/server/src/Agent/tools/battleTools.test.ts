@@ -257,6 +257,15 @@ test('Buff 工具支持叠层与多字段更新，整组参数通过校验后才
     const firstStack = await call('update_buff', { unitId, buffId: unstacked.buff.id, stacks: 1 });
     assert.equal(firstStack.beforeStacks, null);
     assert.equal(firstStack.buff.stacks, 1);
+
+    const poisoned = await call('add_buff', { ...params, name: '中毒', category: 'debuff', iconKey: 'poison' });
+    assert.equal(poisoned.buff.iconKey, 'poison');
+    const feared = await call('update_buff', { unitId, buffId: poisoned.buff.id, iconKey: 'fear' });
+    assert.equal(feared.buff.iconKey, 'fear');
+    const beforeBadIcon = JSON.stringify(world);
+    await assert.rejects(call('add_buff', { ...params, iconKey: 'unknown_icon' }));
+    await assert.rejects(call('update_buff', { unitId, buffId: poisoned.buff.id, iconKey: 'sword' }));
+    assert.equal(JSON.stringify(world), beforeBadIcon);
 });
 
 test('add_buff 直接创建无时限的自定义状态并拒绝 definitionId', async () => {

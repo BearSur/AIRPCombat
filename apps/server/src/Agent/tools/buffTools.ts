@@ -1,5 +1,5 @@
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
-import { BuffInstance, buffCategories, buffSourceTypes, readBuffClassification, validateBuffStacks } from '../../Battle/Unit/BuffInstance.js';
+import { BuffInstance, buffCategories, buffIconKeys, buffSourceTypes, readBuffClassification, validateBuffStacks } from '../../Battle/Unit/BuffInstance.js';
 import type { World } from '../../Battle/World/World.js';
 import { findUnit, jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
 
@@ -12,6 +12,11 @@ const buffFields = {
     maxStacks: stackParameter,
     category: { type: 'string', enum: [...buffCategories] },
     sourceType: { type: 'string', enum: [...buffSourceTypes] },
+    iconKey: {
+        type: 'string',
+        enum: [...buffIconKeys],
+        description: '可选，状态图标键；按状态语义选用（如中毒 poison、恐惧 fear、眩晕 dizzy），无合适项可省略',
+    },
     effect: {
         type: 'object',
         additionalProperties: stringParameter,
@@ -104,6 +109,7 @@ class AddBuffTool implements AgentTool {
         validateBuffStacks(stacks);
         const category = readBuffClassification(input.category, 'category', buffCategories);
         const sourceType = readBuffClassification(input.sourceType, 'sourceType', buffSourceTypes);
+        const iconKey = readBuffClassification(input.iconKey, 'iconKey', buffIconKeys);
         const buffOptions = {
             id: this.world.idGenerator.next('buff'),
             name: name,
@@ -115,6 +121,7 @@ class AddBuffTool implements AgentTool {
             ...stacks,
             category,
             sourceType,
+            ...(iconKey === undefined ? {} : { iconKey }),
         };
         const buff = new BuffInstance(buffOptions);
         unit.buffInstance.push(buff);
@@ -165,6 +172,7 @@ class UpdateBuffTool implements AgentTool {
         validateBuffStacks(nextStacks);
         const category = readBuffClassification(input.category, 'category', buffCategories);
         const sourceType = readBuffClassification(input.sourceType, 'sourceType', buffSourceTypes);
+        const iconKey = readBuffClassification(input.iconKey, 'iconKey', buffIconKeys);
         const updates = {
             ...(input.remainingRounds === undefined ? {} : { remainingRounds: readRounds(input.remainingRounds) }),
             ...(input.description === undefined ? {} : { description: readString(input.description, 'description') }),
@@ -174,6 +182,7 @@ class UpdateBuffTool implements AgentTool {
             ...(input.maxStacks === undefined ? {} : { maxStacks: nextStacks.maxStacks }),
             ...(category === undefined ? {} : { category }),
             ...(sourceType === undefined ? {} : { sourceType }),
+            ...(iconKey === undefined ? {} : { iconKey }),
         };
         const previousRemainingRounds = buff.remainingRounds;
         const previousStacks = buff.stacks;

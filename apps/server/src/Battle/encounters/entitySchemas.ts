@@ -6,7 +6,20 @@ import { areaOrigins, areaShapes, selfAreaShapes } from '../Unit/targeting.js';
 
 export const iconKeys = [...new Set([
     ...Object.values(contentCatalog.skills).map(skill => skill.iconKey),
-    'boots', 'shield', 'target', 'back', 'heal', 'jump', 'hand', 'exit',
+    // 武器与战斗
+    'sword', 'dagger', 'axe', 'hammer', 'spear', 'bow', 'crossbow', 'arrow', 'volley',
+    'fist', 'claw', 'bite', 'slash', 'target', 'shield', 'bash', 'horn', 'parry', 'whirl',
+    // 魔法与元素
+    'flame', 'snow', 'bolt', 'wind', 'earth', 'vine', 'drop', 'poison', 'acid',
+    'psychic', 'ward', 'wave', 'orb', 'sun', 'moon', 'spark', 'heal', 'music',
+    // 状态与效果
+    'chain', 'dizzy', 'bleed', 'fear', 'heart', 'rage', 'sleep', 'silence', 'crack', 'skull', 'eye', 'eyeoff',
+    // 装备与穿戴
+    'boots', 'helm', 'armor', 'gloves', 'ring', 'amulet', 'cloak', 'staff', 'quiver',
+    // 物品与补给
+    'potion', 'bomb', 'scroll', 'herb', 'rope', 'key', 'gem', 'coin', 'book', 'torch', 'bread', 'bag',
+    // 动作与机动
+    'hand', 'back', 'jump', 'portal', 'wing', 'hood', 'paw', 'feet', 'exit',
 ])];
 
 export const text = str({ pattern: '\\S' });
@@ -57,10 +70,14 @@ const customDefinition = {
     specialRules: opt(text),
 };
 export const catalogItemFields = { kind: lit('catalog'), definitionId: oneOf(Object.keys(contentCatalog.items)), count: opt(positive) };
-export const customItemFields = { ...customDefinition, count: opt(positive), targeting: opt(actionTargeting), effect: opt(text) };
+export const customItemFields = {
+    ...customDefinition, count: opt(positive), targeting: opt(actionTargeting), effect: opt(text), iconKey: opt(oneOf(iconKeys)),
+};
 export const encounterItem = union([obj(catalogItemFields), obj(customItemFields)]);
 export const catalogEquipmentFields = { kind: lit('catalog'), definitionId: oneOf(Object.keys(contentCatalog.equipments)), isEquipped: opt(bool()) };
-export const customEquipmentFields = { ...customDefinition, type: text, slot: text, isEquipped: opt(bool()), effect: opt(text) };
+export const customEquipmentFields = {
+    ...customDefinition, type: text, slot: text, isEquipped: opt(bool()), effect: opt(text), iconKey: opt(oneOf(iconKeys)),
+};
 export const encounterEquipment = union([obj(catalogEquipmentFields), obj(customEquipmentFields)]);
 const buffInstanceFields = {
     remainingRounds: union([positive, lit(null)], { description: '剩余轮数。持续到解除条件成立或战斗结束时填 null。' }),
@@ -69,6 +86,7 @@ const buffInstanceFields = {
     maxStacks: opt(positive),
     category: opt(oneOf([...buffCategories])),
     sourceType: opt(oneOf([...buffSourceTypes])),
+    iconKey: opt(oneOf(iconKeys)),
 };
 export const encounterBuff = obj({ ...customDefinition, kind: opt(lit('custom')), ...buffInstanceFields, effect: text });
 

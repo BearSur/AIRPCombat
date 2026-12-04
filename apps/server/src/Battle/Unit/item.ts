@@ -12,6 +12,7 @@ export interface ItemOptions {
     effect?: Map<string, string>;
     // 使用方式、目标、距离、代价和物品消耗等额外规则。
     specialRules?: Map<string, string>;
+    iconKey?: string;
 }
 
 export class Item {
@@ -23,6 +24,7 @@ export class Item {
     declare targeting?: ActionTargeting;
     effect: Map<string, string>;
     specialRules: Map<string, string>;
+    declare iconKey?: string;
 
     constructor(options: ItemOptions) {
         this.id = options.id;
@@ -33,6 +35,7 @@ export class Item {
         if (options.targeting !== undefined) this.targeting = Object.freeze({ ...options.targeting });
         this.effect = options.effect ?? new Map();
         this.specialRules = options.specialRules ?? new Map();
+        if (options.iconKey) this.iconKey = options.iconKey;
     }
 
     // JSON.stringify 世界时自动调用，将 Map 的全部条目输出为普通对象。
@@ -46,6 +49,7 @@ export class Item {
             ...(this.targeting === undefined ? {} : { targeting: this.targeting }),
             effect: Object.fromEntries(this.effect),
             specialRules: Object.fromEntries(this.specialRules),
+            ...(this.iconKey === undefined ? {} : { iconKey: this.iconKey }),
         };
     }
 }

@@ -12,6 +12,7 @@ export interface EquipmentOptions {
     effect?: Map<string, string>;
     // 穿戴要求、主动使用代价等额外规则。
     specialRules?: Map<string, string>;
+    iconKey?: string;
 }
 
 // 每件装备独立拥有 ID，不继承 Item，也不按数量堆叠。
@@ -25,6 +26,7 @@ export class Equipment {
     isEquipped: boolean;
     effect: Map<string, string>;
     specialRules: Map<string, string>;
+    declare iconKey?: string;
 
     constructor(options: EquipmentOptions) {
         this.id = options.id;
@@ -36,6 +38,7 @@ export class Equipment {
         this.isEquipped = options.isEquipped ?? false;
         this.effect = options.effect ?? new Map();
         this.specialRules = options.specialRules ?? new Map();
+        if (options.iconKey) this.iconKey = options.iconKey;
     }
 
     // JSON.stringify 世界时自动调用，将 Map 的全部条目输出为普通对象。
@@ -50,6 +53,7 @@ export class Equipment {
             isEquipped: this.isEquipped,
             effect: Object.fromEntries(this.effect),
             specialRules: Object.fromEntries(this.specialRules),
+            ...(this.iconKey === undefined ? {} : { iconKey: this.iconKey }),
         };
     }
 }

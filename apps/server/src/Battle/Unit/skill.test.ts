@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compile } from '@earendil-works/pi-schema';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { buffIconKeys } from './BuffInstance.js';
 import { Skill } from './skill.js';
 import type { SkillCostSpec, SkillOptions } from './skill.js';
 import { Unit } from './Unit.js';
@@ -325,4 +328,57 @@ test('角色可配置不设上限的基础每回合行动数，且 costSpec 支�
     costSpec: { action: 'NONE', actionAmount: 2 },
     effect: new Map(),
   }), /actionAmount 仅在指定了非 NONE/);
+});
+
+test('全部开放的 iconKeys 与 buffIconKeys 均存在于前端图标库，开局可为物品、装备与初始状态指定 iconKey', () => {
+  const dataJs = readFileSync(new URL('../../../../battle-ui/data.js', import.meta.url), 'utf8');
+  const ctx: { globalThis: { AIRPCombatIcons?: Record<string, string> } } = { globalThis: {} };
+  vm.runInNewContext(dataJs, ctx);
+  const uiIcons = ctx.globalThis.AIRPCombatIcons ?? {};
+  for (const key of encounterOptions.iconKeys) {
+    assert.ok(Object.hasOwn(uiIcons, key), `缺少前端图标：${key}`);
+  }
+  for (const key of buffIconKeys) {
+    assert.ok(encounterOptions.iconKeys.includes(key), `buffIconKeys 中的 ${key} 未包含在 iconKeys 中`);
+  }
+
+  const stats = {
+    strength: 10, dexterity: 14, constitution: 12, intelligence: 10,
+    wisdom: 12, charisma: 10, armorClass: 13, speedCells: 5,
+  };
+  const input = {
+    title: '图标贯通', mapId: 'camp', units: [
+      {
+        name: '游侠', teamId: '旅人', controller: 'player' as const, position: { x: 1, y: 1 }, stats, hp: { max: 20 },
+        skills: [{
+          name: '淬毒弩箭', type: '主动', description: '射出淬毒弩箭', target: '敌人', range: '6 格',
+          cost: '1 ACTION', effect: '造成穿刺与毒素伤害', iconKey: 'crossbow',
+        }],
+        items: [{
+          kind: 'custom' as const, name: '蛇毒瓶', description: '涂抹或投掷', count: 2,
+          effect: '施加中毒', iconKey: 'poison',
+        }],
+        equipments: [{
+          kind: 'custom' as const, name: '暗影斗篷', type: '防具', slot: '背部',
+          description: '融入阴影', isEquipped: true, iconKey: 'cloak',
+        }],
+        initialBuffs: [{
+          name: '潜行警戒', description: '隐蔽观察', effect: '先攻优势',
+          remainingRounds: null, category: 'passive' as const, iconKey: 'hood',
+        }],
+      },
+      { name: '守卫', teamId: '守卫', controller: 'agent' as const, position: { x: 2, y: 1 }, stats, hp: { max: 20 }, skills: [] },
+    ],
+  };
+  const validator = compile(customEncounterSchema);
+  assert.ok(validator.check(input));
+  const { world } = createCustomEncounter(input);
+  const ranger = world.units[0]!;
+  assert.equal(ranger.skills[0]?.iconKey, 'crossbow');
+  assert.equal(ranger.items[0]?.iconKey, 'poison');
+  assert.equal(ranger.equipments[0]?.iconKey, 'cloak');
+  assert.equal(ranger.buffInstance[0]?.iconKey, 'hood');
+
+  input.units[0]!.items![0]!.iconKey = 'not_a_real_icon';
+  assert.equal(validator.check(input), false);
 });
