@@ -10,6 +10,8 @@ const air = {name: 'air', level: 0};
 const empty = name => ['air', 'void_air', 'cave_air'].includes(name);
 const plant = name => ['short_grass', 'poppy'].includes(name);
 const leaves = name => name.endsWith('_leaves');
+const decoration = name => plant(name) || leaves(name) ||
+  ['nether_portal', 'end_portal', 'end_gateway', 'glow_lichen'].includes(name);
 const trunk = name => name.endsWith('_log') || name.endsWith('_wood');
 const fluid = name => name === 'water' || name === 'lava';
 function index(x, y, z) {
@@ -155,7 +157,7 @@ function makeMesh() {
     while (y >= 0) {
       const name = at(x,y,z).name;
       if (leaves(name)) hasLeaves = true;
-      else if (!empty(name) && !plant(name)) break;
+      if (!empty(name) && !decoration(name)) break;
       y--;
     }
     if (y >= 0 && !(hasLeaves && trunk(at(x,y,z).name))) {
@@ -184,10 +186,13 @@ function makeMesh() {
     if (name === 'cave_air') caveCounts[y]++;
     if (empty(name)) continue;
     const selfLight = light[index(x,y,z)];
+    // Every face of a decoration can be revealed. Terrain sides keep ID 0 and still occlude.
+    const blockTile = decoration(name) ? -1 : 0;
     if (plant(name)) {
       for (const [a,b] of [[[x,z],[x+1,z+1]], [[x+1,z],[x,z+1]]]) {
         quad(name, [[a[0],y,a[1]],[b[0],y,b[1]],[b[0],y+1,b[1]],[a[0],y+1,a[1]]],
-          sideUV, getTint(name), (selfLight >> 4)/15, (selfLight & 15)/15, .93, 1, y);
+          sideUV, getTint(name), (selfLight >> 4)/15, (selfLight & 15)/15, .93, 1, y,
+          '', undefined, undefined, null, blockTile);
       }
       continue;
     }
@@ -195,10 +200,11 @@ function makeMesh() {
     const horizontal = [[x,z],[x+1,z],[x+1,z+1],[x,z+1]];
     const top = horizontal.map(([a,b]) => [a, y + (wet ? corner(a,y,b,name) : 1), b]);
     const base = horizontal.map(([a,b]) => [a,y,b]);
+    const column = x + z*width;
     for (let face = 0; face < directions.length; face++) {
       const [dx,dy,dz] = directions[face];
       const next = at(x+dx,y+dy,z+dz).name;
-      const covered = next === name || !(empty(next) || plant(next) || leaves(next) || next === 'water');
+      const covered = next === name || !(empty(next) || decoration(next) || next === 'water');
       const bottom = dy === -1;
       const surfaceBase = bottom && y === floor && covered;
       if (covered && face !== 0 && !surfaceBase) continue;
@@ -226,10 +232,7 @@ function makeMesh() {
       }
       const cap = surfaceBase ? 'base' : (covered ? 'cut' : '');
       const ao = covered || wet ? undefined : cornerOcclusion(x,y,z,directions[face],points);
-      const column = x + z*width;
-      // A negative ID marks foliage independently of the texture or face orientation.
-      let tile = leaves(name) ? -1 : 0;
-      if (face === 0 && selectable[column] === y) tile = column+1;
+      const tile = face === 0 && selectable[column] === y ? column+1 : blockTile;
       quad(key,points,uv,getTint(wet ? name : key),surfaceBase ? 1 : sky,emit,
         [1,.76,.87,.86,.73,.68][face],name === 'water' ? .78 : 1,y,cap,directions[face],ao,null,tile);
     }
@@ -690,9 +693,8 @@ async function start() {
     gl.uniform3fv(loc.axis,motion.axis);
     gl.uniform1f(loc.motionAngle,angle);
   }
-  function renderBatches(layer,cut,picking) {
+  function renderBatches(layer,cut) {
     for (const b of batches) {
-      if (picking && plant(b.key)) continue;
       if ((b.cap === 'cut' && !cut) || (b.cap === 'base' && cut)) continue;
       const first = b.ends[b.cap === 'cut' ? layer : (cut ? 0 : floor)];
       const end = b.ends[cut ? layer + 1 : height];
@@ -745,7 +747,7 @@ async function start() {
           gl.clearColor(0,0,0,0);
           gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
           gl.uniform1i(loc.pickPass,1);
-          renderBatches(layer,cut,true);
+          renderBatches(layer,cut);
           gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
           hovered = pixel[0] + 256*pixel[1] + 65536*pixel[2];
           const ground = selectable[hovered-1];
@@ -768,7 +770,7 @@ async function start() {
       gl.uniform3f(loc.revealCenter,0,-1,0);
     }
     gl.uniform1i(loc.hovered,hovered);
-    renderBatches(layer,cut,false);
+    renderBatches(layer,cut);
     requestAnimationFrame(draw);
   }
   requestAnimationFrame(draw);
