@@ -6,29 +6,79 @@
   <title>战斗剪影 · SVG 试样</title>
   <style>
     *, *::before, *::after { box-sizing: border-box }
+    :root {
+      color-scheme: dark;
+      /* Match the battle HUD palette in apps/battle-ui/style.css. */
+      --bone: #ebe1cb;
+      --muted: rgba(235, 225, 203, .62);
+      --gold: #d9b56c;
+      --line: rgba(235, 225, 203, .13);
+      --glass: rgba(16, 14, 12, .74);
+      --glass-strong: rgba(16, 14, 12, .86);
+      --slot: linear-gradient(180deg, rgba(255, 245, 225, .07), rgba(255, 245, 225, .025));
+      --slot-line: rgba(235, 225, 203, .12);
+    }
     body {
+      isolation: isolate;
       margin: 0;
-      background: #efe2cf;
-      color: #241b13;
-      font: 16px/1.5 system-ui, sans-serif;
+      background: #0b0a09;
+      color: var(--bone);
+      font: 16px/1.5 "PingFang SC", system-ui, sans-serif;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: -60px;
+      z-index: -1;
+      pointer-events: none;
+      background: url("../../apps/battle-ui/assets/maps/map_forestPath.png") center / cover no-repeat;
+      filter: blur(28px) brightness(.30) saturate(.7);
     }
     main { max-width: 1120px; margin: auto; padding: clamp(16px, 4vw, 48px) }
     h1, h2, p, figure { margin: 0 }
-    h1 { margin-bottom: 16px; font: 700 clamp(28px, 5vw, 44px)/1.1 "Songti SC", serif }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px }
+    h1 { font: 700 clamp(28px, 5vw, 44px)/1.1 "Songti SC", "STSong", serif }
+    .theme-switch {
+      display: flex;
+      margin: 0;
+      padding: 3px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--glass-strong);
+      color: var(--bone);
+    }
+    .theme-switch legend, .theme-switch input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%) }
+    .theme-switch label { padding: 5px 11px; border-radius: 5px; font-size: 13px; color: var(--muted); cursor: pointer }
+    .theme-switch input:checked + label {
+      background: rgba(217, 181, 108, .17);
+      box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .48);
+      color: var(--gold);
+    }
+    .theme-switch input:focus-visible + label, figure a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px }
     .gallery {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: clamp(5px, 1.5vw, 18px);
       padding: clamp(10px, 2vw, 22px);
-      border: 1px solid #d5aa73;
-      background: radial-gradient(ellipse at 48% 36%, #ffeccb, #ffe1b4);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--glass);
+      backdrop-filter: blur(8px) saturate(1.1);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
     }
     figure { min-width: 0; text-align: center }
-    figure a { display: block; color: inherit }
-    figure a:focus-visible { outline: 2px solid #8f4f20; outline-offset: 2px }
-    figure img { display: block; width: 100%; height: auto; opacity: .94 }
-    figcaption { color: #614733; font-size: 13px; padding: 0 0 3px }
-    .hud { margin-top: 22px; padding: clamp(12px, 2vw, 22px); background: #251f1a; color: #f6e6cf }
+    figure a { display: block; border-radius: 9px; background: var(--slot); box-shadow: inset 0 0 0 1px var(--slot-line) }
+    figure a:hover { box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .7) }
+    figure img { display: block; width: 100%; height: auto; filter: url(#bone-ink) }
+    figcaption { color: var(--muted); font-size: 13px; padding-top: 5px }
+    .hud {
+      margin-top: 22px;
+      padding: clamp(12px, 2vw, 22px);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--glass-strong);
+      color: var(--bone);
+    }
     .hud h2 { font-size: 15px; font-weight: 600 }
     .hud ul {
       list-style: none;
@@ -43,11 +93,25 @@
       grid-template-rows: 28px 37px;
       justify-items: center;
       align-items: center;
-      background: #322820;
-      border: 1px solid #564636;
-      border-radius: 4px;
+      background: var(--slot);
+      box-shadow: inset 0 0 0 1px var(--slot-line);
+      border-radius: 9px;
     }
-    .hud img { display: block; filter: invert(.9) }
+    .hud img { display: block; filter: url(#bone-ink) }
+    :root:has(#theme-paper:checked) { color-scheme: light }
+    :root:has(#theme-paper:checked) body { background: #efe2cf; color: #241b13 }
+    :root:has(#theme-paper:checked) body::before { display: none }
+    :root:has(#theme-paper:checked) .gallery {
+      border-color: #d5aa73;
+      border-radius: 0;
+      background: radial-gradient(ellipse at 48% 36%, #ffeccb, #ffe1b4);
+      backdrop-filter: none;
+      box-shadow: none;
+    }
+    :root:has(#theme-paper:checked) figure a { background: none; box-shadow: none }
+    :root:has(#theme-paper:checked) figure a:focus-visible { outline-color: #8f4f20 }
+    :root:has(#theme-paper:checked) figure img { filter: none; opacity: .94 }
+    :root:has(#theme-paper:checked) figcaption { color: #614733 }
     @media (max-width: 740px) {
       .hud ul { grid-template-columns: repeat(6, minmax(0, 1fr)) }
     }
@@ -57,8 +121,23 @@
   </style>
 </head>
 <body>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <filter id="bone-ink" color-interpolation-filters="sRGB">
+      <feFlood style="flood-color:var(--bone)"/>
+      <feComposite in2="SourceAlpha" operator="in"/>
+    </filter>
+  </svg>
   <main>
-    <h1>战斗剪影</h1>
+    <header>
+      <h1>战斗剪影</h1>
+      <fieldset class="theme-switch">
+        <legend>预览配色</legend>
+        <input type="radio" name="theme" id="theme-battle" checked>
+        <label for="theme-battle">战斗 HUD</label>
+        <input type="radio" name="theme" id="theme-paper">
+        <label for="theme-paper">纸面原版</label>
+      </fieldset>
+    </header>
     <div class="gallery">
       <figure>
         <a href="ink-impact/crossbow.svg" aria-label="打开弩射 SVG">
