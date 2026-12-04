@@ -71,6 +71,50 @@ function cornerOcclusion(x, y, z, normal, points) {
   });
 }
 
+// Humanoid parts use the zombie skin's 64×64 atlas; model units are sixteenths of a block.
+function appendZombie(zombie, quad) {
+  const [x,y,z] = zombie.position;
+  const [yaw,pitch] = zombie.rotation.map(degrees => degrees * Math.PI / 180);
+  const scale = (zombie.baby ? .5 : 1) / 16;
+  const layer = Math.max(0, Math.min(height-1, Math.floor(y)));
+  const clampCell = (n, limit) => Math.max(0, Math.min(limit-1, Math.floor(n)));
+  const illumination = light[index(clampCell(x,width),clampCell(y+1,height),clampCell(z,depth))];
+  function box(pivot, bounds, dimensions, atlas, tilt = 0, mirrored = false) {
+    const [w,h,d] = dimensions;
+    const [u,v] = atlas;
+    const [left,low,back] = bounds;
+    const right = left+w, high = low+h, front = back+d;
+    function rotate([a,b,c]) {
+      if (mirrored) a = -a;
+      const up = b*Math.cos(tilt)-c*Math.sin(tilt);
+      const forward = b*Math.sin(tilt)+c*Math.cos(tilt);
+      return [a*Math.cos(yaw)-forward*Math.sin(yaw),up,a*Math.sin(yaw)+forward*Math.cos(yaw)];
+    }
+    const origin = [pivot[0]*Math.cos(yaw)-pivot[2]*Math.sin(yaw),pivot[1],
+                    pivot[0]*Math.sin(yaw)+pivot[2]*Math.cos(yaw)];
+    const corners = [[left,low,back],[right,low,back],[right,low,front],[left,low,front],
+                     [left,high,back],[right,high,back],[right,high,front],[left,high,front]]
+      .map(point => rotate(point).map((n,i) => zombie.position[i] + (n+origin[i])*scale));
+    function face(indices,normal,tx,ty,tw,th) {
+      const uv = [[tx,ty+th],[tx+tw,ty+th],[tx+tw,ty],[tx,ty]].map(([a,b])=>[a/64,b/64]);
+      quad('entity/zombie',indices.map(i=>corners[i]),uv,[1,1,1],
+           (illumination>>4)/15,(illumination&15)/15,1,1,layer,'',rotate(normal));
+    }
+    face([3,2,6,7],[0,0,1],u+d,v+d,w,h);
+    face([1,0,4,5],[0,0,-1],u+2*d+w,v+d,w,h);
+    face([0,3,7,4],[-1,0,0],u,v+d,d,h);
+    face([2,1,5,6],[1,0,0],u+d+w,v+d,d,h);
+    face([7,6,5,4],[0,1,0],u+d,v,w,d);
+    face([0,1,2,3],[0,-1,0],u+d+w,v,w,d);
+  }
+  box([0,24,0],[-4,0,-4],[8,8,8],[0,0],pitch);
+  box([0,12,0],[-4,0,-2],[8,12,4],[16,16]);
+  box([-6,23,0],[-2,-10,-2],[4,12,4],[40,16],-1.45);
+  box([6,23,0],[-2,-10,-2],[4,12,4],[40,16],-1.45,true);
+  box([-2,0,0],[-2,0,-2],[4,12,4],[0,16]);
+  box([2,0,0],[-2,0,-2],[4,12,4],[0,16],0,true);
+}
+
 function makeMesh() {
   const tops = [];
   for (let z = 0; z < depth; z++) for (let x = 0; x < width; x++) {
@@ -145,6 +189,9 @@ function makeMesh() {
         [1,.76,.87,.86,.73,.68][face],name === 'water' ? .78 : 1,y,cap,directions[face],ao);
     }
   }
+  for (const zombie of [...scene.zombies].sort((a,b)=>a.position[1]-b.position[1])) {
+    appendZombie(zombie, quad);
+  }
   for (const {ends} of groups.values()) {
     for (let y = 1; y <= height; y++) ends[y] += ends[y-1];
   }
@@ -189,7 +236,7 @@ async function start() {
       uniform bool shadowPass, enhanced, water;
       uniform highp sampler2DShadow shadowMap;
       uniform vec3 viewDirection, volume;
-      uniform float seconds;
+      uniform float seconds, entityCeiling;
 
       float sunlight() {
         // Bias each receiver away from its own plane, including the PCF footprint.
@@ -204,6 +251,7 @@ async function start() {
         return result/9.;
       }
       void main(){
+        if (!shadowPass && worldPos.y > entityCeiling) discard;
         float row=(frame+clamp(tex.y,0.001,0.999))/frames;
         vec4 pixel=texture(atlas,vec2(clamp(tex.x,0.001,0.999),row));
         if(pixel.a<.1) discard;
@@ -246,7 +294,7 @@ async function start() {
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
-  const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection','shadowPass','volume','enhanced','shadowMap','water','seconds','viewDirection'].map(k=>[k,gl.getUniformLocation(program,k)]));
+  const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection','shadowPass','volume','enhanced','shadowMap','water','seconds','viewDirection','entityCeiling'].map(k=>[k,gl.getUniformLocation(program,k)]));
   const {surface, floor, groups, caveLayer} = makeMesh();
   const materials = new Map();
   const materialKeys = new Set([...groups.values()].map(group => group.key));
@@ -347,6 +395,29 @@ async function start() {
     markView(null);
   }
   reset();
+  const zombies = scene.zombies;
+  if (zombies.length) {
+    const button = $('zombie');
+    button.hidden = false;
+    button.textContent = '定位僵尸（'+zombies.length+'）';
+    let next = 0;
+    button.onclick = () => {
+      const zombie = zombies[next];
+      const [x,y,z] = zombie.position;
+      const headHeight = y + (zombie.baby ? 1 : 2);
+      const layer = Math.max(0, Math.min(height-1, Math.ceil(headHeight)-1));
+      selectLayer(layer);
+      offsetX = x-width/2;
+      offsetY = (y+headHeight)/2-Math.min(surface,layer);
+      offsetZ = z-depth/2;
+      pitch = .78;
+      yaw = -zombie.rotation[0]*Math.PI/180;
+      zoom = 3;
+      markView(null);
+      button.textContent = '定位僵尸（'+(next+1)+'/'+zombies.length+'）';
+      next = (next+1) % zombies.length;
+    };
+  }
   $('reset').onclick=reset;
   for (const button of viewButtons) {
     button.onclick = () => {
@@ -435,6 +506,7 @@ async function start() {
       if (end === first) continue;
       gl.bindVertexArray(b.vao);
       gl.bindTexture(gl.TEXTURE_2D,b.texture);
+      gl.uniform1f(loc.entityCeiling,cut && b.key === 'entity/zombie' ? layer+1 : height+4);
       gl.uniform1i(loc.water,b.key.startsWith('water_'));
       gl.uniform1f(loc.frame,b.order[Math.floor(elapsed/b.duration)%b.order.length]);
       gl.uniform1f(loc.frames,b.frames);

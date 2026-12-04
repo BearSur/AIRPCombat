@@ -65,7 +65,15 @@ def load_region(path):
         if offset + bits > 64:
             value |= words[word + 1] << (64 - offset)
         cells.append(value & ((1 << bits) - 1))
-    return size, palette, cells
+    # Entity positions are relative to the first selection corner. Block arrays
+    # start at the minimum corner, including when an axis was selected backwards.
+    shift = [max(0, -region['Size'][axis] - 1) for axis in 'xyz']
+    zombies = []
+    for entity in region.get('Entities', []):
+        if entity.get('id') == 'minecraft:zombie':
+            zombies.append(dict(position=[n + delta for n, delta in zip(entity['Pos'], shift)],
+                                rotation=entity.get('Rotation', [0, 0]), baby=bool(entity.get('IsBaby'))))
+    return size, palette, cells, zombies
 
 
 def lighting(size, names, cells):
@@ -102,16 +110,18 @@ def lighting(size, names, cells):
     return base64.b64encode(bytes((a << 4) | b for a, b in zip(sky, emitted))).decode()
 
 
-def textures(jar, names, resource_pack):
+def textures(jar, names, resource_pack, zombies):
     wanted = set(names) | {'grass_block_top', 'grass_block_side', 'oak_log_top', 'water_still',
                            'water_flow', 'lava_still', 'lava_flow', 'dirt', 'stone'}
+    paths = {name: f'assets/minecraft/textures/block/{name}.png' for name in sorted(wanted)}
+    if zombies:
+        paths['entity/zombie'] = 'assets/minecraft/textures/entity/zombie/zombie.png'
     result = {}
     sources = [jar, resource_pack] if resource_pack else [jar]
     for source in sources:
         with zipfile.ZipFile(source) as archive:
             entries = set(archive.namelist())
-            for name in sorted(wanted):
-                path = f'assets/minecraft/textures/block/{name}.png'
+            for name, path in paths.items():
                 if path not in entries:
                     continue
                 meta = path + '.mcmeta'
@@ -141,11 +151,11 @@ def main():
         bare_bones = args.jar.parent / 'resourcepacks/Bare Bones 1.21.11.zip'
         if bare_bones.is_file():
             resource_pack = bare_bones
-    size, palette, cells = load_region(args.sample)
+    size, palette, cells, zombies = load_region(args.sample)
     names = [state['Name'].removeprefix('minecraft:') for state in palette]
-    scene = dict(name=args.sample.name, size=size, palette=palette, cells=cells,
+    scene = dict(name=args.sample.name, size=size, palette=palette, cells=cells, zombies=zombies,
                  materialName=resource_pack.stem if resource_pack else '原版材质',
-                 light=lighting(size, names, cells), textures=textures(args.jar, names, resource_pack))
+                 light=lighting(size, names, cells), textures=textures(args.jar, names, resource_pack, zombies))
     html = (HERE / 'index.html').read_text().replace('/*SCENE*/null', json.dumps(scene).replace('<', r'\u003c'))
     html = html.replace('/*VIEWER*/', (HERE / 'viewer.js').read_text())
     output = args.output or Path(tempfile.mkdtemp(prefix='airp-minecraft-')) / 'preview.html'
