@@ -48,6 +48,29 @@ function getTint(name) {
 }
 
 const directions = [[0,1,0], [0,0,-1], [1,0,0], [0,0,1], [-1,0,0], [0,-1,0]];
+// Sample the three voxels just outside each face corner. Flat, open faces stay bright.
+function cornerOcclusion(x, y, z, normal, points) {
+  const origin = [x,y,z];
+  const outside = origin.map((n,i) => n + normal[i]);
+  const axes = [0,1,2].filter(i => normal[i] === 0);
+  function solid(offset) {
+    const name = at(...offset).name;
+    return !empty(name) && !plant(name) && !fluid(name) && name !== 'nether_portal';
+  }
+  return points.map(point => {
+    const edges = axes.map(axis => {
+      const cell = [...outside];
+      cell[axis] += point[axis] > origin[axis] + .5 ? 1 : -1;
+      return cell;
+    });
+    const diagonal = [...edges[0]];
+    diagonal[axes[1]] = edges[1][axes[1]];
+    const a = solid(edges[0]), b = solid(edges[1]);
+    const count = a && b ? 3 : Number(a) + Number(b) + Number(solid(diagonal));
+    return 1 - count * .12;
+  });
+}
+
 function makeMesh() {
   const tops = [];
   for (let z = 0; z < depth; z++) for (let x = 0; x < width; x++) {
@@ -61,13 +84,13 @@ function makeMesh() {
   const groups = new Map();
   const caveCounts = new Uint32Array(height);
   // Vertices are appended bottom-up. Prefix counts let the slider change only draw ranges.
-  function quad(key, points, uv, tint, sky, emit, shade, alpha, layer, cap = '') {
+  function quad(key, points, uv, tint, sky, emit, shade, alpha, layer, cap = '', normal = [0,1,0], ao = [1,1,1,1]) {
     const id = key + ':' + cap;
     if (!groups.has(id)) groups.set(id, {key, cap, vertices: [], ends: new Uint32Array(height + 1)});
     const {vertices, ends} = groups.get(id);
     ends[layer + 1] += 6;
     for (const j of [0,1,2,0,2,3]) {
-      vertices.push(...points[j], ...uv[j], ...tint, sky, emit, shade, alpha);
+      vertices.push(...points[j], ...uv[j], ...tint, sky, emit, shade, alpha, ...normal, ao[j]);
     }
   }
   const sideUV = [[0,1],[1,1],[1,0],[0,0]];
@@ -117,8 +140,9 @@ function makeMesh() {
         }
       }
       const cap = surfaceBase ? 'base' : (covered ? 'cut' : '');
+      const ao = covered || wet ? undefined : cornerOcclusion(x,y,z,directions[face],points);
       quad(key,points,uv,getTint(wet ? name : key),surfaceBase ? 1 : sky,emit,
-        [1,.76,.87,.86,.73,.68][face],name === 'water' ? .78 : 1,y,cap);
+        [1,.76,.87,.86,.73,.68][face],name === 'water' ? .78 : 1,y,cap,directions[face],ao);
     }
   }
   for (const {ends} of groups.values()) {
@@ -134,6 +158,11 @@ async function start() {
   const program = gl.createProgram();
   const shaders = [
     [gl.VERTEX_SHADER, `#version 300 es
+      layout(location=4) in vec4 normalAO;
+      uniform bool shadowPass;
+      uniform vec3 volume;
+      out vec3 worldPos, shadowPos;
+      out vec4 surfaceInfo;
       layout(location=0) in vec3 p; layout(location=1) in vec2 uv;
       layout(location=2) in vec3 tint; layout(location=3) in vec4 lighting;
       uniform vec3 center; uniform vec2 angles, scale; uniform float span;
@@ -143,20 +172,68 @@ async function start() {
         float s=sin(angles.x), c=cos(angles.x), a=sin(angles.y), b=cos(angles.y);
         float right=c*v.x-s*v.z, forward=s*v.x+c*v.z;
         gl_Position=vec4(right*scale.x,(v.y*b-forward*a)*scale.y,-(v.y*a+forward*b)/span,1.);
+        // This shear projects every ray toward the fixed sun to one shadow texel.
+        vec2 shear = vec2(.72,.50);
+        vec2 shadowUV = (p.xz + p.y*shear + 1.) / (volume.xz + volume.y*shear + 2.);
+        shadowPos = vec3(shadowUV, (volume.y + 1. - p.y)/(volume.y + 2.));
+        if(shadowPass) gl_Position = vec4(shadowPos*2.-1.,1.);
         tex=uv; color=tint; lights=lighting;
+        worldPos=p; surfaceInfo=normalAO;
       }`],
     [gl.FRAGMENT_SHADER, `#version 300 es
       precision highp float;
       uniform sampler2D atlas; uniform float frame, frames, daylight, inspection;
       in vec2 tex; in vec3 color; in vec4 lights; out vec4 frag;
+      in vec3 worldPos, shadowPos;
+      in vec4 surfaceInfo;
+      uniform bool shadowPass, enhanced, water;
+      uniform highp sampler2DShadow shadowMap;
+      uniform vec3 viewDirection, volume;
+      uniform float seconds;
+
+      float sunlight() {
+        // Bias each receiver away from its own plane, including the PCF footprint.
+        vec2 stepUV = 1. / vec2(textureSize(shadowMap, 0));
+        vec2 worldStep = stepUV * (volume.xz + volume.y*vec2(.72,.50) + 2.);
+        float bias = .02 + 2.*max(worldStep.x/.72, worldStep.y/.50) * (1.-abs(surfaceInfo.y));
+        float reference = shadowPos.z - bias/(volume.y+2.);
+        float result = 0.;
+        for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) {
+          result += texture(shadowMap, vec3(shadowPos.xy + vec2(x,y)*stepUV*1.25, reference));
+        }
+        return result/9.;
+      }
       void main(){
         float row=(frame+clamp(tex.y,0.001,0.999))/frames;
         vec4 pixel=texture(atlas,vec2(clamp(tex.x,0.001,0.999),row));
         if(pixel.a<.1) discard;
+        if(shadowPass) {frag=vec4(1.); return;}
         vec3 sun=vec3(.95,.98,1.)*lights.x*daylight;
         vec3 lamp=vec3(1.,.76,.48)*pow(lights.y,1.6);
         vec3 level=min(vec3(1.15),.13+max(max(sun,lamp),vec3(inspection)))*lights.z;
-        frag=vec4(pixel.rgb*color*level,pixel.a*lights.w);
+        if(!enhanced) {frag=vec4(pixel.rgb*color*level,pixel.a*lights.w); return;}
+
+        vec3 normal = surfaceInfo.xyz;
+        vec3 sunDir = normalize(vec3(-.72,1.,-.50));
+        float exposure = lights.x * daylight;
+        float direct = sunlight() * exposure;
+        vec3 ambient = vec3(.085) + vec3(.40,.48,.62)*exposure;
+        vec3 beam = vec3(.82,.72,.54)*direct*max(dot(normal,sunDir),0.);
+        vec3 indirect = max(max(ambient*lights.z,lamp),vec3(inspection));
+        vec3 lit = pixel.rgb*color*(indirect*surfaceInfo.w + beam);
+        float alpha = pixel.a*lights.w;
+        if(water && normal.y > .5) {
+          vec2 q = worldPos.xz;
+          vec2 ripple = vec2(sin(dot(q,vec2(2.2,3.7))+seconds*1.5),
+                             cos(dot(q,vec2(4.1,-2.3))-seconds*1.1));
+          vec3 wave = normalize(vec3(.105*ripple.x,1.,.105*ripple.y));
+          float grazing = pow(1.-clamp(dot(wave,viewDirection),0.,1.),3.);
+          float sheen = pow(max(dot(wave,normalize(sunDir + viewDirection)),0.),45.);
+          lit = mix(lit,vec3(.43,.66,.83),exposure*(.05+.50*grazing));
+          lit += vec3(.92,.84,.66)*sheen*direct*.46;
+          alpha = mix(alpha,.94,grazing);
+        }
+        frag=vec4(lit,alpha);
       }`],
   ];
   for (const [type,src] of shaders) {
@@ -169,7 +246,7 @@ async function start() {
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
-  const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection'].map(k=>[k,gl.getUniformLocation(program,k)]));
+  const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection','shadowPass','volume','enhanced','shadowMap','water','seconds','viewDirection'].map(k=>[k,gl.getUniformLocation(program,k)]));
   const {surface, floor, groups, caveLayer} = makeMesh();
   const materials = new Map();
   const materialKeys = new Set([...groups.values()].map(group => group.key));
@@ -192,13 +269,48 @@ async function start() {
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);
-    for (const [id,count,offset] of [[0,3,0],[1,2,3],[2,3,5],[3,4,8]]) {
+    for (const [id,count,offset] of [[0,3,0],[1,2,3],[2,3,5],[3,4,8],[4,4,12]]) {
       gl.enableVertexAttribArray(id);
-      gl.vertexAttribPointer(id,count,gl.FLOAT,false,48,offset*4);
+      gl.vertexAttribPointer(id,count,gl.FLOAT,false,64,offset*4);
     }
     return {key, cap, vao, ends, ...materials.get(key)};
   });
   batches.sort((a,b)=>Number(a.key.startsWith('water_'))-Number(b.key.startsWith('water_')));
+  // Bake once using the full, uncut selection; changing the inspection layer cannot move the sun.
+  gl.uniform3f(loc.volume,width,height,depth);
+  gl.uniform1i(loc.shadowMap,1);
+  const shadowSize = Math.min(2048, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+  const shadowTexture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,shadowTexture);
+  gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT24,shadowSize,shadowSize);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  const shadowTarget = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,shadowTarget);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,shadowTexture,0);
+  gl.drawBuffers([gl.NONE]);
+  gl.readBuffer(gl.NONE);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('无法创建太阳阴影贴图');
+  gl.enable(gl.DEPTH_TEST);
+  gl.viewport(0,0,shadowSize,shadowSize);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.uniform1i(loc.shadowPass,1);
+  for (const batch of batches) {
+    if (batch.cap || batch.key.startsWith('water_') || batch.key === 'nether_portal') continue;
+    gl.bindVertexArray(batch.vao);
+    gl.bindTexture(gl.TEXTURE_2D,batch.texture);
+    gl.uniform1f(loc.frames,batch.frames);
+    gl.drawArrays(gl.TRIANGLES,0,batch.ends[height]);
+  }
+  gl.uniform1i(loc.shadowPass,0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.deleteFramebuffer(shadowTarget);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D,shadowTexture);
+  gl.activeTexture(gl.TEXTURE0);
   $('meta').textContent = [scene.name, width+' × '+depth+' 格', scene.materialName].join(' · ');
   $('status').hidden=true;
   gl.enable(gl.DEPTH_TEST);
@@ -312,6 +424,9 @@ async function start() {
     gl.uniform3f(loc.center,width/2+offsetX,(cut ? Math.min(surface, layer) : surface)+offsetY,depth/2+offsetZ);
     gl.uniform1f(loc.inspection,cut ? .52 : 0);
     gl.uniform1f(loc.span,height+span+Math.hypot(offsetX,offsetY,offsetZ));
+    gl.uniform1i(loc.enhanced,$('effects').checked);
+    gl.uniform1f(loc.seconds,elapsed/1000);
+    gl.uniform3f(loc.viewDirection,Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
     gl.uniform1f(loc.daylight,Number($('day').value));
     for (const b of batches) {
       if ((b.cap === 'cut' && !cut) || (b.cap === 'base' && cut)) continue;
@@ -320,6 +435,7 @@ async function start() {
       if (end === first) continue;
       gl.bindVertexArray(b.vao);
       gl.bindTexture(gl.TEXTURE_2D,b.texture);
+      gl.uniform1i(loc.water,b.key.startsWith('water_'));
       gl.uniform1f(loc.frame,b.order[Math.floor(elapsed/b.duration)%b.order.length]);
       gl.uniform1f(loc.frames,b.frames);
       gl.drawArrays(gl.TRIANGLES,first,end-first);
