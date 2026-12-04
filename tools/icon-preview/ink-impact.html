@@ -38,7 +38,9 @@
     h1, h2, p, figure { margin: 0 }
     header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px }
     h1 { font: 700 clamp(28px, 5vw, 44px)/1.1 "Songti SC", "STSong", serif }
-    .theme-switch {
+    .preview-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px }
+    .sheet-control { display: flex; align-items: center; gap: 6px; font-size: 13px }
+    .theme-switch, .sheet-control select {
       display: flex;
       margin: 0;
       padding: 3px;
@@ -47,6 +49,7 @@
       background: var(--glass-strong);
       color: var(--bone);
     }
+    .sheet-control select { padding: 6px 8px; font: inherit }
     .theme-switch legend, .theme-switch input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%) }
     .theme-switch label { padding: 5px 11px; border-radius: 5px; font-size: 13px; color: var(--muted); cursor: pointer }
     .theme-switch input:checked + label {
@@ -54,7 +57,7 @@
       box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .48);
       color: var(--gold);
     }
-    .theme-switch input:focus-visible + label, figure a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px }
+    .sheet-control select:focus-visible, .theme-switch input:focus-visible + label, figure a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px }
     .gallery {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -112,6 +115,16 @@
     :root:has(#theme-paper:checked) figure a:focus-visible { outline-color: #8f4f20 }
     :root:has(#theme-paper:checked) figure img { filter: none; opacity: .94 }
     :root:has(#theme-paper:checked) figcaption { color: #614733 }
+    :root:has(#theme-paper:checked) .gallery:not([data-sheet="original"]) {
+      background: #17130e;
+      border-color: #37291b;
+      border-radius: 14px;
+    }
+    :root:has(#theme-paper:checked) .gallery:not([data-sheet="original"]) figure a {
+      background: radial-gradient(ellipse at 48% 42%, #fbe1ac 35%, #c99a5d 100%);
+      box-shadow: inset 0 0 0 1px rgba(67, 41, 19, .34);
+    }
+    :root:has(#theme-paper:checked) .gallery:not([data-sheet="original"]) figcaption { color: #dec29b }
     @media (max-width: 740px) {
       .hud ul { grid-template-columns: repeat(6, minmax(0, 1fr)) }
     }
@@ -130,142 +143,157 @@
   <main>
     <header>
       <h1>战斗剪影</h1>
-      <fieldset class="theme-switch">
-        <legend>预览配色</legend>
-        <input type="radio" name="theme" id="theme-battle" checked>
-        <label for="theme-battle">战斗 HUD</label>
-        <input type="radio" name="theme" id="theme-paper">
-        <label for="theme-paper">纸面原版</label>
-      </fieldset>
+      <div class="preview-controls">
+        <label class="sheet-control">
+          图版
+          <select id="sheet">
+            <option value="original">第一组剪影</option>
+            <option value="woodcut" selected>兵刃与近战</option>
+            <option value="maneuvers">战技与投射</option>
+            <option value="elements">元素与法术</option>
+            <option value="conditions">异常与破防</option>
+          </select>
+        </label>
+        <fieldset class="theme-switch">
+          <legend>预览配色</legend>
+          <input type="radio" name="theme" id="theme-battle" checked>
+          <label for="theme-battle">战斗 HUD</label>
+          <input type="radio" name="theme" id="theme-paper">
+          <label for="theme-paper">纸面原版</label>
+        </fieldset>
+      </div>
     </header>
-    <div class="gallery">
-      <figure>
-        <a href="ink-impact/crossbow.svg" aria-label="打开弩射 SVG">
-          <img src="ink-impact/crossbow.svg" width="480" height="480" alt="">
-        </a>
-        <figcaption>弩射</figcaption>
-      </figure>
-      <figure>
-        <a href="ink-impact/spear.svg" aria-label="打开长矛突刺 SVG">
-          <img src="ink-impact/spear.svg" width="480" height="480" alt="">
-        </a>
-        <figcaption>长矛突刺</figcaption>
-      </figure>
-      <figure>
-        <a href="ink-impact/leap.svg" aria-label="打开跃起 SVG">
-          <img src="ink-impact/leap.svg" width="480" height="480" alt="">
-        </a>
-        <figcaption>跃起</figcaption>
-      </figure>
-      <figure>
-        <a href="ink-impact/slash.svg" aria-label="打开弧形斩 SVG">
-          <img src="ink-impact/slash.svg" width="480" height="480" alt="">
-        </a>
-        <figcaption>弧形斩</figcaption>
-      </figure>
-      <figure>
-        <a href="ink-impact/bow.svg" aria-label="打开弓射 SVG">
-          <img src="ink-impact/bow.svg" width="480" height="480" alt="">
-        </a>
-        <figcaption>弓射</figcaption>
-      </figure>
-      <figure>
-        <a href="ink-impact/punch.svg" aria-label="打开重拳 SVG">
-          <img src="ink-impact/punch.svg" width="480" height="480" alt="">
-        </a>
-        <figcaption>重拳</figcaption>
-      </figure>
-      <figure>
-        <a href="ink-impact/blast.svg" aria-label="打开爆炸 SVG">
-          <img src="ink-impact/blast.svg" width="480" height="480" alt="">
-        </a>
-        <figcaption>爆炸</figcaption>
-      </figure>
-      <figure>
-        <a href="ink-impact/stomp.svg" aria-label="打开践踏 SVG">
-          <img src="ink-impact/stomp.svg" width="480" height="480" alt="">
-        </a>
-        <figcaption>践踏</figcaption>
-      </figure>
-      <figure>
-        <a href="ink-impact/palm.svg" aria-label="打开掌击 SVG">
-          <img src="ink-impact/palm.svg" width="480" height="480" alt="">
-        </a>
-        <figcaption>掌击</figcaption>
-      </figure>
-      <figure>
-        <a href="ink-impact/shield.svg" aria-label="打开格挡 SVG">
-          <img src="ink-impact/shield.svg" width="480" height="480" alt="">
-        </a>
-        <figcaption>格挡</figcaption>
-      </figure>
-      <figure>
-        <a href="ink-impact/lightning.svg" aria-label="打开雷击 SVG">
-          <img src="ink-impact/lightning.svg" width="480" height="480" alt="">
-        </a>
-        <figcaption>雷击</figcaption>
-      </figure>
-      <figure>
-        <a href="ink-impact/heal.svg" aria-label="打开治疗 SVG">
-          <img src="ink-impact/heal.svg" width="480" height="480" alt="">
-        </a>
-        <figcaption>治疗</figcaption>
-      </figure>
-    </div>
+    <div class="gallery"></div>
 
     <section class="hud" aria-labelledby="actual-size">
       <h2 id="actual-size">原尺寸预览 · 24 / 32 px</h2>
-      <ul>
-        <li aria-label="弩射">
-          <img src="ink-impact/crossbow.svg" width="24" height="24" alt="">
-          <img src="ink-impact/crossbow.svg" width="32" height="32" alt="">
-        </li>
-        <li aria-label="长矛突刺">
-          <img src="ink-impact/spear.svg" width="24" height="24" alt="">
-          <img src="ink-impact/spear.svg" width="32" height="32" alt="">
-        </li>
-        <li aria-label="跃起">
-          <img src="ink-impact/leap.svg" width="24" height="24" alt="">
-          <img src="ink-impact/leap.svg" width="32" height="32" alt="">
-        </li>
-        <li aria-label="弧形斩">
-          <img src="ink-impact/slash.svg" width="24" height="24" alt="">
-          <img src="ink-impact/slash.svg" width="32" height="32" alt="">
-        </li>
-        <li aria-label="弓射">
-          <img src="ink-impact/bow.svg" width="24" height="24" alt="">
-          <img src="ink-impact/bow.svg" width="32" height="32" alt="">
-        </li>
-        <li aria-label="重拳">
-          <img src="ink-impact/punch.svg" width="24" height="24" alt="">
-          <img src="ink-impact/punch.svg" width="32" height="32" alt="">
-        </li>
-        <li aria-label="爆炸">
-          <img src="ink-impact/blast.svg" width="24" height="24" alt="">
-          <img src="ink-impact/blast.svg" width="32" height="32" alt="">
-        </li>
-        <li aria-label="践踏">
-          <img src="ink-impact/stomp.svg" width="24" height="24" alt="">
-          <img src="ink-impact/stomp.svg" width="32" height="32" alt="">
-        </li>
-        <li aria-label="掌击">
-          <img src="ink-impact/palm.svg" width="24" height="24" alt="">
-          <img src="ink-impact/palm.svg" width="32" height="32" alt="">
-        </li>
-        <li aria-label="格挡">
-          <img src="ink-impact/shield.svg" width="24" height="24" alt="">
-          <img src="ink-impact/shield.svg" width="32" height="32" alt="">
-        </li>
-        <li aria-label="雷击">
-          <img src="ink-impact/lightning.svg" width="24" height="24" alt="">
-          <img src="ink-impact/lightning.svg" width="32" height="32" alt="">
-        </li>
-        <li aria-label="治疗">
-          <img src="ink-impact/heal.svg" width="24" height="24" alt="">
-          <img src="ink-impact/heal.svg" width="32" height="32" alt="">
-        </li>
-      </ul>
+      <ul></ul>
     </section>
   </main>
+
+  <template id="icon-card">
+    <figure>
+      <a><img width="480" height="480" alt=""></a>
+      <figcaption></figcaption>
+    </figure>
+  </template>
+  <template id="size-pair">
+    <li>
+      <img width="24" height="24" alt="">
+      <img width="32" height="32" alt="">
+    </li>
+  </template>
+  <script>
+    const catalog = {
+      original: [
+        ["crossbow", "弩射"],
+        ["spear", "长矛突刺"],
+        ["leap", "跃起"],
+        ["slash", "弧形斩"],
+        ["bow", "弓射"],
+        ["punch", "重拳"],
+        ["blast", "爆炸"],
+        ["stomp", "践踏"],
+        ["palm", "掌击"],
+        ["shield", "格挡"],
+        ["lightning", "雷击"],
+        ["heal", "治疗"],
+      ],
+      woodcut: [
+        ["sweeping-slash", "弧斩"],
+        ["sword-thrust", "挺剑突刺"],
+        ["spinning-slash", "回旋斩"],
+        ["heavy-cleave", "重剑劈地"],
+        ["bow-shot", "张弓射击"],
+        ["crossbow-shot", "弩射"],
+        ["throwing-dagger", "飞匕"],
+        ["heavy-punch", "重拳"],
+        ["front-kick", "正踢"],
+        ["dash", "疾冲"],
+        ["jumping-cleave", "跃劈"],
+        ["impact", "穿刺冲击"],
+      ],
+      maneuvers: [
+        ["explosive-thrust", "爆裂突刺"],
+        ["whirlwind-slash", "旋身斩"],
+        ["piercing-volley", "穿刺连发"],
+        ["overhead-slash", "举剑下劈"],
+        ["backstab", "背刺"],
+        ["sprint", "冲刺"],
+        ["ground-punch", "拳击地面"],
+        ["earth-shatter", "地裂"],
+        ["repel", "掌风"],
+        ["cone-blast", "锥形冲击"],
+        ["arrow-volley", "箭矢齐射"],
+        ["piercing-shot", "贯穿射击"],
+      ],
+      elements: [
+        ["fireball", "火球"],
+        ["flame-eruption", "烈焰喷发"],
+        ["ice-spike", "冰锥"],
+        ["frost-burst", "霜爆"],
+        ["lightning-strike", "落雷"],
+        ["wind-blades", "风刃"],
+        ["astral-flash", "星芒"],
+        ["vortex", "漩涡"],
+        ["light-pillar", "光柱"],
+        ["poison-cloud", "毒云"],
+        ["crystal-spike", "晶刺"],
+        ["arcane-beam", "奥术光束"],
+      ],
+      conditions: [
+        ["venom-fangs", "毒牙"],
+        ["venom-bolt", "毒矢"],
+        ["lightning-ring", "环形落雷"],
+        ["chain", "锁链"],
+        ["aimed-shot", "瞄准射击"],
+        ["dragon-strike", "龙袭"],
+        ["jaw-trap", "捕兽夹"],
+        ["bleeding", "流血"],
+        ["ankle-bind", "缚足"],
+        ["shield-break", "破盾"],
+        ["parry", "招架"],
+        ["shockwave", "震爆"],
+      ],
+    };
+
+    const sheetControl = document.querySelector('#sheet');
+    const gallery = document.querySelector('.gallery');
+    const smallIcons = document.querySelector('.hud ul');
+    const cardTemplate = document.querySelector('#icon-card');
+    const sizeTemplate = document.querySelector('#size-pair');
+
+    function renderSheet() {
+      const sheet = sheetControl.value;
+      const folder = sheet === 'original' ? 'ink-impact' : `ink-impact/${sheet}`;
+      const cards = [];
+      const sizePairs = [];
+
+      for (const [filename, label] of catalog[sheet]) {
+        const src = `${folder}/${filename}.svg`;
+        const card = cardTemplate.content.firstElementChild.cloneNode(true);
+        const link = card.querySelector('a');
+        link.href = src;
+        link.setAttribute('aria-label', `打开${label} SVG`);
+        card.querySelector('img').src = src;
+        card.querySelector('figcaption').textContent = label;
+        cards.push(card);
+
+        const pair = sizeTemplate.content.firstElementChild.cloneNode(true);
+        pair.setAttribute('aria-label', label);
+        for (const image of pair.querySelectorAll('img')) {
+          image.src = src;
+        }
+        sizePairs.push(pair);
+      }
+
+      gallery.dataset.sheet = sheet;
+      gallery.replaceChildren(...cards);
+      smallIcons.replaceChildren(...sizePairs);
+    }
+
+    sheetControl.addEventListener('change', renderSheet);
+    renderSheet();
+  </script>
 </body>
 </html>
