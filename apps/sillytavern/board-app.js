@@ -1896,7 +1896,7 @@
         }
       }
       token.querySelector(".hpb .hp-fill").style.setProperty("--v", fraction(hp));
-      const shieldRatio = hasShield ? Math.min(1, shield.current / Math.max(1, hp.current)) : 0;
+      const shieldRatio = fraction({ current: shield.current, max: hp.max });
       const shieldShell = token.querySelector(".hpb .sh-shell");
       const shieldMark = token.querySelector(".hpb .sh-mark");
       shieldShell.hidden = !hasShield;
