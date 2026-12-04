@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>战斗剪影 · SVG 试样</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box }
+    body {
+      margin: 0;
+      background: #efe2cf;
+      color: #241b13;
+      font: 16px/1.5 system-ui, sans-serif;
+    }
+    main { max-width: 1120px; margin: auto; padding: clamp(16px, 4vw, 48px) }
+    h1, h2, p, figure { margin: 0 }
+    h1 { margin-bottom: 16px; font: 700 clamp(28px, 5vw, 44px)/1.1 "Songti SC", serif }
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: clamp(5px, 1.5vw, 18px);
+      padding: clamp(10px, 2vw, 22px);
+      border: 1px solid #d5aa73;
+      background: radial-gradient(ellipse at 48% 36%, #ffeccb, #ffe1b4);
+    }
+    figure { min-width: 0; text-align: center }
+    figure a { display: block; color: inherit }
+    figure a:focus-visible { outline: 2px solid #8f4f20; outline-offset: 2px }
+    figure img { display: block; width: 100%; height: auto; opacity: .94 }
+    figcaption { color: #614733; font-size: 13px; padding: 0 0 3px }
+    .hud { margin-top: 22px; padding: clamp(12px, 2vw, 22px); background: #251f1a; color: #f6e6cf }
+    .hud h2 { font-size: 15px; font-weight: 600 }
+    .hud ul {
+      list-style: none;
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 6px;
+      padding: 0;
+      margin: 12px 0 0;
+    }
+    .hud li {
+      display: grid;
+      grid-template-rows: 28px 37px;
+      justify-items: center;
+      align-items: center;
+      background: #322820;
+      border: 1px solid #564636;
+      border-radius: 4px;
+    }
+    .hud img { display: block; filter: invert(.9) }
+    @media (max-width: 740px) {
+      .hud ul { grid-template-columns: repeat(6, minmax(0, 1fr)) }
+    }
+    @media (max-width: 560px) {
+      .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>战斗剪影</h1>
+    <div class="gallery">
+      <figure>
+        <a href="ink-impact/crossbow.svg" aria-label="打开弩射 SVG">
+          <img src="ink-impact/crossbow.svg" width="480" height="480" alt="">
+        </a>
+        <figcaption>弩射</figcaption>
+      </figure>
+      <figure>
+        <a href="ink-impact/spear.svg" aria-label="打开长矛突刺 SVG">
+          <img src="ink-impact/spear.svg" width="480" height="480" alt="">
+        </a>
+        <figcaption>长矛突刺</figcaption>
+      </figure>
+      <figure>
+        <a href="ink-impact/leap.svg" aria-label="打开跃起 SVG">
+          <img src="ink-impact/leap.svg" width="480" height="480" alt="">
+        </a>
+        <figcaption>跃起</figcaption>
+      </figure>
+      <figure>
+        <a href="ink-impact/slash.svg" aria-label="打开弧形斩 SVG">
+          <img src="ink-impact/slash.svg" width="480" height="480" alt="">
+        </a>
+        <figcaption>弧形斩</figcaption>
+      </figure>
+      <figure>
+        <a href="ink-impact/bow.svg" aria-label="打开弓射 SVG">
+          <img src="ink-impact/bow.svg" width="480" height="480" alt="">
+        </a>
+        <figcaption>弓射</figcaption>
+      </figure>
+      <figure>
+        <a href="ink-impact/punch.svg" aria-label="打开重拳 SVG">
+          <img src="ink-impact/punch.svg" width="480" height="480" alt="">
+        </a>
+        <figcaption>重拳</figcaption>
+      </figure>
+      <figure>
+        <a href="ink-impact/blast.svg" aria-label="打开爆炸 SVG">
+          <img src="ink-impact/blast.svg" width="480" height="480" alt="">
+        </a>
+        <figcaption>爆炸</figcaption>
+      </figure>
+      <figure>
+        <a href="ink-impact/stomp.svg" aria-label="打开践踏 SVG">
+          <img src="ink-impact/stomp.svg" width="480" height="480" alt="">
+        </a>
+        <figcaption>践踏</figcaption>
+      </figure>
+      <figure>
+        <a href="ink-impact/palm.svg" aria-label="打开掌击 SVG">
+          <img src="ink-impact/palm.svg" width="480" height="480" alt="">
+        </a>
+        <figcaption>掌击</figcaption>
+      </figure>
+      <figure>
+        <a href="ink-impact/shield.svg" aria-label="打开格挡 SVG">
+          <img src="ink-impact/shield.svg" width="480" height="480" alt="">
+        </a>
+        <figcaption>格挡</figcaption>
+      </figure>
+      <figure>
+        <a href="ink-impact/lightning.svg" aria-label="打开雷击 SVG">
+          <img src="ink-impact/lightning.svg" width="480" height="480" alt="">
+        </a>
+        <figcaption>雷击</figcaption>
+      </figure>
+      <figure>
+        <a href="ink-impact/heal.svg" aria-label="打开治疗 SVG">
+          <img src="ink-impact/heal.svg" width="480" height="480" alt="">
+        </a>
+        <figcaption>治疗</figcaption>
+      </figure>
+    </div>
+
+    <section class="hud" aria-labelledby="actual-size">
+      <h2 id="actual-size">原尺寸预览 · 24 / 32 px</h2>
+      <ul>
+        <li aria-label="弩射">
+          <img src="ink-impact/crossbow.svg" width="24" height="24" alt="">
+          <img src="ink-impact/crossbow.svg" width="32" height="32" alt="">
+        </li>
+        <li aria-label="长矛突刺">
+          <img src="ink-impact/spear.svg" width="24" height="24" alt="">
+          <img src="ink-impact/spear.svg" width="32" height="32" alt="">
+        </li>
+        <li aria-label="跃起">
+          <img src="ink-impact/leap.svg" width="24" height="24" alt="">
+          <img src="ink-impact/leap.svg" width="32" height="32" alt="">
+        </li>
+        <li aria-label="弧形斩">
+          <img src="ink-impact/slash.svg" width="24" height="24" alt="">
+          <img src="ink-impact/slash.svg" width="32" height="32" alt="">
+        </li>
+        <li aria-label="弓射">
+          <img src="ink-impact/bow.svg" width="24" height="24" alt="">
+          <img src="ink-impact/bow.svg" width="32" height="32" alt="">
+        </li>
+        <li aria-label="重拳">
+          <img src="ink-impact/punch.svg" width="24" height="24" alt="">
+          <img src="ink-impact/punch.svg" width="32" height="32" alt="">
+        </li>
+        <li aria-label="爆炸">
+          <img src="ink-impact/blast.svg" width="24" height="24" alt="">
+          <img src="ink-impact/blast.svg" width="32" height="32" alt="">
+        </li>
+        <li aria-label="践踏">
+          <img src="ink-impact/stomp.svg" width="24" height="24" alt="">
+          <img src="ink-impact/stomp.svg" width="32" height="32" alt="">
+        </li>
+        <li aria-label="掌击">
+          <img src="ink-impact/palm.svg" width="24" height="24" alt="">
+          <img src="ink-impact/palm.svg" width="32" height="32" alt="">
+        </li>
+        <li aria-label="格挡">
+          <img src="ink-impact/shield.svg" width="24" height="24" alt="">
+          <img src="ink-impact/shield.svg" width="32" height="32" alt="">
+        </li>
+        <li aria-label="雷击">
+          <img src="ink-impact/lightning.svg" width="24" height="24" alt="">
+          <img src="ink-impact/lightning.svg" width="32" height="32" alt="">
+        </li>
+        <li aria-label="治疗">
+          <img src="ink-impact/heal.svg" width="24" height="24" alt="">
+          <img src="ink-impact/heal.svg" width="32" height="32" alt="">
+        </li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>
