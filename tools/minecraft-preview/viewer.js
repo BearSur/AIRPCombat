@@ -313,6 +313,7 @@ async function start() {
       uniform bool pickPass;
       uniform int hovered;
       uniform vec3 revealCenter;
+      uniform float revealWidth;
       bool hiddenInFrontOfGround() {
         if (cellId >= 0 || revealCenter.y < 0. || viewDirection.y <= .00001) return false;
         float dy = worldPos.y - revealCenter.y;
@@ -320,8 +321,9 @@ async function start() {
         // Intersect the orthographic sightline with the selected tile's plane.
         vec2 offset = worldPos.xz - dy * viewDirection.xz / viewDirection.y - revealCenter.xz;
         float extent = max(abs(offset.x),abs(offset.y));
-        if (extent >= .7) return false;
-        float coverage = smoothstep(.51,.70,extent);
+        float radius = revealWidth * .5;
+        if (extent >= radius) return false;
+        float coverage = smoothstep(radius * .73, radius, extent);
         float noise = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
         return coverage <= noise;
       }
@@ -398,7 +400,7 @@ async function start() {
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
-  const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection','shadowPass','volume','enhanced','shadowMap','water','seconds','viewDirection','entityCeiling','motionMode','motionAngle','axis','pivot','life','hovered','pickPass','revealCenter'].map(k=>[k,gl.getUniformLocation(program,k)]));
+  const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection','shadowPass','volume','enhanced','shadowMap','water','seconds','viewDirection','entityCeiling','motionMode','motionAngle','axis','pivot','life','hovered','pickPass','revealCenter','revealWidth'].map(k=>[k,gl.getUniformLocation(program,k)]));
   const {surface, floor, groups, selectable, caveLayer} = makeMesh();
   const textureCache = new Map();
   const materialKeys = new Set([...groups.values()].map(group => group.key));
@@ -509,6 +511,24 @@ async function start() {
   gl.enable(gl.DEPTH_TEST);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  const revealWidth = $('revealWidth');
+  const revealValue = $('revealValue');
+  function updateRevealWidth() {
+    gl.uniform1f(loc.revealWidth, revealWidth.valueAsNumber);
+    revealWidth.setAttribute('aria-valuetext', revealWidth.value + ' 格');
+  }
+  revealWidth.oninput = () => {
+    revealValue.value = revealWidth.value;
+    updateRevealWidth();
+  };
+  revealValue.oninput = () => {
+    if (revealValue.value === '' || !revealValue.validity.valid) return;
+    revealWidth.value = revealValue.value;
+    updateRevealWidth();
+  };
+  // Restore the last valid width if editing ended with an empty or invalid value.
+  revealValue.onblur = () => { revealValue.value = revealWidth.value; };
+  updateRevealWidth();
   const layerControl = $('layer');
   layerControl.max = height;
   function selectLayer(y) {

@@ -8,6 +8,8 @@
 #views button[aria-pressed="true"]{background:#c4d6ac;color:#19241d}
 #packNotice{position:absolute;bottom:8px;left:12px;background:#202a2bed;border-radius:4px;padding:4px 8px;font-size:12px;pointer-events:none}
 #materialPack{max-width:65vw;background:#354643;color:#fff;border:1px solid #576963;border-radius:5px;padding:5px;font:inherit}
+.reveal-control{display:flex;align-items:center;gap:5px}
+#revealValue{width:4.3em;background:#354643;color:#fff;border:1px solid #576963;border-radius:4px;padding:4px;font:inherit}
 canvas:focus-visible{outline:2px solid #bdd898;outline-offset:-2px}
 </style><main><header><h1>选区预览</h1><nav id="views" aria-label="正交视图">
 <button data-view="front">正视</button><button data-view="back">后视</button>
@@ -15,6 +17,10 @@ canvas:focus-visible{outline:2px solid #bdd898;outline-offset:-2px}
 <button data-view="top">俯视</button><button data-view="bottom">仰视</button>
 </nav><label>材质<select id="materialPack" disabled></select></label><span id="meta"></span></header><section><canvas tabindex="0" aria-label="Minecraft 选区剖面"></canvas><span id="status">加载本地材质…</span><output id="packNotice" hidden></output></section><footer><span>左拖旋转 · 右拖或 Shift＋拖动平移 · 滚轮缩放 · 方向键 / WASD 平移 · Q 降 E 升</span><nav>
 <label>剖切高度<input id="layer" type="range" min="0" step="1"><output id="layerValue" for="layer"></output></label>
+<div class="reveal-control" role="group" aria-label="树叶透视宽度">
+<label for="revealWidth">透视宽度</label><input id="revealWidth" type="range" min="0" max="8" step=".01" value="3">
+<input id="revealValue" type="number" min="0" max="8" step=".01" value="3" aria-label="透视宽度（格）"><span>格</span>
+</div>
 <button id="cave" hidden>定位洞穴</button><button id="zombie" hidden></button>
 <label><input style="width:auto" type="checkbox" id="effects" checked>光影</label>
 <label>天光<input id="day" type="range" min="0" max="1" step=".01" value=".88"></label><button id="pause">暂停动画</button><button id="reset">复位</button></nav></footer></main>
