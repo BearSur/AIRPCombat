@@ -59,22 +59,27 @@ function makeMesh() {
   const surface = tops[Math.floor(tops.length / 2)] ?? 0;
   const floor = Math.max(0, Math.min(tops[0] ?? 0, surface - 4));
   const groups = new Map();
-  function quad(key, points, uv, tint, sky, emit, shade, alpha) {
-    if (!groups.has(key)) groups.set(key, []);
-    const vertices = groups.get(key);
+  const caveCounts = new Uint32Array(height);
+  // Vertices are appended bottom-up. Prefix counts let the slider change only draw ranges.
+  function quad(key, points, uv, tint, sky, emit, shade, alpha, layer, cap = false) {
+    const id = cap ? key + ':cap' : key;
+    if (!groups.has(id)) groups.set(id, {key, cap, vertices: [], ends: new Uint32Array(height + 1)});
+    const {vertices, ends} = groups.get(id);
+    ends[layer + 1] += 6;
     for (const j of [0,1,2,0,2,3]) {
       vertices.push(...points[j], ...uv[j], ...tint, sky, emit, shade, alpha);
     }
   }
   const sideUV = [[0,1],[1,1],[1,0],[0,0]];
-  for (let y = floor; y < height; y++) for (let z = 0; z < depth; z++) for (let x = 0; x < width; x++) {
+  for (let y = 0; y < height; y++) for (let z = 0; z < depth; z++) for (let x = 0; x < width; x++) {
     const state = at(x,y,z), name = state.name;
+    if (name === 'cave_air') caveCounts[y]++;
     if (empty(name)) continue;
     const selfLight = light[index(x,y,z)];
     if (plant(name)) {
       for (const [a,b] of [[[x,z],[x+1,z+1]], [[x+1,z],[x,z+1]]]) {
         quad(name, [[a[0],y,a[1]],[b[0],y,b[1]],[b[0],y+1,b[1]],[a[0],y+1,a[1]]],
-          sideUV, getTint(name), (selfLight >> 4)/15, (selfLight & 15)/15, .93, 1);
+          sideUV, getTint(name), (selfLight >> 4)/15, (selfLight & 15)/15, .93, 1, y);
       }
       continue;
     }
@@ -85,7 +90,8 @@ function makeMesh() {
     for (let face = 0; face < directions.length; face++) {
       const [dx,dy,dz] = directions[face];
       const next = at(x+dx,y+dy,z+dz).name;
-      if (next === name || !(empty(next) || plant(next) || next === 'oak_leaves' || next === 'water')) continue;
+      const covered = next === name || !(empty(next) || plant(next) || next === 'oak_leaves' || next === 'water');
+      if (covered && face !== 0) continue;
       const pos = index(x+dx,y+dy,z+dz);
       const faceLight = pos < 0 ? 0xf0 : light[pos];
       const sky = (faceLight >> 4)/15;
@@ -107,10 +113,14 @@ function makeMesh() {
           ]);
         }
       }
-      quad(key,points,uv,getTint(wet ? name : key),sky,emit,[1,.76,.87,.86,.73][face],name === 'water' ? .78 : 1);
+      quad(key,points,uv,getTint(wet ? name : key),sky,emit,[1,.76,.87,.86,.73][face],name === 'water' ? .78 : 1,y,covered);
     }
   }
-  return {surface, groups};
+  for (const {ends} of groups.values()) {
+    for (let y = 1; y <= height; y++) ends[y] += ends[y-1];
+  }
+  const caveLayer = caveCounts.indexOf(Math.max(...caveCounts));
+  return {surface, floor, groups, caveLayer: caveCounts[caveLayer] ? caveLayer : null};
 }
 
 async function start() {
@@ -132,7 +142,7 @@ async function start() {
       }`],
     [gl.FRAGMENT_SHADER, `#version 300 es
       precision highp float;
-      uniform sampler2D atlas; uniform float frame, frames, daylight;
+      uniform sampler2D atlas; uniform float frame, frames, daylight, inspection;
       in vec2 tex; in vec3 color; in vec4 lights; out vec4 frag;
       void main(){
         float row=(frame+clamp(tex.y,0.001,0.999))/frames;
@@ -140,7 +150,7 @@ async function start() {
         if(pixel.a<.1) discard;
         vec3 sun=vec3(.95,.98,1.)*lights.x*daylight;
         vec3 lamp=vec3(1.,.76,.48)*pow(lights.y,1.6);
-        vec3 level=min(vec3(1.15),.13+max(sun,lamp))*lights.z;
+        vec3 level=min(vec3(1.15),.13+max(max(sun,lamp),vec3(inspection)))*lights.z;
         frag=vec4(pixel.rgb*color*level,pixel.a*lights.w);
       }`],
   ];
@@ -154,9 +164,11 @@ async function start() {
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
-  const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight'].map(k=>[k,gl.getUniformLocation(program,k)]));
-  const {surface,groups} = makeMesh();
-  const batches = await Promise.all([...groups].map(async ([key,vertices]) => {
+  const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection'].map(k=>[k,gl.getUniformLocation(program,k)]));
+  const {surface, floor, groups, caveLayer} = makeMesh();
+  const materials = new Map();
+  const keys = new Set([...groups.values()].map(group => group.key));
+  await Promise.all([...keys].map(async key => {
     const material = scene.textures[key];
     const img = new Image();
     img.src = 'data:image/png;base64,'+material.png;
@@ -168,6 +180,9 @@ async function start() {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
     const frames = img.height/img.width;
     const order = material.animation.frames ?? Array.from({length:frames},(_,i)=>i);
+    materials.set(key, {texture, frames, order, duration:50*(material.animation.frametime ?? 1)});
+  }));
+  const batches = [...groups.values()].map(({key, cap, vertices, ends}) => {
     const vao=gl.createVertexArray();
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
@@ -176,16 +191,28 @@ async function start() {
       gl.enableVertexAttribArray(id);
       gl.vertexAttribPointer(id,count,gl.FLOAT,false,48,offset*4);
     }
-    return {key,texture,vao,count:vertices.length/12,frames,order,duration:50*(material.animation.frametime ?? 1)};
-  }));
+    return {key, cap, vao, ends, ...materials.get(key)};
+  });
   batches.sort((a,b)=>Number(a.key.startsWith('water_'))-Number(b.key.startsWith('water_')));
   $('meta').textContent = scene.name+' · '+width+' × '+depth+' 格';
   $('status').hidden=true;
   gl.enable(gl.DEPTH_TEST);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  const layerControl = $('layer');
+  layerControl.max = height;
+  function selectLayer(y) {
+    layerControl.value = y;
+    const label = y === height ? '地表' : 'Y=' + y;
+    $('layerValue').textContent = label;
+    layerControl.setAttribute('aria-valuetext', label);
+    layerControl.title = 'Y 为选区内高度，底部为 0';
+  }
+  layerControl.oninput = () => selectLayer(Number(layerControl.value));
+  $('cave').hidden = caveLayer === null;
+  $('cave').onclick = () => selectLayer(caveLayer);
   let yaw, pitch, zoom;
-  function reset(){ yaw=-.45; pitch=.85; zoom=1; }
+  function reset(){ yaw=-.45; pitch=.85; zoom=1; selectLayer(height); }
   reset();
   $('reset').onclick=reset;
   let running=true, elapsed=0, last=performance.now();
@@ -214,15 +241,22 @@ async function start() {
     const unit=1.85*zoom/span*Math.min(w,h);
     gl.uniform2f(loc.scale,unit/w,unit/h);
     gl.uniform2f(loc.angles,yaw,pitch);
-    gl.uniform3f(loc.center,width/2,surface,depth/2);
+    const layer = Number(layerControl.value);
+    const cut = layer < height;
+    gl.uniform3f(loc.center,width/2,cut ? Math.min(surface, layer) : surface,depth/2);
+    gl.uniform1f(loc.inspection,cut ? .52 : 0);
     gl.uniform1f(loc.span,height+span);
     gl.uniform1f(loc.daylight,Number($('day').value));
     for (const b of batches) {
+      if (b.cap && !cut) continue;
+      const first = b.ends[b.cap ? layer : (cut ? 0 : floor)];
+      const end = b.ends[cut ? layer + 1 : height];
+      if (end === first) continue;
       gl.bindVertexArray(b.vao);
       gl.bindTexture(gl.TEXTURE_2D,b.texture);
       gl.uniform1f(loc.frame,b.order[Math.floor(elapsed/b.duration)%b.order.length]);
       gl.uniform1f(loc.frames,b.frames);
-      gl.drawArrays(gl.TRIANGLES,0,b.count);
+      gl.drawArrays(gl.TRIANGLES,first,end-first);
     }
     requestAnimationFrame(draw);
   }
