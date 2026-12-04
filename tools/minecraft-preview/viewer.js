@@ -185,9 +185,11 @@ function makeMesh() {
     const state = at(x,y,z), name = state.name;
     if (name === 'cave_air') caveCounts[y]++;
     if (empty(name)) continue;
+    const column = x + z*width;
+    const selectableBlock = selectable[column] === y;
     const selfLight = light[index(x,y,z)];
-    // Every face of a decoration can be revealed. Terrain sides keep ID 0 and still occlude.
-    const blockTile = decoration(name) ? -1 : 0;
+    // All faces of a selectable block occlude; only its top can produce a pick ID.
+    const blockTile = selectableBlock ? 0 : -1;
     if (plant(name)) {
       for (const [a,b] of [[[x,z],[x+1,z+1]], [[x+1,z],[x,z+1]]]) {
         quad(name, [[a[0],y,a[1]],[b[0],y,b[1]],[b[0],y+1,b[1]],[a[0],y+1,a[1]]],
@@ -200,15 +202,16 @@ function makeMesh() {
     const horizontal = [[x,z],[x+1,z],[x+1,z+1],[x,z+1]];
     const top = horizontal.map(([a,b]) => [a, y + (wet ? corner(a,y,b,name) : 1), b]);
     const base = horizontal.map(([a,b]) => [a,y,b]);
-    const column = x + z*width;
     for (let face = 0; face < directions.length; face++) {
       const [dx,dy,dz] = directions[face];
       const next = at(x+dx,y+dy,z+dz).name;
-      const covered = next === name || !(empty(next) || decoration(next) || next === 'water');
+      const pos = index(x+dx,y+dy,z+dz);
+      // Keep the boundary of a selectable block when its neighbor can disappear.
+      const exposedByReveal = selectableBlock && pos >= 0 && selectable[pos % selectable.length] !== y+dy;
+      const covered = !exposedByReveal && (next === name || !(empty(next) || decoration(next) || next === 'water'));
       const bottom = dy === -1;
       const surfaceBase = bottom && y === floor && covered;
       if (covered && face !== 0 && !surfaceBase) continue;
-      const pos = index(x+dx,y+dy,z+dz);
       const faceLight = pos < 0 ? 0xf0 : light[pos];
       const sky = (faceLight >> 4)/15;
       const emit = Math.max(selfLight & 15, faceLight & 15)/15;
@@ -232,7 +235,7 @@ function makeMesh() {
       }
       const cap = surfaceBase ? 'base' : (covered ? 'cut' : '');
       const ao = covered || wet ? undefined : cornerOcclusion(x,y,z,directions[face],points);
-      const tile = face === 0 && selectable[column] === y ? column+1 : blockTile;
+      const tile = face === 0 && selectableBlock ? column+1 : blockTile;
       quad(key,points,uv,getTint(wet ? name : key),surfaceBase ? 1 : sky,emit,
         [1,.76,.87,.86,.73,.68][face],name === 'water' ? .78 : 1,y,cap,directions[face],ao,null,tile);
     }
