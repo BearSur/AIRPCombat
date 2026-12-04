@@ -199,7 +199,7 @@ async function start() {
     return {key, cap, vao, ends, ...materials.get(key)};
   });
   batches.sort((a,b)=>Number(a.key.startsWith('water_'))-Number(b.key.startsWith('water_')));
-  $('meta').textContent = scene.name+' · '+width+' × '+depth+' 格';
+  $('meta').textContent = [scene.name, width+' × '+depth+' 格', scene.materialName].join(' · ');
   $('status').hidden=true;
   gl.enable(gl.DEPTH_TEST);
   gl.enable(gl.BLEND);

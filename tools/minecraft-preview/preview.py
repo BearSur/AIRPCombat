@@ -102,21 +102,23 @@ def lighting(size, names, cells):
     return base64.b64encode(bytes((a << 4) | b for a, b in zip(sky, emitted))).decode()
 
 
-def textures(jar, names):
+def textures(jar, names, resource_pack):
     wanted = set(names) | {'grass_block_top', 'grass_block_side', 'oak_log_top', 'water_still',
                            'water_flow', 'lava_still', 'lava_flow', 'dirt', 'stone'}
     result = {}
-    with zipfile.ZipFile(jar) as archive:
-        entries = set(archive.namelist())
-        for name in sorted(wanted):
-            path = f'assets/minecraft/textures/block/{name}.png'
-            if path not in entries:
-                continue
-            meta = path + '.mcmeta'
-            result[name] = {
-                'png': base64.b64encode(archive.read(path)).decode(),
-                'animation': json.loads(archive.read(meta)).get('animation', {}) if meta in entries else {},
-            }
+    sources = [jar, resource_pack] if resource_pack else [jar]
+    for source in sources:
+        with zipfile.ZipFile(source) as archive:
+            entries = set(archive.namelist())
+            for name in sorted(wanted):
+                path = f'assets/minecraft/textures/block/{name}.png'
+                if path not in entries:
+                    continue
+                meta = path + '.mcmeta'
+                result[name] = {
+                    'png': base64.b64encode(archive.read(path)).decode(),
+                    'animation': json.loads(archive.read(meta)).get('animation', {}) if meta in entries else {},
+                }
     return result
 
 
@@ -124,15 +126,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--sample', type=Path, default=INSTANCE / 'schematics/second.litematic')
     parser.add_argument('--jar', type=Path, default=INSTANCE / '1.21.1-Fabric.jar')
+    materials = parser.add_mutually_exclusive_group()
+    materials.add_argument('--resource-pack', type=Path, help='本地 Java 版资源包 ZIP')
+    materials.add_argument('--vanilla', action='store_true', help='仅使用客户端自带材质')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     for path in (args.sample, args.jar):
         if not path.is_file():
             parser.error(f'找不到 {path}，可用 --sample 和 --jar 指定本机文件')
+    resource_pack = args.resource_pack
+    if resource_pack is not None and not resource_pack.is_file():
+        parser.error(f'找不到资源包 {resource_pack}')
+    if resource_pack is None and not args.vanilla:
+        bare_bones = args.jar.parent / 'resourcepacks/Bare Bones 1.21.11.zip'
+        if bare_bones.is_file():
+            resource_pack = bare_bones
     size, palette, cells = load_region(args.sample)
     names = [state['Name'].removeprefix('minecraft:') for state in palette]
     scene = dict(name=args.sample.name, size=size, palette=palette, cells=cells,
-                 light=lighting(size, names, cells), textures=textures(args.jar, names))
+                 materialName=resource_pack.stem if resource_pack else '原版材质',
+                 light=lighting(size, names, cells), textures=textures(args.jar, names, resource_pack))
     html = (HERE / 'index.html').read_text().replace('/*SCENE*/null', json.dumps(scene).replace('<', r'\u003c'))
     html = html.replace('/*VIEWER*/', (HERE / 'viewer.js').read_text())
     output = args.output or Path(tempfile.mkdtemp(prefix='airp-minecraft-')) / 'preview.html'
