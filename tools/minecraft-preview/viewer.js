@@ -142,10 +142,14 @@ function appendSpawner(spawner, quad) {
 
 function makeMesh() {
   const tops = [];
+  const selectable = new Int32Array(width*depth).fill(-1);
   for (let z = 0; z < depth; z++) for (let x = 0; x < width; x++) {
     let y = height - 1;
     while (y >= 0 && empty(at(x,y,z).name)) y--;
     if (y >= 0) tops.push(y);
+    // Flowers and grass decorate the square beneath them.
+    while (y >= 0 && (empty(at(x,y,z).name) || plant(at(x,y,z).name))) y--;
+    selectable[x+z*width] = y;
   }
   tops.sort((a,b) => a-b);
   const surface = tops[Math.floor(tops.length / 2)] ?? 0;
@@ -153,13 +157,13 @@ function makeMesh() {
   const groups = new Map();
   const caveCounts = new Uint32Array(height);
   // Vertices are appended bottom-up. Prefix counts let the slider change only draw ranges.
-  function quad(key, points, uv, tint, sky, emit, shade, alpha, layer, cap = '', normal = [0,1,0], ao = [1,1,1,1], motion = null) {
+  function quad(key, points, uv, tint, sky, emit, shade, alpha, layer, cap = '', normal = [0,1,0], ao = [1,1,1,1], motion = null, tile = 0) {
     const id = motion || key + ':' + cap;
     if (!groups.has(id)) groups.set(id, {key, cap, motion, vertices: [], ends: new Uint32Array(height + 1)});
     const {vertices, ends} = groups.get(id);
     ends[layer + 1] += 6;
     for (const j of [0,1,2,0,2,3]) {
-      vertices.push(...points[j], ...uv[j], ...tint, sky, emit, shade, alpha, ...normal, ao[j]);
+      vertices.push(...points[j], ...uv[j], ...tint, sky, emit, shade, alpha, ...normal, ao[j], tile);
     }
   }
   const sideUV = [[0,1],[1,1],[1,0],[0,0]];
@@ -210,8 +214,10 @@ function makeMesh() {
       }
       const cap = surfaceBase ? 'base' : (covered ? 'cut' : '');
       const ao = covered || wet ? undefined : cornerOcclusion(x,y,z,directions[face],points);
+      const column = x + z*width;
+      const tile = face === 0 && selectable[column] === y ? column+1 : 0;
       quad(key,points,uv,getTint(wet ? name : key),surfaceBase ? 1 : sky,emit,
-        [1,.76,.87,.86,.73,.68][face],name === 'water' ? .78 : 1,y,cap,directions[face],ao);
+        [1,.76,.87,.86,.73,.68][face],name === 'water' ? .78 : 1,y,cap,directions[face],ao,null,tile);
     }
   }
   for (const zombie of [...scene.zombies].sort((a,b)=>a.position[1]-b.position[1])) {
@@ -232,6 +238,8 @@ async function start() {
   const shaders = [
     [gl.VERTEX_SHADER, `#version 300 es
       layout(location=4) in vec4 normalAO;
+      layout(location=5) in float tile;
+      flat out int cellId;
       uniform bool shadowPass;
       uniform vec3 volume;
       out vec3 worldPos, shadowPos;
@@ -249,6 +257,7 @@ async function start() {
         return v*c + cross(axis,v)*s + axis*dot(axis,v)*(1.-c);
       }
       void main(){
+        cellId=int(tile);
         vec3 pos=p, normal=normalAO.xyz;
         opacity=1.;
         if (motionMode==1) {
@@ -276,6 +285,7 @@ async function start() {
       }`],
     [gl.FRAGMENT_SHADER, `#version 300 es
       precision highp float;
+      precision highp int;
       uniform sampler2D atlas; uniform float frame, frames, daylight, inspection;
       in vec2 tex; in vec3 color; in vec4 lights; out vec4 frag;
       in vec3 worldPos, shadowPos;
@@ -285,6 +295,17 @@ async function start() {
       uniform vec3 viewDirection, volume;
       uniform float seconds, entityCeiling;
       in float opacity;
+      flat in int cellId;
+      uniform bool pickPass;
+      uniform int hovered;
+      vec4 highlight(vec4 base) {
+        if (cellId == 0 || cellId != hovered) return base;
+        vec2 uv = fract(worldPos.xz);
+        vec2 distancePx = min(uv,1.-uv) / max(fwidth(worldPos.xz),vec2(.00001));
+        float border = 1.-smoothstep(.5,2.,min(distancePx.x,distancePx.y));
+        float amount = mix(.18,1.,border);
+        return vec4(mix(base.rgb,vec3(.851,.710,.424),amount),mix(base.a,1.,amount));
+      }
 
       float sunlight() {
         // Bias each receiver away from its own plane, including the PCF footprint.
@@ -305,10 +326,14 @@ async function start() {
         pixel.a*=opacity;
         if(pixel.a<.1) discard;
         if(shadowPass) {frag=vec4(1.); return;}
+        if(pickPass) {
+          frag = vec4(float(cellId & 255),float((cellId >> 8) & 255),float((cellId >> 16) & 255),255.) / 255.;
+          return;
+        }
         vec3 sun=vec3(.95,.98,1.)*lights.x*daylight;
         vec3 lamp=vec3(1.,.76,.48)*pow(lights.y,1.6);
         vec3 level=min(vec3(1.15),.13+max(max(sun,lamp),vec3(inspection)))*lights.z;
-        if(!enhanced) {frag=vec4(pixel.rgb*color*level,pixel.a*lights.w); return;}
+        if(!enhanced) {frag=highlight(vec4(pixel.rgb*color*level,pixel.a*lights.w)); return;}
 
         vec3 normal = surfaceInfo.xyz;
         vec3 sunDir = normalize(vec3(-.72,1.,-.50));
@@ -330,7 +355,7 @@ async function start() {
           lit += vec3(.92,.84,.66)*sheen*direct*.46;
           alpha = mix(alpha,.94,grazing);
         }
-        frag=vec4(lit,alpha);
+        frag=highlight(vec4(lit,alpha));
       }`],
   ];
   for (const [type,src] of shaders) {
@@ -343,7 +368,7 @@ async function start() {
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
-  const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection','shadowPass','volume','enhanced','shadowMap','water','seconds','viewDirection','entityCeiling','motionMode','motionAngle','axis','pivot','life'].map(k=>[k,gl.getUniformLocation(program,k)]));
+  const loc = Object.fromEntries(['center','angles','scale','span','frame','frames','daylight','inspection','shadowPass','volume','enhanced','shadowMap','water','seconds','viewDirection','entityCeiling','motionMode','motionAngle','axis','pivot','life','hovered','pickPass'].map(k=>[k,gl.getUniformLocation(program,k)]));
   const {surface, floor, groups, caveLayer} = makeMesh();
   const textureCache = new Map();
   const materialKeys = new Set([...groups.values()].map(group => group.key));
@@ -365,9 +390,9 @@ async function start() {
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);
-    for (const [id,count,offset] of [[0,3,0],[1,2,3],[2,3,5],[3,4,8],[4,4,12]]) {
+    for (const [id,count,offset] of [[0,3,0],[1,2,3],[2,3,5],[3,4,8],[4,4,12],[5,1,16]]) {
       gl.enableVertexAttribArray(id);
-      gl.vertexAttribPointer(id,count,gl.FLOAT,false,64,offset*4);
+      gl.vertexAttribPointer(id,count,gl.FLOAT,false,68,offset*4);
     }
     return {key, cap, vao, ends, motion};
   });
@@ -544,16 +569,42 @@ async function start() {
         step*(down('ArrowUp','KeyW')-down('ArrowDown','KeyS')));
     offsetY += step*(down('KeyE')-down('KeyQ'));
   }
+  // Render the cursor pixel with the same geometry, alpha masks and depth test as the image.
+  const pickTarget = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,pickTarget);
+  for (const [format, attachment] of [[gl.RGBA8,gl.COLOR_ATTACHMENT0],[gl.DEPTH_COMPONENT24,gl.DEPTH_ATTACHMENT]]) {
+    const buffer = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER,buffer);
+    gl.renderbufferStorage(gl.RENDERBUFFER,format,1,1);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER,attachment,gl.RENDERBUFFER,buffer);
+  }
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('无法创建格子拾取缓冲');
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  const pixel = new Uint8Array(4);
+  let cursor = null, pickState = '', hovered = 0;
+  function trackCursor(e) {
+    cursor = e.pointerType === 'touch' ? null : [e.clientX,e.clientY];
+  }
+  canvas.addEventListener('pointerleave', () => { cursor = null; });
+  canvas.addEventListener('pointercancel', () => { cursor = null; });
+  canvas.addEventListener('pointerup', e => {
+    const r = canvas.getBoundingClientRect();
+    if (e.clientX>=r.left && e.clientX<r.right && e.clientY>=r.top && e.clientY<r.bottom) trackCursor(e);
+  });
   let dragMode;
   canvas.oncontextmenu = e => e.preventDefault();
   canvas.onpointerdown = e => {
     if (!e.isPrimary) return;
     canvas.focus({preventScroll:true});
+    cursor = null;
     canvas.setPointerCapture(e.pointerId);
     dragMode = e.button !== 0 || e.shiftKey ? 'pan' : 'orbit';
   };
   canvas.onpointermove = e => {
-    if (!canvas.hasPointerCapture(e.pointerId)) return;
+    if (!canvas.hasPointerCapture(e.pointerId)) {
+      trackCursor(e);
+      return;
+    }
     if (dragMode === 'pan') {
       const pixelsPerBlock = .925 * zoom * Math.min(canvas.clientWidth, canvas.clientHeight) / span;
       pan(-e.movementX/pixelsPerBlock, e.movementY/pixelsPerBlock);
@@ -589,6 +640,23 @@ async function start() {
     gl.uniform3fv(loc.axis,motion.axis);
     gl.uniform1f(loc.motionAngle,angle);
   }
+  function renderBatches(layer,cut,picking) {
+    for (const b of batches) {
+      if (picking && plant(b.key)) continue;
+      if ((b.cap === 'cut' && !cut) || (b.cap === 'base' && cut)) continue;
+      const first = b.ends[b.cap === 'cut' ? layer : (cut ? 0 : floor)];
+      const end = b.ends[cut ? layer + 1 : height];
+      if (end === first) continue;
+      gl.bindVertexArray(b.vao);
+      gl.bindTexture(gl.TEXTURE_2D,b.texture);
+      applyMotion(b.motion,elapsed/1000);
+      gl.uniform1f(loc.entityCeiling,cut && (b.key.startsWith('particle/') || b.key === 'entity/zombie') ? layer+1 : height+4);
+      gl.uniform1i(loc.water,b.key.startsWith('water_'));
+      gl.uniform1f(loc.frame,b.order[Math.floor(elapsed/b.duration)%b.order.length]);
+      gl.uniform1f(loc.frames,b.frames);
+      gl.drawArrays(gl.TRIANGLES,first,end-first);
+    }
+  }
   function draw(now) {
     moveKeys(Math.min(.05, (now-last)/1000));
     if (running) elapsed+=now-last;
@@ -611,20 +679,38 @@ async function start() {
     gl.uniform1f(loc.seconds,elapsed/1000);
     gl.uniform3f(loc.viewDirection,Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
     gl.uniform1f(loc.daylight,Number($('day').value));
-    for (const b of batches) {
-      if ((b.cap === 'cut' && !cut) || (b.cap === 'base' && cut)) continue;
-      const first = b.ends[b.cap === 'cut' ? layer : (cut ? 0 : floor)];
-      const end = b.ends[cut ? layer + 1 : height];
-      if (end === first) continue;
-      gl.bindVertexArray(b.vao);
-      gl.bindTexture(gl.TEXTURE_2D,b.texture);
-      applyMotion(b.motion,elapsed/1000);
-      gl.uniform1f(loc.entityCeiling,cut && (b.key.startsWith('particle/') || b.key === 'entity/zombie') ? layer+1 : height+4);
-      gl.uniform1i(loc.water,b.key.startsWith('water_'));
-      gl.uniform1f(loc.frame,b.order[Math.floor(elapsed/b.duration)%b.order.length]);
-      gl.uniform1f(loc.frames,b.frames);
-      gl.drawArrays(gl.TRIANGLES,first,end-first);
+    if (cursor && pitch > .00001) {
+      const rect = canvas.getBoundingClientRect();
+      const x = Math.floor((cursor[0]-rect.left)*w/rect.width);
+      const y = h-1-Math.floor((cursor[1]-rect.top)*h/rect.height);
+      const state = [x,y,w,h,yaw,pitch,zoom,offsetX,offsetY,offsetZ,layer,activePack].join();
+      if (state !== pickState) {
+        pickState = state;
+        hovered = 0;
+        if (x>=0 && x<w && y>=0 && y<h) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER,pickTarget);
+          gl.viewport(-x,-y,w,h);
+          gl.disable(gl.BLEND);
+          gl.disable(gl.DITHER);
+          gl.clearColor(0,0,0,0);
+          gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+          gl.uniform1i(loc.pickPass,1);
+          renderBatches(layer,cut,true);
+          gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+          hovered = pixel[0] + 256*pixel[1] + 65536*pixel[2];
+          gl.uniform1i(loc.pickPass,0);
+          gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+          gl.viewport(0,0,w,h);
+          gl.enable(gl.BLEND);
+          gl.enable(gl.DITHER);
+        }
+      }
+    } else {
+      hovered = 0;
+      pickState = '';
     }
+    gl.uniform1i(loc.hovered,hovered);
+    renderBatches(layer,cut,false);
     requestAnimationFrame(draw);
   }
   requestAnimationFrame(draw);
