@@ -205,25 +205,26 @@ export function closeSettleModal() {
 }
 
 export function confirmEarlySettle() {
-  if (!ui.battle || ui.battle.phase === 'finished' || ui.battle.busy || ui.loading || ui.playing) return;
+  if (!ui.battle || ui.battle.phase === 'finished' || ui.battle.phase === 'preparing' || ui.battle.busy || ui.loading || ui.playing) return;
   const reason = ui.settleReason.trim();
   ui.settleOpen = false;
   ui.settleReason = '';
   renderSettleModal();
-  hooks.sendAction(reason ? { kind: 'settleEarly', reason } : { kind: 'settleEarly' });
+  hooks.sendAction(reason ? { kind: 'settle', reason } : { kind: 'settle' });
 }
 
 export function renderSettleModal() {
   const modal = $('#settle-modal');
   if (!modal) return;
-  const visible = Boolean(ui.settleOpen && ui.battle && ui.battle.phase !== 'finished');
+  const visible = Boolean(ui.settleOpen && ui.battle && ui.battle.phase !== 'finished' && ui.battle.phase !== 'preparing');
+  if (!visible) ui.settleOpen = false;
   modal.hidden = !visible;
   if (!visible) {
     modal.replaceChildren();
     return;
   }
   const presets = SETTLE_REASON_PRESETS.map(text =>
-    `<button type="button" class="settle-chip" data-settle-preset="${html(text)}">${html(text)}</button>`).join('');
+    `<button type="button" class="settle-chip${ui.settleReason.trim() === text ? ' on' : ''}" data-settle-preset="${html(text)}">${html(text)}</button>`).join('');
   modal.innerHTML = `<div class="settle-dialog glass" role="dialog" aria-modal="true" aria-labelledby="settle-title">
     <div class="settle-head">
       <h2 id="settle-title">提前结算战斗</h2>
@@ -233,7 +234,7 @@ export function renderSettleModal() {
     <div class="settle-presets">${presets}</div>
     <label class="settle-field">
       <span>结算原因（可选）</span>
-      <textarea rows="2" maxlength="120" placeholder="例如：双方达成停战协议 / 掩护撤离成功">${html(ui.settleReason)}</textarea>
+      <textarea class="settle-input" rows="2" maxlength="120" placeholder="例如：双方达成停战协议 / 掩护撤离成功">${html(ui.settleReason)}</textarea>
     </label>
     <div class="settle-actions">
       <button type="button" class="settle-btn" data-settle-cancel>取消</button>
@@ -247,7 +248,16 @@ export function renderSettleModal() {
     btn.onclick = closeSettleModal;
   }
   const textarea = modal.querySelector('textarea');
-  textarea.oninput = () => { ui.settleReason = textarea.value; };
+  const syncPresetHighlight = () => {
+    const trimmed = ui.settleReason.trim();
+    for (const chip of modal.querySelectorAll('[data-settle-preset]')) {
+      chip.classList.toggle('on', chip.dataset.settlePreset === trimmed);
+    }
+  };
+  textarea.oninput = () => {
+    ui.settleReason = textarea.value;
+    syncPresetHighlight();
+  };
   textarea.onkeydown = event => {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault();
@@ -258,6 +268,7 @@ export function renderSettleModal() {
     chip.onclick = () => {
       ui.settleReason = chip.dataset.settlePreset;
       textarea.value = ui.settleReason;
+      syncPresetHighlight();
       textarea.focus();
     };
   }

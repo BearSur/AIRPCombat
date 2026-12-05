@@ -39,13 +39,14 @@ https://github.com/BearSur/AIRPCombat
 
 ### 2. 导入并绑定世界书（推荐）
 
-从仓库获取 [apps/sillytavern/worldbook.json](apps/sillytavern/worldbook.json)，在酒馆的 **世界书（World Info）** 中导入并绑定到对应角色/聊天。内含 3 个条目：
+从仓库获取 [apps/sillytavern/AIRPCombat-世界书.json](apps/sillytavern/AIRPCombat-世界书.json)，在酒馆的 **世界书（World Info）** 中导入并绑定到对应角色/聊天。内含 4 个条目：
 
 | 条目名称 | 触发方式 | 作用 |
 | --- | --- | --- |
 | `AIRPCombat 开战信息协议（蓝灯常驻）` | 常驻开启 | 冲突爆发时在回复末尾输出 `<battle_setup>`，浓缩参战单位、装备、技能与站位 |
 | `AIRPCombat 战后叙事协议（绿灯触发）` | 关键词触发 | 收到战报后将交锋与伤亡去数值化写成自然剧情，并如实承接中途停战/胜负 |
 | `AIRPCombat 战力数值刻度参考（可选，默认关闭）` | 默认关闭 | 若角色卡本身没有数值体系，可按需开启作为 HP/AC/伤害参考档次 |
+| `AIRPCombat 命定之诗格式适配（可选，默认开启）` | 默认开启 | 游玩「命定之诗与黄昏之歌」时直接覆盖 `<battle_setup>` 为参战名单格式，由插件自动读取 MVU 角色数据；游玩其他角色卡时可关闭 |
 
 ### 3. 配置 API 预设
 
@@ -154,7 +155,7 @@ npm test
 <details>
 <summary><strong>项目目录与核心代码入口</strong></summary>
 
-- `apps/sillytavern/`：SillyTavern 扩展源码、世界书 `worldbook.json` 与构建产物（`runtime.bundle.js`、`board-app.js` 等）。
+- `apps/sillytavern/`：SillyTavern 扩展源码、世界书 `AIRPCombat-世界书.json` 与构建产物（`runtime.bundle.js`、`board-app.js` 等）。
 - `apps/battle-ui/`：本地网页与酒馆共用的 2.5D 战棋棋盘、地图/头像素材与样式。
 - `apps/server/src/Battle/`：核心世界模型、地图与 3D 1-2-1 距离/半径计算、回合状态机与原子快照回滚。
 - `apps/server/src/Agent/`：开局 Agent（`prepareEncounter.ts`）、战斗会话调度（`BattleSession.ts`）、操作批处理与工具集（`tools/`）、模块化提示词定义（`prompts/definitions/`）与日志遥测（`telemetry/`）。工具参数边界详见 [apps/server/src/Agent/README.md](apps/server/src/Agent/README.md)。

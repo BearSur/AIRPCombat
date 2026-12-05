@@ -88,6 +88,15 @@ test('选角展开/再点收起底栏、两步确认移动、未选角两步居�
     assert.deepEqual(confirmTap.cell, { x: 3, y: 3 });
     assert.equal(state.pendingMoveCell, null);
 
+    // 2.5 点击超出当前 MOVE 预算的远点：预览截断到预算末格，再点原远点或截断落点均按截断格确认移动
+    const farTap = sel.handleEmptyOrUnitCellClick({ x: 9, y: 2 }, null, state);
+    assert.equal(farTap.type, 'previewMove');
+    const confirmFarClipped = sel.handleEmptyOrUnitCellClick({ x: 9, y: 2 }, null, state);
+    assert.equal(confirmFarClipped.type, 'confirmMove');
+    // 起点 (2,2)，右侧 (5,2) 有哥布林占格，MOVE=4 绕行后截断格应在预算内且不是远点 (9,2)
+    assert.notDeepEqual(confirmFarClipped.cell, { x: 9, y: 2 });
+    assert.equal(state.pendingMoveCell, null);
+
     // 3. 再次点击当前已选中角色：取消选中并收起底栏
     const deselect = sel.toggleUnitSelection('hero', {}, state);
     assert.equal(deselect.action, 'deselected');

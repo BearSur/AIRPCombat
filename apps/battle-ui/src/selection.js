@@ -12,7 +12,7 @@ import {
   ui,
   unitAt,
 } from './state.js';
-import { resolveSelectedAction, sameCell } from './targeting.js';
+import { resolveMovePreview, resolveSelectedAction, sameCell } from './targeting.js';
 
 export function clearMovePreview(state = ui) {
   state.pendingMoveCell = null;
@@ -186,9 +186,16 @@ export function handleEmptyOrUnitCellClick(cell, hitUnit = null, state = ui) {
 
   const actor = currentUnit(state.battle);
   if (canControlSelectedUnit(state) && actor && resource(actor, 'MOVE').current > 0) {
-    if (sameCell(state.pendingMoveCell, cell)) {
-      clearMapIntents(state);
-      return { type: 'confirmMove', cell: { x: cell.x, y: cell.y } };
+    if (state.pendingMoveCell) {
+      const preview = resolveMovePreview(actor, state.pendingMoveCell, state.battle);
+      if (preview.canConfirm && (sameCell(state.pendingMoveCell, cell) || sameCell(preview.destCell, cell))) {
+        clearMapIntents(state);
+        return { type: 'confirmMove', cell: { x: preview.destCell.x, y: preview.destCell.y } };
+      }
+      if (!preview.canConfirm && sameCell(state.pendingMoveCell, cell)) {
+        clearMovePreview(state);
+        return { type: 'previewMove', cell: null };
+      }
     }
     state.pendingMoveCell = { x: cell.x, y: cell.y };
     state.pendingMovePath = null;
