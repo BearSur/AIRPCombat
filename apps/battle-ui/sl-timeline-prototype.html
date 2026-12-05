@@ -1,0 +1,1754 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>局内 SL 时间轴 · 三方案对比原型</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  /* ============ 基础舞台（模拟战斗棋盘） ============ */
+  body { background: #090807; }
+
+  /* 窄屏模拟容器（测试酒馆半屏/窄 iframe 观感） */
+  #viewport-frame {
+    position: fixed; inset: 0; overflow: hidden;
+    transition: left .28s cubic-bezier(.22, .8, .28, 1), right .28s cubic-bezier(.22, .8, .28, 1),
+      top .28s cubic-bezier(.22, .8, .28, 1), bottom .28s cubic-bezier(.22, .8, .28, 1),
+      border-radius .28s, box-shadow .28s;
+  }
+  body.narrow-sim {
+    background: radial-gradient(circle at 50% 40%, #171411, #070605 70%);
+  }
+  body.narrow-sim #viewport-frame {
+    left: 50%; right: auto; top: 18px; bottom: 18px;
+    width: 520px; transform: translateX(-50%);
+    border-radius: 14px;
+    box-shadow: 0 0 0 1px rgba(217, 181, 108, .35), 0 24px 70px rgba(0, 0, 0, .85);
+  }
+  body.narrow-sim #viewport-frame #hud,
+  body.narrow-sim #viewport-frame .sl-layer,
+  body.narrow-sim #viewport-frame .sl-vignette,
+  body.narrow-sim #viewport-frame .sl-toast {
+    position: absolute;
+  }
+  /* 窄屏适配 */
+  body.narrow-sim #party { transform: scale(.82); transform-origin: top left; top: 96px; }
+  body.narrow-sim #dock { transform: translateX(-50%) scale(.78); transform-origin: bottom center; }
+  body.narrow-sim #initiative { transform: translateX(-50%) scale(.84); transform-origin: top center; }
+  body.narrow-sim .sl-a-stage { padding: 14px 10px; gap: 14px; }
+  body.narrow-sim .sl-a-node { width: 122px; }
+  body.narrow-sim .sl-a-detail-grid { flex-direction: column; align-items: stretch; gap: 14px; }
+  body.narrow-sim .sl-a-actions { justify-content: flex-end; }
+  body.narrow-sim .sl-b-bar { width: calc(100% - 16px); bottom: 10px; }
+  body.narrow-sim .sl-b-card { width: 132px; }
+  body.narrow-sim .sl-c-drawer { width: min(340px, 88%); }
+
+  .proto-stage {
+    position: absolute; inset: 0; overflow: hidden;
+    background: #0c0a08;
+    transition: filter .32s ease, transform .38s cubic-bezier(.22, .8, .28, 1);
+  }
+  .proto-stage.is-blurred {
+    filter: blur(11px) brightness(.44) saturate(.72);
+    transform: scale(1.035);
+    pointer-events: none;
+  }
+  .proto-stage.is-previewing {
+    filter: sepia(.16) contrast(1.04) brightness(.88);
+    pointer-events: none;
+  }
+  .proto-stage.is-dimmed {
+    filter: brightness(.56) saturate(.82);
+    pointer-events: none;
+  }
+  .proto-map {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; filter: brightness(.74) contrast(1.05);
+    pointer-events: none;
+  }
+  .proto-grid {
+    position: absolute; inset: 0; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(235, 225, 203, .085) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(235, 225, 203, .085) 1px, transparent 1px);
+    background-size: 62px 62px;
+    mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, .96) 35%, transparent 92%);
+  }
+
+  /* 模拟地表火圈（火球术后出现，回档到之前消失） */
+  .proto-fire-zone {
+    position: absolute; left: 60%; top: 37%;
+    width: 210px; height: 165px; transform: translate(-50%, -50%);
+    border-radius: 50%; pointer-events: none;
+    background: radial-gradient(ellipse, rgba(235, 108, 42, .42) 0%, rgba(214, 72, 34, .24) 48%, transparent 74%);
+    box-shadow: inset 0 0 28px rgba(255, 165, 76, .28);
+    border: 1px dashed rgba(246, 146, 82, .52);
+    opacity: 0; transform-origin: center;
+    transition: opacity .35s ease, transform .35s ease;
+  }
+  .proto-fire-zone.active { opacity: 1; }
+  .proto-fire-zone span {
+    position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%);
+    padding: 1px 8px; border-radius: 99px;
+    background: rgba(24, 12, 8, .82); border: 1px solid rgba(240, 126, 70, .45);
+    font-size: 10px; color: #ffbfa0; white-space: nowrap;
+  }
+
+  .proto-tokens { position: absolute; inset: 0; pointer-events: none; }
+  .proto-tokens .token {
+    pointer-events: auto;
+    transition: left .42s cubic-bezier(.22, .8, .28, 1), top .42s cubic-bezier(.22, .8, .28, 1), opacity .32s, filter .32s;
+  }
+  .proto-tokens .token.down { opacity: .42; filter: grayscale(.9) brightness(.75); }
+  .proto-tokens .token .face { overflow: hidden; }
+  .proto-tokens .token .face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .proto-tokens .token .t-name {
+    position: absolute; left: 50%; bottom: -25px; transform: translateX(-50%);
+    padding: 1px 6px; border-radius: 4px; white-space: nowrap;
+    background: rgba(12, 10, 8, .78); font-size: 10.5px; color: var(--bone);
+    border: 1px solid rgba(235, 225, 203, .12);
+  }
+  .proto-tokens .token.foe .t-name { color: #f6b3a8; border-color: rgba(178, 58, 49, .35); }
+  .proto-tokens .token .hpb {
+    position: absolute; left: 5px; right: 5px; bottom: -9px;
+    height: 4px; border-radius: 2px; background: rgba(0, 0, 0, .78); overflow: hidden;
+  }
+  .proto-tokens .token .hpb i {
+    display: block; height: 100%; width: calc(var(--v) * 100%);
+    background: var(--hp); transition: width .32s ease;
+  }
+  .proto-tokens .token.foe .hpb i { background: #d15346; }
+
+  /* 复刻 HUD 微调 */
+  #hud { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
+  #hud.hud-dim-a { opacity: .22; filter: blur(4px); pointer-events: none; transition: opacity .28s, filter .28s; }
+  #hud.hud-hide-dock #dock { opacity: 0; transform: translate(-50%, 24px); pointer-events: none; }
+  #dock { transition: opacity .24s ease, transform .24s ease; }
+
+  #map-tools { position: absolute; top: 16px; right: 16px; z-index: 26; }
+  #map-tools .mt-btn .mt-badge {
+    position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px;
+    border-radius: 99px; background: var(--gold); color: #15110b;
+    font: 700 10px/16px var(--num); text-align: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, .65);
+  }
+  #map-tools .mt-btn.sl-trigger {
+    width: auto; padding: 0 11px; gap: 6px;
+    display: inline-flex; align-items: center;
+    font: 600 12px/1 var(--serif); letter-spacing: .06em;
+    color: #f3dba0; border-color: rgba(217, 181, 108, .55);
+    background: linear-gradient(180deg, rgba(44, 34, 21, .92), rgba(18, 14, 10, .94));
+  }
+  #map-tools .mt-btn.sl-trigger:hover {
+    color: #fff2cc; border-color: rgba(235, 198, 120, .92);
+    box-shadow: 0 0 18px rgba(217, 181, 108, .28), 0 8px 24px rgba(0, 0, 0, .48);
+  }
+
+  /* 简化底部技能栏 */
+  .mock-dock {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 14px; border-radius: 12px;
+    background: rgba(16, 14, 12, .84); backdrop-filter: blur(12px);
+    border: 1px solid rgba(217, 181, 108, .22);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, .62);
+    pointer-events: auto;
+  }
+  .mock-dock-por {
+    width: 44px; height: 44px; border-radius: 50%; overflow: hidden;
+    border: 2px solid var(--gold); flex: none;
+  }
+  .mock-dock-por img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .mock-dock-info { display: flex; flex-direction: column; gap: 2px; min-width: 92px; }
+  .mock-dock-info b { font: 600 13px var(--serif); color: var(--bone); }
+  .mock-dock-info span { font-size: 11px; color: var(--bone-2); }
+  .mock-dock-slots { display: flex; gap: 6px; }
+  .mock-slot {
+    width: 44px; height: 44px; border-radius: 8px;
+    background: rgba(255, 245, 225, .04);
+    border: 1px solid rgba(235, 225, 203, .14);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    color: var(--bone-2); font-size: 10px;
+  }
+  .mock-slot.act { border-color: rgba(217, 181, 108, .42); color: #f4d898; }
+
+  /* 通用图标尺寸 */
+  .sl-ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ============ 文本语义着色（暗金战棋配色） ============ */
+  .rt-ally { color: #f6dc9b; font-weight: 600; text-shadow: 0 0 12px rgba(246, 220, 155, .24); }
+  .rt-ally-erin { color: #f7cf78; font-weight: 600; text-shadow: 0 0 12px rgba(247, 207, 120, .28); }
+  .rt-ally-reyn { color: #bad8f7; font-weight: 600; text-shadow: 0 0 12px rgba(186, 216, 247, .24); }
+  .rt-ally-sera { color: #a9e0b2; font-weight: 600; text-shadow: 0 0 12px rgba(169, 224, 178, .24); }
+  .rt-foe { color: #f28e80; font-weight: 600; text-shadow: 0 0 12px rgba(242, 142, 128, .22); }
+  .rt-fire { color: #ffad62; font-weight: 600; text-shadow: 0 0 14px rgba(255, 140, 56, .34); }
+  .rt-skill { color: #ffd97d; font-weight: 600; text-shadow: 0 0 12px rgba(255, 217, 125, .28); }
+  .rt-arcane { color: #cbb0ff; font-weight: 600; text-shadow: 0 0 12px rgba(190, 152, 255, .28); }
+  .rt-dmg { color: #ff7e6e; font-weight: 700; text-shadow: 0 0 12px rgba(255, 96, 76, .32); }
+  .rt-coord { color: #9ad4f5; font-family: var(--num); font-weight: 600; }
+  .rt-status { color: #8ee3a4; font-weight: 600; }
+  .rt-muted { color: rgba(235, 225, 203, .56); }
+
+  /* ============ 方案 A：无框全屏虚化 + 悬浮横向暗金时间轴 ============ */
+  @keyframes slFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes slRiseIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes slSlideUp {
+    from { opacity: 0; transform: translate(-50%, 22px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+  }
+  @keyframes slDrawerIn {
+    from { opacity: 0; transform: translateX(34px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+
+  .sl-layer { position: fixed; inset: 0; z-index: 40; }
+  .sl-layer[hidden] { display: none !important; }
+
+  #sl-scheme-a {
+    background: radial-gradient(ellipse at 50% 45%, rgba(22, 18, 13, .56), rgba(6, 5, 4, .90) 76%);
+    backdrop-filter: blur(13px) saturate(.80);
+    -webkit-backdrop-filter: blur(13px) saturate(.80);
+    display: flex; align-items: center; justify-content: center;
+    animation: slFadeIn .24s ease;
+    pointer-events: auto;
+  }
+  .sl-a-stage {
+    width: min(1140px, calc(100% - 48px));
+    max-height: calc(100% - 40px);
+    display: flex; flex-direction: column; gap: 22px;
+    padding: 12px 16px;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    animation: slRiseIn .28s cubic-bezier(.22, .82, .32, 1);
+  }
+  .sl-a-head {
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
+    padding: 0 8px 14px;
+    position: relative;
+  }
+  .sl-a-head::after {
+    content: "";
+    position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(217, 181, 108, .42) 18%, rgba(217, 181, 108, .42) 82%, transparent);
+  }
+  .sl-a-title-wrap { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  .sl-a-title {
+    font: 600 22px/1.2 var(--serif); letter-spacing: .18em; color: #f7e1ae;
+    text-shadow: 0 2px 18px rgba(217, 181, 108, .32), 0 2px 10px rgba(0, 0, 0, .85);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .sl-a-sub {
+    font-size: 12px; color: rgba(235, 225, 203, .54);
+    text-shadow: 0 1px 8px rgba(0, 0, 0, .85);
+  }
+  .sl-a-head-r { display: flex; align-items: center; gap: 16px; }
+
+  /* 无框纯文字筛选与关闭 */
+  .sl-text-tabs { display: inline-flex; align-items: center; gap: 14px; }
+  .sl-text-tabs button {
+    position: relative; padding: 4px 2px; border: 0; background: transparent;
+    font: 500 12.5px var(--serif); letter-spacing: .08em;
+    color: rgba(235, 225, 203, .48); cursor: pointer; transition: color .16s;
+  }
+  .sl-text-tabs button:hover { color: rgba(246, 232, 200, .85); }
+  .sl-text-tabs button.on {
+    color: #f8e2ad; text-shadow: 0 0 12px rgba(217, 181, 108, .35);
+  }
+  .sl-text-tabs button.on::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 1.5px;
+    background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  }
+  .sl-ghost-close {
+    border: 0; background: transparent; color: rgba(235, 225, 203, .52);
+    font-size: 18px; line-height: 1; padding: 4px 6px; cursor: pointer;
+    transition: color .15s, transform .15s;
+  }
+  .sl-ghost-close:hover { color: #f8e2ad; transform: scale(1.1); }
+
+  .sl-pill-seg {
+    display: inline-flex; padding: 2px; border-radius: 8px;
+    background: rgba(0, 0, 0, .42); border: 1px solid rgba(235, 225, 203, .12);
+  }
+  .sl-pill-seg button {
+    padding: 4px 10px; border-radius: 6px; border: 0; background: transparent;
+    color: var(--bone-2); font-size: 11.5px; cursor: pointer; transition: all .14s;
+  }
+  .sl-pill-seg button.on {
+    color: #fff2ce; background: rgba(217, 181, 108, .24);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .55);
+  }
+  .sl-close-btn {
+    width: 30px; height: 30px; border-radius: 8px; border: 1px solid rgba(235, 225, 203, .15);
+    background: rgba(255, 255, 255, .04); color: var(--bone-2); cursor: pointer;
+    display: grid; place-items: center; font-size: 14px; transition: all .14s;
+  }
+  .sl-close-btn:hover { color: var(--bone); border-color: rgba(217, 181, 108, .55); background: rgba(217, 181, 108, .12); }
+
+  /* 无框横向时间轴轨道 */
+  .sl-a-track-shell {
+    position: relative;
+    padding: 8px 0 4px;
+    mask-image: linear-gradient(90deg, transparent, #000 52px, #000 calc(100% - 52px), transparent);
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 52px, #000 calc(100% - 52px), transparent);
+  }
+  .sl-a-track {
+    position: relative;
+    overflow-x: auto; overflow-y: visible;
+    padding: 38px 0 22px;
+    scrollbar-width: none;
+  }
+  .sl-a-track::-webkit-scrollbar { display: none; }
+  .sl-a-track-inner {
+    position: relative;
+    display: inline-flex; align-items: flex-start; gap: 6px;
+    min-width: 100%;
+    padding: 0 calc(50% - 71px);
+  }
+  body.narrow-sim .sl-a-track-inner {
+    padding: 0 calc(50% - 61px);
+  }
+  .sl-a-track-inner::before {
+    content: "";
+    position: absolute; left: 24px; right: 24px; top: 8px; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(217, 181, 108, .48) 12%, rgba(238, 202, 126, .75) 50%, rgba(217, 181, 108, .48) 88%, transparent);
+    box-shadow: 0 0 12px rgba(217, 181, 108, .26);
+    pointer-events: none;
+  }
+
+  /* 沿时间轴顺滑滑动的暗金焦点光标（严格以 y=8.5px 为中心，位于节点菱形之后，不穿心） */
+  .sl-a-cursor {
+    position: absolute; top: 8.5px; left: 0;
+    width: 0; height: 0;
+    pointer-events: none; z-index: 2;
+    opacity: 0;
+    will-change: transform, opacity;
+    transition: transform .48s cubic-bezier(.22, 1, .36, 1), opacity .28s ease;
+  }
+  .sl-a-cursor.visible { opacity: 1; }
+  .sl-a-cursor-ring {
+    position: absolute; left: -11px; top: -11px;
+    width: 22px; height: 22px;
+    transform: rotate(45deg) scale(.72);
+    background: rgba(15, 12, 9, .92);
+    border: 1.5px solid rgba(255, 232, 168, .92);
+    box-shadow: 0 0 18px rgba(242, 206, 124, .65), inset 0 0 8px rgba(255, 232, 168, .22);
+    transition: transform .32s cubic-bezier(.22, 1, .36, 1);
+  }
+  .sl-a-cursor.visible .sl-a-cursor-ring {
+    transform: rotate(45deg) scale(1);
+  }
+  .sl-a-cursor-flare {
+    position: absolute; left: -72px; top: -0.5px;
+    width: 144px; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255, 235, 178, .92) 38%, rgba(255, 235, 178, .92) 62%, transparent);
+    filter: drop-shadow(0 0 6px rgba(236, 198, 118, .85));
+    transform: scaleX(.4);
+    transition: transform .36s cubic-bezier(.22, 1, .36, 1);
+  }
+  .sl-a-cursor.visible .sl-a-cursor-flare { transform: scaleX(1); }
+  .sl-a-cursor-aura {
+    position: absolute; left: -88px; top: -46px;
+    width: 176px; height: 192px;
+    background: radial-gradient(ellipse at 50% 42%, rgba(236, 198, 118, .20), transparent 64%);
+  }
+
+  /* 轮次之间的淡金竖线分隔 */
+  .sl-a-round-sep {
+    flex: none; width: 1px; height: 96px; margin: -24px 6px 0;
+    background: linear-gradient(180deg, transparent, rgba(217, 181, 108, .26) 35%, rgba(217, 181, 108, .14) 75%, transparent);
+    pointer-events: none;
+  }
+
+  .sl-a-node {
+    position: relative; z-index: 3; flex: none; width: 142px;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 25px 8px 10px;
+    cursor: pointer; text-align: center;
+    transition: opacity .28s ease;
+  }
+  .sl-a-track-inner.has-selection .sl-a-node:not(.selected) {
+    opacity: .56;
+  }
+  .sl-a-track-inner.has-selection .sl-a-node:not(.selected):hover {
+    opacity: .92;
+  }
+  .sl-a-node.selected {
+    opacity: 1;
+  }
+  /* 悬停时柔和光晕，不用边框 */
+  .sl-a-node::before {
+    content: "";
+    position: absolute; inset: 18px 2px 0;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at 50% 42%, rgba(217, 181, 108, .16), transparent 72%);
+    opacity: 0; pointer-events: none; transition: opacity .22s ease;
+  }
+  .sl-a-node:hover::before { opacity: .75; }
+  .sl-a-node.selected::before { opacity: 0; }
+
+  /* 顶部悬浮轮次（保留） */
+  .sl-a-round-tag {
+    position: absolute; top: -30px; left: 50%; transform: translateX(-50%);
+    font: 600 11.5px/1 var(--serif); letter-spacing: .16em;
+    color: rgba(236, 202, 128, .88);
+    text-shadow: 0 0 12px rgba(217, 181, 108, .38), 0 1px 6px rgba(0, 0, 0, .9);
+    white-space: nowrap; pointer-events: none;
+  }
+  /* 钉住/当前微标（无框悬浮在菱形正上方） */
+  .sl-a-flag {
+    position: absolute; top: -15px; left: 50%; transform: translateX(-50%);
+    font-size: 10px; letter-spacing: .06em; white-space: nowrap;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, .95);
+    pointer-events: none;
+  }
+  .sl-a-flag.pin { color: #ffe18f; }
+  .sl-a-flag.cur { color: #8ee3a4; }
+
+  /* 轴上菱形节点（中心锁定 y=8.5px，与外框菱形严格同心，压在金线之上不穿心） */
+  .sl-a-dot {
+    position: absolute; top: 3.5px; left: 50%;
+    width: 10px; height: 10px;
+    transform: translateX(-50%) rotate(45deg) scale(1);
+    background: #14110d;
+    border: 1.5px solid rgba(217, 181, 108, .78);
+    box-shadow: 0 0 0 3px rgba(14, 11, 8, .92);
+    will-change: transform;
+    transition: transform .28s cubic-bezier(.22, 1, .36, 1), background .24s ease, border-color .24s ease, box-shadow .24s ease;
+    z-index: 4;
+  }
+  .sl-a-node.is-anchor .sl-a-dot { background: #6b4e1e; border-color: #f6d98a; }
+  .sl-a-node.is-pinned .sl-a-dot { background: var(--gold); border-color: #fff0be; }
+  .sl-a-node.is-current .sl-a-dot { background: #3f9c62; border-color: #9ff0ba; box-shadow: 0 0 0 3px rgba(14, 11, 8, .92), 0 0 12px rgba(102, 214, 140, .55); }
+  .sl-a-node:hover .sl-a-dot {
+    border-color: #fff0c2;
+    transform: translateX(-50%) rotate(45deg) scale(1.14);
+  }
+  .sl-a-node.selected .sl-a-dot {
+    transform: translateX(-50%) rotate(45deg) scale(1.12);
+    background: #ffe6a3; border-color: #fff9e6;
+    box-shadow: 0 0 0 2px rgba(16, 13, 9, .85), 0 0 16px rgba(242, 206, 124, .92);
+  }
+
+  /* 细垂线引向人物名字（从外菱形底尖下方精确出发，不伸进框内） */
+  .sl-a-stem {
+    width: 1px; height: 16px; margin-bottom: 8px;
+    transform-origin: top center;
+    background: linear-gradient(180deg, rgba(217, 181, 108, .58), rgba(217, 181, 108, .08));
+    opacity: .72;
+    transition: transform .28s cubic-bezier(.22, 1, .36, 1), opacity .24s ease, background .24s ease;
+  }
+  .sl-a-node.selected .sl-a-stem {
+    transform: scaleY(1.18);
+    opacity: 1;
+    background: linear-gradient(180deg, rgba(255, 232, 168, .96), rgba(217, 181, 108, .24));
+  }
+
+  /* 直接显示人物名字（无头像框、无卡片框） */
+  .sl-a-actor {
+    font: 600 15.5px/1.25 var(--serif); letter-spacing: .08em;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, .95);
+    transition: transform .18s, filter .18s;
+  }
+  .sl-a-node:hover .sl-a-actor,
+  .sl-a-node.selected .sl-a-actor {
+    filter: brightness(1.12);
+    transform: translateY(-1px);
+  }
+
+  /* 常态显示的着色操作文案 */
+  .sl-a-label {
+    margin-top: 5px;
+    font-size: 12.5px; line-height: 1.48;
+    color: rgba(235, 225, 203, .76);
+    text-shadow: 0 2px 10px rgba(0, 0, 0, .96);
+    transition: color .18s;
+    word-break: keep-all;
+  }
+  .sl-a-node:hover .sl-a-label,
+  .sl-a-node.selected .sl-a-label {
+    color: rgba(248, 240, 222, .96);
+  }
+  .sl-a-subtag {
+    margin-top: 4px;
+    font: 500 10.5px/1.3 var(--num); letter-spacing: .06em;
+    color: rgba(235, 225, 203, .34);
+  }
+  .sl-a-node.selected .sl-a-subtag { color: rgba(236, 202, 128, .78); }
+
+  .sl-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .sl-tag {
+    padding: 1px 6px; border-radius: 4px; font-size: 10px; line-height: 1.5;
+    background: rgba(255, 255, 255, .06); color: var(--bone-2);
+    border: 1px solid rgba(235, 225, 203, .12);
+  }
+  .sl-tag.gold { color: #ffe6a8; background: rgba(217, 181, 108, .18); border-color: rgba(217, 181, 108, .45); }
+  .sl-tag.green { color: #b9f0c5; background: rgba(74, 158, 96, .22); border-color: rgba(114, 204, 138, .48); }
+  .sl-tag.red { color: #ffb9ae; background: rgba(186, 62, 50, .22); border-color: rgba(224, 98, 86, .45); }
+
+  /* 方案 A 底部无框详情区（固定占位高度 + 纯透明度/位移淡入淡出，彻底消除时间轴上下跳动） */
+  @keyframes slDetailSwap {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .sl-a-detail-slot {
+    position: relative;
+    min-height: 152px;
+  }
+  body.narrow-sim .sl-a-detail-slot {
+    min-height: 210px;
+  }
+  .sl-a-idle-hint {
+    position: absolute; inset: 0;
+    display: flex; align-items: flex-start; justify-content: center;
+    padding-top: 26px;
+    font: 400 12.5px var(--serif); letter-spacing: .12em;
+    color: rgba(235, 225, 203, .44);
+    text-shadow: 0 1px 10px rgba(0, 0, 0, .9);
+    opacity: 1; transform: translateY(0);
+    pointer-events: none;
+    transition: opacity .26s ease, transform .26s cubic-bezier(.22, 1, .36, 1);
+  }
+  .sl-a-idle-hint.is-hidden {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  .sl-a-detail-wrap {
+    opacity: 0;
+    transform: translateY(10px);
+    pointer-events: none;
+    will-change: opacity, transform;
+    transition: opacity .28s ease, transform .34s cubic-bezier(.22, 1, .36, 1);
+  }
+  .sl-a-detail-wrap.open {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+  .sl-a-detail-clip { overflow: visible; }
+  .sl-a-detail {
+    position: relative;
+    padding: 20px 12px 4px;
+  }
+  .sl-a-detail.swap {
+    animation: slDetailSwap .24s cubic-bezier(.22, 1, .36, 1);
+  }
+  .sl-a-detail::before {
+    content: "";
+    position: absolute; left: 0; right: 0; top: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(217, 181, 108, .48) 25%, rgba(217, 181, 108, .48) 75%, transparent);
+  }
+  .sl-a-detail-grid {
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 24px;
+  }
+  .sl-a-detail-l { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .sl-a-detail-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .sl-a-detail-head strong {
+    font: 600 17px var(--serif); color: #f7e1ae; letter-spacing: .08em;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, .9);
+  }
+  .sl-a-env { font-size: 12px; letter-spacing: .04em; text-shadow: 0 1px 8px rgba(0, 0, 0, .9); }
+  .sl-a-detail-quote {
+    font-size: 14px; color: rgba(242, 232, 212, .9); line-height: 1.65;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, .95);
+    max-width: 720px;
+  }
+  /* 无框角色血量对比行 */
+  .sl-unit-diffs {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+    padding-top: 4px;
+  }
+  .sl-diff-item {
+    display: inline-flex; align-items: baseline; gap: 6px;
+    font-size: 12.5px; color: rgba(235, 225, 203, .78);
+    text-shadow: 0 1px 8px rgba(0, 0, 0, .95);
+  }
+  .sl-diff-sep { color: rgba(217, 181, 108, .25); font-size: 11px; }
+  .sl-diff-item .delta-up { color: #8ee3a4; font-weight: 600; }
+  .sl-diff-item .delta-down { color: #ff8475; font-weight: 600; }
+  .sl-diff-item .muted { color: rgba(235, 225, 203, .45); }
+
+  .sl-a-actions { display: flex; align-items: center; gap: 14px; flex: none; }
+  .sl-a-link-btn {
+    border: 0; background: transparent; cursor: pointer;
+    padding: 8px 4px;
+    font: 500 13px var(--serif); letter-spacing: .08em;
+    color: rgba(235, 225, 203, .65);
+    transition: color .15s, text-shadow .15s;
+  }
+  .sl-a-link-btn:hover { color: #f8e2ad; text-shadow: 0 0 12px rgba(217, 181, 108, .35); }
+  .sl-a-link-btn.pinned { color: #ffe396; }
+  .sl-a-commit-btn {
+    position: relative; border: 0; background: transparent; cursor: pointer;
+    padding: 9px 22px;
+    font: 600 14.5px var(--serif); letter-spacing: .16em;
+    color: #fff1cb;
+    text-shadow: 0 0 16px rgba(236, 198, 118, .55), 0 2px 8px rgba(0, 0, 0, .9);
+    background: radial-gradient(ellipse at 50% 50%, rgba(217, 181, 108, .28), transparent 76%);
+    transition: all .18s;
+  }
+  .sl-a-commit-btn::before,
+  .sl-a-commit-btn::after {
+    content: ""; position: absolute; left: 8px; right: 8px; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(242, 206, 124, .88), transparent);
+    transition: left .18s, right .18s;
+  }
+  .sl-a-commit-btn::before { top: 0; }
+  .sl-a-commit-btn::after { bottom: 0; }
+  .sl-a-commit-btn:hover:not(:disabled) {
+    color: #fff9e6;
+    background: radial-gradient(ellipse at 50% 50%, rgba(236, 198, 118, .42), transparent 76%);
+  }
+  .sl-a-commit-btn:hover:not(:disabled)::before,
+  .sl-a-commit-btn:hover:not(:disabled)::after { left: 0; right: 0; }
+  .sl-a-commit-btn:disabled {
+    opacity: .38; cursor: not-allowed;
+  }
+
+  /* 通用按钮 */
+  .sl-btn {
+    height: 36px; padding: 0 14px; border-radius: 9px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+    font: 600 12.5px/1 var(--sans);
+    color: var(--bone); background: rgba(255, 245, 225, .06);
+    border: 1px solid rgba(235, 225, 203, .18);
+    transition: all .15s; white-space: nowrap;
+  }
+  .sl-btn:hover:not(:disabled) {
+    background: rgba(217, 181, 108, .16); border-color: rgba(217, 181, 108, .55); color: #fff4d6;
+  }
+  .sl-btn:disabled { opacity: .42; cursor: not-allowed; }
+  .sl-btn.primary {
+    color: #1a1309; font-weight: 700;
+    background: linear-gradient(180deg, #ecd08c, #cfa450);
+    border-color: #f6e0a8;
+    box-shadow: 0 6px 20px rgba(217, 181, 108, .32);
+  }
+  .sl-btn.primary:hover:not(:disabled) {
+    background: linear-gradient(180deg, #f5dca0, #dab05d);
+    box-shadow: 0 8px 24px rgba(217, 181, 108, .46);
+  }
+  .sl-btn.pinned {
+    color: #ffe49c; background: rgba(217, 181, 108, .18); border-color: rgba(217, 181, 108, .62);
+  }
+  .sl-kbd-hint {
+    font-size: 11px; color: var(--bone-3); display: flex; justify-content: space-between; align-items: center;
+  }
+  .sl-kbd-hint kbd {
+    padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, .07);
+    border: 1px solid rgba(235, 225, 203, .16); font: 600 10px var(--num); color: var(--bone-2);
+  }
+
+  /* ============ 方案 B：棋盘实时预览 + 底部胶片时间轴 ============ */
+  .sl-vignette {
+    position: fixed; inset: 0; z-index: 32; pointer-events: none;
+    box-shadow: inset 0 0 110px 26px rgba(10, 7, 4, .78), inset 0 0 0 2px rgba(217, 181, 108, .34);
+    animation: slFadeIn .22s ease;
+  }
+  .sl-vignette[hidden] { display: none; }
+
+  #sl-scheme-b { pointer-events: none; }
+  .sl-b-banner {
+    position: absolute; top: 82px; left: 50%; transform: translateX(-50%);
+    padding: 6px 14px; border-radius: 99px;
+    background: rgba(18, 14, 10, .92); backdrop-filter: blur(12px);
+    border: 1px solid rgba(217, 181, 108, .55);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .65);
+    display: inline-flex; align-items: center; gap: 10px;
+    pointer-events: auto; white-space: nowrap;
+    font-size: 12px; color: #f6e0a8;
+    animation: slFadeIn .2s ease;
+  }
+  .sl-b-banner .dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--gold);
+    box-shadow: 0 0 10px var(--gold);
+  }
+  .sl-b-banner span { color: var(--bone-2); font-size: 11.5px; }
+
+  .sl-b-bar {
+    position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+    width: min(940px, calc(100% - 28px));
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(20, 16, 12, .93), rgba(11, 9, 8, .97));
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(217, 181, 108, .42);
+    box-shadow: inset 0 1px 0 rgba(255, 232, 178, .16), 0 20px 56px rgba(0, 0, 0, .78);
+    padding: 10px 14px 12px;
+    display: flex; flex-direction: column; gap: 9px;
+    pointer-events: auto;
+    animation: slSlideUp .24s cubic-bezier(.22, .82, .32, 1);
+  }
+  .sl-b-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .sl-b-head-l { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .sl-b-head-l strong { font: 600 14px var(--serif); color: #f6dfaa; letter-spacing: .06em; }
+  .sl-b-quote {
+    font-size: 12px; color: var(--bone-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px;
+  }
+  .sl-b-head-r { display: flex; align-items: center; gap: 7px; }
+  .sl-b-head-r .sl-btn { height: 30px; padding: 0 11px; font-size: 12px; border-radius: 7px; }
+
+  .sl-b-rail {
+    display: flex; align-items: stretch; gap: 8px;
+    overflow-x: auto; padding: 4px 2px 4px;
+    scrollbar-width: thin; scrollbar-color: rgba(217, 181, 108, .35) transparent;
+  }
+  .sl-b-card {
+    flex: none; width: 144px; padding: 8px 9px; border-radius: 9px; cursor: pointer;
+    background: rgba(255, 245, 225, .035);
+    border: 1px solid rgba(235, 225, 203, .11);
+    display: flex; flex-direction: column; gap: 5px;
+    transition: all .15s;
+  }
+  .sl-b-card:hover { background: rgba(217, 181, 108, .10); border-color: rgba(217, 181, 108, .45); }
+  .sl-b-card.selected {
+    background: linear-gradient(180deg, rgba(217, 181, 108, .24), rgba(34, 26, 16, .9));
+    border-color: rgba(236, 198, 118, .88);
+    box-shadow: 0 0 16px rgba(217, 181, 108, .18);
+  }
+  .sl-b-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .sl-b-card-top .left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sl-b-card-top img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; flex: none; }
+  .sl-b-card-top b { font: 600 11.5px var(--serif); color: var(--bone); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sl-b-card-top span { font: 600 10px var(--num); color: var(--gold); flex: none; }
+  .sl-b-card-desc { font-size: 11px; color: var(--bone-2); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ============ 方案 C：右侧滑出竖向「战史时间轴」抽屉 ============ */
+  #sl-scheme-c {
+    background: rgba(8, 7, 6, .42);
+    display: flex; justify-content: flex-end;
+    animation: slFadeIn .18s ease;
+    pointer-events: auto;
+  }
+  .sl-c-drawer {
+    width: 376px; max-width: 92%; height: 100%;
+    background: linear-gradient(180deg, rgba(20, 17, 13, .96), rgba(11, 9, 8, .98));
+    backdrop-filter: blur(18px);
+    border-left: 1px solid rgba(217, 181, 108, .35);
+    box-shadow: -20px 0 60px rgba(0, 0, 0, .72);
+    display: flex; flex-direction: column;
+    animation: slDrawerIn .24s cubic-bezier(.22, .82, .32, 1);
+  }
+  .sl-c-head {
+    padding: 16px 16px 12px;
+    border-bottom: 1px solid rgba(217, 181, 108, .16);
+    display: flex; flex-direction: column; gap: 11px;
+  }
+  .sl-c-head-row { display: flex; align-items: center; justify-content: space-between; }
+  .sl-c-head-row h2 { font: 600 16px var(--serif); letter-spacing: .1em; color: #f6dfaa; display: flex; align-items: center; gap: 7px; }
+  .sl-c-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .sl-c-quick .sl-btn { height: 32px; justify-content: center; font-size: 12px; padding: 0 10px; }
+
+  .sl-c-list {
+    flex: 1; overflow-y: auto; padding: 12px 14px 18px 20px;
+    display: flex; flex-direction: column; gap: 10px;
+    scrollbar-width: thin; scrollbar-color: rgba(217, 181, 108, .35) transparent;
+  }
+  .sl-c-group-title {
+    font: 600 11px var(--serif); letter-spacing: .12em; color: rgba(217, 181, 108, .85);
+    padding: 2px 0 2px 10px; border-left: 2px solid rgba(217, 181, 108, .65);
+    background: linear-gradient(90deg, rgba(217, 181, 108, .12), transparent);
+    margin-top: 4px;
+  }
+  .sl-c-item {
+    position: relative; padding: 10px 11px; border-radius: 10px;
+    background: rgba(255, 245, 225, .03);
+    border: 1px solid rgba(235, 225, 203, .10);
+    margin-left: 10px;
+    display: flex; flex-direction: column; gap: 7px;
+    transition: all .15s; cursor: pointer;
+  }
+  .sl-c-item::before {
+    content: ""; position: absolute; left: -14px; top: -10px; bottom: -10px; width: 1.5px;
+    background: rgba(217, 181, 108, .26);
+  }
+  .sl-c-item::after {
+    content: ""; position: absolute; left: -17.5px; top: 18px; width: 8px; height: 8px; border-radius: 50%;
+    background: #1b1611; border: 1.5px solid rgba(217, 181, 108, .72);
+  }
+  .sl-c-item.is-current::after { background: #469c65; border-color: #9be6b5; }
+  .sl-c-item.is-pinned::after { background: var(--gold); border-color: #fff2cc; }
+  .sl-c-item:hover { background: rgba(217, 181, 108, .08); border-color: rgba(217, 181, 108, .42); }
+  .sl-c-item.selected {
+    background: linear-gradient(180deg, rgba(217, 181, 108, .18), rgba(28, 22, 15, .92));
+    border-color: rgba(236, 198, 118, .78);
+  }
+  .sl-c-row1 { display: flex; align-items: center; gap: 8px; }
+  .sl-c-row1 .sl-c-txt { flex: 1; min-width: 0; }
+  .sl-c-row1 .sl-c-txt b { display: block; font: 600 12.5px var(--serif); color: var(--bone); }
+  .sl-c-row1 .sl-c-txt span { display: block; font-size: 11.5px; color: var(--bone-2); }
+  .sl-c-quote { font-size: 11px; color: var(--bone-3); line-height: 1.4; }
+  .sl-c-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 4px; border-top: 1px solid rgba(235, 225, 203, .07); }
+  .sl-c-mini-btn {
+    padding: 4px 9px; border-radius: 6px; font-size: 11px; cursor: pointer;
+    border: 1px solid rgba(235, 225, 203, .16); background: rgba(255, 255, 255, .05); color: var(--bone-2);
+    transition: all .14s;
+  }
+  .sl-c-mini-btn:hover { color: var(--bone); border-color: rgba(217, 181, 108, .55); }
+  .sl-c-mini-btn.go {
+    color: #191208; font-weight: 700; background: linear-gradient(180deg, #ecd08c, #cfa450); border-color: #f6e0a8;
+  }
+  .sl-c-mini-btn.pinned { color: #ffe49c; border-color: rgba(217, 181, 108, .62); background: rgba(217, 181, 108, .16); }
+
+  /* 回溯成功 Toast */
+  .sl-toast {
+    position: fixed; top: 80px; left: 50%; transform: translateX(-50%);
+    z-index: 60; padding: 9px 18px; border-radius: 99px;
+    background: linear-gradient(180deg, rgba(36, 28, 17, .96), rgba(18, 14, 10, .96));
+    border: 1px solid rgba(236, 198, 118, .72);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .72), 0 0 20px rgba(217, 181, 108, .22);
+    color: #fff0c7; font: 600 12.5px var(--serif); letter-spacing: .06em;
+    pointer-events: none; opacity: 0; transition: opacity .22s, transform .22s;
+  }
+  .sl-toast.show { opacity: 1; transform: translate(-50%, 4px); }
+
+  /* ============ 左下角实验控制台（随时切方案对比） ============ */
+  .proto-panel {
+    position: fixed; left: 14px; bottom: 14px; z-index: 80;
+    width: 286px; border-radius: 12px;
+    background: rgba(14, 12, 10, .94); backdrop-filter: blur(14px);
+    border: 1px solid rgba(217, 181, 108, .38);
+    box-shadow: 0 16px 42px rgba(0, 0, 0, .75);
+    overflow: hidden;
+  }
+  .proto-panel.collapsed .proto-panel-b { display: none; }
+  .proto-panel-h {
+    padding: 9px 12px; cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between;
+    background: rgba(217, 181, 108, .10); border-bottom: 1px solid rgba(217, 181, 108, .18);
+  }
+  .proto-panel-h b { font: 600 12px var(--serif); letter-spacing: .08em; color: #f6dfaa; }
+  .proto-panel-h span { font-size: 11px; color: var(--bone-3); }
+  .proto-panel-b { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+  .proto-sec-t { font-size: 11px; color: var(--bone-3); margin-bottom: 5px; }
+  .proto-col { display: flex; flex-direction: column; gap: 5px; }
+  .proto-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .proto-btn {
+    flex: 1; padding: 6px 9px; border-radius: 7px; cursor: pointer;
+    font-size: 11.5px; text-align: left;
+    color: var(--bone-2); background: rgba(255, 255, 255, .04);
+    border: 1px solid rgba(235, 225, 203, .14); transition: all .14s;
+  }
+  .proto-btn:hover { color: var(--bone); border-color: rgba(217, 181, 108, .48); }
+  .proto-btn.on {
+    color: #fff2ce; background: rgba(217, 181, 108, .22);
+    border-color: rgba(217, 181, 108, .72); font-weight: 600;
+  }
+  .proto-btn.center { text-align: center; }
+  .proto-tip { font-size: 10.5px; color: var(--bone-3); line-height: 1.45; }
+</style>
+</head>
+<body>
+<div id="viewport-frame">
+  <!-- 模拟棋盘舞台 -->
+  <div class="proto-stage" id="proto-stage">
+    <img class="proto-map" src="assets/maps/valley.webp" alt="">
+    <div class="proto-grid"></div>
+    <div class="proto-fire-zone" id="proto-fire-zone"><span>🔥 灼烧地表（2 轮）</span></div>
+    <div class="proto-tokens" id="proto-tokens"></div>
+  </div>
+
+  <!-- 复刻 HUD -->
+  <div id="hud">
+    <div class="shade shade-top"></div>
+    <div class="shade shade-bottom"></div>
+    <div class="shade shade-left"></div>
+
+    <div id="initiative"></div>
+    <div id="party"></div>
+    <div id="map-tools"></div>
+    <div id="dock"></div>
+  </div>
+
+  <!-- 方案 B 专属：棋盘暗角框 -->
+  <div class="sl-vignette" id="sl-vignette" hidden></div>
+
+  <!-- 方案 A：全屏虚化蒙层 + 居中横向时间轴 -->
+  <div class="sl-layer" id="sl-scheme-a" hidden></div>
+
+  <!-- 方案 B：棋盘实时预览 + 底部时间轴 -->
+  <div class="sl-layer" id="sl-scheme-b" hidden></div>
+
+  <!-- 方案 C：右侧滑出竖向时间轴抽屉 -->
+  <div class="sl-layer" id="sl-scheme-c" hidden></div>
+
+  <!-- 回溯完成提示 -->
+  <div class="sl-toast" id="sl-toast"></div>
+</div>
+
+<!-- 左下角实验控制台 -->
+<aside class="proto-panel" id="proto-panel">
+  <div class="proto-panel-h" id="proto-panel-toggle">
+    <b>SL 时间轴 · 方案对比台</b>
+    <span id="proto-panel-caret">收起 ▾</span>
+  </div>
+  <div class="proto-panel-b">
+    <div>
+      <div class="proto-sec-t">切换 UI 方案（自动打开预览）</div>
+      <div class="proto-col" id="scheme-btns">
+        <button type="button" class="proto-btn on" data-scheme="A">方案 A · 无框全屏 + 悬浮横向时间轴</button>
+        <button type="button" class="proto-btn" data-scheme="B">方案 B · 底部时间轨 + 棋盘实时预览</button>
+        <button type="button" class="proto-btn" data-scheme="C">方案 C · 右侧滑出竖向战史抽屉</button>
+      </div>
+    </div>
+    <div>
+      <div class="proto-sec-t">窗口宽度模拟（测酒馆窄屏效果）</div>
+      <div class="proto-row" id="width-btns">
+        <button type="button" class="proto-btn center on" data-width="full">正常全屏</button>
+        <button type="button" class="proto-btn center" data-width="narrow">酒馆窄屏 520px</button>
+      </div>
+    </div>
+    <div>
+      <div class="proto-sec-t">演示数据</div>
+      <div class="proto-row">
+        <button type="button" class="proto-btn center" id="btn-toggle-open">开 / 关时间轴</button>
+        <button type="button" class="proto-btn center" id="btn-reset-demo">恢复 8 步演示</button>
+      </div>
+    </div>
+    <div class="proto-tip">
+      提示：也可以直接点右上角「时溯」按钮打开，或按 <kbd>←</kbd> <kbd>→</kbd> 选节点、<kbd>Enter</kbd> 确认回溯、<kbd>Esc</kbd> 关闭。
+    </div>
+  </div>
+</aside>
+
+<script>
+const UNITS = {
+  erin: { id: 'erin', name: '艾琳', role: '烈焰法师', side: 'ally', nameCls: 'rt-ally-erin', maxHp: 24, portrait: 'assets/portraits/pw-fem-124.png' },
+  reyn: { id: 'reyn', name: '雷恩', role: '圣盾骑士', side: 'ally', nameCls: 'rt-ally-reyn', maxHp: 34, portrait: 'assets/portraits/pw-mal-43.png' },
+  sera: { id: 'sera', name: '塞拉', role: '林地游侠', side: 'ally', nameCls: 'rt-ally-sera', maxHp: 22, portrait: 'assets/portraits/pw-fem-38.png' },
+  boss: { id: 'boss', name: '黑铁指挥官', role: '重甲首领', side: 'foe', nameCls: 'rt-foe', maxHp: 46, portrait: 'assets/portraits/garion-0046.png' },
+  mage: { id: 'mage', name: '灰烬术士', role: '秘法施法者', side: 'foe', nameCls: 'rt-foe', maxHp: 20, portrait: 'assets/portraits/garion-0068.png' },
+};
+
+/* 单遍语义富文本着色（避免嵌套标签，按角色、元素、技能、伤害、坐标自动上色） */
+function renderRichText(raw) {
+  const escaped = String(raw)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const tokenRe = /(「[^」]+」|\(\d+,\s*\d+\)|-\d+\s*HP|\d+\s*点火焰伤害|\d+\s*HP|暴击|击倒|倒地|重伤|重创|烈焰|灼烧地表|点燃地面|暗影箭|三环法术位|1\s*动作|艾琳|雷恩|塞拉|黑铁指挥官|灰烬术士|黑铁巡逻队|战斗开始|当前时刻|当前状态)/g;
+  return escaped.replace(tokenRe, match => {
+    if (match.startsWith('「')) {
+      if (match.includes('火')) return `<span class="rt-fire">${match}</span>`;
+      if (match.includes('暗影')) return `<span class="rt-arcane">${match}</span>`;
+      return `<span class="rt-skill">${match}</span>`;
+    }
+    if (match.startsWith('(')) return `<span class="rt-coord">${match}</span>`;
+    if (/HP|伤害|暴击|击倒|倒地|重伤|重创/.test(match)) return `<span class="rt-dmg">${match}</span>`;
+    if (/烈焰|灼烧地表|点燃地面/.test(match)) return `<span class="rt-fire">${match}</span>`;
+    if (/暗影箭|法术位|动作/.test(match)) return `<span class="rt-arcane">${match}</span>`;
+    if (match === '艾琳') return `<span class="rt-ally-erin">${match}</span>`;
+    if (match === '雷恩') return `<span class="rt-ally-reyn">${match}</span>`;
+    if (match === '塞拉') return `<span class="rt-ally-sera">${match}</span>`;
+    if (/黑铁|灰烬/.test(match)) return `<span class="rt-foe">${match}</span>`;
+    if (match === '战斗开始') return `<span class="rt-skill">${match}</span>`;
+    if (/当前/.test(match)) return `<span class="rt-status">${match}</span>`;
+    return match;
+  });
+}
+
+const ORDER = ['erin', 'boss', 'reyn', 'mage', 'sera'];
+
+function makeInitialSnapshots() {
+  return [
+    {
+      id: 'cp-0', round: 1, actorId: 'erin', isAnchor: true, pinned: true,
+      title: '战斗开始',
+      actionLabel: '遭遇战开局初始状态',
+      narration: '峡谷隘口遭遇黑铁巡逻队，全员就位，艾琳率先行动。',
+      fireZone: false,
+      units: {
+        erin: { hp: 24, x: 28, y: 66 },
+        reyn: { hp: 34, x: 38, y: 56 },
+        sera: { hp: 22, x: 24, y: 45 },
+        boss: { hp: 46, x: 64, y: 46 },
+        mage: { hp: 20, x: 74, y: 34 },
+      },
+    },
+    {
+      id: 'cp-1', round: 1, actorId: 'erin', isAnchor: false, pinned: false,
+      title: '移动至 (4, 5) 前',
+      actionLabel: '艾琳 · 移动至 (4, 5) 前',
+      narration: '艾琳准备抢占左侧石台高地，以获得远程施法视野。',
+      fireZone: false,
+      units: {
+        erin: { hp: 24, x: 28, y: 66 },
+        reyn: { hp: 34, x: 38, y: 56 },
+        sera: { hp: 22, x: 24, y: 45 },
+        boss: { hp: 46, x: 64, y: 46 },
+        mage: { hp: 20, x: 74, y: 34 },
+      },
+    },
+    {
+      id: 'cp-2', round: 1, actorId: 'erin', isAnchor: false, pinned: true,
+      title: '施放「火球术」前',
+      actionLabel: '艾琳 · 施放「火球术」前',
+      narration: '艾琳已登上高地，手握 1 动作与三环法术位，准备轰击敌方阵型。',
+      fireZone: false,
+      units: {
+        erin: { hp: 24, x: 35, y: 62 },
+        reyn: { hp: 34, x: 38, y: 56 },
+        sera: { hp: 22, x: 24, y: 45 },
+        boss: { hp: 46, x: 64, y: 46 },
+        mage: { hp: 20, x: 74, y: 34 },
+      },
+    },
+    {
+      id: 'cp-3', round: 1, actorId: 'erin', isAnchor: false, pinned: false,
+      title: '结束回合前',
+      actionLabel: '艾琳 · 结束回合前',
+      narration: '「火球术」正中敌阵！黑铁指挥官受 14 点火焰伤害，灰烬术士重伤并点燃地面。',
+      fireZone: true,
+      units: {
+        erin: { hp: 24, x: 35, y: 62 },
+        reyn: { hp: 34, x: 38, y: 56 },
+        sera: { hp: 22, x: 24, y: 45 },
+        boss: { hp: 32, x: 64, y: 46 },
+        mage: { hp: 7, x: 74, y: 34 },
+      },
+    },
+    {
+      id: 'cp-4', round: 2, actorId: 'reyn', isAnchor: false, pinned: false,
+      title: '发动「盾击」前',
+      actionLabel: '雷恩 · 发动「盾击」前',
+      narration: '黑铁指挥官顶着烈焰冲锋劈中雷恩（-14 HP），轮到雷恩近身反制。',
+      fireZone: true,
+      units: {
+        erin: { hp: 24, x: 35, y: 62 },
+        reyn: { hp: 20, x: 43, y: 52 },
+        sera: { hp: 22, x: 24, y: 45 },
+        boss: { hp: 30, x: 50, y: 49 },
+        mage: { hp: 7, x: 74, y: 34 },
+      },
+    },
+    {
+      id: 'cp-5', round: 2, actorId: 'sera', isAnchor: false, pinned: false,
+      title: '施放「穿甲箭」前',
+      actionLabel: '塞拉 · 施放「穿甲箭」前',
+      narration: '灰烬术士反手轰出暗影箭重创高地上的艾琳（-13 HP），轮到塞拉补刀。',
+      fireZone: true,
+      units: {
+        erin: { hp: 11, x: 35, y: 62 },
+        reyn: { hp: 20, x: 43, y: 52 },
+        sera: { hp: 22, x: 29, y: 38 },
+        boss: { hp: 22, x: 50, y: 49 },
+        mage: { hp: 7, x: 71, y: 31 },
+      },
+    },
+    {
+      id: 'cp-6', round: 2, actorId: 'sera', isAnchor: false, pinned: false,
+      title: '结束回合前',
+      actionLabel: '塞拉 · 结束回合前',
+      narration: '塞拉一箭贯穿灰烬术士（击倒！），准备结束本回合。',
+      fireZone: true,
+      units: {
+        erin: { hp: 11, x: 35, y: 62 },
+        reyn: { hp: 20, x: 43, y: 52 },
+        sera: { hp: 22, x: 29, y: 38 },
+        boss: { hp: 22, x: 50, y: 49 },
+        mage: { hp: 0, x: 71, y: 31 },
+      },
+    },
+    {
+      id: 'cp-7', round: 3, actorId: 'erin', isAnchor: false, pinned: false,
+      title: '当前时刻',
+      actionLabel: '第 3 轮 · 艾琳回合中',
+      narration: '黑铁指挥官狂暴重击暴击！雷恩倒地（0 HP），溅射余波震伤艾琳至 6 HP。',
+      fireZone: true,
+      units: {
+        erin: { hp: 6, x: 35, y: 62 },
+        reyn: { hp: 0, x: 43, y: 52 },
+        sera: { hp: 22, x: 29, y: 38 },
+        boss: { hp: 22, x: 47, y: 51 },
+        mage: { hp: 0, x: 71, y: 31 },
+      },
+    },
+  ];
+}
+
+const state = {
+  snapshots: makeInitialSnapshots(),
+  scheme: 'A', // 'A' | 'B' | 'C'
+  open: true,
+  selectedIdx: null, // 方案 A 默认不展开详情，点击节点后再显示
+  filterPinned: false,
+  narrow: false,
+  toastTimer: null,
+};
+
+const $ = sel => document.querySelector(sel);
+
+function currentSnapshot() {
+  return state.snapshots[state.snapshots.length - 1];
+}
+
+function displayedBoardSnapshot() {
+  // 方案 B 打开时，棋盘实时预览选中节点！
+  if (state.open && state.scheme === 'B') {
+    return state.snapshots[state.selectedIdx] ?? currentSnapshot();
+  }
+  return currentSnapshot();
+}
+
+function filteredEntries() {
+  return state.snapshots
+    .map((snap, idx) => ({ snap, idx }))
+    .filter(({ snap }) => !state.filterPinned || snap.pinned || snap.isAnchor);
+}
+
+function showToast(text) {
+  const el = $('#sl-toast');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+/* ============ 渲染模拟棋盘与 HUD ============ */
+function renderBoard() {
+  const snap = displayedBoardSnapshot();
+  const stage = $('#proto-stage');
+  stage.classList.toggle('is-blurred', state.open && state.scheme === 'A');
+  stage.classList.toggle('is-previewing', state.open && state.scheme === 'B');
+  stage.classList.toggle('is-dimmed', state.open && state.scheme === 'C');
+
+  $('#proto-fire-zone').classList.toggle('active', Boolean(snap.fireZone));
+
+  const tokensEl = $('#proto-tokens');
+  if (!tokensEl.children.length) {
+    tokensEl.innerHTML = Object.values(UNITS).map(u => `
+      <div class="token ${u.side === 'foe' ? 'foe' : ''}" data-unit="${u.id}">
+        <div class="token-body">
+          <div class="face"><img src="${u.portrait}" alt="${u.name}"></div>
+          <div class="hpb"><i style="--v:1"></i></div>
+          <div class="t-name">${u.name}</div>
+        </div>
+      </div>`).join('');
+  }
+  for (const u of Object.values(UNITS)) {
+    const s = snap.units[u.id];
+    const el = tokensEl.querySelector(`[data-unit="${u.id}"]`);
+    el.style.left = `${s.x}%`;
+    el.style.top = `${s.y}%`;
+    el.classList.toggle('now', snap.actorId === u.id && s.hp > 0);
+    el.classList.toggle('down', s.hp <= 0);
+    el.querySelector('.hpb i').style.setProperty('--v', (s.hp / u.maxHp).toFixed(3));
+  }
+
+  // 先攻条
+  const nowUnit = UNITS[snap.actorId];
+  $('#initiative').innerHTML = `
+    <div class="ribbon glass">
+      <div class="round"><span>第</span><b>${snap.round}</b><span>轮</span></div>
+      ${ORDER.map(id => {
+        const u = UNITS[id];
+        const s = snap.units[id];
+        const ratio = (s.hp / u.maxHp).toFixed(3);
+        return `<div class="chip ${u.side === 'foe' ? 'foe' : 'ally'}${id === snap.actorId ? ' now' : ''}" style="${s.hp <= 0 ? 'opacity:.35;filter:grayscale(1)' : ''}">
+          <div class="por" style="background-image:url(${u.portrait})"></div>
+          <div class="bar"><i style="--v:${ratio}"></i></div>
+        </div>`;
+      }).join('')}
+    </div>
+    <div class="turn-cap">${nowUnit.name}<small>${state.open && state.scheme === 'B' ? '时光预览态' : '你的回合'}</small></div>`;
+
+  // 左侧小队卡
+  const allies = Object.values(UNITS).filter(u => u.side === 'ally');
+  $('#party').innerHTML = allies.map(u => {
+    const s = snap.units[u.id];
+    const lostPct = ((1 - s.hp / u.maxHp) * 100).toFixed(1);
+    return `<div class="party-row${snap.actorId === u.id ? ' now' : ''}${s.hp <= 0 ? ' down' : ''}">
+      <div class="party-card${snap.actorId === u.id ? ' now' : ''}${s.hp <= 0 ? ' down' : ''}">
+        <div class="party-frame" style="--lost-pct:${lostPct}">
+          <div class="por" style="background-image:url(${u.portrait})"></div>
+          ${s.hp < u.maxHp && s.hp > 0 ? '<div class="dmg-wash"></div>' : ''}
+        </div>
+      </div>
+      <div class="party-aside">
+        <div class="party-head"><span class="party-nm">${u.name}</span></div>
+        <div style="font-size:11px;color:var(--bone-2)">HP ${s.hp}/${u.maxHp}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  // 右上角工具栏
+  const count = Math.max(0, state.snapshots.length - 1);
+  $('#map-tools').innerHTML = `
+    <button type="button" class="mt-btn" title="3D 视角（示意）">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
+    </button>
+    <button type="button" class="mt-btn" title="快捷撤回上一步" id="btn-quick-undo" ${count === 0 ? 'disabled' : ''}>
+      <svg class="ic" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+    </button>
+    <button type="button" class="mt-btn sl-trigger is-split${state.open ? ' on' : ''}" id="btn-open-sl" title="打开局内 SL 时间轴">
+      <svg class="sl-ic" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+      <span>时溯</span>
+      ${count > 0 ? `<span class="mt-badge">${count}</span>` : ''}
+    </button>`;
+  $('#btn-open-sl').onclick = () => toggleOpen(!state.open);
+  const quickUndo = $('#btn-quick-undo');
+  if (quickUndo) quickUndo.onclick = () => {
+    if (state.snapshots.length > 1) commitRollback(state.snapshots.length - 2);
+  };
+
+  // 底部简化技能栏
+  const actorState = snap.units[nowUnit.id];
+  $('#dock').innerHTML = `
+    <div class="mock-dock">
+      <div class="mock-dock-por"><img src="${nowUnit.portrait}" alt="${nowUnit.name}"></div>
+      <div class="mock-dock-info">
+        <b>${nowUnit.name}</b>
+        <span>HP ${actorState.hp}/${nowUnit.maxHp}</span>
+      </div>
+      <div class="mock-dock-slots">
+        <div class="mock-slot act"><span>攻击</span></div>
+        <div class="mock-slot act"><span>火球术</span></div>
+        <div class="mock-slot"><span>闪现</span></div>
+        <div class="mock-slot"><span>结束</span></div>
+      </div>
+    </div>`;
+
+  // HUD 配合各方案的避让/压暗
+  const hud = $('#hud');
+  hud.classList.toggle('hud-dim-a', state.open && state.scheme === 'A');
+  hud.classList.toggle('hud-hide-dock', state.open && state.scheme === 'B');
+  $('#sl-vignette').hidden = !(state.open && state.scheme === 'B');
+}
+
+/* ============ 回溯 & 钉住操作 ============ */
+function commitRollback(idx) {
+  if (idx < 0 || idx >= state.snapshots.length) return;
+  const target = state.snapshots[idx];
+  const isCurrent = idx === state.snapshots.length - 1;
+  if (isCurrent) {
+    toggleOpen(false);
+    return;
+  }
+  state.snapshots = state.snapshots.slice(0, idx + 1);
+  state.selectedIdx = state.snapshots.length - 1;
+  state.open = false;
+  renderAll();
+  showToast(`已回溯至：第 ${target.round} 轮 · ${target.title}`);
+}
+
+function togglePin(idx) {
+  const snap = state.snapshots[idx];
+  if (!snap || snap.isAnchor) return;
+  snap.pinned = !snap.pinned;
+  renderAll();
+}
+
+function selectNode(idx) {
+  if (idx === null) {
+    state.selectedIdx = null;
+    if (state.scheme === 'A') { renderSchemeA(); return; }
+    renderAll();
+    return;
+  }
+  state.selectedIdx = Math.max(0, Math.min(state.snapshots.length - 1, idx));
+  // 方案 A 背景已虚化锁死，切换节点只更新方案 A 本身，避免重绘背后整套 HUD 导致掉帧
+  if (state.scheme === 'A') {
+    renderSchemeA();
+    return;
+  }
+  renderAll();
+}
+
+function toggleOpen(nextOpen) {
+  state.open = nextOpen;
+  if (nextOpen) {
+    // 方案 A 默认先展示纯粹无框时间轴，点击节点后才展开下方详情；B/C 默认定位上一步
+    state.selectedIdx = state.scheme === 'A' ? null : Math.max(0, state.snapshots.length - 2);
+  }
+  renderAll();
+}
+
+function diffInlineHtml(targetSnap) {
+  const cur = currentSnapshot();
+  return Object.values(UNITS).map((u, i) => {
+    const tHp = targetSnap.units[u.id].hp;
+    const cHp = cur.units[u.id].hp;
+    const diff = tHp - cHp;
+    let hpHtml = `<span class="muted">${tHp}/${u.maxHp}</span>`;
+    if (diff > 0) hpHtml = `<span>${tHp}/${u.maxHp}</span> <span class="delta-up">+${diff}</span>`;
+    else if (diff < 0) hpHtml = `<span>${tHp}/${u.maxHp}</span> <span class="delta-down">${diff}</span>`;
+    const sep = i > 0 ? '<span class="sl-diff-sep">·</span>' : '';
+    return `${sep}<span class="sl-diff-item"><span class="${u.nameCls}">${u.name}</span>${hpHtml}</span>`;
+  }).join('');
+}
+
+/* ============ 渲染方案 A：无框全屏虚化 + 顺滑居中横向时间轴 ============ */
+let schemeAScrollRaf = 0;
+let schemeASignature = '';
+
+function animateTrackScroll(track, targetLeft, duration = 440) {
+  cancelAnimationFrame(schemeAScrollRaf);
+  const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+  const to = Math.max(0, Math.min(maxScroll, targetLeft));
+  const from = track.scrollLeft;
+  if (Math.abs(to - from) < 1) return;
+  const start = performance.now();
+  const easeOutQuart = t => 1 - Math.pow(1 - t, 4);
+  function step(now) {
+    const p = Math.min(1, (now - start) / duration);
+    track.scrollLeft = from + (to - from) * easeOutQuart(p);
+    if (p < 1) schemeAScrollRaf = requestAnimationFrame(step);
+  }
+  schemeAScrollRaf = requestAnimationFrame(step);
+}
+
+function syncSchemeAFocus(instant = false) {
+  const el = $('#sl-scheme-a');
+  const track = $('#sl-a-track');
+  const inner = el.querySelector('.sl-a-track-inner');
+  const cursor = el.querySelector('.sl-a-cursor');
+  if (!track || !inner || !cursor) return;
+
+  const hasSel = state.selectedIdx !== null;
+  inner.classList.toggle('has-selection', hasSel);
+  for (const node of inner.querySelectorAll('[data-node-idx]')) {
+    node.classList.toggle('selected', Number(node.dataset.nodeIdx) === state.selectedIdx);
+  }
+
+  const selNode = hasSel ? inner.querySelector(`[data-node-idx="${state.selectedIdx}"]`) : null;
+  if (selNode) {
+    const centerX = selNode.offsetLeft + selNode.offsetWidth / 2;
+    const wasVisible = cursor.classList.contains('visible');
+    if (instant || !wasVisible) {
+      // 从无选中态首次点中节点：先瞬移光标到该节点位置，再柔和淡入绽放，不从最左侧突兀飞入
+      cursor.style.transition = 'none';
+      cursor.style.transform = `translate3d(${centerX}px, 0, 0)`;
+      void cursor.offsetWidth;
+      cursor.style.transition = '';
+      cursor.classList.add('visible');
+    } else {
+      // 在不同节点之间切换：沿金线顺滑滑过去
+      cursor.style.transform = `translate3d(${centerX}px, 0, 0)`;
+      cursor.classList.add('visible');
+    }
+    const targetLeft = centerX - track.clientWidth / 2;
+    if (instant) {
+      cancelAnimationFrame(schemeAScrollRaf);
+      track.scrollLeft = Math.max(0, targetLeft);
+    } else {
+      animateTrackScroll(track, targetLeft, 480);
+    }
+  } else {
+    cursor.classList.remove('visible');
+  }
+}
+
+function updateSchemeADetail() {
+  const el = $('#sl-scheme-a');
+  const hint = el.querySelector('.sl-a-idle-hint');
+  const wrap = el.querySelector('.sl-a-detail-wrap');
+  const detailHost = el.querySelector('.sl-a-detail-clip');
+  if (!hint || !wrap || !detailHost) return;
+
+  const sel = state.selectedIdx === null ? null : state.snapshots[state.selectedIdx];
+  const lastIdx = state.snapshots.length - 1;
+  const isCurrent = state.selectedIdx === lastIdx;
+
+  if (!sel) {
+    wrap.classList.remove('open');
+    hint.classList.remove('is-hidden');
+    return;
+  }
+
+  const wasOpen = wrap.classList.contains('open');
+  hint.classList.add('is-hidden');
+  detailHost.innerHTML = `<div class="sl-a-detail${wasOpen ? ' swap' : ''}">
+    <div class="sl-a-detail-grid">
+      <div class="sl-a-detail-l">
+        <div class="sl-a-detail-head">
+          <strong>第 ${sel.round} 轮 · ${renderRichText(sel.actionLabel)}</strong>
+          <span class="sl-a-env">${sel.fireZone ? '<span class="rt-fire">🔥 存在灼烧地表</span>' : '<span class="rt-muted">地表未燃</span>'}</span>
+        </div>
+        <div class="sl-a-detail-quote">${renderRichText(sel.narration)}</div>
+        <div class="sl-unit-diffs">${diffInlineHtml(sel)}</div>
+      </div>
+      <div class="sl-a-actions">
+        ${!sel.isAnchor ? `<button type="button" class="sl-a-link-btn${sel.pinned ? ' pinned' : ''}" data-pin="${state.selectedIdx}">
+          ${sel.pinned ? '★ 取消钉住' : '☆ 钉住存档'}
+        </button>` : ''}
+        <button type="button" class="sl-a-commit-btn" data-confirm="${state.selectedIdx}" ${isCurrent ? 'disabled' : ''}>
+          ${isCurrent ? '已在当前时刻' : '回溯至此'}
+        </button>
+      </div>
+    </div>
+  </div>`;
+
+  const pinBtn = detailHost.querySelector('[data-pin]');
+  if (pinBtn) pinBtn.onclick = () => togglePin(Number(pinBtn.dataset.pin));
+  const confirmBtn = detailHost.querySelector('[data-confirm]');
+  if (confirmBtn) confirmBtn.onclick = () => commitRollback(Number(confirmBtn.dataset.confirm));
+
+  if (!wasOpen) {
+    requestAnimationFrame(() => wrap.classList.add('open'));
+  }
+}
+
+function renderSchemeA() {
+  const el = $('#sl-scheme-a');
+  const active = state.open && state.scheme === 'A';
+  el.hidden = !active;
+  if (!active) {
+    cancelAnimationFrame(schemeAScrollRaf);
+    schemeASignature = '';
+    el.onclick = null;
+    el.replaceChildren();
+    return;
+  }
+
+  const entries = filteredEntries();
+  if (state.selectedIdx !== null && !entries.some(e => e.idx === state.selectedIdx)) {
+    state.selectedIdx = null;
+  }
+  const lastIdx = state.snapshots.length - 1;
+  const sig = `${state.filterPinned}|${state.narrow}|${entries.map(({ snap, idx }) => `${idx}:${snap.pinned ? 1 : 0}`).join(',')}`;
+
+  // 仅在首次打开或节点列表/筛选/钉住变化时重建轨道，切换选中节点时保留 DOM 以实现顺滑滑动
+  const needRebuild = sig !== schemeASignature || !el.querySelector('.sl-a-stage');
+  if (needRebuild) {
+    const prevTrack = $('#sl-a-track');
+    const savedScroll = prevTrack ? prevTrack.scrollLeft : null;
+    schemeASignature = sig;
+
+    let prevRound = null;
+    const nodesHtml = entries.map(({ snap, idx }) => {
+      const u = UNITS[snap.actorId];
+      const isNewRound = snap.round !== prevRound;
+      const roundSep = isNewRound && prevRound !== null ? '<div class="sl-a-round-sep" aria-hidden="true"></div>' : '';
+      prevRound = snap.round;
+      const isCur = idx === lastIdx;
+      const cls = [
+        'sl-a-node',
+        snap.isAnchor ? 'is-anchor' : '',
+        snap.pinned ? 'is-pinned' : '',
+        isCur ? 'is-current' : '',
+      ].filter(Boolean).join(' ');
+
+      const flagHtml = isCur
+        ? '<span class="sl-a-flag cur">● 此刻</span>'
+        : snap.pinned && !snap.isAnchor
+          ? '<span class="sl-a-flag pin">★ 钉住</span>'
+          : '';
+
+      const subText = snap.isAnchor
+        ? '开局锚点'
+        : idx === lastIdx - 1
+          ? '上一步'
+          : `#${idx}`;
+
+      return `${roundSep}<div class="${cls}" data-node-idx="${idx}">
+        ${isNewRound ? `<div class="sl-a-round-tag">第 ${snap.round} 轮</div>` : ''}
+        ${flagHtml}
+        <div class="sl-a-dot"></div>
+        <div class="sl-a-stem"></div>
+        <div class="sl-a-actor ${u.nameCls}">${u.name}</div>
+        <div class="sl-a-label">${renderRichText(snap.title)}</div>
+        <div class="sl-a-subtag">${subText}</div>
+      </div>`;
+    }).join('');
+
+    el.innerHTML = `
+      <div class="sl-a-stage" role="dialog" aria-modal="true">
+        <div class="sl-a-head">
+          <div class="sl-a-title-wrap">
+            <div class="sl-a-title">时溯 · 战局时间轴</div>
+            <span class="sl-a-sub">棋盘与 AI 记忆将同步回溯至所选操作前</span>
+          </div>
+          <div class="sl-a-head-r">
+            <div class="sl-text-tabs">
+              <button type="button" class="${!state.filterPinned ? 'on' : ''}" data-filter="all">全部 (${state.snapshots.length})</button>
+              <button type="button" class="${state.filterPinned ? 'on' : ''}" data-filter="pinned">已钉住</button>
+            </div>
+            <button type="button" class="sl-ghost-close" data-close aria-label="关闭">✕</button>
+          </div>
+        </div>
+
+        <div class="sl-a-track-shell">
+          <div class="sl-a-track" id="sl-a-track">
+            <div class="sl-a-track-inner">
+              <div class="sl-a-cursor" aria-hidden="true">
+                <div class="sl-a-cursor-flare"></div>
+                <div class="sl-a-cursor-ring"></div>
+                <div class="sl-a-cursor-aura"></div>
+              </div>
+              ${nodesHtml}
+            </div>
+          </div>
+        </div>
+
+        <div class="sl-a-detail-slot">
+          <div class="sl-a-idle-hint">点击时间轴上的任意节点查看该刻详情 · 点空白处或按 Esc 返回战场</div>
+          <div class="sl-a-detail-wrap"><div class="sl-a-detail-clip"></div></div>
+        </div>
+      </div>`;
+
+    el.onclick = e => {
+      if (e.target === el || e.target.classList.contains('sl-a-stage')) toggleOpen(false);
+    };
+    el.querySelector('[data-close]').onclick = () => toggleOpen(false);
+    for (const b of el.querySelectorAll('[data-filter]')) {
+      b.onclick = () => { state.filterPinned = b.dataset.filter === 'pinned'; renderAll(); };
+    }
+    for (const node of el.querySelectorAll('[data-node-idx]')) {
+      node.onclick = () => {
+        const idx = Number(node.dataset.nodeIdx);
+        selectNode(state.selectedIdx === idx ? null : idx);
+      };
+      node.ondblclick = () => commitRollback(Number(node.dataset.nodeIdx));
+    }
+
+    const track = $('#sl-a-track');
+    track.onwheel = e => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        cancelAnimationFrame(schemeAScrollRaf);
+        track.scrollLeft += e.deltaY;
+      }
+    };
+
+    if (savedScroll !== null) {
+      track.scrollLeft = savedScroll;
+    } else {
+      // 初次打开时默认定位在靠近尾部几步，一眼看到最近操作
+      const focusNode = track.querySelector(`[data-node-idx="${Math.max(0, lastIdx - 2)}"]`);
+      if (focusNode) {
+        track.scrollLeft = Math.max(0, focusNode.offsetLeft + focusNode.offsetWidth / 2 - track.clientWidth / 2);
+      }
+    }
+  }
+
+  syncSchemeAFocus(needRebuild && state.selectedIdx !== null);
+  updateSchemeADetail();
+}
+
+/* ============ 渲染方案 B：底部时间轨 + 背后棋盘实时预览 ============ */
+function renderSchemeB() {
+  const el = $('#sl-scheme-b');
+  const active = state.open && state.scheme === 'B';
+  el.hidden = !active;
+  if (!active) { el.onclick = null; el.replaceChildren(); return; }
+
+  const sel = state.snapshots[state.selectedIdx];
+  const lastIdx = state.snapshots.length - 1;
+  const isCurrent = state.selectedIdx === lastIdx;
+
+  el.innerHTML = `
+    <div class="sl-b-banner">
+      <i class="dot"></i>
+      <b>时光预览 · 第 ${sel.round} 轮 · ${sel.title}</b>
+      <span>棋盘已锁定为该时刻画面，确认前不会改动战局</span>
+    </div>
+    <div class="sl-b-bar">
+      <div class="sl-b-head">
+        <div class="sl-b-head-l">
+          <strong>${sel.actionLabel}</strong>
+          <span class="sl-b-quote" title="${sel.narration}">${sel.narration}</span>
+        </div>
+        <div class="sl-b-head-r">
+          ${!sel.isAnchor ? `<button type="button" class="sl-btn${sel.pinned ? ' pinned' : ''}" data-pin="${state.selectedIdx}">${sel.pinned ? '★ 已钉住' : '☆ 钉住'}</button>` : ''}
+          <button type="button" class="sl-btn" data-close>取消预览</button>
+          <button type="button" class="sl-btn primary" data-confirm="${state.selectedIdx}" ${isCurrent ? 'disabled' : ''}>
+            ${isCurrent ? '当前时刻' : '确认回溯至此'}
+          </button>
+        </div>
+      </div>
+      <div class="sl-b-rail" id="sl-b-rail">
+        ${state.snapshots.map((snap, idx) => {
+          const u = UNITS[snap.actorId];
+          const isSel = idx === state.selectedIdx;
+          const isCur = idx === lastIdx;
+          return `<div class="sl-b-card${isSel ? ' selected' : ''}" data-node-idx="${idx}">
+            <div class="sl-b-card-top">
+              <div class="left">
+                <img src="${u.portrait}" alt="">
+                <b>${u.name}</b>
+              </div>
+              <span>${snap.pinned ? '★ ' : ''}R${snap.round}</span>
+            </div>
+            <div class="sl-b-card-desc">${snap.title}${isCur ? ' · 当前' : ''}</div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+
+  el.querySelector('[data-close]').onclick = () => toggleOpen(false);
+  const pinBtn = el.querySelector('[data-pin]');
+  if (pinBtn) pinBtn.onclick = () => togglePin(Number(pinBtn.dataset.pin));
+  el.querySelector('[data-confirm]').onclick = () => commitRollback(state.selectedIdx);
+  for (const card of el.querySelectorAll('[data-node-idx]')) {
+    card.onclick = () => selectNode(Number(card.dataset.nodeIdx));
+  }
+  const rail = $('#sl-b-rail');
+  rail.onwheel = e => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.preventDefault();
+      rail.scrollLeft += e.deltaY;
+    }
+  };
+  const selEl = rail.querySelector('.sl-b-card.selected');
+  if (selEl) selEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+}
+
+/* ============ 渲染方案 C：右侧滑出竖向战史抽屉 ============ */
+function renderSchemeC() {
+  const el = $('#sl-scheme-c');
+  const active = state.open && state.scheme === 'C';
+  el.hidden = !active;
+  if (!active) { el.onclick = null; el.replaceChildren(); return; }
+
+  const lastIdx = state.snapshots.length - 1;
+  const entries = filteredEntries().slice().reverse(); // 最新在上
+
+  let curGroupRound = null;
+  const listHtml = entries.map(({ snap, idx }) => {
+    const u = UNITS[snap.actorId];
+    const isCur = idx === lastIdx;
+    const isSel = idx === state.selectedIdx;
+    const header = snap.round !== curGroupRound
+      ? `<div class="sl-c-group-title">第 ${snap.round} 轮</div>`
+      : '';
+    curGroupRound = snap.round;
+    return `${header}
+      <div class="sl-c-item${isSel ? ' selected' : ''}${isCur ? ' is-current' : ''}${snap.pinned ? ' is-pinned' : ''}" data-node-idx="${idx}">
+        <div class="sl-c-row1">
+          <div class="sl-mini-por"><img src="${u.portrait}" alt="${u.name}"></div>
+          <div class="sl-c-txt">
+            <b>${snap.title}${isCur ? '（当前）' : ''}</b>
+            <span>${u.name} · #${idx}${snap.isAnchor ? ' · 战斗起点' : ''}</span>
+          </div>
+        </div>
+        <div class="sl-c-quote">${snap.narration}</div>
+        <div class="sl-c-foot">
+          <div class="sl-tags">
+            ${snap.pinned && !snap.isAnchor ? '<span class="sl-tag gold">★ 已钉住</span>' : ''}
+            ${idx === lastIdx - 1 ? '<span class="sl-tag">上一步</span>' : ''}
+          </div>
+          <div style="display:flex;gap:5px">
+            ${!snap.isAnchor ? `<button type="button" class="sl-c-mini-btn${snap.pinned ? ' pinned' : ''}" data-pin="${idx}">${snap.pinned ? '★' : '☆'}</button>` : ''}
+            ${!isCur ? `<button type="button" class="sl-c-mini-btn go" data-confirm="${idx}">回溯</button>` : ''}
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="sl-c-drawer" role="dialog" aria-modal="true">
+      <div class="sl-c-head">
+        <div class="sl-c-head-row">
+          <h2>
+            <svg class="sl-ic" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+            战史时间轴
+          </h2>
+          <button type="button" class="sl-close-btn" data-close aria-label="关闭">✕</button>
+        </div>
+        <div class="sl-c-quick">
+          <button type="button" class="sl-btn" data-quick="undo" ${lastIdx === 0 ? 'disabled' : ''}>↩ 撤回上一步</button>
+          <button type="button" class="sl-btn" data-quick="start" ${lastIdx === 0 ? 'disabled' : ''}>⟲ 回到开局</button>
+        </div>
+        <div class="sl-pill-seg" style="align-self:flex-start">
+          <button type="button" class="${!state.filterPinned ? 'on' : ''}" data-filter="all">全部节点 (${state.snapshots.length})</button>
+          <button type="button" class="${state.filterPinned ? 'on' : ''}" data-filter="pinned">仅看钉住</button>
+        </div>
+      </div>
+      <div class="sl-c-list">${listHtml}</div>
+    </div>`;
+
+  el.onclick = e => { if (e.target === el) toggleOpen(false); };
+  el.querySelector('[data-close]').onclick = () => toggleOpen(false);
+  el.querySelector('[data-quick="undo"]').onclick = () => { if (lastIdx > 0) commitRollback(lastIdx - 1); };
+  el.querySelector('[data-quick="start"]').onclick = () => { if (lastIdx > 0) commitRollback(0); };
+  for (const b of el.querySelectorAll('[data-filter]')) {
+    b.onclick = () => { state.filterPinned = b.dataset.filter === 'pinned'; renderAll(); };
+  }
+  for (const item of el.querySelectorAll('[data-node-idx]')) {
+    item.onclick = e => {
+      if (e.target.closest('button')) return;
+      selectNode(Number(item.dataset.nodeIdx));
+    };
+  }
+  for (const btn of el.querySelectorAll('[data-pin]')) {
+    btn.onclick = e => { e.stopPropagation(); togglePin(Number(btn.dataset.pin)); };
+  }
+  for (const btn of el.querySelectorAll('[data-confirm]')) {
+    btn.onclick = e => { e.stopPropagation(); commitRollback(Number(btn.dataset.confirm)); };
+  }
+}
+
+function renderAll() {
+  document.body.classList.toggle('narrow-sim', state.narrow);
+  renderBoard();
+  renderSchemeA();
+  renderSchemeB();
+  renderSchemeC();
+  for (const b of document.querySelectorAll('#scheme-btns [data-scheme]')) {
+    b.classList.toggle('on', b.dataset.scheme === state.scheme);
+  }
+  for (const b of document.querySelectorAll('#width-btns [data-width]')) {
+    b.classList.toggle('on', (b.dataset.width === 'narrow') === state.narrow);
+  }
+}
+
+/* ============ 控制台与快捷键绑定 ============ */
+$('#proto-panel-toggle').onclick = () => {
+  const panel = $('#proto-panel');
+  panel.classList.toggle('collapsed');
+  $('#proto-panel-caret').textContent = panel.classList.contains('collapsed') ? '展开 ▴' : '收起 ▾';
+};
+for (const b of document.querySelectorAll('#scheme-btns [data-scheme]')) {
+  b.onclick = () => {
+    state.scheme = b.dataset.scheme;
+    state.open = true;
+    state.selectedIdx = state.scheme === 'A'
+      ? null
+      : Math.max(0, Math.min(state.selectedIdx ?? state.snapshots.length - 2, state.snapshots.length - 2));
+    renderAll();
+  };
+}
+for (const b of document.querySelectorAll('#width-btns [data-width]')) {
+  b.onclick = () => {
+    state.narrow = b.dataset.width === 'narrow';
+    renderAll();
+  };
+}
+$('#btn-toggle-open').onclick = () => toggleOpen(!state.open);
+$('#btn-reset-demo').onclick = () => {
+  state.snapshots = makeInitialSnapshots();
+  state.selectedIdx = state.scheme === 'A' ? null : 5;
+  state.filterPinned = false;
+  state.open = true;
+  renderAll();
+  showToast('已恢复 8 步完整演示数据');
+};
+
+document.addEventListener('keydown', e => {
+  if (!state.open) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    toggleOpen(false);
+  } else if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    const base = state.selectedIdx === null ? state.snapshots.length - 1 : state.selectedIdx;
+    selectNode(base - 1);
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    const base = state.selectedIdx === null ? -1 : state.selectedIdx;
+    selectNode(base + 1);
+  } else if (e.key === 'Enter' && state.selectedIdx !== null) {
+    e.preventDefault();
+    commitRollback(state.selectedIdx);
+  }
+});
+
+renderAll();
+</script>
+</body>
+</html>
