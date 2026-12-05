@@ -1310,8 +1310,13 @@ html[data-map-tools-near-right="true"] #map-tools .mt-btn:focus-visible .mt-pop.
   box-shadow: inset 0 0 0 1px rgba(171, 134, 232, .38);
   background: linear-gradient(180deg, rgba(46, 34, 58, .55), rgba(20, 15, 26, .75));
 }
-#dock .slot.react-slot:hover:not(.readonly) {
+#dock .slot.react-slot:hover:not(.readonly):not(:disabled) {
   box-shadow: inset 0 0 0 1px rgba(203, 178, 246, .78);
+}
+#dock .slot.react-slot:disabled,
+#dock .slot.react-slot.locked {
+  cursor: not-allowed;
+  opacity: .68;
 }
 #dock .slot.react-slot.p-off {
   opacity: .56;

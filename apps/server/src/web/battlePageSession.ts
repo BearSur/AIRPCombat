@@ -743,6 +743,8 @@ export class BattlePageSession {
             return { accepted: this.setAutoControl(action.unitId, action.enabled) };
         }
         if (action.kind === 'setReactionPolicy') {
+            if (this.busy) throw new WebBattleError(409, '战斗正在结算，请等待当前操作完成后再调整反应策略');
+            if (this.encounter.world.battleState.phase === 'finished') throw new WebBattleError(409, '战斗已结束');
             this.setReactionPolicy(action.unitId, action.reactionId, action.policy);
             return { accepted: false };
         }
@@ -903,7 +905,7 @@ export class BattlePageSession {
         return false;
     }
 
-    // 反应策略允许在任意时机切换（含敌方回合与结算中），立即更新快照并同步前端。
+    // 反应策略在非结算期间允许切换，立即更新快照并同步前端。
     private setReactionPolicy(unitId: string, reactionId: string, policy: ReactionPolicy): void {
         try {
             if (!this.session.setReactionPolicy(unitId, reactionId, policy)) return;
@@ -912,20 +914,6 @@ export class BattlePageSession {
             throw new WebBattleError(400, error.message);
         }
         this.revision += 1;
-        if (this.pendingView) {
-            this.pendingView = {
-                ...this.pendingView,
-                revision: this.revision,
-                units: this.pendingView.units.map(unit => unit.id !== unitId
-                    ? unit
-                    : {
-                        ...unit,
-                        reactions: unit.reactions.map(reaction => reaction.id === reactionId
-                            ? { ...reaction, policy }
-                            : reaction),
-                    }),
-            };
-        }
         this.emit({ type: 'battle_sync', battle: this.view });
     }
 

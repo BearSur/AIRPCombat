@@ -184,6 +184,14 @@ export function deckSlots(unit, extraResources, cols = computeDockCols()) {
   return visible;
 }
 
+export function canToggleReactionPolicy(unit, state = ui) {
+  return Boolean(isPlayer(unit, state.battle)
+    && !state.loading
+    && !state.playing
+    && !state.battle?.busy
+    && state.battle?.phase !== 'finished');
+}
+
 export function slotHTML(entry, index, unit, isInspecting = false) {
   if (!entry) return '<div class="slot empty"></div>';
   if (entry.stat) return `<div class="slot stat"><small>${entry.stat}</small><b>${entry.value}</b></div>`;
@@ -195,12 +203,13 @@ export function slotHTML(entry, index, unit, isInspecting = false) {
     const policy = own(REACTION_POLICY_META, entry.policy) ? entry.policy : 'auto';
     const meta = REACTION_POLICY_META[policy];
     const iconKey = own(ICONS, entry.iconKey) ? entry.iconKey : DEFAULT_ICONS.reactions;
-    const canToggle = isPlayer(unit);
-    const classes = `slot react-slot p-${policy}${canToggle ? '' : ' readonly'}`;
+    const isPlayerUnit = isPlayer(unit);
+    const canToggle = canToggleReactionPolicy(unit);
+    const classes = `slot react-slot p-${policy}${isPlayerUnit ? (canToggle ? '' : ' locked') : ' readonly'}`;
     const content = `${icon(iconKey)}<span class="nm">${html(entry.name)}</span><span class="rp-badge">${meta.short}</span>`;
-    if (canToggle) {
+    if (isPlayerUnit) {
       return `<button type="button" class="${classes}" data-slot="${index}" data-icon-key="${html(iconKey)}" data-reaction-id="${html(entry.id)}" data-reaction-policy="${policy}"
-        aria-label="${html(entry.name)}（当前策略：${meta.full}，点击切换）">${content}</button>`;
+        aria-label="${html(entry.name)}（当前策略：${meta.full}${canToggle ? '，点击切换' : '，结算中暂不可切换'}）"${canToggle ? '' : ' disabled'}>${content}</button>`;
     }
     return `<div class="${classes}" data-slot="${index}" data-icon-key="${html(iconKey)}" tabindex="0" aria-label="${html(entry.name)}">${content}</div>`;
   }
@@ -511,7 +520,9 @@ export function renderDock(dockElement = $('#dock')) {
       ? resolveJumpPreview(actor, ui.pendingJumpCell, ui.battle)
       : null;
   const hintHtml = ui.tab === 'reactions' && isPlayer(unit)
-    ? '<span>点击反应格子循环切换：<b>自动</b> / <b>每次询问</b> / <b>关闭</b></span>'
+    ? (canToggleReactionPolicy(unit)
+      ? '<span>点击反应格子循环切换：<b>自动</b> / <b>每次询问</b> / <b>关闭</b></span>'
+      : '<span>结算期间暂不可调整反应策略，结算完成后可切换</span>')
     : isInspecting
       ? '<span>只读查看 · 悬停看详情 · <b>再点头像 / 右键</b> 收起</span>'
       : isAutoControlled(unit)
@@ -547,11 +558,11 @@ export function renderDock(dockElement = $('#dock')) {
   for (const slot of dock.querySelectorAll('[data-slot]')) {
     const entry = slots[slot.dataset.slot];
     const canToggleEquip = !isInspecting && canAct() && ui.tab === 'equipments';
-    const canToggleReaction = ui.tab === 'reactions' && isPlayer(unit);
+    const canToggleReaction = ui.tab === 'reactions' && canToggleReactionPolicy(unit);
     const actionKind = slot.dataset.actionKind;
     const unavailableReason = !isInspecting && canAct() && actionKind
       ? actionUnavailableReason(unit, actionKind, entry)
-      : '';
+      : (ui.tab === 'reactions' && isPlayer(unit) && !canToggleReaction ? '结算期间暂不可切换反应策略' : '');
     slot.onmouseenter = slot.onfocus = () => showTip(slot, entry, { canToggleEquip, canToggleReaction, unavailableReason });
     slot.onmouseleave = slot.onblur = hideTip;
     if (canToggleReaction && slot.dataset.reactionId) {

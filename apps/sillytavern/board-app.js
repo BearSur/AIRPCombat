@@ -4512,6 +4512,9 @@
     while (visible.length < pageSize) visible.push(null);
     return visible;
   }
+  function canToggleReactionPolicy(unit, state = ui) {
+    return Boolean(isPlayer(unit, state.battle) && !state.loading && !state.playing && !state.battle?.busy && state.battle?.phase !== "finished");
+  }
   function slotHTML(entry, index, unit, isInspecting = false) {
     if (!entry) return '<div class="slot empty"></div>';
     if (entry.stat) return `<div class="slot stat"><small>${entry.stat}</small><b>${entry.value}</b></div>`;
@@ -4523,12 +4526,13 @@
       const policy = own(REACTION_POLICY_META, entry.policy) ? entry.policy : "auto";
       const meta = REACTION_POLICY_META[policy];
       const iconKey2 = own(ICONS2, entry.iconKey) ? entry.iconKey : DEFAULT_ICONS.reactions;
-      const canToggle = isPlayer(unit);
-      const classes2 = `slot react-slot p-${policy}${canToggle ? "" : " readonly"}`;
+      const isPlayerUnit = isPlayer(unit);
+      const canToggle = canToggleReactionPolicy(unit);
+      const classes2 = `slot react-slot p-${policy}${isPlayerUnit ? canToggle ? "" : " locked" : " readonly"}`;
       const content2 = `${icon(iconKey2)}<span class="nm">${html(entry.name)}</span><span class="rp-badge">${meta.short}</span>`;
-      if (canToggle) {
+      if (isPlayerUnit) {
         return `<button type="button" class="${classes2}" data-slot="${index}" data-icon-key="${html(iconKey2)}" data-reaction-id="${html(entry.id)}" data-reaction-policy="${policy}"
-        aria-label="${html(entry.name)}\uFF08\u5F53\u524D\u7B56\u7565\uFF1A${meta.full}\uFF0C\u70B9\u51FB\u5207\u6362\uFF09">${content2}</button>`;
+        aria-label="${html(entry.name)}\uFF08\u5F53\u524D\u7B56\u7565\uFF1A${meta.full}${canToggle ? "\uFF0C\u70B9\u51FB\u5207\u6362" : "\uFF0C\u7ED3\u7B97\u4E2D\u6682\u4E0D\u53EF\u5207\u6362"}\uFF09"${canToggle ? "" : " disabled"}>${content2}</button>`;
       }
       return `<div class="${classes2}" data-slot="${index}" data-icon-key="${html(iconKey2)}" tabindex="0" aria-label="${html(entry.name)}">${content2}</div>`;
     }
@@ -4804,7 +4808,7 @@
     const hasPendingMove = Boolean(!isInspecting && !selected && ui.pendingMoveCell);
     const hasPendingJump = Boolean(!isInspecting && selected?.kind === "skill" && selected.entry.kind === "jump" && ui.pendingJumpCell);
     const movePreview = hasPendingMove && actor && unit.id === actor.id && canAct() ? resolveMovePreview(actor, ui.pendingMoveCell, ui.battle) : hasPendingJump && actor && unit.id === actor.id && canAct() ? resolveJumpPreview(actor, ui.pendingJumpCell, ui.battle) : null;
-    const hintHtml = ui.tab === "reactions" && isPlayer(unit) ? "<span>\u70B9\u51FB\u53CD\u5E94\u683C\u5B50\u5FAA\u73AF\u5207\u6362\uFF1A<b>\u81EA\u52A8</b> / <b>\u6BCF\u6B21\u8BE2\u95EE</b> / <b>\u5173\u95ED</b></span>" : isInspecting ? "<span>\u53EA\u8BFB\u67E5\u770B \xB7 \u60AC\u505C\u770B\u8BE6\u60C5 \xB7 <b>\u518D\u70B9\u5934\u50CF / \u53F3\u952E</b> \u6536\u8D77</span>" : isAutoControlled(unit) ? "<span><b>AI \u6258\u7BA1\u4E2D</b> \xB7 \u70B9\u51FB\u540D\u79F0\u65C1\u5F00\u5173\u53EF\u968F\u65F6\u6062\u590D\u624B\u52A8</span>" : multi ? "" : selected ? renderSelectedHint(selected) : "";
+    const hintHtml = ui.tab === "reactions" && isPlayer(unit) ? canToggleReactionPolicy(unit) ? "<span>\u70B9\u51FB\u53CD\u5E94\u683C\u5B50\u5FAA\u73AF\u5207\u6362\uFF1A<b>\u81EA\u52A8</b> / <b>\u6BCF\u6B21\u8BE2\u95EE</b> / <b>\u5173\u95ED</b></span>" : "<span>\u7ED3\u7B97\u671F\u95F4\u6682\u4E0D\u53EF\u8C03\u6574\u53CD\u5E94\u7B56\u7565\uFF0C\u7ED3\u7B97\u5B8C\u6210\u540E\u53EF\u5207\u6362</span>" : isInspecting ? "<span>\u53EA\u8BFB\u67E5\u770B \xB7 \u60AC\u505C\u770B\u8BE6\u60C5 \xB7 <b>\u518D\u70B9\u5934\u50CF / \u53F3\u952E</b> \u6536\u8D77</span>" : isAutoControlled(unit) ? "<span><b>AI \u6258\u7BA1\u4E2D</b> \xB7 \u70B9\u51FB\u540D\u79F0\u65C1\u5F00\u5173\u53EF\u968F\u65F6\u6062\u590D\u624B\u52A8</span>" : multi ? "" : selected ? renderSelectedHint(selected) : "";
     const delayReason = isInspecting ? "" : delayTurnUnavailableReason();
     const endHtml = isInspecting ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="\u8FD4\u56DE\u5F53\u524D\u884C\u52A8\u89D2\u8272\uFF08ESC / \u53F3\u952E\uFF09">
         ${icon("chevL")}<span>\u8FD4\u56DE\u64CD\u63A7</span><span class="ret-sub">${html(active?.name ?? "")}</span><kbd>ESC</kbd></button>` : `<button type="button" class="endbtn${canAct() ? "" : " wait"}" data-end-turn${canAct() ? "" : " disabled"}>
@@ -4831,9 +4835,9 @@
     for (const slot of dock.querySelectorAll("[data-slot]")) {
       const entry = slots[slot.dataset.slot];
       const canToggleEquip = !isInspecting && canAct() && ui.tab === "equipments";
-      const canToggleReaction = ui.tab === "reactions" && isPlayer(unit);
+      const canToggleReaction = ui.tab === "reactions" && canToggleReactionPolicy(unit);
       const actionKind = slot.dataset.actionKind;
-      const unavailableReason = !isInspecting && canAct() && actionKind ? actionUnavailableReason(unit, actionKind, entry) : "";
+      const unavailableReason = !isInspecting && canAct() && actionKind ? actionUnavailableReason(unit, actionKind, entry) : ui.tab === "reactions" && isPlayer(unit) && !canToggleReaction ? "\u7ED3\u7B97\u671F\u95F4\u6682\u4E0D\u53EF\u5207\u6362\u53CD\u5E94\u7B56\u7565" : "";
       slot.onmouseenter = slot.onfocus = () => showTip(slot, entry, { canToggleEquip, canToggleReaction, unavailableReason });
       slot.onmouseleave = slot.onblur = hideTip;
       if (canToggleReaction && slot.dataset.reactionId) {
@@ -6628,7 +6632,7 @@
     };
   }
   async function setReactionPolicy(unitId, reactionId, policy) {
-    if (!ui.battle || !unitId || !reactionId) return;
+    if (!ui.battle || ui.loading || ui.playing || ui.battle.busy || ui.battle.phase === "finished" || !unitId || !reactionId) return;
     const { battleId, revision } = ui.battle;
     const previousUnits = ui.battle.units;
     ui.battle = patchUnitReactionPolicy(ui.battle, unitId, reactionId, policy);

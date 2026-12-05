@@ -31,8 +31,12 @@ test('反应页签展示通用借机攻击与角色反应技能，技能页签�
 
     const prevBattle = stateMod.ui.battle;
     const prevTab = stateMod.ui.tab;
+    const prevLoading = stateMod.ui.loading;
+    const prevPlaying = stateMod.ui.playing;
     try {
-        stateMod.ui.battle = { playerUnitIds: ['unit_1'], units: [unit] };
+        stateMod.ui.loading = false;
+        stateMod.ui.playing = false;
+        stateMod.ui.battle = { playerUnitIds: ['unit_1'], units: [unit], busy: false, phase: 'acting' };
         assert.deepEqual(dock.unitActiveSkills(unit).map(s => s.id), ['skill_1']);
         assert.deepEqual(dock.unitReactionSlots(unit).map(r => r.id), ['__opportunity_attack__', 'skill_react']);
 
@@ -44,20 +48,29 @@ test('反应页签展示通用借机攻击与角色反应技能，技能页签�
         const autoHtml = dock.slotHTML(slots[0], 0, unit, false);
         assert.match(autoHtml, /react-slot p-auto/);
         assert.match(autoHtml, /data-reaction-id="__opportunity_attack__"/);
+        assert.doesNotMatch(autoHtml, / disabled>/);
         assert.match(autoHtml, /<span class="rp-badge">自动<\/span>/);
 
         const askHtml = dock.slotHTML(slots[1], 1, unit, false);
         assert.match(askHtml, /react-slot p-ask/);
         assert.match(askHtml, /<span class="rp-badge">询问<\/span>/);
 
+        // 结算期间禁用点击切换
+        stateMod.ui.battle = { playerUnitIds: ['unit_1'], units: [unit], busy: true, phase: 'acting' };
+        const lockedHtml = dock.slotHTML(slots[0], 0, unit, false);
+        assert.match(lockedHtml, /locked/);
+        assert.match(lockedHtml, / disabled>/);
+
         // 非玩家单位在反应页签下渲染为只读
-        stateMod.ui.battle = { playerUnitIds: [], units: [unit] };
+        stateMod.ui.battle = { playerUnitIds: [], units: [unit], busy: false, phase: 'acting' };
         const readonlyHtml = dock.slotHTML(slots[0], 0, unit, true);
         assert.match(readonlyHtml, /readonly/);
         assert.doesNotMatch(readonlyHtml, /data-reaction-id=/);
     } finally {
         stateMod.ui.battle = prevBattle;
         stateMod.ui.tab = prevTab;
+        stateMod.ui.loading = prevLoading;
+        stateMod.ui.playing = prevPlaying;
     }
 });
 

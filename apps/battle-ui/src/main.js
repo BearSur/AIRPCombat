@@ -351,7 +351,7 @@ function patchUnitReactionPolicy(battle, unitId, reactionId, policy) {
 }
 
 async function setReactionPolicy(unitId, reactionId, policy) {
-  if (!ui.battle || !unitId || !reactionId) return;
+  if (!ui.battle || ui.loading || ui.playing || ui.battle.busy || ui.battle.phase === 'finished' || !unitId || !reactionId) return;
   const { battleId, revision } = ui.battle;
   const previousUnits = ui.battle.units;
   ui.battle = patchUnitReactionPolicy(ui.battle, unitId, reactionId, policy);

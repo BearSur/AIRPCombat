@@ -1005,14 +1005,17 @@ test('BattlePageSession 支持 ask_player 挂起问答、单选/多选/自定义
     assert.equal(q1.multiSelect, false);
     assert.equal(q1.allowCustom, true);
 
-    // 结算挂起期间允许切反应策略
-    await session.startAction(0, {
-        kind: 'setReactionPolicy',
-        unitId: player.id,
-        reactionId: initialReactions[1]!.id,
-        policy: 'off',
-    });
-    assert.equal(session.view.units[0]?.reactions[1]?.policy, 'off');
+    // 结算挂起期间禁止切反应策略，返回 409
+    await assert.rejects(
+        session.startAction(0, {
+            kind: 'setReactionPolicy',
+            unitId: player.id,
+            reactionId: initialReactions[1]!.id,
+            policy: 'off',
+        }),
+        error => error instanceof WebBattleError && error.status === 409,
+    );
+    assert.equal(session.view.units[0]?.reactions[1]?.policy, 'auto');
 
     // 错误 questionId 拒绝
     await assert.rejects(
