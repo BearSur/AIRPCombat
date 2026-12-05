@@ -298,7 +298,7 @@ test('ask_player 在等待玩家回复期间暂停超时计时，且受单次提
     assert.equal(agent.state.tools?.some(tool => tool.name === 'ask_player'), false, '请求结束后应还原工具列表');
 });
 
-test('反应策略默认为自动，切换为每次询问或关闭后以纯文本注入步骤提示词', async () => {
+test('反应策略默认为自动，每次步骤提示词均附带最新纯文本策略（含切回自动后）', async () => {
     const encounter = createTestEncounter();
     new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
     const prompts: string[] = [];
@@ -311,15 +311,22 @@ test('反应策略默认为自动，切换为每次询问或关闭后以纯文�
     const session = new BattleSession(encounter, agent);
     assert.equal(session.getReactionPolicy('unit_1', '__opportunity_attack__'), 'auto');
     await session.step();
-    assert.doesNotMatch(prompts[0] ?? '', /反应策略/);
+    assert.match(prompts[0] ?? '', /玩家角色当前反应策略/);
+    assert.match(prompts[0] ?? '', /战士（unit_1）：借机攻击=自动/);
 
     assert.equal(session.setReactionPolicy('unit_1', '__opportunity_attack__', 'ask'), true);
     assert.equal(session.setReactionPolicy('unit_1', '__opportunity_attack__', 'ask'), false);
     assert.equal(session.setReactionPolicy('unit_2', '__opportunity_attack__', 'off'), true);
     await session.step();
-    assert.match(prompts[1] ?? '', /玩家角色当前反应策略/);
     assert.match(prompts[1] ?? '', /战士（unit_1）：借机攻击=每次询问/);
     assert.match(prompts[1] ?? '', /法师（unit_2）：借机攻击=关闭/);
+
+    // 全部切回「自动」后仍显式注入，防止模型受历史消息残留影响
+    assert.equal(session.setReactionPolicy('unit_1', '__opportunity_attack__', 'auto'), true);
+    assert.equal(session.setReactionPolicy('unit_2', '__opportunity_attack__', 'auto'), true);
+    await session.step();
+    assert.match(prompts[2] ?? '', /战士（unit_1）：借机攻击=自动/);
+    assert.match(prompts[2] ?? '', /法师（unit_2）：借机攻击=自动/);
 
     assert.throws(() => session.setReactionPolicy('unit_3', '__opportunity_attack__', 'ask'), /不属于本场玩家可控角色/);
     assert.throws(() => session.setReactionPolicy('unit_1', 'no_such_reaction', 'ask'), /没有这个反应项/);

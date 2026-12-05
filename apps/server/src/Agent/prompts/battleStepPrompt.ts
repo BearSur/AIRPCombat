@@ -12,8 +12,6 @@ export interface UnitReactionPolicySummary {
 
 export function formatReactionPoliciesPrompt(entries?: readonly UnitReactionPolicySummary[]): string | undefined {
     if (!entries || entries.length === 0) return undefined;
-    const hasCustomPolicy = entries.some(entry => entry.reactions.some(reaction => reaction.policy !== 'auto'));
-    if (!hasCustomPolicy) return undefined;
     const lines = entries
         .filter(entry => entry.reactions.length > 0)
         .map(entry => {
