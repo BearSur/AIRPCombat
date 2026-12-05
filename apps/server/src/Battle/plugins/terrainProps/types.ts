@@ -18,7 +18,7 @@ const entityFields = {
     effect: opt(map(str())), specialRules: opt(map(str())),
 };
 export const surfaceFields = {
-    ...entityFields, visual: opt(surfaceVisual), passable: opt(bool()), extraMoveCost: opt(int({ minimum: 0 })), hazardLabel: opt(text),
+    ...entityFields, badge: opt(text), visual: opt(surfaceVisual), passable: opt(bool()), extraMoveCost: opt(int({ minimum: 0 })), hazardLabel: opt(text),
 };
 export const surfaceSeedSchema = obj({
     ...surfaceFields, name: text, description: str(), visual: surfaceVisual, cells: arr(cellSchema, { minItems: 1 }),
@@ -41,6 +41,7 @@ interface MapEntity {
 }
 
 export interface SurfaceEffect extends MapEntity {
+    badge?: string;
     visual: Static<typeof surfaceVisual>;
     passable?: boolean;
     extraMoveCost?: number;

@@ -2496,7 +2496,7 @@
     return battle?.extensions?.[TERRAIN_PLUGIN_ID] ?? null;
   }
   function hasTerrainTintData(battle = ui.battle) {
-    return Boolean(getTerrainExtension(battle)?.surfaceEffects?.some((surface) => surface.fromMap));
+    return Boolean(getTerrainExtension(battle)?.surfaceEffects?.length);
   }
   function toggleTerrainLayer() {
     terrainLayerOn = !terrainLayerOn;
@@ -2681,37 +2681,193 @@
     const z = tileZ(board2, scene, x, y);
     return quad(scene.project, x + inset, y + inset, z, 1 - inset * 2, 1 - inset * 2).map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
   }
+  var CARDINAL_DIRS = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1]
+  ];
+  function splitSurfaceComponents(cells = []) {
+    const cellMap = /* @__PURE__ */ new Map();
+    for (const cell of cells) {
+      if (!cell || !Number.isInteger(cell.x) || !Number.isInteger(cell.y)) continue;
+      cellMap.set(`${cell.x},${cell.y}`, { x: cell.x, y: cell.y });
+    }
+    const visited = /* @__PURE__ */ new Set();
+    const components = [];
+    for (const [startKey, startCell] of cellMap) {
+      if (visited.has(startKey)) continue;
+      const queue = [startCell];
+      const group = [];
+      const keySet = /* @__PURE__ */ new Set([startKey]);
+      visited.add(startKey);
+      while (queue.length) {
+        const cur = queue.shift();
+        group.push(cur);
+        for (const [dx, dy] of CARDINAL_DIRS) {
+          const nk = `${cur.x + dx},${cur.y + dy}`;
+          if (visited.has(nk) || !cellMap.has(nk)) continue;
+          visited.add(nk);
+          keySet.add(nk);
+          queue.push(cellMap.get(nk));
+        }
+      }
+      components.push({ cells: group, keySet });
+    }
+    return components;
+  }
+  function computeInteriorDepths(component) {
+    const depths = /* @__PURE__ */ new Map();
+    const queue = [];
+    for (const cell of component.cells) {
+      const k = `${cell.x},${cell.y}`;
+      const touchesOutside = CARDINAL_DIRS.some(([dx, dy]) => !component.keySet.has(`${cell.x + dx},${cell.y + dy}`));
+      if (touchesOutside) {
+        depths.set(k, 1);
+        queue.push(cell);
+      }
+    }
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head++];
+      const curDepth = depths.get(`${cur.x},${cur.y}`);
+      for (const [dx, dy] of CARDINAL_DIRS) {
+        const nx = cur.x + dx;
+        const ny = cur.y + dy;
+        const nk = `${nx},${ny}`;
+        if (!component.keySet.has(nk) || depths.has(nk)) continue;
+        depths.set(nk, curDepth + 1);
+        queue.push({ x: nx, y: ny });
+      }
+    }
+    return depths;
+  }
+  function pickComponentLabelAnchor(component, board2, scene, occupiedKeys, usedAnchorCounts) {
+    let sumX = 0;
+    let sumY = 0;
+    for (const cell of component.cells) {
+      sumX += cell.x + 0.5;
+      sumY += cell.y + 0.5;
+    }
+    const cx = sumX / component.cells.length;
+    const cy = sumY / component.cells.length;
+    if (component.cells.length >= 2) {
+      const probeOffsets = [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]];
+      const probeCells = probeOffsets.map(([ox, oy]) => ({ x: Math.floor(cx + ox), y: Math.floor(cy + oy) }));
+      const allInside = probeCells.every((p) => component.keySet.has(`${p.x},${p.y}`));
+      if (allInside) {
+        const baseZ = tileZ(board2, scene, probeCells[0].x, probeCells[0].y);
+        const flat = probeCells.every((p) => Math.abs(tileZ(board2, scene, p.x, p.y) - baseZ) < 1e-4);
+        const anyOccupied = probeCells.some((p) => occupiedKeys.has(`${p.x},${p.y}`));
+        const anchorKey = `pt:${cx.toFixed(2)},${cy.toFixed(2)}`;
+        if (flat && !anyOccupied) {
+          const stackIdx2 = usedAnchorCounts.get(anchorKey) ?? 0;
+          usedAnchorCounts.set(anchorKey, stackIdx2 + 1);
+          return { x: cx, y: cy, z: baseZ, stackIdx: stackIdx2 };
+        }
+      }
+    }
+    const depths = computeInteriorDepths(component);
+    let bestCell = component.cells[0];
+    let bestScore = Infinity;
+    for (const cell of component.cells) {
+      const k = `${cell.x},${cell.y}`;
+      const depth = depths.get(k) ?? 1;
+      const dist = Math.hypot(cell.x + 0.5 - cx, cell.y + 0.5 - cy);
+      const usedPenalty = (usedAnchorCounts.get(k) ?? 0) * 100;
+      const occPenalty = occupiedKeys.has(k) ? 18 : 0;
+      const score = usedPenalty + occPenalty - depth * 3.5 + dist;
+      if (score < bestScore) {
+        bestScore = score;
+        bestCell = cell;
+      }
+    }
+    const bestKey = `${bestCell.x},${bestCell.y}`;
+    const stackIdx = usedAnchorCounts.get(bestKey) ?? 0;
+    usedAnchorCounts.set(bestKey, stackIdx + 1);
+    return {
+      x: bestCell.x + 0.5,
+      y: bestCell.y + 0.5,
+      z: tileZ(board2, scene, bestCell.x, bestCell.y),
+      stackIdx
+    };
+  }
+  function buildComponentOutlineShapes(component, color, board2, scene) {
+    const washes = [];
+    const underEdges = [];
+    const topEdges = [];
+    for (const cell of component.cells) {
+      const { x, y } = cell;
+      const pts = projectedQuadPoints(board2, scene, x, y, 0.03);
+      washes.push(`<polygon class="surface-region-wash" points="${pts}"/>`);
+      const z = tileZ(board2, scene, x, y);
+      const inset = 0.03;
+      const edges = [
+        { dx: 0, dy: -1, x1: x + inset, y1: y + inset, x2: x + 1 - inset, y2: y + inset },
+        { dx: 1, dy: 0, x1: x + 1 - inset, y1: y + inset, x2: x + 1 - inset, y2: y + 1 - inset },
+        { dx: 0, dy: 1, x1: x + 1 - inset, y1: y + 1 - inset, x2: x + inset, y2: y + 1 - inset },
+        { dx: -1, dy: 0, x1: x + inset, y1: y + 1 - inset, x2: x + inset, y2: y + inset }
+      ];
+      for (const edge of edges) {
+        if (component.keySet.has(`${x + edge.dx},${y + edge.dy}`)) continue;
+        const [px1, py1] = scene.project(edge.x1, edge.y1, z);
+        const [px2, py2] = scene.project(edge.x2, edge.y2, z);
+        const coords = `x1="${px1.toFixed(1)}" y1="${py1.toFixed(1)}" x2="${px2.toFixed(1)}" y2="${py2.toFixed(1)}"`;
+        underEdges.push(`<line class="surface-region-halo" ${coords} style="--region-color:${html(color)}"/>`);
+        topEdges.push(`<line class="surface-region-edge" ${coords} style="--region-color:${html(color)}"/>`);
+      }
+    }
+    return [...washes, ...underEdges, ...topEdges];
+  }
   function buildPluginOverlayShapes(board2, scene, battle = ui.battle) {
     const ext = getTerrainExtension(battle);
     if (!ext) return [];
     const shapes = [];
-    if (Array.isArray(ext.surfaceEffects)) {
+    if (terrainLayerOn && Array.isArray(ext.surfaceEffects)) {
+      const actor = currentUnit(battle);
+      const selected = canAct() ? resolveSelectedAction(actor) : null;
+      const activeCell = selected ? null : ui.pendingMoveCell ?? ui.selectedMapCell;
+      const activeKey = activeCell ? `${activeCell.x},${activeCell.y}` : "";
+      const occupiedKeys = /* @__PURE__ */ new Set();
+      for (const unit of battle?.units ?? []) {
+        if (alive(unit) && unit.position) occupiedKeys.add(`${unit.position.x},${unit.position.y}`);
+      }
+      for (const prop of ext.props ?? []) {
+        if (prop.blocksMovement && prop.gridPosition) occupiedKeys.add(`${prop.gridPosition.x},${prop.gridPosition.y}`);
+      }
+      const outlineShapes = [];
+      const labelShapes = [];
+      const usedAnchorCounts = /* @__PURE__ */ new Map();
       for (const surface of ext.surfaceEffects) {
-        if (surface.fromMap && !terrainLayerOn) continue;
         const color = surface.visual?.color ?? (surface.fromMap ? "#9c7848" : "#e08b3b");
         const opacity = surface.visual?.opacity ?? (surface.fromMap ? 0.42 : 0.48);
-        if (surface.fromMap) {
-          for (const cell of surface.cells ?? []) {
-            const pts = projectedQuadPoints(board2, scene, cell.x, cell.y, 0.03);
+        const badge = (surface.badge || surface.name || "").trim().slice(0, 2);
+        const inset = surface.fromMap ? 0.03 : 0.06;
+        const polyClass = surface.fromMap ? "terrain-tint-poly" : "surface-poly";
+        const strokeAttr = surface.fromMap ? "" : ` stroke="${html(color)}"`;
+        const components = splitSurfaceComponents(surface.cells);
+        for (const component of components) {
+          for (const cell of component.cells) {
+            const pts = projectedQuadPoints(board2, scene, cell.x, cell.y, inset);
             shapes.push(
-              `<polygon class="terrain-tint-poly" points="${pts}" fill="${html(color)}" fill-opacity="${opacity}"/>`
+              `<polygon class="${polyClass}" points="${pts}" fill="${html(color)}" fill-opacity="${opacity}"${strokeAttr}/>`
             );
           }
-          continue;
-        }
-        const badge = (surface.name || "").slice(0, 1);
-        for (const cell of surface.cells ?? []) {
-          const pts = projectedQuadPoints(board2, scene, cell.x, cell.y, 0.06);
-          shapes.push(
-            `<polygon class="surface-poly" points="${pts}" fill="${html(color)}" fill-opacity="${opacity}" stroke="${html(color)}"/>`
-          );
+          if (activeKey && component.keySet.has(activeKey)) {
+            outlineShapes.push(...buildComponentOutlineShapes(component, color, board2, scene));
+          }
           if (badge) {
-            const z = tileZ(board2, scene, cell.x, cell.y);
-            const [px, py] = scene.project(cell.x + 0.82, cell.y + 0.24, z);
-            shapes.push(`<text class="surface-badge" x="${px.toFixed(1)}" y="${py.toFixed(1)}" text-anchor="middle">${html(badge)}</text>`);
+            const anchor = pickComponentLabelAnchor(component, board2, scene, occupiedKeys, usedAnchorCounts);
+            const [px, py] = scene.project(anchor.x, anchor.y, anchor.z);
+            const offsetY = anchor.stackIdx * 13;
+            const badgeCls = surface.fromMap ? "surface-badge is-map" : "surface-badge";
+            labelShapes.push(
+              `<text class="${badgeCls}" x="${px.toFixed(1)}" y="${(py + offsetY).toFixed(1)}" text-anchor="middle" dominant-baseline="central">${html(badge)}</text>`
+            );
           }
         }
       }
+      shapes.push(...outlineShapes, ...labelShapes);
     }
     if (Array.isArray(ext.props)) {
       for (const prop of ext.props) {
@@ -2913,7 +3069,7 @@
     if (!btn) return;
     btn.hidden = false;
     btn.classList.toggle("is-on", terrainLayerOn);
-    btn.textContent = terrainLayerOn ? "\u6750\u8D28\u56FE\u5C42\uFF1A\u5F00" : "\u6750\u8D28\u56FE\u5C42\uFF1A\u5173";
+    btn.textContent = terrainLayerOn ? "\u5730\u8868\u56FE\u5C42\uFF1A\u5F00" : "\u5730\u8868\u56FE\u5C42\uFF1A\u5173";
   }
 
   // apps/battle-ui/src/board/overlay.js

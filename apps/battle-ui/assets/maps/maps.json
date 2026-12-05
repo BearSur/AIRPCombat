@@ -1271,6 +1271,7 @@
     "surfaces": [
       {
         "name": "深水",
+        "badge": "深水",
         "passable": false,
         "visual": {"color": "#1e4f8a", "opacity": 0.56},
         "description": "无法步行通过",
@@ -1278,6 +1279,7 @@
       },
       {
         "name": "浅水",
+        "badge": "浅水",
         "passable": true,
         "hazardLabel": "潮湿浅水",
         "visual": {"color": "#4ea8de", "opacity": 0.44},
@@ -1286,6 +1288,7 @@
       },
       {
         "name": "崎岖泥地",
+        "badge": "泥泞",
         "passable": true,
         "extraMoveCost": 1,
         "visual": {"color": "#9c7848", "opacity": 0.42},
@@ -1294,6 +1297,7 @@
       },
       {
         "name": "草丛",
+        "badge": "草丛",
         "passable": true,
         "visual": {"color": "#589448", "opacity": 0.42},
         "description": "提供轻度隐蔽，可点燃",
@@ -1301,6 +1305,7 @@
       },
       {
         "name": "木质地面",
+        "badge": "木板",
         "passable": true,
         "visual": {"color": "#a87d51", "opacity": 0.4},
         "description": "可被点燃",
@@ -1308,6 +1313,7 @@
       },
       {
         "name": "岩浆",
+        "badge": "岩浆",
         "passable": true,
         "hazardLabel": "炽热岩浆",
         "visual": {"color": "#e85d2a", "opacity": 0.62},
@@ -1316,6 +1322,7 @@
       },
       {
         "name": "裂谷",
+        "badge": "裂谷",
         "passable": false,
         "visual": {"color": "#2b1e3d", "opacity": 0.68},
         "description": "无法步行通过，落入可能坠伤",

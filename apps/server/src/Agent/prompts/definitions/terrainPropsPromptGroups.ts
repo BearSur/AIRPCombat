@@ -37,7 +37,7 @@ export const terrainPropsPromptGroups: readonly PromptGroup[] = [
 ## 环境与物件工具使用规范
 
 - **前置寻路**：AI 操控 NPC 常规步行前，优先在 \`execute_operations\` 外部调用 \`preview_move_path\`（可与 \`roll_dice\` 同轮调用）核对最速路径、精确 MOVE 消耗、沿途触发物与潜在借机者名单。
-- **统一地表区域（无预设）**：无论是开局自带地形还是战中新铺的火焰、冰面、毒雾、法阵、深坑，一律使用 \`set_surface_effect\` / \`remove_surface_effect\` 自由声明（\`name\`、\`cells\`、\`description\`、\`visual.color\`，按需设置 \`passable\`、\`extraMoveCost\`、\`hazardLabel\`、\`remainingRounds\`）；永久地面效果设 \`remainingRounds: null\`，临时效果填正整数轮数。
+- **统一地表区域（无预设）**：无论是开局自带地形还是战中新铺的火焰、冰面、毒雾、法阵、深坑，一律使用 \`set_surface_effect\` / \`remove_surface_effect\` 自由声明（\`name\`、\`badge\`、\`cells\`、\`description\`、\`visual.color\`，按需设置 \`passable\`、\`extraMoveCost\`、\`hazardLabel\`、\`remainingRounds\`）；其中 \`badge\` 建议填 1～2 字简短角标（如「燃烧」「毒雾」「冰面」「焦木」）便于棋盘直观显示；永久地面效果设 \`remainingRounds: null\`，临时效果填正整数轮数。
 - **场景物件 vs 活体单位（无预设）**：不进先攻条的静态/法术造物一律使用 \`spawn_prop\` / \`update_prop\` / \`remove_prop\` 直接填全名称、位置、描述与所需开关（\`blocksMovement\`、\`blocksLineOfSight\`、\`pushable\`、\`hp\` 等；连排墙体一次传入多坐标与共用 \`groupId\`）。${formatPropIconCatalogPrompt()}
 - **自动倒计时与到期演变**：带 \`remainingRounds\` 的地表与物件由 \`advance_phase\` 自动扣减并在归 0 时清理，返回值会在 \`expiredSurfaces\` / \`expiredProps\` 中附带被清理条目的名称、坐标与原描述摘要；AI 无需手动逐个减轮数，收到到期摘要后按需补充旁白或衔接后续演变（例如燃烧木板到期后在同坐标铺设永久的「焦黑木板」）。
                 `.trim(),

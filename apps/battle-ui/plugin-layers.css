@@ -35,11 +35,38 @@
 }
 
 .surface-badge {
-  font: 600 10px/1 system-ui, sans-serif;
+  font: 600 11px/1 system-ui, sans-serif;
   fill: #fff7e6;
   paint-order: stroke;
-  stroke: rgba(16, 13, 10, 0.85);
-  stroke-width: 2.6px;
+  stroke: rgba(14, 11, 9, 0.9);
+  stroke-width: 3.2px;
+  stroke-linejoin: round;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+.surface-badge.is-map {
+  fill: rgba(246, 236, 214, 0.88);
+}
+
+.surface-region-wash {
+  pointer-events: none;
+  fill: rgba(255, 248, 228, 0.11);
+}
+
+.surface-region-halo {
+  pointer-events: none;
+  stroke: rgba(12, 9, 7, 0.58);
+  stroke-width: 4.2;
+  stroke-linecap: round;
+}
+
+.surface-region-edge {
+  pointer-events: none;
+  stroke: rgba(232, 220, 196, 0.72);
+  stroke-width: 2.1;
+  stroke-dasharray: 7 4;
+  stroke-linecap: round;
 }
 
 .move-preview-line {
