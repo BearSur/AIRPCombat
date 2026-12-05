@@ -1329,7 +1329,7 @@
         "category": "explosive",
         "blocksMovement": true,
         "hp": {"current": 10, "max": 10},
-        "visual": {"iconKey": "bomb", "color": "#d9534f"},
+        "visual": {"iconKey": "barrel-bomb", "color": "#d9534f"},
         "description": "被引燃时爆炸",
         "gridPosition": {"x": 4, "y": 5}
       },
@@ -1339,7 +1339,7 @@
         "category": "explosive",
         "blocksMovement": true,
         "hp": {"current": 10, "max": 10},
-        "visual": {"iconKey": "bomb", "color": "#d9534f"},
+        "visual": {"iconKey": "barrel-bomb", "color": "#d9534f"},
         "description": "被引燃时爆炸",
         "gridPosition": {"x": 8, "y": 5}
       },
@@ -1349,7 +1349,7 @@
         "category": "explosive",
         "blocksMovement": true,
         "hp": {"current": 10, "max": 10},
-        "visual": {"iconKey": "bomb", "color": "#d9534f"},
+        "visual": {"iconKey": "barrel-bomb", "color": "#d9534f"},
         "description": "被引燃时爆炸",
         "gridPosition": {"x": 10, "y": 6}
       },
@@ -1379,7 +1379,7 @@
         "blocksMovement": true,
         "hp": {"current": 20, "max": 20},
         "blocksLineOfSight": true,
-        "visual": {"iconKey": "ice_wall", "color": "#7ad3f5"},
+        "visual": {"iconKey": "ice-wall", "color": "#7ad3f5"},
         "description": "阻挡移动与视线",
         "groupId": "north_ice_wall",
         "gridPosition": {"x": 4, "y": 3}
@@ -1390,7 +1390,7 @@
         "blocksMovement": true,
         "hp": {"current": 20, "max": 20},
         "blocksLineOfSight": true,
-        "visual": {"iconKey": "ice_wall", "color": "#7ad3f5"},
+        "visual": {"iconKey": "ice-wall", "color": "#7ad3f5"},
         "description": "阻挡移动与视线",
         "groupId": "north_ice_wall",
         "gridPosition": {"x": 5, "y": 3}
@@ -1401,7 +1401,7 @@
         "blocksMovement": true,
         "hp": {"current": 20, "max": 20},
         "blocksLineOfSight": true,
-        "visual": {"iconKey": "ice_wall", "color": "#7ad3f5"},
+        "visual": {"iconKey": "ice-wall", "color": "#7ad3f5"},
         "description": "阻挡移动与视线",
         "groupId": "north_ice_wall",
         "gridPosition": {"x": 6, "y": 3}
@@ -1429,7 +1429,7 @@
         "category": "trap",
         "blocksMovement": false,
         "hazardLabel": "捕兽夹陷阱",
-        "visual": {"iconKey": "trap", "color": "#c49a6c"},
+        "visual": {"iconKey": "bear-trap", "color": "#c49a6c"},
         "description": "踩踏后触发",
         "gridPosition": {"x": 5, "y": 6}
       },
@@ -1438,7 +1438,7 @@
         "category": "trap",
         "blocksMovement": false,
         "hazardLabel": "捕兽夹陷阱",
-        "visual": {"iconKey": "trap", "color": "#c49a6c"},
+        "visual": {"iconKey": "bear-trap", "color": "#c49a6c"},
         "description": "踩踏后触发",
         "gridPosition": {"x": 7, "y": 7}
       },
@@ -1447,7 +1447,7 @@
         "category": "trap",
         "blocksMovement": false,
         "hazardLabel": "捕兽夹陷阱",
-        "visual": {"iconKey": "trap", "color": "#c49a6c"},
+        "visual": {"iconKey": "bear-trap", "color": "#c49a6c"},
         "description": "踩踏后触发",
         "gridPosition": {"x": 8, "y": 4}
       },

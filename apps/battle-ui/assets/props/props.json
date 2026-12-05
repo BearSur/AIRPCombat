@@ -1,1 +1,272 @@
-[]
+[
+  {
+    "id": "barrel-bomb",
+    "file": "barrel-bomb.png",
+    "name": "黑火药桶",
+    "tags": ["火药桶", "炸药桶", "爆炸物", "引爆", "危险物"]
+  },
+  {
+    "id": "barrel",
+    "file": "barrel.png",
+    "name": "木桶",
+    "tags": ["木桶", "酒桶", "油桶", "容器", "可推动"]
+  },
+  {
+    "id": "crate",
+    "file": "crate.png",
+    "name": "木箱",
+    "tags": ["木箱", "货箱", "补给箱", "箱子", "掩体"]
+  },
+  {
+    "id": "chest",
+    "file": "chest.png",
+    "name": "宝箱",
+    "tags": ["宝箱", "战利品箱", "铁扣箱", "容器", "遗物"]
+  },
+  {
+    "id": "clay-jar",
+    "file": "clay-jar.png",
+    "name": "陶罐油瓮",
+    "tags": ["陶罐", "油罐", "坛子", "易碎物", "容器"]
+  },
+  {
+    "id": "boulder",
+    "file": "boulder.png",
+    "name": "巨石滚石",
+    "tags": ["滚石", "巨石", "岩石", "石头", "可推动"]
+  },
+  {
+    "id": "barricade",
+    "file": "barricade.png",
+    "name": "木质路障",
+    "tags": ["路障", "木栅栏", "木墙", "掩体", "障碍"]
+  },
+  {
+    "id": "spiked-barricade",
+    "file": "spiked-barricade.png",
+    "name": "尖刺拒马",
+    "tags": ["拒马", "尖刺路障", "防线", "铁木路障", "障碍"]
+  },
+  {
+    "id": "ruined-wall",
+    "file": "ruined-wall.png",
+    "name": "断壁残垣",
+    "tags": ["断墙", "石墙", "残垣", "墙体", "掩体"]
+  },
+  {
+    "id": "ice-wall",
+    "file": "ice-wall.png",
+    "name": "冰霜之墙",
+    "tags": ["冰墙", "冰晶墙", "冰柱", "寒冰障壁", "挡视线"]
+  },
+  {
+    "id": "pillar",
+    "file": "pillar.png",
+    "name": "石柱",
+    "tags": ["石柱", "立柱", "遗迹柱", "柱子", "掩体"]
+  },
+  {
+    "id": "statue",
+    "file": "statue.png",
+    "name": "骑士石像",
+    "tags": ["雕像", "石像", "骑士像", "纪念碑", "障碍"]
+  },
+  {
+    "id": "tree",
+    "file": "tree.png",
+    "name": "古树",
+    "tags": ["树", "大树", "古树", "林木", "自然障碍"]
+  },
+  {
+    "id": "fallen-log",
+    "file": "fallen-log.png",
+    "name": "倒木",
+    "tags": ["倒木", "枯木", "原木", "低矮掩体", "森林障碍"]
+  },
+  {
+    "id": "rubble-pile",
+    "file": "rubble-pile.png",
+    "name": "碎石废墟堆",
+    "tags": ["碎石", "瓦砾", "废墟", "石堆", "障碍"]
+  },
+  {
+    "id": "debris-pile",
+    "file": "debris-pile.png",
+    "name": "杂物障碍堆",
+    "tags": ["杂物堆", "破木箱", "通用障碍", "废料堆", "掩体"]
+  },
+  {
+    "id": "loot-pile",
+    "file": "loot-pile.png",
+    "name": "补给物资堆",
+    "tags": ["物资堆", "行李", "战利品", "补给", "杂物"]
+  },
+  {
+    "id": "thorns",
+    "file": "thorns.png",
+    "name": "荆棘丛",
+    "tags": ["荆棘", "藤蔓墙", "刺丛", "自然障碍", "危险物"]
+  },
+  {
+    "id": "spider-web",
+    "file": "spider-web.png",
+    "name": "蛛网障壁",
+    "tags": ["蛛网", "蜘蛛网", "粘网", "束缚陷阱", "障碍"]
+  },
+  {
+    "id": "wooden-door",
+    "file": "wooden-door.png",
+    "name": "厚重木门",
+    "tags": ["木门", "门扉", "房门", "出入口", "阻挡"]
+  },
+  {
+    "id": "iron-fence",
+    "file": "iron-fence.png",
+    "name": "铁栅栏",
+    "tags": ["铁栅栏", "铁栏杆", "围栏", "闸门", "牢笼"]
+  },
+  {
+    "id": "stone-stairs",
+    "file": "stone-stairs.png",
+    "name": "石阶",
+    "tags": ["石阶", "台阶", "阶梯", "通道", "出入口"]
+  },
+  {
+    "id": "wooden-cart",
+    "file": "wooden-cart.png",
+    "name": "木推车",
+    "tags": ["推车", "货车", "马车", "木车", "掩体"]
+  },
+  {
+    "id": "table",
+    "file": "table.png",
+    "name": "木桌长凳",
+    "tags": ["木桌", "酒馆桌", "长凳", "家具", "室内掩体"]
+  },
+  {
+    "id": "bookshelf",
+    "file": "bookshelf.png",
+    "name": "木书架",
+    "tags": ["书架", "木柜", "室内家具", "图书馆", "掩体"]
+  },
+  {
+    "id": "weapon-rack",
+    "file": "weapon-rack.png",
+    "name": "武器架",
+    "tags": ["武器架", "兵架", "军械", "营地设施", "室内家具"]
+  },
+  {
+    "id": "tent",
+    "file": "tent.png",
+    "name": "营地帐篷",
+    "tags": ["帐篷", "营帐", "营地", "帆布帐", "障碍"]
+  },
+  {
+    "id": "well",
+    "file": "well.png",
+    "name": "古石井",
+    "tags": ["水井", "石井", "古井", "水源", "村庄设施"]
+  },
+  {
+    "id": "banner",
+    "file": "banner.png",
+    "name": "战旗",
+    "tags": ["战旗", "旗帜", "军旗", "标杆", "阵营标志"]
+  },
+  {
+    "id": "campfire",
+    "file": "campfire.png",
+    "name": "篝火堆",
+    "tags": ["篝火", "火堆", "营火", "光源", "火焰"]
+  },
+  {
+    "id": "brazier",
+    "file": "brazier.png",
+    "name": "火盆",
+    "tags": ["火盆", "炭盆", "灯台", "光源", "火焰"]
+  },
+  {
+    "id": "bear-trap",
+    "file": "bear-trap.png",
+    "name": "捕兽夹",
+    "tags": ["捕兽夹", "兽夹", "金属陷阱", "陷阱", "危险物"]
+  },
+  {
+    "id": "spike-trap",
+    "file": "spike-trap.png",
+    "name": "地刺陷阱",
+    "tags": ["地刺", "尖刺陷阱", "通用陷阱", "危险物"]
+  },
+  {
+    "id": "poison-cauldron",
+    "file": "poison-cauldron.png",
+    "name": "毒雾坩埚",
+    "tags": ["坩埚", "毒罐", "毒雾源", "炼金容器", "危险物"]
+  },
+  {
+    "id": "lever",
+    "file": "lever.png",
+    "name": "机关拉杆",
+    "tags": ["拉杆", "摇杆", "开关", "机关", "交互"]
+  },
+  {
+    "id": "gear-winch",
+    "file": "gear-winch.png",
+    "name": "青铜齿轮机关",
+    "tags": ["齿轮机关", "绞盘", "机械装置", "通用机关"]
+  },
+  {
+    "id": "arcane-winch",
+    "file": "arcane-winch.png",
+    "name": "魔导绞盘装置",
+    "tags": ["魔导机关", "能量绞盘", "阀门", "精密装置", "机械"]
+  },
+  {
+    "id": "totem",
+    "file": "totem.png",
+    "name": "符文图腾柱",
+    "tags": ["图腾", "萨满图腾", "法柱", "仪式柱", "召唤物"]
+  },
+  {
+    "id": "altar",
+    "file": "altar.png",
+    "name": "古石祭坛",
+    "tags": ["祭坛", "神龛", "供桌", "法坛", "仪式"]
+  },
+  {
+    "id": "rune-obelisk",
+    "file": "rune-obelisk.png",
+    "name": "浮空符文石碑",
+    "tags": ["石碑", "符文碑", "方尖碑", "法术造物", "神秘物"]
+  },
+  {
+    "id": "crystal",
+    "file": "crystal.png",
+    "name": "魔力蓝水晶",
+    "tags": ["水晶", "蓝水晶", "魔石", "能量核心", "信标"]
+  },
+  {
+    "id": "crimson-crystal",
+    "file": "crimson-crystal.png",
+    "name": "猩红魔晶",
+    "tags": ["红水晶", "火晶", "爆裂水晶", "能量核心", "危险物"]
+  },
+  {
+    "id": "arcane-orb",
+    "file": "arcane-orb.png",
+    "name": "奥术法球",
+    "tags": ["法球", "魔法球", "结界核", "通用法术造物", "神秘物"]
+  },
+  {
+    "id": "arcane-dome",
+    "file": "arcane-dome.png",
+    "name": "魔法护盾穹顶",
+    "tags": ["护盾", "结界", "能量罩", "法术屏障", "防护"]
+  },
+  {
+    "id": "portal",
+    "file": "portal.png",
+    "name": "符文传送门",
+    "tags": ["传送门", "空间门", "法阵", "撤离点", "出口"]
+  }
+]

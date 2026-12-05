@@ -206,8 +206,8 @@
 .board-prop-badge {
   position: relative;
   overflow: hidden;
-  width: 26px;
-  height: 26px;
+  width: 39px;
+  height: 39px;
   border-radius: 50%;
   border: 1.5px solid rgba(235, 225, 203, 0.82);
   background: radial-gradient(circle at 35% 30%, rgba(48, 41, 33, 0.96), rgba(18, 15, 12, 0.96));
@@ -218,15 +218,15 @@
 }
 
 .board-prop.is-ground .board-prop-badge {
-  width: 22px;
-  height: 22px;
+  width: 33px;
+  height: 33px;
   border-radius: 50%;
   opacity: 0.94;
 }
 
 .board-prop.is-evacuation .board-prop-badge {
-  width: 26px;
-  height: 26px;
+  width: 39px;
+  height: 39px;
   border-radius: 50%;
   border-color: rgba(94, 244, 160, 0.95);
   background: linear-gradient(180deg, rgba(24, 138, 76, 0.95), rgba(14, 92, 50, 0.95));
@@ -235,13 +235,17 @@
 }
 
 .board-prop-fallback {
-  font: 700 12px/1 system-ui, sans-serif;
+  font: 700 16px/1 system-ui, sans-serif;
   color: inherit;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
 }
 
 .board-prop.is-ground .board-prop-fallback {
-  font-size: 10.5px;
+  font-size: 14px;
+}
+
+.board-prop-badge:has(.prop-art-img) .board-prop-fallback {
+  display: none;
 }
 
 .board-prop-badge .prop-art-img {
@@ -255,7 +259,7 @@
 }
 
 .board-prop-hp {
-  width: 26px;
+  width: 36px;
   height: 4px;
   border-radius: 99px;
   background: rgba(15, 13, 11, 0.85);

@@ -246,7 +246,7 @@ async function sendAsset(response: ServerResponse, pathname: string, directory: 
     } catch {
         throw new WebBattleError(400, '资源路径无效');
     }
-    const contentType = assetPath === 'assets/portraits/portraits.json'
+    const contentType = assetPath === 'assets/portraits/portraits.json' || assetPath === 'assets/props/props.json'
         ? 'application/json; charset=utf-8'
         : mediaTypes.get(extname(assetPath).toLowerCase());
     if (!contentType || assetPath.includes('\\') || assetPath.includes('\0')
