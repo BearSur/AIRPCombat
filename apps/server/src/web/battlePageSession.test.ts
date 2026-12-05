@@ -179,6 +179,56 @@ test('提前结算的日志记录当前轮次', async () => {
     ]);
 });
 
+test('前端提前结算弹窗提交的动作可被服务端 parseBattleAction 识别并完成结算', async () => {
+    const stateMod = await import(new URL('../../../battle-ui/src/state.js', import.meta.url).href) as {
+        ui: {
+            battle: unknown;
+            loading: boolean;
+            playing: boolean;
+            settleOpen: boolean;
+            settleReason: string;
+        };
+        hooks: { sendAction: (action: unknown) => void };
+    };
+    const panelsMod = await import(new URL('../../../battle-ui/src/hud/panels.js', import.meta.url).href) as {
+        confirmEarlySettle: () => void;
+    };
+
+    const actions: unknown[] = [];
+    const prevSendAction = stateMod.hooks.sendAction;
+    const prevBattle = stateMod.ui.battle;
+    stateMod.hooks.sendAction = action => actions.push(action);
+    stateMod.ui.loading = false;
+    stateMod.ui.playing = false;
+
+    try {
+        stateMod.ui.battle = { phase: 'acting', busy: false };
+        stateMod.ui.settleOpen = true;
+        stateMod.ui.settleReason = '  双方停手谈判  ';
+        panelsMod.confirmEarlySettle();
+
+        stateMod.ui.settleOpen = true;
+        stateMod.ui.settleReason = '   ';
+        panelsMod.confirmEarlySettle();
+
+        assert.deepEqual(actions, [
+            { kind: 'settle', reason: '双方停手谈判' },
+            { kind: 'settle' },
+        ]);
+
+        const { session } = createActionFixture();
+        await session.act(session.view.revision, parseBattleAction(actions[0]));
+        assert.equal(session.view.phase, 'finished');
+        assert.equal(session.view.endReason, '双方停手谈判');
+        assert.deepEqual(parseBattleAction(actions[1]), { kind: 'settle' });
+    } finally {
+        stateMod.hooks.sendAction = prevSendAction;
+        stateMod.ui.battle = prevBattle;
+        stateMod.ui.settleOpen = false;
+        stateMod.ui.settleReason = '';
+    }
+});
+
 test('网页解析延迟行动并生成仅调用 delay_turn 的玩家指令，状态返回独立列表', async () => {
     const { session, prompts, player, enemy, world } = createActionFixture();
     const action = parseBattleAction({ kind: 'delayTurn' });
@@ -414,10 +464,12 @@ test('跳跃拒绝不可站立地形与冰墙，告知 Agent 落点陷阱', asyn
     const { act, world, prompts } = createActionFixture({}, [], ['builtin.terrain-props']);
     const to = { kind: 'cell', x: 1, y: 3 } as const;
     for (const row of world.battleMap.grids) for (const cell of row) cell.height = 0;
-    loadMapSeeds(world, { terrains: [{ ...to, terrain: 'deep_water' }] });
+    loadMapSeeds(world, { surfaces: [{ cells: [to], name: '深水', description: '', passable: false, visual: {} }] });
     await assert.rejects(act('jump', to), badRequest('目标格深水无法立足'));
-    loadMapSeeds(world, { terrains: [{ ...to, terrain: 'normal' }], props: [
-        { presetKey: 'bear_trap', gridPosition: to },
+    const erase = world.pluginHost.collectOperationTools(world).find(({ tool }) => tool.name === 'remove_surface_effect')!;
+    await erase.tool.execute('erase', { cells: [{ x: to.x, y: to.y }] });
+    loadMapSeeds(world, { props: [
+        { name: '捕兽夹', description: '踩踏触发', hazardLabel: '陷阱', gridPosition: to },
     ] });
     await act('jump', to);
     assert.match(prompts[0]!, /落点事实.*捕兽夹.*踩踏/);
@@ -430,7 +482,7 @@ for (const plugins of [['builtin.terrain-props'], ['builtin.terrain-props', 'bui
         const { session, player, world, prompts } = createActionFixture({}, [], plugins);
         const skill = () => session.view.units[0]?.skills.find(skill => skill.kind === 'evacuate');
         assert.equal(skill(), undefined);
-        loadMapSeeds(world, { props: [{ presetKey: 'evacuation_point', gridPosition: { x: 1, y: 2 } }] });
+        loadMapSeeds(world, { props: [{ name: '撤离点', category: 'evacuation', gridPosition: { x: 1, y: 2 } }] });
         const skillId = skill()!.id;
         const act = () => session.act(session.view.revision, { kind: 'skill', skillId, target: { kind: 'self' } });
         await assert.rejects(act(), badRequest('撤离需要站在撤离点格上'));

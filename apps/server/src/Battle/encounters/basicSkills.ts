@@ -105,6 +105,20 @@ const defaultShove = {
     iconKey: 'hand',
 } satisfies EncounterSkill;
 
+const defaultInteract = {
+    kind: 'interact',
+    name: '交互',
+    type: '主动',
+    description: '与相邻的场景物件互动（如拉动机关、开启容器、操作装置或检查物品）。',
+    target: '相邻 1 格内的一处场景物件',
+    range: '1 格',
+    cost: '1 BONUS_ACTION，0 MP，0 SP',
+    costSpec: { action: 'BONUS_ACTION' },
+    targeting: { mode: 'unit' },
+    effect: '对相邻 1 格内的一处场景物件执行互动，默认消耗 1 BONUS_ACTION（若物件自身规则另有说明则从其规则），由裁判按物件描述与当前战局结算结果。',
+    iconKey: 'gloves',
+} satisfies EncounterSkill;
+
 export function availableSkills(unit: Unit, world: World) {
     const skills = unit.skills.filter(skill => skill.kind !== 'evacuate');
     if (terrainState(world)?.props.some(isEvacuationPoint)) skills.push(evacuationSkill(unit.id));
@@ -121,7 +135,7 @@ function evacuationSkill(unitId: string) {
 }
 
 const defaultStandardBasicSkills = [
-    defaultDash, defaultDefend, defaultDisengage, defaultHelp, defaultJump, defaultShove,
+    defaultDash, defaultDefend, defaultDisengage, defaultHelp, defaultJump, defaultShove, defaultInteract,
 ];
 
 export function skillsWithBasics(skills: readonly EncounterSkill[]): EncounterSkill[] {

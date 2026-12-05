@@ -11,10 +11,10 @@ export const BUILTIN_PLUGIN_DESCRIPTORS: readonly BuiltinPluginDescriptor[] = [
 export const availableBuiltinIds = BUILTIN_PLUGIN_DESCRIPTORS.filter(plugin => plugin.available).map(plugin => plugin.id);
 
 // 保留玩家启用插件的顺序。
-export function createBuiltinPlugins(enabledIds: readonly string[], bundle: ResolvedModBundle, forge?: ForgeOptions): BattlePlugin[] {
+export function createBuiltinPlugins(enabledIds: readonly string[], _bundle: ResolvedModBundle, forge?: ForgeOptions): BattlePlugin[] {
     const plugins: BattlePlugin[] = [];
     for (const id of enabledIds) {
-        if (id === 'builtin.terrain-props') plugins.push(createTerrainPropsPlugin(bundle));
+        if (id === 'builtin.terrain-props') plugins.push(createTerrainPropsPlugin());
         if (id === 'builtin.dynamic-entities') plugins.push(createDynamicEntitiesPlugin(forge));
     }
     return plugins;

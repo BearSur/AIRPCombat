@@ -14,9 +14,6 @@ export interface ModEntryRecord extends Record<string, unknown> {
 }
 
 export interface ModContributes {
-    terrains?: ModEntryRecord[];
-    surfaceEffects?: ModEntryRecord[];
-    propPresets?: ModEntryRecord[];
     maps?: ModEntryRecord[];
     promptPatches?: PromptPresetOverrides;
 }
@@ -54,7 +51,7 @@ export interface BuiltinPluginDescriptor {
     available: boolean;
 }
 
-export type CatalogKind = 'terrains' | 'surfaceEffects' | 'propPresets' | 'maps';
+export type CatalogKind = 'maps';
 
 export interface ResolvedModBundle {
     readonly enabledPluginIds: readonly string[];

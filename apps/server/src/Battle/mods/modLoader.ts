@@ -6,7 +6,7 @@ import type {
 
 export { composePromptPatches } from '../../Agent/prompts/composePromptPatches.js';
 
-const catalogs: CatalogKind[] = ['terrains', 'surfaceEffects', 'propPresets', 'maps'];
+const catalogs: CatalogKind[] = ['maps'];
 
 function plain(value: unknown): value is Record<string, unknown> {
     if (!value || typeof value !== 'object') return false;
@@ -136,10 +136,7 @@ export function resolveModBundle(config: PluginRuntimeConfig, availablePluginIds
         if (layer.promptPatches?.battle) battlePromptPatches.push(structuredClone(layer.promptPatches.battle));
     }
     const merged = {
-        terrains: mergeCatalog('terrains', layers),
         maps: mergeCatalog('maps', layers),
-        propPresets: mergeCatalog('propPresets', layers),
-        surfaceEffects: mergeCatalog('surfaceEffects', layers),
     };
     return freeze({ enabledPluginIds, mods, merged, setupPromptPatches, battlePromptPatches });
 }

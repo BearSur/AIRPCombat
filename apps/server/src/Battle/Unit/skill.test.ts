@@ -192,6 +192,11 @@ test('自定义开局补齐基础动作并按 kind 统一规则，保留角色�
       cost: '1 BONUS_ACTION，0 MP，0 SP', actionCost: 'BONUS_ACTION', targeting: { mode: 'unit' },
       effect: /力量调整值.*floor\(力量调整值 \/ 2\).*碰撞与坠落/,
     },
+    {
+      kind: 'interact', name: '交互', iconKey: 'gloves', target: '相邻 1 格内的一处场景物件', range: '1 格',
+      cost: '1 BONUS_ACTION，0 MP，0 SP', actionCost: 'BONUS_ACTION', targeting: { mode: 'unit' },
+      effect: /相邻 1 格内的一处场景物件.*BONUS_ACTION/,
+    },
   ] as const;
   const costSpec = { action: 'NONE', conditional: true } as const;
   const customStandardSkills = actions.map(({ kind, name }, index) => ({

@@ -1,7 +1,7 @@
 import { collectAreaTerrainFacts } from '../Battle/plugins/terrainProps/areaQuery.js';
 import { availableSkills } from '../Battle/encounters/basicSkills.js';
 import { isEvacuationPoint } from '../Battle/plugins/terrainProps/types.js';
-import { describeProp, PropActionError, terrainState } from '../Battle/plugins/terrainProps/index.js';
+import { describeProp, terrainState } from '../Battle/plugins/terrainProps/index.js';
 import { findFastestPath } from '../Battle/World/pathfinding.js';
 import type { PluginHost, PluginPlayerAction } from '../Battle/plugins/index.js';
 import { randomUUID } from 'node:crypto';
@@ -343,7 +343,7 @@ function formatAreaCoverage(
 ): string {
     const coveredCells = getAreaCoveredCells(world.battleMap, actorPos, targetPos, targeting);
     const coveredUnits = findUnitsInArea(world, actorPos, targetPos, targeting, { coveredCells });
-    const { coveredProps, coveredSurfaces, coveredTerrains } = collectAreaTerrainFacts(world, coveredCells);
+    const { coveredProps, coveredSurfaces } = collectAreaTerrainFacts(world, coveredCells);
     const unitSummary = coveredUnits.length > 0
         ? coveredUnits
             .map(({ unit, distance, height }) =>
@@ -359,10 +359,8 @@ function formatAreaCoverage(
         });
         sections.push('范围内场景物件：' + props.join('、'));
     }
-    if (coveredSurfaces.length) sections.push('范围内动态地表：' + coveredSurfaces.map(
+    if (coveredSurfaces.length) sections.push('范围内地表：' + coveredSurfaces.map(
         s => `${s.name}（${s.id}，覆盖 ${s.overlapCount} 格，${s.rules}）`).join('、'));
-    if (coveredTerrains.length) sections.push('范围内特殊地形：' + coveredTerrains.map(
-        t => `${t.name}（${t.count} 格，${t.rules}）`).join('、'));
     const { radius, shape = 'circle' } = targeting;
     if (targeting.mode === 'area' && isDirectionalTargeting(targeting)) {
         const start = targeting.origin === 'target' ? targetPos : actorPos;
@@ -798,13 +796,7 @@ export class BattlePageSession {
 
         switch (action.kind) {
             case 'pluginAction': {
-                let instruction: string | undefined;
-                try {
-                    instruction = world.pluginHost.handlePlayerAction(world, currentUnit, action);
-                } catch (error) {
-                    if (error instanceof PropActionError) throw new WebBattleError(400, error.message);
-                    throw error;
-                }
+                const instruction = world.pluginHost.handlePlayerAction(world, currentUnit, action);
                 if (instruction === undefined) throw new WebBattleError(400, '插件未注册或不支持玩家行动：' + action.pluginId);
                 return instruction;
             }
@@ -854,7 +846,7 @@ export class BattlePageSession {
                     && (currentUnit.resources.ACTION?.current ?? 0) < 1) {
                     throw new WebBattleError(400, '本回合没有可用的动作');
                 }
-                if ((kind === 'jump' || kind === 'shove') && (currentUnit.resources.BONUS_ACTION?.current ?? 0) < 1) {
+                if ((kind === 'jump' || kind === 'shove' || kind === 'interact') && (currentUnit.resources.BONUS_ACTION?.current ?? 0) < 1) {
                     throw new WebBattleError(400, '本回合没有可用的附赠动作');
                 }
                 if (skill.costSpec && !skill.costSpec.conditional) {
@@ -990,6 +982,24 @@ export class BattlePageSession {
                         return `${actor}对相邻目标${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=shove）。`
                             + '扣除 1 BONUS_ACTION；若目标处于非石化的强控状态则免检定必成功，否则进行双方对抗（推挤方 1d20 + 力量调整值 vs 目标 1d20 + max(力量调整值, 敏捷调整值)，推挤方总值严格大于目标才成功，等级差 >= 4 照常套用强弱压制）。'
                             + `成功后将目标沿远离推挤者方向强制位移 ${pushCells} 格（move_unit 使用 style: 'forced'，不触发借机攻击，并按规则结算碰撞 1d4 与高差 >= 2 每级 1d6 坠落伤害），保持当前回合。` + stateReminder;
+                    }
+                    case 'interact': {
+                        if (action.target.kind !== 'prop') {
+                            throw new WebBattleError(400, '交互必须指定一个相邻场景物件');
+                        }
+                        const { propId } = action.target;
+                        const prop = terrainState(world)?.props.find(entry => entry.id === propId);
+                        if (!prop || isEvacuationPoint(prop)) {
+                            throw new WebBattleError(400, '目标物件不存在或不可交互');
+                        }
+                        const { x, y } = prop.gridPosition;
+                        const height = getCellHeight(world.battleMap, x, y);
+                        const actorCoord = { ...currentUnit.gridPosition, height: getCellHeight(world.battleMap, currentUnit.gridPosition.x, currentUnit.gridPosition.y) };
+                        if (gridDistance3D121(actorCoord, { x, y, height }) > 1) {
+                            throw new WebBattleError(400, '只能与相邻 1 格内的物件交互');
+                        }
+                        return `${actor}对相邻场景物件${describeProp(prop)}使用「${skill.name}」（${skill.id}，kind=interact）。`
+                            + '默认扣除 1 BONUS_ACTION（若物件自身规则另有说明则从其规则），按物件描述与当前战局结算交互结果，保持当前回合。' + stateReminder;
                     }
                 }
                 const { targetPhrase, radiusClause } = resolveActionTargetDescription(

@@ -21,8 +21,8 @@ test('校验 MOD 的清单、贡献与条目，并清洗提示词补丁', () => 
         [{ manifest: { ...manifest, version: 1 } }, /版本/],
         [{ manifest: { ...manifest, requires: [''] } }, /requires/],
         [{ manifest, contributes: [] }, /contributes/],
-        [{ manifest, contributes: { propPresets: 1 } }, /数组/],
-        [{ manifest, contributes: { surfaceEffects: [{ id: '' }] } }, /id/],
+        [{ manifest, contributes: { maps: 1 } }, /数组/],
+        [{ manifest, contributes: { maps: [{ id: '' }] } }, /id/],
         [{ manifest, contributes: { maps: [{ id: 'x', visual: [] }] } }, /visual/],
     ] as const;
     for (const [raw, message] of invalid) {
@@ -33,14 +33,14 @@ test('校验 MOD 的清单、贡献与条目，并清洗提示词补丁', () => 
 });
 
 test('官方图鉴与两个 MOD 按顺序覆盖，嵌套逻辑字段整体替换，visual 单层合并', () => {
-    const defaults = { terrains: [{ id: 'mud', cost: 1, visual: { icon: 'a', color: 'green' } }] };
+    const defaults = { maps: [{ id: 'mud', cost: 1, visual: { icon: 'a', color: 'green' } }] };
     const mods = [
-        pack({ terrains: [{ id: 'mud', visual: { icon: 'b' }, rule: { a: 1 } }] }),
-        pack({ terrains: [{ id: 'sand' }, { id: 'mud', rule: { b: 2 }, visual: { color: 'blue' } }] }),
+        pack({ maps: [{ id: 'mud', visual: { icon: 'b' }, rule: { a: 1 } }] }),
+        pack({ maps: [{ id: 'sand' }, { id: 'mud', rule: { b: 2 }, visual: { color: 'blue' } }] }),
     ];
     const bundle = resolveModBundle({ mods }, [], defaults);
-    assert.deepEqual([...bundle.merged.terrains.keys()], ['mud', 'sand']);
-    assert.deepEqual(bundle.merged.terrains.get('mud'), { id: 'mud', cost: 1, rule: { b: 2 }, visual: { color: 'blue', icon: 'b' } });
+    assert.deepEqual([...bundle.merged.maps.keys()], ['mud', 'sand']);
+    assert.deepEqual(bundle.merged.maps.get('mud'), { id: 'mud', cost: 1, rule: { b: 2 }, visual: { color: 'blue', icon: 'b' } });
 });
 
 test('过滤插件时保留顺序，缺依赖与无效包留下告警，停用的包不参与加载', () => {
@@ -71,7 +71,7 @@ test('按顺序覆盖提示词设置，自定义条目按 ID 更新或追加', (
 test('已解析的图鉴、条目和提示词不能热改，也不冻结原始输入', () => {
     const patch = { groupOverrides: { g: { enabled: false } } };
     const record = { id: 'x', visual: { color: 'red' } };
-    const bundle = resolveModBundle({ mods: [pack({ terrains: [record], promptPatches: { setup: patch, battle: patch } })] }, []);
+    const bundle = resolveModBundle({ mods: [pack({ maps: [record], promptPatches: { setup: patch, battle: patch } })] }, []);
     record.visual.color = 'green';
     patch.groupOverrides.g.enabled = true;
     for (const role of [bundle.setupPromptPatches, bundle.battlePromptPatches]) {
@@ -79,8 +79,8 @@ test('已解析的图鉴、条目和提示词不能热改，也不冻结原始�
         assert.ok(Object.isFrozen(role[0]?.groupOverrides?.g));
     }
     assert.ok(Object.isFrozen(bundle) && Object.isFrozen(bundle.mods[0]) && Object.isFrozen(bundle.merged));
-    bundle.merged.terrains.forEach((entry, _id, view) => {
-        assert.equal(view, bundle.merged.terrains);
+    bundle.merged.maps.forEach((entry, _id, view) => {
+        assert.equal(view, bundle.merged.maps);
         assert.equal('set' in view, false);
         assert.equal(entry.visual?.color, 'red');
         assert.throws(() => { entry.visual!.color = 'blue'; }, TypeError);

@@ -242,11 +242,11 @@ test('从预演位置查询圆形和直线时逐候选返回环境交集', async
     const { query, world } = fixture(createBuiltinPlugins(ids, resolveModBundle({ enabledPluginIds: ids }, ids)));
     const from = { x: 3, y: 1 }, target = { x: 4, y: 1 }, next = { x: 5, y: 1 };
     loadMapSeeds(world, {
-        terrains: [target, next].map(cell => ({ ...cell, terrain: 'foliage' })),
-        props: [{ presetKey: 'barrel_bomb', gridPosition: next }, { presetKey: 'lever', gridPosition: start }],
+        surfaces: [{ name: '草丛', description: '可燃', visual: {}, cells: [target, next] }],
+        props: [{ name: '黑火药桶', category: 'explosive', description: '被引燃时爆炸', blocksMovement: true, hp: { current: 10, max: 10 }, gridPosition: next }, { name: '拉杆', gridPosition: start }],
     });
     const surfaceTool = world.pluginHost.collectOperationTools(world).find(entry => entry.tool.name === 'set_surface_effect')!;
-    const { details: oil } = await surfaceTool.tool.execute('oil', { type: 'oil', cells: [next, start] });
+    const { details: oil } = await surfaceTool.tool.execute('oil', { name: '油渍', description: '遇火点燃', cells: [next, start] });
     for (const skillId of ['circle', 'line']) {
         const { results: [hit, miss] } = await query({ from, skillId, targets: [target, { x: 0, y: 0 }] });
         assert.deepEqual(hit.coveredProps, [{
@@ -254,11 +254,11 @@ test('从预演位置查询圆形和直线时逐候选返回环境交集', async
             blocksMovement: true, blocksLineOfSight: false, rules: '被引燃时爆炸',
         }]);
         assert.deepEqual(hit.coveredSurfaces, [{
-            id: oil.id, type: 'oil', name: '油渍', overlapCells: [next], overlapCount: 1, rules: '遇火点燃',
+            id: 'surface_1', name: '草丛', overlapCells: [target, next], overlapCount: 2, rules: '可燃',
+        }, {
+            id: oil.id, name: '油渍', overlapCells: [next], overlapCount: 1, rules: '遇火点燃',
         }]);
-        assert.deepEqual(hit.coveredTerrains, [{
-            terrainId: 'foliage', name: '草丛', rules: '提供轻度隐蔽，可点燃', cells: [target, next], count: 2,
-        }]);
+        assert.ok(!('coveredTerrains' in hit));
         for (const key of ['coveredProps', 'coveredSurfaces', 'coveredTerrains']) assert.ok(!(key in miss));
     }
 });

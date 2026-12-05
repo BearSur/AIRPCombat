@@ -81,7 +81,7 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 id: 'basic_skills',
                 name: '基础技能',
                 enabled: true,
-                content: '为每个角色确定一个基础普攻并标记 kind=basicAttack：若角色已有不消耗 MP/SP 的常规武器或徒手攻击，直接将其标记为 kind=basicAttack，不要再额外重复生成新的普攻；仅在完全缺少常规攻击时，按其当前穿戴主手武器（射程、伤害骰与对应属性调整值）或徒手方式补一个。普攻消耗 1 ACTION、0 MP、0 SP，必须写明目标、射程格数、命中检定、伤害（伤害骰或按角色卡的固定数值）和 targeting。标准的疾跑（dash）、防御（defend）、脱离（disengage）、协助（help）、跳跃（jump）与推挤（shove）均由系统自动补齐，无需重复提交（仅在角色卡明确定义了专属名称时标记对应 kind）。其他技能省略 kind。',
+                content: '为每个角色确定一个基础普攻并标记 kind=basicAttack：若角色已有不消耗 MP/SP 的常规武器或徒手攻击，直接将其标记为 kind=basicAttack，不要再额外重复生成新的普攻；仅在完全缺少常规攻击时，按其当前穿戴主手武器（射程、伤害骰与对应属性调整值）或徒手方式补一个。普攻消耗 1 ACTION、0 MP、0 SP，必须写明目标、射程格数、命中检定、伤害（伤害骰或按角色卡的固定数值）和 targeting。标准的疾跑（dash）、防御（defend）、脱离（disengage）、协助（help）、跳跃（jump）、推挤（shove）与交互（interact）均由系统自动补齐，无需重复提交（仅在角色卡明确定义了专属名称时标记对应 kind）。其他技能省略 kind。',
             },
         ],
     },

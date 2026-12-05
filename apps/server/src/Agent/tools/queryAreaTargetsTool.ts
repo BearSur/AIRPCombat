@@ -117,7 +117,7 @@ function queryCandidate(world: World, units: SpatialWorld['units'], actor: Unit,
     }
 
     const coveredCells = getAreaCoveredCells(world.battleMap, origin, target, targeting);
-    const { coveredProps, coveredSurfaces, coveredTerrains } = collectAreaTerrainFacts(world, coveredCells);
+    const { coveredProps, coveredSurfaces } = collectAreaTerrainFacts(world, coveredCells);
     let allyCount = 0;
     let enemyCount = 0;
     const coveredUnits = [];
@@ -142,14 +142,13 @@ function queryCandidate(world: World, units: SpatialWorld['units'], actor: Unit,
     }
     return { target, distance3D, coveredUnits, enemyCount, allyCount,
         ...(coveredProps.length && { coveredProps }), ...(coveredSurfaces.length && { coveredSurfaces }),
-        ...(coveredTerrains.length && { coveredTerrains }),
     };
 }
 
 export class QueryAreaTargetsTool implements AgentTool {
     public name = 'query_area_targets';
     public label = '查询范围目标';
-    public description = '按 3D 1-2-1 几何规则批量查询范围技能或物品在 1～4 个候选落点或方向格的射程距离与覆盖的存活单位、场景物件、动态地表与特殊地形。只读，不修改状态，可与 roll_dice 同轮调用。';
+    public description = '按 3D 1-2-1 几何规则批量查询范围技能或物品在 1～4 个候选落点或方向格的射程距离与覆盖的存活单位、场景物件与地表。只读，不修改状态，可与 roll_dice 同轮调用。';
     public parameters = {
         type: 'object',
         additionalProperties: false,

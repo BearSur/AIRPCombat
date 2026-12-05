@@ -1,10 +1,10 @@
-import { arr, compile, obj, oneOf, opt, type Schema } from '@earendil-works/pi-schema';
+import { arr, compile, obj, opt, type Schema } from '@earendil-works/pi-schema';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { jsonResult, findUnit } from '../../../Agent/tools/toolHelpers.js';
 import type { World } from '../../World/World.js';
 import { findFastestPath } from '../../World/pathfinding.js';
-import { cellKey, checkedCells, checkHp, setTerrain, spawnProp, terrainState } from './state.js';
-import { cellSchema, entityFields, propFields, text, type SurfaceEffect } from './types.js';
+import { cellKey, checkedCells, checkHp, createSurface, spawnProp, terrainState } from './state.js';
+import { cellSchema, surfaceFields, propFields, text } from './types.js';
 import { serializeEntity } from './worldView.js';
 
 const cells = arr(cellSchema, { minItems: 1 });
@@ -35,43 +35,26 @@ export function previewTool(world: World) {
 
 export function operationTools(world: World) {
     const state = terrainState(world)!;
-    const terrain = tool('set_terrain', '永久设置这些格子的基底地形', obj({
-        terrainId: oneOf(Object.keys(state.terrains)), cells,
-    }), args => {
-        const positions = checkedCells(world, args.cells);
-        setTerrain(state, positions, args.terrainId);
-        return { terrainId: args.terrainId, cells: positions };
-    });
-
     const surface = tool('set_surface_effect', '新增地表，或按 surfaceId 更新覆盖格和属性', obj({
-        ...entityFields, type: opt(oneOf(Object.keys(state.surfacePresets))), surfaceId: opt(text), cells,
+        ...surfaceFields, surfaceId: opt(text), cells,
     }), args => {
-        const { surfaceId, type, cells, effect, specialRules, ...fields } = args;
+        const { surfaceId, cells, effect, specialRules, ...fields } = args;
         const previous = state.surfaceEffects.find(entry => entry.id === surfaceId);
         if (surfaceId && !previous) throw new Error('地表不存在：' + surfaceId);
-        const surfaceType = type ?? previous?.type;
-        if (!surfaceType) throw new Error('新增地表需要 type');
-        const preset = state.surfacePresets[surfaceType]!;
-        const positions = checkedCells(world, cells);
-        const updated: SurfaceEffect = previous ?? {
-            id: world.idGenerator.next('surface'), type: surfaceType, cells: positions,
-            name: preset.name, description: preset.rules, visual: structuredClone(preset.visual),
-            remainingRounds: null, effect: new Map(), specialRules: new Map(),
-        };
-        if (updated.type !== surfaceType) {
-            updated.type = surfaceType;
-            updated.name = preset.name;
-            updated.description = preset.rules;
-            updated.visual = structuredClone(preset.visual);
+        if (!previous) {
+            if (!fields.name) throw new Error('新增地表需要 name');
+            const created = createSurface(world, { ...fields, name: fields.name, cells, effect, specialRules });
+            state.surfaceEffects.push(created);
+            return serializeEntity(created);
         }
+        const positions = checkedCells(world, cells);
         const { visual, ...overrides } = fields;
-        Object.assign(updated, overrides);
-        updated.cells = positions;
-        if (visual) updated.visual = { ...updated.visual, ...structuredClone(visual) };
-        if (effect) updated.effect = new Map(Object.entries(effect));
-        if (specialRules) updated.specialRules = new Map(Object.entries(specialRules));
-        if (!previous) state.surfaceEffects.push(updated);
-        return serializeEntity(updated);
+        Object.assign(previous, overrides);
+        previous.cells = positions;
+        if (visual) previous.visual = { ...previous.visual, ...structuredClone(visual) };
+        if (effect) previous.effect = new Map(Object.entries(effect));
+        if (specialRules) previous.specialRules = new Map(Object.entries(specialRules));
+        return serializeEntity(previous);
     });
 
     const erase = tool('remove_surface_effect', '按 ID 整片移除，或擦除指定格（可限于一片地表）', obj({
@@ -93,19 +76,19 @@ export function operationTools(world: World) {
     });
 
     const spawn = tool('spawn_prop', '在各坐标生成物件，可指定共用 groupId', obj({
-        ...propFields, presetKey: opt(oneOf(Object.keys(state.propPresets))), positions: cells,
+        ...propFields, name: text, positions: cells,
     }), ({ positions, ...seed }) => {
         return checkedCells(world, positions).map(gridPosition => serializeEntity(spawnProp(world, state, { ...seed, gridPosition })));
     });
 
     const update = tool('update_prop', '修改物件位置、耐久、持续时间、阻挡或规则', obj({
-        propId: text, gridPosition: opt(cellSchema), hp: propFields.hp, blocksMovement: propFields.blocksMovement,
-        remainingRounds: entityFields.remainingRounds, effect: entityFields.effect, specialRules: entityFields.specialRules,
-    }), ({ propId, gridPosition, effect, specialRules, ...fields }) => {
+        ...propFields, propId: text, gridPosition: opt(cellSchema),
+    }), ({ propId, gridPosition, visual, effect, specialRules, ...fields }) => {
         const prop = state.props.find(entry => entry.id === propId);
         if (!prop) throw new Error('物件不存在：' + propId);
         checkHp(fields.hp);
         if (gridPosition) prop.gridPosition = checkedCells(world, [gridPosition])[0]!;
+        if (visual) prop.visual = { ...prop.visual, ...visual };
         Object.assign(prop, structuredClone(fields));
         if (effect) prop.effect = new Map(Object.entries(effect));
         if (specialRules) prop.specialRules = new Map(Object.entries(specialRules));
@@ -123,7 +106,7 @@ export function operationTools(world: World) {
     });
 
     return [
-        { tool: terrain, activityLabel: '设置地形' }, { tool: surface, activityLabel: '设置地表' },
+        { tool: surface, activityLabel: '设置地表' },
         { tool: erase, activityLabel: '擦除地表' }, { tool: spawn, activityLabel: '生成物件' },
         { tool: update, activityLabel: '更新物件' }, { tool: remove, activityLabel: '移除物件' },
     ].map(entry => ({ ...entry, isActionEffect: true }));

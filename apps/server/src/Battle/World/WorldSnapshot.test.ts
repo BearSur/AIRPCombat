@@ -14,6 +14,7 @@ import { Equipment } from '../Unit/equipment.js';
 import { BattleMap } from './BattleMap.js';
 import { GridPosition } from './GridPosition.js';
 import { World } from './World.js';
+import { createTerrainPropsPlugin, loadMapSeeds, terrainState } from '../plugins/terrainProps/index.js';
 import { WorldSnapshot } from './WorldSnapshot.js';
 
 function fixture() {
@@ -440,4 +441,28 @@ test('ID 计数恢复拒绝无效计数且不部分写入，成功后不共享�
     generator.restore(replacementCounters);
     replacementCounters.buff = 99;
     assert.equal(generator.next('buff'), 'buff_2');
+});
+
+test('恢复地图地表来源、覆盖格与已到期的地表和物件', () => {
+    const world = new World(new BattleMap(2, 1), undefined, [createTerrainPropsPlugin()]);
+    const cell = { x: 1, y: 0 };
+    loadMapSeeds(world, {
+        surfaces: [{ name: '冰桥', description: '融化后消失', visual: { opacity: 0.5 }, cells: [cell], remainingRounds: 1 }],
+        props: [{ name: '灯', gridPosition: cell, remainingRounds: 1 }],
+    });
+    const state = terrainState(world)!;
+    const surface = state.surfaceEffects[0]!;
+    const prop = state.props[0]!;
+    const snapshot = new WorldSnapshot(world);
+    surface.cells[0]!.x = 0;
+    surface.fromMap = false;
+    world.pluginHost.emitRoundEnd({ world, round: 1, extras: {} });
+    assert.deepEqual([state.surfaceEffects.length, state.props.length], [0, 0]);
+    snapshot.restore();
+    assert.equal(state.surfaceEffects[0], surface);
+    assert.equal(state.props[0], prop);
+    assert.equal(surface.fromMap, true);
+    assert.deepEqual(surface.cells, [cell]);
+    assert.equal(surface.remainingRounds, 1);
+    assert.equal(prop.remainingRounds, 1);
 });

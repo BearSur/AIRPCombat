@@ -1268,67 +1268,204 @@
       { "x": 11, "y": 10, "height": 1 },
       { "x": 11, "y": 11, "height": 2 }
     ],
-    "terrains": [
-      { "x": 6, "y": 4, "terrain": "deep_water" },
-      { "x": 7, "y": 4, "terrain": "deep_water" },
-      { "x": 5, "y": 5, "terrain": "shallow_water" },
-      { "x": 6, "y": 5, "terrain": "shallow_water" },
-      { "x": 7, "y": 5, "terrain": "shallow_water" },
-      { "x": 5, "y": 6, "terrain": "shallow_water" },
-      { "x": 6, "y": 6, "terrain": "shallow_water" },
-      { "x": 7, "y": 6, "terrain": "shallow_water" },
-      { "x": 3, "y": 6, "terrain": "difficult" },
-      { "x": 4, "y": 6, "terrain": "difficult" },
-      { "x": 3, "y": 7, "terrain": "difficult" },
-      { "x": 4, "y": 7, "terrain": "difficult" },
-      { "x": 8, "y": 6, "terrain": "difficult" },
-      { "x": 9, "y": 6, "terrain": "difficult" },
-      { "x": 2, "y": 5, "terrain": "foliage" },
-      { "x": 2, "y": 6, "terrain": "foliage" },
-      { "x": 2, "y": 7, "terrain": "foliage" },
-      { "x": 3, "y": 5, "terrain": "foliage" },
-      { "x": 9, "y": 5, "terrain": "foliage" },
-      { "x": 10, "y": 5, "terrain": "foliage" },
-      { "x": 10, "y": 6, "terrain": "foliage" },
-      { "x": 5, "y": 7, "terrain": "wood" },
-      { "x": 6, "y": 7, "terrain": "wood" },
-      { "x": 7, "y": 7, "terrain": "wood" },
-      { "x": 8, "y": 7, "terrain": "wood" },
-      { "x": 9, "y": 7, "terrain": "lava" },
-      { "x": 10, "y": 7, "terrain": "lava" },
-      { "x": 9, "y": 8, "terrain": "lava" },
-      { "x": 10, "y": 8, "terrain": "lava" },
-      { "x": 5, "y": 8, "terrain": "chasm" },
-      { "x": 6, "y": 8, "terrain": "chasm" },
-      { "x": 7, "y": 8, "terrain": "chasm" }
-    ],
-    "props": [
-      { "presetKey": "barrel_bomb", "gridPosition": { "x": 4, "y": 5 } },
-      { "presetKey": "barrel_bomb", "gridPosition": { "x": 8, "y": 5 } },
-      { "presetKey": "barrel_bomb", "gridPosition": { "x": 10, "y": 6 } },
-      { "presetKey": "boulder", "gridPosition": { "x": 2, "y": 3 } },
-      { "presetKey": "boulder", "gridPosition": { "x": 10, "y": 9 } },
-      { "presetKey": "ice_wall", "groupId": "north_ice_wall", "gridPosition": { "x": 4, "y": 3 } },
-      { "presetKey": "ice_wall", "groupId": "north_ice_wall", "gridPosition": { "x": 5, "y": 3 } },
-      { "presetKey": "ice_wall", "groupId": "north_ice_wall", "gridPosition": { "x": 6, "y": 3 } },
-      { "presetKey": "barricade", "gridPosition": { "x": 4, "y": 9 } },
-      { "presetKey": "barricade", "gridPosition": { "x": 5, "y": 9 } },
-      { "presetKey": "bear_trap", "gridPosition": { "x": 5, "y": 6 } },
-      { "presetKey": "bear_trap", "gridPosition": { "x": 7, "y": 7 } },
-      { "presetKey": "bear_trap", "gridPosition": { "x": 8, "y": 4 } },
+    "surfaces": [
       {
-        "presetKey": "lever",
-        "name": "南侧引爆拉杆",
-        "interactLabel": "拉动机关",
-        "description": "连接场地机关的铜制拉杆，拉动可远程引爆最近一只黑火药桶或放下木栈道暗门。",
-        "gridPosition": { "x": 3, "y": 9 }
+        "name": "深水",
+        "passable": false,
+        "visual": {"color": "#1e4f8a", "opacity": 0.56},
+        "description": "无法步行通过",
+        "cells": [{"x": 6, "y": 4}, {"x": 7, "y": 4}]
       },
       {
-        "presetKey": "lever",
+        "name": "浅水",
+        "passable": true,
+        "hazardLabel": "潮湿浅水",
+        "visual": {"color": "#4ea8de", "opacity": 0.44},
+        "description": "潮湿，易导电、可冻结",
+        "cells": [{"x": 5, "y": 5}, {"x": 6, "y": 5}, {"x": 7, "y": 5}, {"x": 5, "y": 6}, {"x": 6, "y": 6}, {"x": 7, "y": 6}]
+      },
+      {
+        "name": "崎岖泥地",
+        "passable": true,
+        "extraMoveCost": 1,
+        "visual": {"color": "#9c7848", "opacity": 0.42},
+        "description": "困难地形，每格额外消耗 1 MOVE",
+        "cells": [{"x": 3, "y": 6}, {"x": 4, "y": 6}, {"x": 3, "y": 7}, {"x": 4, "y": 7}, {"x": 8, "y": 6}, {"x": 9, "y": 6}]
+      },
+      {
+        "name": "草丛",
+        "passable": true,
+        "visual": {"color": "#589448", "opacity": 0.42},
+        "description": "提供轻度隐蔽，可点燃",
+        "cells": [{"x": 2, "y": 5}, {"x": 2, "y": 6}, {"x": 2, "y": 7}, {"x": 3, "y": 5}, {"x": 9, "y": 5}, {"x": 10, "y": 5}, {"x": 10, "y": 6}]
+      },
+      {
+        "name": "木质地面",
+        "passable": true,
+        "visual": {"color": "#a87d51", "opacity": 0.4},
+        "description": "可被点燃",
+        "cells": [{"x": 5, "y": 7}, {"x": 6, "y": 7}, {"x": 7, "y": 7}, {"x": 8, "y": 7}]
+      },
+      {
+        "name": "岩浆",
+        "passable": true,
+        "hazardLabel": "炽热岩浆",
+        "visual": {"color": "#e85d2a", "opacity": 0.62},
+        "description": "踏入或停留时受到火焰伤害",
+        "cells": [{"x": 9, "y": 7}, {"x": 10, "y": 7}, {"x": 9, "y": 8}, {"x": 10, "y": 8}]
+      },
+      {
+        "name": "裂谷",
+        "passable": false,
+        "visual": {"color": "#2b1e3d", "opacity": 0.68},
+        "description": "无法步行通过，落入可能坠伤",
+        "cells": [{"x": 5, "y": 8}, {"x": 6, "y": 8}, {"x": 7, "y": 8}]
+      }
+    ],
+    "props": [
+      {
+        "pushable": true,
+        "name": "黑火药桶",
+        "category": "explosive",
+        "blocksMovement": true,
+        "hp": {"current": 10, "max": 10},
+        "visual": {"iconKey": "bomb", "color": "#d9534f"},
+        "description": "被引燃时爆炸",
+        "gridPosition": {"x": 4, "y": 5}
+      },
+      {
+        "pushable": true,
+        "name": "黑火药桶",
+        "category": "explosive",
+        "blocksMovement": true,
+        "hp": {"current": 10, "max": 10},
+        "visual": {"iconKey": "bomb", "color": "#d9534f"},
+        "description": "被引燃时爆炸",
+        "gridPosition": {"x": 8, "y": 5}
+      },
+      {
+        "pushable": true,
+        "name": "黑火药桶",
+        "category": "explosive",
+        "blocksMovement": true,
+        "hp": {"current": 10, "max": 10},
+        "visual": {"iconKey": "bomb", "color": "#d9534f"},
+        "description": "被引燃时爆炸",
+        "gridPosition": {"x": 10, "y": 6}
+      },
+      {
+        "pushable": true,
+        "name": "滚石",
+        "category": "obstacle",
+        "blocksMovement": true,
+        "hp": {"current": 25, "max": 25},
+        "visual": {"iconKey": "boulder", "color": "#8f8b84"},
+        "description": "占格阻挡移动",
+        "gridPosition": {"x": 2, "y": 3}
+      },
+      {
+        "pushable": true,
+        "name": "滚石",
+        "category": "obstacle",
+        "blocksMovement": true,
+        "hp": {"current": 25, "max": 25},
+        "visual": {"iconKey": "boulder", "color": "#8f8b84"},
+        "description": "占格阻挡移动",
+        "gridPosition": {"x": 10, "y": 9}
+      },
+      {
+        "name": "冰霜之墙",
+        "category": "structure",
+        "blocksMovement": true,
+        "hp": {"current": 20, "max": 20},
+        "blocksLineOfSight": true,
+        "visual": {"iconKey": "ice_wall", "color": "#7ad3f5"},
+        "description": "阻挡移动与视线",
+        "groupId": "north_ice_wall",
+        "gridPosition": {"x": 4, "y": 3}
+      },
+      {
+        "name": "冰霜之墙",
+        "category": "structure",
+        "blocksMovement": true,
+        "hp": {"current": 20, "max": 20},
+        "blocksLineOfSight": true,
+        "visual": {"iconKey": "ice_wall", "color": "#7ad3f5"},
+        "description": "阻挡移动与视线",
+        "groupId": "north_ice_wall",
+        "gridPosition": {"x": 5, "y": 3}
+      },
+      {
+        "name": "冰霜之墙",
+        "category": "structure",
+        "blocksMovement": true,
+        "hp": {"current": 20, "max": 20},
+        "blocksLineOfSight": true,
+        "visual": {"iconKey": "ice_wall", "color": "#7ad3f5"},
+        "description": "阻挡移动与视线",
+        "groupId": "north_ice_wall",
+        "gridPosition": {"x": 6, "y": 3}
+      },
+      {
+        "name": "木质路障",
+        "category": "obstacle",
+        "blocksMovement": true,
+        "hp": {"current": 15, "max": 15},
+        "visual": {"iconKey": "barricade", "color": "#a87d51"},
+        "description": "阻挡移动，可摧毁",
+        "gridPosition": {"x": 4, "y": 9}
+      },
+      {
+        "name": "木质路障",
+        "category": "obstacle",
+        "blocksMovement": true,
+        "hp": {"current": 15, "max": 15},
+        "visual": {"iconKey": "barricade", "color": "#a87d51"},
+        "description": "阻挡移动，可摧毁",
+        "gridPosition": {"x": 5, "y": 9}
+      },
+      {
+        "name": "捕兽夹",
+        "category": "trap",
+        "blocksMovement": false,
+        "hazardLabel": "捕兽夹陷阱",
+        "visual": {"iconKey": "trap", "color": "#c49a6c"},
+        "description": "踩踏后触发",
+        "gridPosition": {"x": 5, "y": 6}
+      },
+      {
+        "name": "捕兽夹",
+        "category": "trap",
+        "blocksMovement": false,
+        "hazardLabel": "捕兽夹陷阱",
+        "visual": {"iconKey": "trap", "color": "#c49a6c"},
+        "description": "踩踏后触发",
+        "gridPosition": {"x": 7, "y": 7}
+      },
+      {
+        "name": "捕兽夹",
+        "category": "trap",
+        "blocksMovement": false,
+        "hazardLabel": "捕兽夹陷阱",
+        "visual": {"iconKey": "trap", "color": "#c49a6c"},
+        "description": "踩踏后触发",
+        "gridPosition": {"x": 8, "y": 4}
+      },
+      {
+        "name": "南侧引爆拉杆",
+        "category": "interactive",
+        "blocksMovement": false,
+        "visual": {"iconKey": "lever", "color": "#e2bc79"},
+        "description": "连接场地机关的铜制拉杆，拉动可远程引爆最近一只黑火药桶或放下木栈道暗门。",
+        "gridPosition": {"x": 3, "y": 9}
+      },
+      {
         "name": "冰墙解封拉杆",
-        "interactLabel": "解除冰墙",
+        "category": "interactive",
+        "blocksMovement": false,
+        "visual": {"iconKey": "lever", "color": "#e2bc79"},
         "description": "拉动后可令整排北侧冰墙（groupId=north_ice_wall）瞬间崩塌消散。",
-        "gridPosition": { "x": 9, "y": 4 }
+        "gridPosition": {"x": 9, "y": 4}
       }
     ]
   }

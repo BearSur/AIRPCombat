@@ -1,24 +1,80 @@
 {
   "manifest": {
-    "id": "swamp", "name": "流沙沼泽", "version": "1.0.0", "requires": ["builtin.terrain-props"]
+    "id": "swamp",
+    "name": "流沙沼泽",
+    "version": "1.0.0",
+    "requires": [
+      "builtin.terrain-props"
+    ]
   },
   "contributes": {
-    "terrains": [{
-      "id": "swamp:quicksand", "symbol": "q", "name": "流沙", "passable": true,
-      "extraMoveCost": 2, "hazardLabel": "流沙下陷", "rules": "每格额外消耗 2 MOVE",
-      "visual": { "color": "#c2a25d", "opacity": 0.55 }
-    }],
-    "surfaceEffects": [{
-      "id": "swamp:miasma", "name": "毒瘴", "hazardLabel": "毒瘴侵蚀", "rules": "进入时进行抗毒检定",
-      "visual": { "color": "#877399", "opacity": 0.5, "iconKey": "poison" }
-    }],
-    "propPresets": [{
-      "id": "swamp:totem", "name": "沼泽图腾", "category": "interactive", "blocksMovement": false,
-      "interactive": true, "interactLabel": "净化图腾", "rules": "净化后移除相邻毒瘴",
-      "visual": { "iconKey": "lever", "color": "#798047" }
-    }],
-    "promptPatches": { "battle": { "customEntries": [{
-      "id": "swamp_rules", "name": "沼泽规则", "content": "走过流沙时计入额外移动消耗。净化图腾后，用 remove_surface_effect 擦除相邻格的毒瘴。"
-    }] } }
+    "maps": [
+      {
+        "id": "swamp:quicksand",
+        "surfaces": [
+          {
+            "name": "流沙",
+            "passable": true,
+            "extraMoveCost": 2,
+            "hazardLabel": "流沙下陷",
+            "visual": {
+              "color": "#c2a25d",
+              "opacity": 0.55
+            },
+            "description": "每格额外消耗 2 MOVE",
+            "cells": [
+              {
+                "x": 1,
+                "y": 1
+              }
+            ]
+          },
+          {
+            "name": "毒瘴",
+            "hazardLabel": "毒瘴侵蚀",
+            "visual": {
+              "color": "#877399",
+              "opacity": 0.5
+            },
+            "description": "进入时进行抗毒检定",
+            "cells": [
+              {
+                "x": 2,
+                "y": 1
+              }
+            ]
+          }
+        ],
+        "props": [
+          {
+            "name": "沼泽图腾",
+            "category": "interactive",
+            "blocksMovement": false,
+            "interactive": true,
+            "interactLabel": "净化图腾",
+            "visual": {
+              "iconKey": "lever",
+              "color": "#798047"
+            },
+            "description": "净化后移除相邻毒瘴",
+            "gridPosition": {
+              "x": 3,
+              "y": 1
+            }
+          }
+        ]
+      }
+    ],
+    "promptPatches": {
+      "battle": {
+        "customEntries": [
+          {
+            "id": "swamp_rules",
+            "name": "沼泽规则",
+            "content": "走过流沙时计入额外移动消耗。净化图腾后，用 remove_surface_effect 擦除相邻格的毒瘴。"
+          }
+        ]
+      }
+    }
   }
 }

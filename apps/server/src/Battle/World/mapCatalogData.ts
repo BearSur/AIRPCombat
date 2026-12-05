@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { arr, compile, int, num, obj, opt, str } from '@earendil-works/pi-schema';
 import type { Static } from '@earendil-works/pi-schema';
 
-import { propSeedSchema, text } from '../plugins/terrainProps/types.js';
+import { propSeedSchema, surfaceSeedSchema } from '../plugins/terrainProps/types.js';
 
 const mapCatalogSchema = arr(obj({
     id: str({ pattern: '^[a-zA-Z0-9_-]+$' }),
@@ -12,7 +12,7 @@ const mapCatalogSchema = arr(obj({
     height: int({ minimum: 1, maximum: 200 }),
     image: str({ pattern: '\\S' }),
     imageAspectRatio: num({ minimum: 0.01 }),
-    terrains: opt(arr(obj({ x: int({ minimum: 0 }), y: int({ minimum: 0 }), terrain: text }))),
+    surfaces: opt(arr(surfaceSeedSchema)),
     props: opt(arr(propSeedSchema)),
     elevations: opt(arr(obj({
         x: int({ minimum: 0 }),

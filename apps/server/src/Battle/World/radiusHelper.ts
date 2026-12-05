@@ -1,4 +1,4 @@
-import { cellKey, terrainState } from '../plugins/terrainProps/state.js';
+import { terrainState } from '../plugins/terrainProps/state.js';
 import type { Unit } from '../Unit/Unit.js';
 import { isDirectionalTargeting } from '../Unit/targeting.js';
 import type { ActionTargeting } from '../Unit/targeting.js';
@@ -112,21 +112,20 @@ export function evaluateJumpInWorld(world: World, unit: Unit, to: GridCoord2D) {
         const wall = state?.props.find(prop => prop.blocksLineOfSight && matches(prop.gridPosition, cell));
         return wall && `跳跃直线路径被${wall.name}阻挡`;
     });
-    const terrain = state?.terrains[state.terrainByCell.get(cellKey(to)) ?? 'normal'];
     const props = state?.props.filter(prop => matches(prop.gridPosition, to)) ?? [];
     const surfaces = state?.surfaceEffects.filter(surface => surface.cells.some(cell => matches(cell, to))) ?? [];
     const landingHazards = [
-        ...(terrain && terrain.id !== 'normal' ? [`地形 ${terrain.name}：${terrain.rules}`] : []),
-        ...surfaces.map(surface => `地表 ${surface.name}：${surface.description} ${[...surface.effect.values(), ...surface.specialRules.values()].join('；')}`),
-        ...props.filter(prop => prop.category === 'trap' || prop.hazardLabel)
+        ...surfaces.map(surface => `地表 ${surface.name}：${surface.hazardLabel ?? ''} ${surface.description} ${[...surface.effect.values(), ...surface.specialRules.values()].join('；')}`),
+        ...props.filter(prop => prop.hazardLabel)
             .map(prop => `物件 ${prop.name}：${prop.hazardLabel ?? ''} ${prop.description} ${[...prop.effect.values(), ...prop.specialRules.values()].join('；')}`),
     ];
+    const terrain = surfaces.find(surface => surface.passable === false);
     const obstacle = props.find(prop => prop.blocksMovement);
     let reason: string | undefined;
     if (!world.battleMap.grids[to.y]?.[to.x]) reason = '目标坐标超出地图范围';
     else if (matches(unit.gridPosition, to)) reason = '跳跃目标格不能是当前所在格';
     else if (world.units.some(other => (other.resources.HP?.current ?? 0) > 0 && matches(other.gridPosition, to))) reason = '目标格已有存活单位';
-    else if (terrain && !terrain.passable) reason = `目标格${terrain.name}无法立足`;
+    else if (terrain) reason = `目标格${terrain.name}无法立足`;
     else if (obstacle) reason = `目标格被${obstacle.name}阻挡`;
     return { ...jump, landingHazards, ...(!jump.blockedAt && reason && { blockedAt: { x: to.x, y: to.y }, blockedReason: reason }) };
 }
