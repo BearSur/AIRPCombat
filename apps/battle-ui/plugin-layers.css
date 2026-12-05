@@ -483,17 +483,7 @@
   width: 20px;
   height: 20px;
   border-radius: 6px;
-  color: rgba(235, 225, 203, 0.72);
   font-size: 15px;
-  line-height: 1;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-
-.cell-tip-close:hover {
-  background: rgba(235, 225, 203, 0.12);
-  color: #fff;
 }
 
 .cell-tip-list {
