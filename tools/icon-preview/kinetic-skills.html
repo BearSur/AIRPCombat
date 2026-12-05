@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>动势技能图标 · 试样</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: dark;
+  --bone: #ebe1cb; --bone-2: rgba(235, 225, 203, .62); --bone-3: rgba(235, 225, 203, .36);
+  --gold: #d9b56c; --line: rgba(235, 225, 203, .13); --rule: #4c4034;
+  --serif: "Songti SC", "STSong", "Noto Serif SC", serif;
+  --sans: "PingFang SC", -apple-system, "Helvetica Neue", sans-serif;
+}
+body { margin: 0; background: #0f0d0b; color: var(--bone); font: 14px/1.55 var(--sans) }
+main { max-width: 1180px; margin: auto; padding: 36px 32px 64px }
+header { display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap; border-bottom: 1px solid var(--rule); padding-bottom: 16px; margin-bottom: 22px }
+h1 { margin: 0; font: 600 34px/1.2 var(--serif); letter-spacing: .08em }
+header p { margin: 4px 0 0; color: var(--bone-2); font-size: 13px }
+h2 { font: 600 19px var(--serif); color: var(--gold); margin: 34px 0 12px; letter-spacing: .06em }
+.toggles { display: flex; gap: 8px; flex-wrap: wrap }
+.toggles button { font: 12px var(--sans); color: var(--bone-2); background: rgba(255, 245, 225, .04); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer }
+.toggles button.on { color: #1a1510; background: var(--gold); border-color: var(--gold) }
+
+/* 实心图标：填充当前色，动势层可单独着色与动画 */
+svg.k { display: block; fill: currentColor; stroke: none; overflow: visible }
+svg.k .fx { transform-box: view-box; transform-origin: var(--ox) var(--oy) }
+.duo svg.k .fx { fill: var(--gold) }
+svg.k.tiny .fx { display: none }
+.rough .big svg.k { filter: url(#rough) }
+svg.o { display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round }
+
+@keyframes kpop { 0% { transform: scale(.45); opacity: .1 } 55% { transform: scale(1.08); opacity: 1 } 100% { transform: scale(1) } }
+@keyframes kkick { 0% { transform: translate(-1.5px, 1.5px) } 40% { transform: translate(.6px, -.6px) } 100% { transform: none } }
+.anim :is(.card:hover, .slot:hover) svg.k .fx { animation: kpop .42s cubic-bezier(.2, .9, .3, 1) }
+.anim :is(.card:hover, .slot:hover) svg.k .core { animation: kkick .32s ease-out }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 14px }
+.card { border: 1px solid var(--line); border-radius: 10px; background: radial-gradient(ellipse at 40% 35%, #2a231c, #17130f 75%); padding: 14px 16px 12px; display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; cursor: default }
+.card:hover { border-color: rgba(217, 181, 108, .5) }
+.big { grid-row: span 2; display: grid; place-items: center; height: 132px }
+.big svg { width: 124px; height: 124px }
+.sizes { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; padding-left: 10px; border-left: 1px solid var(--line) }
+.sizes svg.k.s32 { width: 32px; height: 32px }
+.sizes .tok { width: 26px; height: 26px; border-radius: 50%; background: #3a2c22; box-shadow: inset 0 0 0 1.5px #b23a31; display: grid; place-items: center; position: relative }
+.sizes .tok i { position: absolute; right: -5px; top: -5px; width: 16px; height: 16px; border-radius: 4px; background: rgba(12, 10, 8, .86); display: grid; place-items: center }
+.sizes .tok svg { width: 12px; height: 12px }
+.sizes .old { opacity: .55 }
+.sizes .old svg { width: 24px; height: 24px }
+.meta { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; border-top: 1px solid var(--line); padding-top: 9px }
+.meta b { font: 600 17px var(--serif); color: var(--gold); white-space: nowrap }
+.meta small { color: var(--bone-2); font-size: 12px }
+.meta code { margin-left: auto; color: var(--bone-3); font-size: 11px }
+
+/* V2 对比 */
+.v2grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px }
+.v2card { border: 1px solid var(--line); border-radius: 10px; background: #15110e; padding: 16px; display: grid; grid-template-columns: auto auto 1fr; gap: 16px; align-items: end }
+.v2card:hover { border-color: rgba(217, 181, 108, .5) }
+.frame { color: var(--bone); width: 208px; height: 208px; border-radius: 14px; overflow: hidden; background: radial-gradient(ellipse at 45% 40%, #3a2f25, #1d1813 78%); box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .14) }
+.frame svg { width: 100%; height: 100%; overflow: hidden }
+.frame.sm { width: 96px; height: 96px; border-radius: 9px; opacity: .8 }
+.frame.sm svg { padding: 0 }
+.v2card .col { display: flex; flex-direction: column; gap: 6px; align-items: center; color: var(--bone-3); font-size: 11px }
+.v2card .info b { display: block; font: 600 20px var(--serif); color: var(--gold) }
+.v2card .info small { color: var(--bone-2); font-size: 12px; line-height: 1.6 }
+.v2card .mini { display: flex; gap: 8px; margin-top: 10px }
+.v2card .mini .frame { width: 56px; height: 56px; border-radius: 9px; opacity: 1 }
+.anim .v2card:hover svg.k .fx { animation: kpop .42s cubic-bezier(.2, .9, .3, 1) }
+.anim .v2card:hover svg.k .core { animation: kkick .32s ease-out }
+@media (max-width: 1000px) { .v2grid { grid-template-columns: 1fr } }
+
+/* 快捷栏模拟：复刻 battle-ui 的 .slot */
+.dock { display: inline-flex; gap: 6px; padding: 8px; border-radius: 14px; background: rgba(16, 14, 12, .86); box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .1), 0 10px 30px rgba(0, 0, 0, .5); flex-wrap: wrap }
+.slot { position: relative; width: 56px; height: 56px; border-radius: 9px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding-top: 3px; color: var(--bone); background: linear-gradient(180deg, rgba(255, 245, 225, .07), rgba(255, 245, 225, .025)); box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .12); cursor: pointer; transition: background .12s, box-shadow .12s }
+.slot:hover { background: linear-gradient(180deg, rgba(255, 245, 225, .14), rgba(255, 245, 225, .05)); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .7) }
+.slot.sel { background: linear-gradient(180deg, rgba(217, 181, 108, .28), rgba(217, 181, 108, .08)); box-shadow: inset 0 0 0 1.5px var(--gold), 0 0 14px rgba(217, 181, 108, .35) }
+.slot svg { width: 24px; height: 24px }
+.slot svg.o { width: 21px; height: 21px }
+.slot .nm { font-size: 10.5px; line-height: 1; color: var(--bone-2) }
+.dock-row { display: flex; align-items: center; gap: 14px; margin-bottom: 12px }
+.dock-row > span { width: 44px; color: var(--bone-3); font-size: 12px; text-align: right }
+</style>
+</head>
+<body class="anim">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <filter id="rough" x="-5%" y="-5%" width="110%" height="110%">
+    <feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="4" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="2.6" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</defs></svg>
+<main>
+  <header>
+    <div><h1>动势技能图标</h1><p>实心剪影 · 起点左下、冲向右上 · 楔形 / 飞片 / 拖尾表达速度。悬停可预览出手动画。</p></div>
+    <div class="toggles">
+      <button data-t="duo">动势层金色</button>
+      <button data-t="rough">做旧毛边</button>
+      <button data-t="anim" class="on">悬停动画</button>
+    </div>
+  </header>
+
+  <h2>张力版 V2 · 对比 V1</h2>
+  <p style="margin:-4px 0 14px;color:var(--bone-3);font-size:12px">V2 直接在方框内构图，允许出框裁切；方框即图标边界。</p>
+  <div class="v2grid" id="v2"></div>
+
+  <h2>快捷栏实景（V1）</h2>
+  <div class="dock-row"><span>新</span><div class="dock" id="dock-new"></div></div>
+  <div class="dock-row"><span>旧</span><div class="dock" id="dock-old"></div></div>
+
+  <h2>逐个对比</h2>
+  <p style="margin:-4px 0 14px;color:var(--bone-3);font-size:12px">右侧从上到下：32px、棋子状态 12px（自动去掉动势层，只留主体）、旧图标。</p>
+  <div class="grid" id="grid"></div>
+</main>
+<script src="../../apps/battle-ui/data.js"></script>
+<script src="kinetic-icons.js"></script>
+<script>
+const OLD = globalThis.AIRPCombatIcons, NEW = globalThis.AIRPKineticIcons;
+let uid = 0;
+function kicon(ic, cls = '') {
+  const body = ic.layers.map(l => {
+    if (!l.cuts) return `<path class="${l.g}" d="${l.d}"/>`;
+    const id = 'kc' + (++uid);
+    const cuts = l.cuts.map(c => c.fill ? `<path d="${c.d}" fill="#000"/>`
+      : `<path d="${c.d}" fill="none" stroke="#000" stroke-width="${c.w}" stroke-linejoin="round" stroke-linecap="round"/>`).join('');
+    return `<mask id="${id}" maskUnits="userSpaceOnUse" x="-8" y="-8" width="64" height="64"><rect x="-8" y="-8" width="64" height="64" fill="#fff"/>${cuts}</mask><path class="${l.g}" d="${l.d}" mask="url(#${id})"/>`;
+  }).join('');
+  return `<svg class="k ${cls}" viewBox="0 0 48 48" style="--ox:${ic.origin[0]}px;--oy:${ic.origin[1]}px" aria-hidden="true">${body}</svg>`;
+}
+const oicon = key => `<svg class="o" viewBox="0 0 24 24" aria-hidden="true">${OLD[key] ?? OLD.spark}</svg>`;
+
+document.getElementById('dock-new').innerHTML = NEW.map((ic, i) => `<div class="slot${i === 0 ? ' sel' : ''}">${kicon(ic)}<span class="nm">${ic.label}</span></div>`).join('');
+document.getElementById('dock-old').innerHTML = NEW.map((ic, i) => `<div class="slot${i === 0 ? ' sel' : ''}">${oicon(ic.old)}<span class="nm">${ic.label}</span></div>`).join('');
+document.getElementById('grid').innerHTML = NEW.map(ic => `
+  <div class="card">
+    <div class="big">${kicon(ic)}</div>
+    <div class="sizes">${kicon(ic, 's32')}<span class="tok"><i>${kicon(ic, ic.tinyFx ? '' : 'tiny')}</i></span><span class="old">${oicon(ic.old)}</span></div>
+    <div class="meta"><b>${ic.label}</b><small>${ic.note}</small><code>${ic.key}</code></div>
+  </div>`).join('');
+
+const V2 = globalThis.AIRPKineticV2;
+document.getElementById('v2').innerHTML = V2.map(ic => {
+  const v1 = NEW.find(o => o.key === ic.key);
+  return `<div class="v2card">
+    <div class="col"><div class="frame">${kicon(ic)}</div>V2</div>
+    <div class="col"><div class="frame sm">${v1 ? kicon(v1) : ''}</div>V1</div>
+    <div class="info"><b>${ic.label}</b><small>${ic.note}</small>
+      <div class="mini"><div class="frame">${kicon(ic)}</div><div class="frame" style="width:40px;height:40px">${kicon(ic)}</div></div></div>
+  </div>`;
+}).join('');
+
+document.querySelectorAll('.toggles button').forEach(btn => btn.addEventListener('click', () => {
+  btn.classList.toggle('on');
+  document.body.classList.toggle(btn.dataset.t, btn.classList.contains('on'));
+}));
+</script>
+</body>
+</html>
