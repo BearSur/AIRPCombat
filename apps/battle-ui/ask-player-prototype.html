@@ -1,0 +1,1655 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask Player 提问浮层 · 复刻 HUD 实验原型</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  /* ============ 原型舞台（支持拖拽平移 + 滚轮缩放，验证提问时不锁地图） ============ */
+  body { background: #090807; }
+  .proto-stage {
+    position: fixed; inset: 0; overflow: hidden;
+    background: #0c0a08; cursor: grab; user-select: none;
+  }
+  .proto-stage.dragging { cursor: grabbing; }
+  .proto-world {
+    position: absolute; inset: 0;
+    transform-origin: center center;
+    will-change: transform;
+  }
+  .proto-map {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; filter: brightness(.74) contrast(1.04);
+    pointer-events: none;
+  }
+  .proto-grid {
+    position: absolute; inset: 0; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(235, 225, 203, .08) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(235, 225, 203, .08) 1px, transparent 1px);
+    background-size: 64px 64px;
+    mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, .95) 38%, transparent 92%);
+  }
+  .proto-tokens {
+    position: absolute; inset: 0; pointer-events: none;
+  }
+  .proto-tokens .token {
+    pointer-events: auto; cursor: pointer;
+    transition: left .42s cubic-bezier(.22, .8, .28, 1), top .42s cubic-bezier(.22, .8, .28, 1);
+  }
+  .proto-tokens .token .face { overflow: hidden; }
+  .proto-tokens .token .face .por { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .proto-tokens .token .hpb {
+    position: absolute; left: 7px; right: 7px; bottom: -9px;
+    height: 4px; border-radius: 2px;
+    background: rgba(0, 0, 0, .74); box-shadow: 0 1px 2px rgba(0, 0, 0, .82);
+    overflow: hidden;
+  }
+  .proto-tokens .token .hpb i {
+    display: block; height: 100%; width: calc(var(--v) * 100%);
+    background: var(--hp); transition: width .25s ease;
+  }
+  .proto-tokens .token.foe .hpb i { background: #cf5246; }
+  .proto-tokens .token .unit-tip {
+    position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translateX(-50%);
+    padding: 4px 9px; border-radius: 7px; white-space: nowrap;
+    background: rgba(16, 14, 12, .94); border: 1px solid rgba(217, 181, 108, .4);
+    color: var(--bone); font-size: 11px; pointer-events: none;
+    opacity: 0; transition: opacity .15s; box-shadow: 0 6px 18px rgba(0, 0, 0, .65);
+  }
+  .proto-tokens .token:hover .unit-tip { opacity: 1; }
+
+  /* 移动路线虚线示意 */
+  #move-svg {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    pointer-events: none;
+  }
+  #move-svg .foe-path {
+    fill: none; stroke: rgba(240, 138, 120, .82); stroke-width: 2.5;
+    stroke-dasharray: 6 6; stroke-linecap: round;
+    filter: drop-shadow(0 0 5px rgba(240, 128, 112, .55));
+  }
+
+  /* 战斗日志轻量样式复用 */
+  .le-round-tag {
+    display: inline-flex; align-items: center; margin: 5px 0 1px 2px;
+    padding: 1px 7px 1px 6px; border-left: 2px solid rgba(217, 181, 108, .72);
+    font: 600 10px/1.4 var(--serif); letter-spacing: .12em;
+    color: rgba(217, 181, 108, .86);
+    background: linear-gradient(90deg, rgba(217, 181, 108, .12), transparent);
+    align-self: flex-start;
+  }
+  .le-round-tag:first-child { margin-top: 1px; }
+  .unit-ref {
+    display: inline; padding: 0 2px; font-weight: 600;
+    color: #f3dfad; background: transparent; cursor: pointer;
+  }
+  .unit-ref.foe { color: #f59c8e; }
+
+  /* ============ Ask Player 提问浮层核心样式 ============ */
+  @keyframes askEnterBottom {
+    from { opacity: 0; transform: translate(-50%, 18px) scale(.985); }
+    to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  }
+  @keyframes askEnterTop {
+    from { opacity: 0; transform: translate(-50%, -10px) scale(.985); }
+    to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  }
+  @keyframes askPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: .42; transform: scale(.8); }
+  }
+
+  #ask-wrap {
+    position: fixed;
+    left: 50%;
+    z-index: 26;
+    width: min(540px, calc(100vw - 32px));
+    pointer-events: none;
+    transition: bottom .28s cubic-bezier(.22, .82, .32, 1), top .28s cubic-bezier(.22, .82, .32, 1);
+  }
+  #ask-wrap[hidden] { display: none; }
+
+  /* 位置 A：底部接管操作坞（若操作坞未收起，自动抬到操作坞上方避免重叠） */
+  #ask-wrap.pos-bottom {
+    bottom: 20px;
+    top: auto;
+    transform: translateX(-50%);
+    animation: askEnterBottom .24s cubic-bezier(.22, .82, .32, 1);
+  }
+  #ask-wrap.pos-bottom.above-dock {
+    bottom: 184px;
+  }
+
+  /* 位置 B：顶部 AI 胶囊下方展开 */
+  #ask-wrap.pos-top {
+    top: 164px;
+    bottom: auto;
+    transform: translateX(-50%);
+    animation: askEnterTop .22s cubic-bezier(.22, .82, .32, 1);
+  }
+  #ask-wrap.pos-top.pill-open {
+    top: 122px;
+  }
+
+  /* 位置 C：居中偏下悬浮卡 */
+  #ask-wrap.pos-center {
+    bottom: 24vh;
+    top: auto;
+    transform: translateX(-50%);
+    animation: askEnterBottom .24s cubic-bezier(.22, .82, .32, 1);
+  }
+
+  /* 卡片主体：沿用项目黑金玻璃拟态 */
+  .ask-card {
+    pointer-events: auto;
+    border-radius: 16px;
+    background: linear-gradient(180deg, rgba(24, 20, 16, .92), rgba(13, 11, 9, .95));
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow:
+      inset 0 1px 0 rgba(245, 220, 164, .22),
+      inset 0 0 0 1px rgba(217, 181, 108, .38),
+      0 18px 44px rgba(0, 0, 0, .68),
+      0 0 26px rgba(217, 181, 108, .08);
+    overflow: hidden;
+  }
+
+  /* 顶部极简标题栏 */
+  .ask-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 14px 8px;
+    border-bottom: 1px solid rgba(217, 181, 108, .15);
+    background: linear-gradient(90deg, rgba(217, 181, 108, .10), rgba(217, 181, 108, .02));
+  }
+  .ask-head-l {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+  }
+  .ask-dot {
+    width: 7px; height: 7px; border-radius: 50%; flex: none;
+    background: var(--gold);
+    box-shadow: 0 0 10px rgba(217, 181, 108, .9);
+    animation: askPulse 1.5s ease-in-out infinite;
+  }
+  .ask-label {
+    font: 600 12px var(--serif); letter-spacing: .1em; color: var(--gold);
+  }
+  .ask-mode-hint {
+    font-size: 11px; color: var(--bone-3);
+  }
+  .ask-min-btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 8px; border-radius: 99px; cursor: pointer;
+    font-size: 11px; color: var(--bone-2);
+    background: rgba(255, 245, 225, .05);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .14);
+    transition: all .14s;
+  }
+  .ask-min-btn:hover {
+    color: var(--bone);
+    background: rgba(217, 181, 108, .16);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .45);
+  }
+
+  /* 问题正文（纯文字，清晰易读） */
+  .ask-body {
+    padding: 13px 15px 14px;
+    display: flex; flex-direction: column; gap: 11px;
+  }
+  .ask-question {
+    font-size: 14px; line-height: 1.62; color: var(--bone);
+    max-height: 136px; overflow-y: auto;
+    white-space: pre-wrap;
+  }
+  .ask-question::-webkit-scrollbar { width: 4px; }
+  .ask-question::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
+
+  /* 选项列表 */
+  .ask-options {
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .ask-options.layout-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  /* 横排模式下，自定义输入槽始终独占一整行，方便打字 */
+  .ask-options.layout-grid .ask-custom-row {
+    grid-column: 1 / -1;
+  }
+
+  /* 单个选项行 */
+  .ask-opt {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    padding: 9px 12px; border-radius: 10px; text-align: left; cursor: pointer;
+    background: rgba(255, 245, 225, .04);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .14);
+    color: var(--bone);
+    transition: background .14s, box-shadow .14s, transform .1s;
+  }
+  .ask-opt:hover {
+    background: linear-gradient(90deg, rgba(217, 181, 108, .18), rgba(217, 181, 108, .06));
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .62);
+  }
+  .ask-opt:active { transform: scale(.992); }
+  .ask-opt.picked {
+    background: linear-gradient(90deg, rgba(217, 181, 108, .28), rgba(217, 181, 108, .10));
+    box-shadow: inset 0 0 0 1.5px rgba(235, 202, 134, .88), 0 0 14px rgba(217, 181, 108, .18);
+  }
+
+  /* 选项序号徽标 */
+  .ask-idx {
+    width: 21px; height: 21px; border-radius: 6px; flex: none;
+    display: grid; place-items: center;
+    font: 600 11.5px/1 var(--num);
+    color: var(--gold);
+    background: rgba(0, 0, 0, .42);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .28);
+    transition: all .14s;
+  }
+  .ask-opt:hover .ask-idx,
+  .ask-opt.picked .ask-idx {
+    background: rgba(217, 181, 108, .24);
+    box-shadow: inset 0 0 0 1px rgba(235, 202, 134, .78);
+    color: #fff3d2;
+  }
+
+  /* 多选勾选框 */
+  .ask-check {
+    width: 17px; height: 17px; border-radius: 5px; flex: none;
+    display: grid; place-items: center;
+    background: rgba(0, 0, 0, .38);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .28);
+    color: transparent; font-size: 11px; font-weight: 700;
+    transition: all .14s;
+  }
+  .ask-opt.picked .ask-check {
+    background: var(--gold); color: #16120c;
+    box-shadow: 0 0 8px rgba(217, 181, 108, .45);
+  }
+
+  .ask-opt-text {
+    flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.45; color: var(--bone);
+  }
+  .ask-opt-arrow {
+    flex: none; font-size: 11px; color: rgba(217, 181, 108, .0);
+    transition: color .14s, transform .14s;
+  }
+  .ask-opt:hover .ask-opt-arrow {
+    color: rgba(217, 181, 108, .85); transform: translateX(2px);
+  }
+
+  /* ============ 最后一个淡灰“其他想法…”自定义选项槽 ============ */
+  .ask-custom-row {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    padding: 8px 10px 8px 12px; border-radius: 10px;
+    background: rgba(255, 245, 225, .02);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .10);
+    cursor: text;
+    transition: background .15s, box-shadow .15s;
+  }
+  .ask-custom-row:hover {
+    background: rgba(255, 245, 225, .045);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .24);
+  }
+  .ask-custom-row.editing,
+  .ask-custom-row:focus-within {
+    background: rgba(255, 245, 225, .06);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .62), 0 0 14px rgba(217, 181, 108, .10);
+  }
+  .ask-custom-row .ask-idx {
+    color: rgba(235, 225, 203, .38);
+    background: rgba(0, 0, 0, .28);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .12);
+  }
+  .ask-custom-row:hover .ask-idx {
+    color: rgba(235, 225, 203, .62);
+  }
+  .ask-custom-row:focus-within .ask-idx,
+  .ask-custom-row.has-text .ask-idx {
+    color: var(--gold);
+    background: rgba(217, 181, 108, .18);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .55);
+  }
+
+  .ask-custom-input {
+    flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+    color: var(--bone); font: 13.5px/1.45 var(--sans);
+    padding: 1px 0;
+  }
+  .ask-custom-input::placeholder {
+    color: rgba(235, 225, 203, .36);
+  }
+  .ask-custom-send {
+    flex: none; padding: 4px 10px; border-radius: 7px; cursor: pointer;
+    font-size: 11.5px; font-weight: 500;
+    color: #17120c;
+    background: linear-gradient(180deg, #e7c883, #c49b50);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+    transition: filter .14s, opacity .14s, transform .1s;
+  }
+  .ask-custom-send:hover { filter: brightness(1.08); }
+  .ask-custom-send:active { transform: scale(.96); }
+  .ask-custom-send[hidden] { display: none; }
+
+  /* 多选底部确认栏 */
+  .ask-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding-top: 4px;
+  }
+  .ask-foot-tip { font-size: 11.5px; color: var(--bone-3); }
+  .ask-confirm-btn {
+    padding: 6px 16px; border-radius: 8px; cursor: pointer;
+    font-size: 12.5px; font-weight: 600; color: #17120c;
+    background: linear-gradient(180deg, #e7c883, #c49b50);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, .4);
+    transition: filter .14s, opacity .14s;
+  }
+  .ask-confirm-btn:hover:not(:disabled) { filter: brightness(1.08); }
+  .ask-confirm-btn:disabled { opacity: .35; cursor: not-allowed; }
+
+  /* 收起看地图时的紧凑小胶囊 */
+  .ask-minimized {
+    pointer-events: auto;
+    display: inline-flex; align-items: center; gap: 9px;
+    margin: 0 auto;
+    padding: 8px 14px; border-radius: 99px; cursor: pointer;
+    background: linear-gradient(180deg, rgba(28, 22, 16, .94), rgba(14, 12, 9, .96));
+    box-shadow:
+      inset 0 0 0 1px rgba(217, 181, 108, .58),
+      0 10px 26px rgba(0, 0, 0, .6),
+      0 0 18px rgba(217, 181, 108, .18);
+    color: var(--bone); font-size: 12.5px;
+    transition: transform .15s, box-shadow .15s;
+  }
+  .ask-minimized:hover {
+    transform: translateY(-1px);
+    box-shadow: inset 0 0 0 1px rgba(235, 202, 134, .88), 0 12px 30px rgba(0, 0, 0, .68);
+  }
+  .ask-minimized b { color: var(--gold); font-weight: 600; }
+  #ask-wrap.minimized {
+    width: auto; display: flex; justify-content: center;
+  }
+
+  /* ============ 左下实验台（可折叠，避开底部中央操作坞和提问卡） ============ */
+  .proto-panel {
+    position: fixed; left: 16px; bottom: 16px; width: 266px;
+    border-radius: 14px; z-index: 40; pointer-events: auto; overflow: hidden;
+    background: rgba(16, 14, 12, .92);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .32), 0 14px 36px rgba(0, 0, 0, .65);
+    color: var(--bone); font-size: 12px;
+  }
+  .proto-panel-h {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; border-bottom: 1px solid var(--line);
+    background: rgba(217, 181, 108, .08); cursor: pointer; user-select: none;
+  }
+  .proto-panel-h strong { font: 600 12.5px var(--serif); color: var(--gold); letter-spacing: .08em; }
+  .proto-panel-h span { font-size: 10.5px; color: var(--bone-3); }
+  .proto-panel.collapsed .proto-panel-b { display: none; }
+  .proto-panel-b {
+    padding: 9px 11px 11px; display: flex; flex-direction: column; gap: 9px;
+    max-height: calc(100vh - 280px); overflow-y: auto;
+  }
+  .proto-panel-b::-webkit-scrollbar { width: 4px; }
+  .proto-panel-b::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
+  .proto-sec {
+    display: flex; flex-direction: column; gap: 5px;
+    padding-bottom: 8px; border-bottom: 1px solid rgba(235, 225, 203, .08);
+  }
+  .proto-sec:last-child { padding-bottom: 0; border-bottom: 0; }
+  .proto-sec-t { font-size: 10.5px; color: var(--bone-3); letter-spacing: .05em; }
+  .proto-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .proto-btn {
+    padding: 4px 8px; border-radius: 7px; font-size: 11px; color: var(--bone-2);
+    background: rgba(235, 225, 203, .06);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .14);
+    cursor: pointer; transition: all .14s;
+  }
+  .proto-btn:hover {
+    color: var(--bone); background: rgba(217, 181, 108, .15);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .45);
+  }
+  .proto-btn.on {
+    color: var(--gold); background: rgba(217, 181, 108, .18);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .68);
+  }
+  .proto-btn.primary {
+    width: 100%; padding: 6px 10px; font-weight: 600; color: #17120c;
+    background: linear-gradient(180deg, #e7c883, #c49b50);
+    box-shadow: none;
+  }
+  .proto-btn.primary:hover { filter: brightness(1.07); color: #17120c; }
+  .proto-result {
+    padding: 6px 8px; border-radius: 7px;
+    background: rgba(0, 0, 0, .38); border: 1px solid rgba(235, 225, 203, .1);
+    font-size: 11px; line-height: 1.5; color: var(--bone-2);
+    word-break: break-word;
+  }
+  .proto-result b { color: var(--gold); font-weight: 500; }
+  .proto-tip {
+    font-size: 10.5px; color: var(--bone-3); line-height: 1.45;
+  }
+
+  /* AI 胶囊小点动画复用 */
+  .ai-dot {
+    width: 7px; height: 7px; border-radius: 50%; flex: none;
+    background: var(--gold); box-shadow: 0 0 10px rgba(217, 181, 108, .85);
+    animation: askPulse 1.4s ease-in-out infinite;
+  }
+  .ai-dot.idle { background: var(--bone-3); box-shadow: none; animation: none; }
+
+  /* ============ 反应三态切换（纯文本：自动 / 每次询问 / 关闭） ============ */
+  /* 1. 左侧紫色「反应」小格可点击样式（popover 模式下） */
+  #dock .eco .e.react.is-trigger {
+    position: relative;
+    cursor: pointer;
+    pointer-events: auto;
+    border: 0;
+    transition: background .15s, box-shadow .15s;
+    box-shadow: inset 0 0 0 1px rgba(171, 134, 232, .45);
+    background: rgba(171, 134, 232, .12);
+  }
+  #dock .eco .e.react.is-trigger:hover,
+  #dock .eco .e.react.is-trigger.open {
+    background: rgba(171, 134, 232, .24);
+    box-shadow: inset 0 0 0 1px rgba(203, 178, 246, .82), 0 0 12px rgba(171, 134, 232, .25);
+  }
+  #dock .eco .e.react.is-trigger::after {
+    content: "▾";
+    margin-left: 2px;
+    font-size: 9px;
+    color: rgba(203, 178, 246, .85);
+    transition: transform .15s;
+  }
+  #dock .eco .e.react.is-trigger.open::after {
+    transform: rotate(180deg);
+  }
+
+  /* 2. 点「反应」小格往上弹出的紧凑列表 */
+  #reaction-popover {
+    position: fixed;
+    z-index: 34;
+    width: 304px;
+    border-radius: 13px;
+    pointer-events: auto;
+    background: linear-gradient(180deg, rgba(24, 20, 22, .95), rgba(14, 11, 13, .97));
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow:
+      inset 0 1px 0 rgba(215, 188, 255, .22),
+      inset 0 0 0 1px rgba(171, 134, 232, .42),
+      0 16px 38px rgba(0, 0, 0, .72);
+    overflow: hidden;
+    animation: askEnterBottom .16s cubic-bezier(.22, .82, .32, 1);
+  }
+  #reaction-popover[hidden] { display: none; }
+  .rp-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px;
+    border-bottom: 1px solid rgba(171, 134, 232, .18);
+    background: rgba(171, 134, 232, .08);
+  }
+  .rp-head strong { font: 600 12px var(--serif); letter-spacing: .08em; color: #d6c0fa; }
+  .rp-head span { font-size: 10.5px; color: var(--bone-3); }
+  .rp-list { padding: 7px 9px 9px; display: flex; flex-direction: column; gap: 6px; }
+  .rp-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 8px; border-radius: 9px;
+    background: rgba(255, 245, 225, .03);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .08);
+  }
+  .rp-name {
+    font-size: 12.5px; color: var(--bone); font-weight: 500;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .rp-seg {
+    display: inline-flex; flex: none; padding: 2px; border-radius: 7px;
+    background: rgba(0, 0, 0, .42);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .10);
+  }
+  .rp-seg button {
+    padding: 3px 7px; border-radius: 5px; font-size: 11px; cursor: pointer;
+    color: var(--bone-3); background: transparent;
+    transition: all .14s; white-space: nowrap;
+  }
+  .rp-seg button:hover { color: var(--bone); }
+  .rp-seg button.on[data-p="ask"] {
+    color: #fff2ce; background: rgba(217, 181, 108, .28);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .65);
+  }
+  .rp-seg button.on[data-p="auto"] {
+    color: #c9f2c4; background: rgba(98, 177, 88, .25);
+    box-shadow: inset 0 0 0 1px rgba(143, 209, 137, .6);
+  }
+  .rp-seg button.on[data-p="off"] {
+    color: rgba(235, 225, 203, .62); background: rgba(255, 255, 255, .10);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .22);
+  }
+
+  /* 3. 技能尾部 / 独立页签里的反应格子样式（点击循环切换三态） */
+  #dock .slot.react-slot {
+    box-shadow: inset 0 0 0 1px rgba(171, 134, 232, .38);
+    background: linear-gradient(180deg, rgba(46, 34, 58, .55), rgba(20, 15, 26, .75));
+  }
+  #dock .slot.react-slot:hover {
+    box-shadow: inset 0 0 0 1px rgba(203, 178, 246, .78);
+  }
+  #dock .slot.react-slot.p-off {
+    opacity: .52;
+    filter: saturate(.35);
+  }
+  #dock .slot.react-slot .rp-badge {
+    position: absolute; top: 2px; right: 3px;
+    padding: 0 4px; border-radius: 4px;
+    font: 600 9.5px/1.45 var(--sans);
+    letter-spacing: .02em;
+    pointer-events: none;
+  }
+  #dock .slot.react-slot.p-ask .rp-badge {
+    color: #ffe8b0; background: rgba(217, 181, 108, .28);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .62);
+  }
+  #dock .slot.react-slot.p-auto .rp-badge {
+    color: #c2f0bc; background: rgba(98, 177, 88, .26);
+    box-shadow: inset 0 0 0 1px rgba(143, 209, 137, .55);
+  }
+  #dock .slot.react-slot.p-off .rp-badge {
+    color: rgba(235, 225, 203, .6); background: rgba(0, 0, 0, .55);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .22);
+  }
+</style>
+</head>
+<body>
+  <!-- 可拖拽缩放的模拟棋盘舞台 -->
+  <div class="proto-stage" id="proto-stage">
+    <div class="proto-world" id="proto-world">
+      <img class="proto-map" src="assets/maps/valley.webp" alt="">
+      <div class="proto-grid"></div>
+      <svg id="move-svg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+      <div class="proto-tokens" id="proto-tokens"></div>
+    </div>
+  </div>
+
+  <!-- 复刻战斗 HUD -->
+  <div id="hud">
+    <div class="shade shade-top"></div>
+    <div class="shade shade-bottom"></div>
+    <div class="shade shade-left"></div>
+
+    <div id="initiative"></div>
+    <div id="party"></div>
+    <div id="log"></div>
+    <div id="dock"></div>
+    <div id="ai-pill-wrap" hidden></div>
+
+    <!-- Ask Player 提问浮层 -->
+    <div id="ask-wrap" hidden></div>
+
+    <!-- 反应策略弹出小列表（popover 模式） -->
+    <div id="reaction-popover" hidden></div>
+  </div>
+
+  <!-- 左下实验控制台 -->
+  <aside class="proto-panel" id="proto-panel">
+    <div class="proto-panel-h" id="proto-panel-toggle">
+      <strong>Ask Player 原型实验台</strong>
+      <span id="proto-toggle-hint">点击收起</span>
+    </div>
+    <div class="proto-panel-b">
+      <div class="proto-sec">
+        <button type="button" class="proto-btn primary" id="btn-sim-flow">▶ 模拟完整流程（敌方移动 → 提问 → 继续结算）</button>
+        <div class="proto-tip">提示：弹窗出现时仍可直接拖动/滚轮缩放地图、悬停看棋子，按数字键 1-9 可直接选。</div>
+      </div>
+
+      <div class="proto-sec">
+        <div class="proto-sec-t">提问卡位置</div>
+        <div class="proto-row" id="pos-btns">
+          <button type="button" class="proto-btn on" data-pos="bottom">操作坞上方</button>
+          <button type="button" class="proto-btn" data-pos="top">顶部 AI 胶囊下</button>
+          <button type="button" class="proto-btn" data-pos="center">居中偏下</button>
+        </div>
+      </div>
+
+      <div class="proto-sec">
+        <div class="proto-sec-t">反应开关位置（自动 / 每次询问 / 关闭）</div>
+        <div class="proto-row" id="react-mode-btns">
+          <button type="button" class="proto-btn on" data-rmode="popover">点「反应 1」弹层</button>
+          <button type="button" class="proto-btn" data-rmode="skill-tail">技能栏尾部</button>
+          <button type="button" class="proto-btn" data-rmode="tab">独立「反应」页签</button>
+        </div>
+        <div class="proto-result" id="reaction-text-preview"></div>
+      </div>
+
+      <div class="proto-sec">
+        <div class="proto-sec-t">选项排布</div>
+        <div class="proto-row" id="layout-btns">
+          <button type="button" class="proto-btn on" data-layout="list">纵排列表</button>
+          <button type="button" class="proto-btn" data-layout="grid">双列横排</button>
+        </div>
+      </div>
+
+      <div class="proto-sec">
+        <div class="proto-sec-t">切换预设场景（即时弹出）</div>
+        <div class="proto-row" id="scene-btns">
+          <button type="button" class="proto-btn on" data-scene="opportunity">二选一·借机攻击</button>
+          <button type="button" class="proto-btn" data-scene="smite">三选一·至圣斩</button>
+          <button type="button" class="proto-btn" data-scene="shrine">四选一·长文案机关</button>
+          <button type="button" class="proto-btn" data-scene="multi">多选·附魔效果</button>
+          <button type="button" class="proto-btn" data-scene="no_custom">二选一·无自定义</button>
+        </div>
+      </div>
+
+      <div class="proto-sec">
+        <div class="proto-sec-t">交互行为开关</div>
+        <div class="proto-row">
+          <button type="button" class="proto-btn" id="btn-auto-hide-dock">结算/提问时隐藏操作坞</button>
+          <button type="button" class="proto-btn" id="btn-toggle-ask">关闭/重开当前提问</button>
+        </div>
+      </div>
+
+      <div class="proto-sec">
+        <div class="proto-sec-t">最近一次传回 AI 的回答</div>
+        <div class="proto-result" id="last-answer">尚未作答，点击右侧选项或输入「其他想法…」试试。</div>
+      </div>
+    </div>
+  </aside>
+
+<script src="data.js"></script>
+<script>
+'use strict';
+
+const $ = sel => document.querySelector(sel);
+const html = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const icon = key => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[key] || ICONS.spark}</svg>`;
+
+/* ============ 预设提问场景（纯文字，靠 AI 提示词表达上下文） ============ */
+const SCENES = {
+  opportunity: {
+    mode: 'single',
+    allowCustom: true,
+    question: '黑甲统领正试图脱离白露的近战范围（向左上方撤退），白露本回合仍有可用的反应。是否对黑甲统领发动借机攻击？',
+    options: [
+      '消耗反应，立刻发动借机攻击',
+      '放弃借机攻击，保留反应',
+    ],
+    simFollowup: ans => `白露响应：「${ans}」。黑甲统领后撤时露出破绽，结算完成。`,
+  },
+  smite: {
+    mode: 'single',
+    allowCustom: true,
+    question: '白露的近战攻击命中了黑甲统领（投出暴击！）。是否追加消耗资源触发额外光耀打击？',
+    options: [
+      '消耗 1 环法术位，追加 2d8 光耀伤害（暴击翻倍）',
+      '消耗 2 环法术位，追加 3d8 光耀伤害（暴击翻倍）',
+      '不追加消耗，按普通暴击结算',
+    ],
+    simFollowup: ans => `白露决定：「${ans}」，金色余波在重甲上炸开。`,
+  },
+  shrine: {
+    mode: 'single',
+    allowCustom: true,
+    question: '艾琳触碰了裂谷中央的古旧星辉祭坛，铭文亮起低语——祭坛需要一份代价才会向周围 3 格内的友军降下庇护，请选择回应方式：',
+    options: [
+      '献出 1500 点生命值，立刻为范围内所有友军恢复法力并清除减益',
+      '投入背包中的「星尘结晶」，激活持续 2 轮的庇护结界',
+      '强行破坏祭坛核心，打断其对敌方枯骨祭司的能量共鸣',
+      '收回手不做触发（仅消耗本次附赠动作）',
+    ],
+    simFollowup: ans => `艾琳面对祭坛选择了：「${ans}」。`,
+  },
+  multi: {
+    mode: 'multi',
+    minSelect: 1,
+    maxSelect: 2,
+    allowCustom: true,
+    question: '艾琳的【星辉编织】触发了双重共鸣，你可以从以下强化效果中任选 1 至 2 项附加到本次施法中：',
+    options: [
+      '延伸施法距离 +3 格',
+      '命中目标附加 1 轮「目盲」',
+      '将本次伤害转化为纯粹星光伤害（无视常规抗性）',
+      '施法后自身获得 2 格不触发借机攻击的滑步',
+    ],
+    simFollowup: ans => `艾琳为【星辉编织】注入了：「${ans}」。`,
+  },
+  no_custom: {
+    mode: 'single',
+    allowCustom: false,
+    question: '施放【炽焰法球】需要维持专注，将会立刻终止艾琳当前维持的「星辉庇护」。是否继续施放？',
+    options: [
+      '确认施放，放弃「星辉庇护」',
+      '取消施放，继续维持「星辉庇护」',
+    ],
+    simFollowup: ans => `艾琳选择了：「${ans}」。`,
+  },
+};
+
+/* ============ 反应策略三态定义（纯文本） ============ */
+const POLICY_ORDER = ['ask', 'auto', 'off'];
+const POLICY_META = {
+  ask: { short: '询问', full: '每次询问' },
+  auto: { short: '自动', full: '自动' },
+  off: { short: '关闭', full: '关闭' },
+};
+
+/* ============ 原型全局状态 ============ */
+const state = {
+  round: 2,
+  turnIndex: 0,
+  busy: false,
+  autoHideDock: false,   // 默认不隐藏操作坞
+  askPos: 'bottom',      // 'bottom' | 'top' | 'center'
+  askLayout: 'list',     // 'list' | 'grid'
+  reactionMode: 'popover', // 'popover' | 'skill-tail' | 'tab'
+  reactionPopoverOpen: false,
+  dockTab: 'skills',     // 'skills' | 'reactions' | 'items' | 'equipments' | 'buffs'
+  currentSceneKey: 'opportunity',
+  activeAsk: null,       // { ...scene, selected: Set<number>, customText: string, minimized: boolean, submitting: boolean }
+  logOpen: true,
+  simTimers: [],
+  cam: { x: 0, y: 0, scale: 1 },
+  reactions: [
+    { id: 'opp', name: '借机攻击', ic: 'sword', policy: 'ask' },
+    { id: 'shield_react', name: '星辉护盾', ic: 'shield', policy: 'auto' },
+    { id: 'counter', name: '法术反制', ic: 'spark', policy: 'off' },
+  ],
+  units: [
+    {
+      id: 'unit_1', name: '白露', team: 'ally', player: true, level: 48,
+      portrait: 'assets/portraits/garion-0076.png',
+      pos: { x: 46, y: 48 },
+      hp: { current: 14800, max: 16000 },
+      mp: { current: 7700, max: 9200 },
+      sp: { current: 8600, max: 11200 },
+      action: 1, bonus: 1, reaction: 1, move: { current: 6, max: 6 },
+    },
+    {
+      id: 'unit_2', name: '艾琳', team: 'ally', player: true, level: 44,
+      portrait: 'assets/portraits/garion-0032.png',
+      pos: { x: 37, y: 56 },
+      hp: { current: 9400, max: 10500 },
+      mp: { current: 6800, max: 8000 },
+      sp: { current: 4200, max: 5000 },
+      action: 1, bonus: 1, reaction: 1, move: { current: 5, max: 5 },
+    },
+    {
+      id: 'unit_3', name: '黑甲统领', team: 'foe', player: false, level: 50,
+      portrait: 'assets/portraits/garion-0091.png',
+      pos: { x: 52, y: 45 },
+      hp: { current: 11200, max: 22000 },
+      mp: { current: 2400, max: 4000 },
+      sp: { current: 5100, max: 9000 },
+      action: 1, bonus: 1, reaction: 1, move: { current: 5, max: 5 },
+    },
+    {
+      id: 'unit_4', name: '枯骨祭司', team: 'foe', player: false, level: 45,
+      portrait: 'assets/portraits/garion-0046.png',
+      pos: { x: 65, y: 52 },
+      hp: { current: 7800, max: 11000 },
+      mp: { current: 6200, max: 9500 },
+      sp: { current: 2100, max: 3000 },
+      action: 1, bonus: 1, reaction: 1, move: { current: 4, max: 4 },
+    },
+  ],
+  narrations: [
+    { round: 1, actorId: 'unit_1', tone: 'dmg', text: '[[unit_1]] 用【黑闪八连拳】击中了 [[unit_3]]，造成 7200 点物理伤害。' },
+    { round: 1, actorId: 'unit_2', tone: 'heal', text: '[[unit_2]] 施放【星辉祷言】，为 [[unit_1]] 恢复了 1500 点生命值。' },
+    { round: 2, actorId: 'unit_3', tone: 'normal', text: '[[unit_3]] 顶住冲击，试图脱离 [[unit_1]] 的近战范围转向后排……' },
+  ],
+};
+
+const pill = {
+  visible: false,
+  open: false,
+  title: '',
+  kind: '',
+  elapsed: 0,
+  waiting: false,
+  clockTimer: null,
+  notes: [],
+};
+
+const findUnit = id => state.units.find(u => u.id === id);
+const currentUnit = () => state.units[state.turnIndex];
+
+/* ============ 地图拖拽 & 滚轮缩放（验证提问浮层不遮挡/不锁地图） ============ */
+function applyCamera() {
+  $('#proto-world').style.transform = `translate(${state.cam.x}px, ${state.cam.y}px) scale(${state.cam.scale})`;
+}
+(() => {
+  const stage = $('#proto-stage');
+  let drag = null;
+  stage.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    drag = { x: e.clientX, y: e.clientY, cx: state.cam.x, cy: state.cam.y };
+    stage.classList.add('dragging');
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointermove', e => {
+    if (!drag) return;
+    state.cam.x = Math.max(-360, Math.min(360, drag.cx + (e.clientX - drag.x)));
+    state.cam.y = Math.max(-240, Math.min(240, drag.cy + (e.clientY - drag.y)));
+    applyCamera();
+  });
+  const endDrag = () => { drag = null; stage.classList.remove('dragging'); };
+  stage.addEventListener('pointerup', endDrag);
+  stage.addEventListener('pointercancel', endDrag);
+  stage.addEventListener('wheel', e => {
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? -0.08 : 0.08;
+    state.cam.scale = Math.max(0.75, Math.min(1.65, state.cam.scale + delta));
+    applyCamera();
+  }, { passive: false });
+})();
+
+/* ============ 复刻 HUD 渲染 ============ */
+function renderInitiative() {
+  const order = state.units;
+  const start = state.turnIndex;
+  const now = currentUnit();
+  const ordered = [...order.slice(start), ...order.slice(0, start)];
+  $('#initiative').innerHTML = `
+    <div class="ribbon glass">
+      <div class="round"><span>第</span><b>${state.round}</b><span>轮</span></div>
+      ${ordered.map(u => {
+        const side = u.team === 'foe' ? 'foe' : 'ally';
+        const ratio = Math.max(0, Math.min(1, u.hp.current / Math.max(1, u.hp.max)));
+        return `<button type="button" class="chip ${side}${u === now ? ' now' : ''}" title="${html(u.name)}">
+          <img class="por" src="${u.portrait}" alt="">
+          <div class="bar"><i style="--v:${ratio}"></i></div>
+        </button>`;
+      }).join('')}
+    </div>
+    <div class="turn-cap">${html(now.name)}<small>${now.player ? '你的回合' : '敌方行动'}</small></div>
+  `;
+}
+
+function renderParty() {
+  const now = currentUnit();
+  const allies = state.units.filter(u => u.team === 'ally');
+  $('#party').innerHTML = allies.map(u => {
+    const ratio = Math.max(0, Math.min(1, u.hp.current / Math.max(1, u.hp.max)));
+    const lostPct = ((1 - ratio) * 100).toFixed(1);
+    return `<div class="party-row">
+      <div class="party-card${u === now ? ' now' : ''}" title="${html(u.name)} · HP ${u.hp.current}/${u.hp.max}">
+        <div class="party-frame" style="--lost-pct:${lostPct}">
+          <img class="por" src="${u.portrait}" alt="">
+          ${Number(lostPct) > 0 ? '<div class="dmg-wash"></div>' : ''}
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderTokens() {
+  const now = currentUnit();
+  $('#proto-tokens').innerHTML = state.units.map(u => {
+    const side = u.team === 'foe' ? 'foe' : 'ally';
+    const hpRatio = Math.max(0, Math.min(1, u.hp.current / Math.max(1, u.hp.max)));
+    return `<div class="token ${side}${u === now ? ' now' : ''}" style="left:${u.pos.x}%;top:${u.pos.y}%;">
+      <div class="halo"></div>
+      <div class="face"><img class="por" src="${u.portrait}" alt=""></div>
+      <div class="hpb"><i style="--v:${hpRatio}"></i></div>
+      <div class="unit-tip">${html(u.name)} · HP ${u.hp.current}/${u.hp.max} · 反应 ${u.reaction}</div>
+    </div>`;
+  }).join('');
+}
+
+function cycleReactionPolicy(id) {
+  const item = state.reactions.find(r => r.id === id);
+  if (!item) return;
+  const nextIdx = (POLICY_ORDER.indexOf(item.policy) + 1) % POLICY_ORDER.length;
+  item.policy = POLICY_ORDER[nextIdx];
+  renderDock();
+  renderReactionPopover();
+  renderReactionPreview();
+}
+
+function setReactionPolicy(id, policy) {
+  const item = state.reactions.find(r => r.id === id);
+  if (!item || !POLICY_META[policy]) return;
+  item.policy = policy;
+  renderDock();
+  renderReactionPopover();
+  renderReactionPreview();
+}
+
+function renderReactionPreview() {
+  const summary = state.reactions.map(r => `${r.name}=${POLICY_META[r.policy].full}`).join('；');
+  const box = $('#reaction-text-preview');
+  if (box) box.innerHTML = `<b>传给 AI 的纯文本：</b>白露反应策略：${html(summary)}`;
+}
+
+function renderReactionPopover() {
+  const pop = $('#reaction-popover');
+  if (!pop) return;
+  const shouldShow = state.reactionMode === 'popover' && state.reactionPopoverOpen && !$('#dock').classList.contains('collapsed');
+  pop.hidden = !shouldShow;
+  if (!shouldShow) return;
+
+  const trigger = $('#dock-react-trigger');
+  if (trigger) {
+    const rect = trigger.getBoundingClientRect();
+    const left = Math.max(12, Math.min(innerWidth - 316, rect.left - 18));
+    pop.style.left = `${left}px`;
+    pop.style.bottom = `${Math.max(16, innerHeight - rect.top + 10)}px`;
+  }
+
+  pop.innerHTML = `
+    <div class="rp-head">
+      <strong>白露 · 反应策略</strong>
+      <span>纯文本同步给对战 AI</span>
+    </div>
+    <div class="rp-list">
+      ${state.reactions.map(r => `
+        <div class="rp-item">
+          <span class="rp-name">${html(r.name)}</span>
+          <div class="rp-seg" data-rid="${r.id}">
+            <button type="button" data-p="auto" class="${r.policy === 'auto' ? 'on' : ''}">自动</button>
+            <button type="button" data-p="ask" class="${r.policy === 'ask' ? 'on' : ''}">每次询问</button>
+            <button type="button" data-p="off" class="${r.policy === 'off' ? 'on' : ''}">关闭</button>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  pop.querySelectorAll('.rp-seg button').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation();
+      const rid = btn.closest('.rp-seg').dataset.rid;
+      setReactionPolicy(rid, btn.dataset.p);
+    };
+  });
+}
+
+function renderDock() {
+  const dock = $('#dock');
+  const shouldCollapse = state.autoHideDock && (state.busy || Boolean(state.activeAsk));
+  dock.classList.toggle('collapsed', shouldCollapse);
+  if (state.reactionMode !== 'tab' && state.dockTab === 'reactions') {
+    state.dockTab = 'skills';
+  }
+
+  const u = state.units[0];
+  const hpRatio = u.hp.current / Math.max(1, u.hp.max);
+  const lostPct = ((1 - hpRatio) * 100).toFixed(1);
+  const meter = (cls, label, res) =>
+    `<div class="${cls}"><small>${label}</small><b>${res.current}</b><span>/ ${res.max}</span></div>`;
+
+  const activeSkills = [
+    { name: '黑闪铁拳', ic: 'sword' },
+    { name: '黑闪八连拳', ic: 'bolt' },
+    { name: '极境黑闪', ic: 'flame' },
+    { name: '疾跑', ic: 'boots' },
+    { name: '防御', ic: 'shield' },
+  ];
+  const mockItems = [
+    { name: '治疗药水', ic: 'heal', badge: '2' },
+    { name: '星尘结晶', ic: 'spark', badge: '1' },
+  ];
+  const mockEquip = [
+    { name: '黑闪拳套', ic: 'sword', badge: '穿' },
+    { name: '星纹护符', ic: 'shield', badge: '穿' },
+  ];
+  const mockBuffs = [
+    { name: '极境突破', ic: 'flame', badge: '2' },
+    { name: '星辉庇护', ic: 'shield', badge: '3' },
+  ];
+
+  const reactSlotHtml = r => {
+    const meta = POLICY_META[r.policy];
+    return `<button type="button" class="slot react-slot p-${r.policy}" data-react-id="${r.id}" title="${html(r.name)}（当前：${meta.full}，点击切换）">
+      ${icon(r.ic)}
+      <span class="nm">${html(r.name)}</span>
+      <span class="rp-badge">${meta.short}</span>
+    </button>`;
+  };
+
+  let gridSlotsHtml = '';
+  let hintText = state.busy ? 'AI 正在结算当前回合…' : '可点击「模拟完整流程」体验反应策略与提问联动';
+
+  if (state.dockTab === 'skills') {
+    const skillHtmls = activeSkills.map(s => `<button type="button" class="slot">${icon(s.ic)}<span class="nm">${html(s.name)}</span></button>`);
+    if (state.reactionMode === 'skill-tail') {
+      skillHtmls.push(...state.reactions.map(reactSlotHtml));
+      hintText = '尾部紫色格为反应技能，点击直接循环切换：询问 / 自动 / 关闭';
+    } else if (state.reactionMode === 'popover') {
+      hintText = '点击左侧紫色「反应 1」小格即可随时设置反应策略';
+    }
+    while (skillHtmls.length < 8) skillHtmls.push('<div class="slot empty"></div>');
+    gridSlotsHtml = skillHtmls.join('');
+  } else if (state.dockTab === 'reactions') {
+    const reactHtmls = state.reactions.map(reactSlotHtml);
+    while (reactHtmls.length < 8) reactHtmls.push('<div class="slot empty"></div>');
+    gridSlotsHtml = reactHtmls.join('');
+    hintText = '点击反应格子循环切换策略：每次询问 / 自动 / 关闭';
+  } else {
+    const list = state.dockTab === 'items' ? mockItems : state.dockTab === 'equipments' ? mockEquip : mockBuffs;
+    const htmls = list.map(item => `<button type="button" class="slot">${icon(item.ic)}<span class="nm">${html(item.name)}</span><span class="cnt">${item.badge}</span></button>`);
+    while (htmls.length < 8) htmls.push('<div class="slot empty"></div>');
+    gridSlotsHtml = htmls.join('');
+  }
+
+  const isPopoverTrigger = state.reactionMode === 'popover';
+  const reactEcoHtml = isPopoverTrigger
+    ? `<button type="button" class="e react is-trigger${state.reactionPopoverOpen ? ' open' : ''}" id="dock-react-trigger" title="点击设置反应策略（自动 / 每次询问 / 关闭）"><span>反应</span><b>${u.reaction}</b></button>`
+    : `<div class="e react"><span>反应</span><b>${u.reaction}</b></div>`;
+
+  const skillCount = state.reactionMode === 'skill-tail' ? activeSkills.length + state.reactions.length : activeSkills.length;
+
+  dock.innerHTML = `
+    <div class="capsule glass">
+      <div class="medal">
+        <div class="medal-frame" style="--lost-pct:${lostPct}">
+          <img class="por" src="${u.portrait}" alt="">
+          ${Number(lostPct) > 0 ? '<div class="dmg-wash"></div>' : ''}
+        </div>
+        <span class="lvl">${u.level}</span>
+      </div>
+      <div class="info">
+        <div class="nm-row">
+          <div class="nm">${html(u.name)}</div>
+          <button type="button" class="auto-toggle compact"><i class="auto-dot"></i><span>AI</span></button>
+        </div>
+        <div class="res">
+          ${meter('hp', 'HP', u.hp)}
+          ${meter('mp', 'MP', u.mp)}
+          ${meter('sp', 'SP', u.sp)}
+        </div>
+        <div class="eco">
+          <div class="e"><span>动作</span><b>${u.action}</b></div>
+          <div class="e"><span>附赠</span><b>${u.bonus}</b></div>
+          ${reactEcoHtml}
+        </div>
+        <div class="mv">
+          <div class="mv-head"><span>移动力</span><b>${u.move.current}<span>/${u.move.max}</span></b></div>
+          <div class="bar"><i style="--v:1"></i></div>
+        </div>
+      </div>
+      <div class="sep"></div>
+      <div class="deck">
+        <div class="tabs">
+          <button type="button" class="tab${state.dockTab === 'skills' ? ' on' : ''}" data-tab="skills">技能<sup>${skillCount}</sup></button>
+          ${state.reactionMode === 'tab' ? `<button type="button" class="tab${state.dockTab === 'reactions' ? ' on' : ''}" data-tab="reactions">反应<sup>${state.reactions.length}</sup></button>` : ''}
+          <button type="button" class="tab${state.dockTab === 'items' ? ' on' : ''}" data-tab="items">物品<sup>${mockItems.length}</sup></button>
+          <button type="button" class="tab${state.dockTab === 'equipments' ? ' on' : ''}" data-tab="equipments">装备<sup>${mockEquip.length}</sup></button>
+          <button type="button" class="tab${state.dockTab === 'buffs' ? ' on' : ''}" data-tab="buffs">状态<sup>${mockBuffs.length}</sup></button>
+          <div class="hint"><span>${html(hintText)}</span></div>
+        </div>
+        <div class="grid">
+          ${gridSlotsHtml}
+        </div>
+      </div>
+      <div class="endwrap">
+        <button type="button" class="endbtn" id="dock-end-btn">${icon('hourglass')}<span>结束回合</span><kbd>SPACE</kbd></button>
+        <button type="button" class="delaybtn">${icon('whirl')}<span>延迟行动</span></button>
+      </div>
+    </div>
+  `;
+
+  dock.querySelectorAll('.tabs .tab[data-tab]').forEach(btn => {
+    btn.onclick = () => {
+      state.dockTab = btn.dataset.tab;
+      renderDock();
+    };
+  });
+  dock.querySelectorAll('.react-slot[data-react-id]').forEach(btn => {
+    btn.onclick = () => cycleReactionPolicy(btn.dataset.reactId);
+  });
+  const reactTrigger = $('#dock-react-trigger');
+  if (reactTrigger) {
+    reactTrigger.onclick = e => {
+      e.stopPropagation();
+      state.reactionPopoverOpen = !state.reactionPopoverOpen;
+      renderDock();
+      renderReactionPopover();
+    };
+  }
+  const endBtn = $('#dock-end-btn');
+  if (endBtn) endBtn.onclick = () => runFullSimulation();
+}
+
+function formatLogText(rawText) {
+  let out = html(rawText);
+  out = out.replace(/\[\[(unit_\d+)\]\]/g, (_, id) => {
+    const u = findUnit(id);
+    if (!u) return id;
+    return `<span class="unit-ref${u.team === 'foe' ? ' foe' : ''}">${html(u.name)}</span>`;
+  });
+  out = out.replace(/【([^】]+)】/g, '<span class="lg-skill">【$1】</span>');
+  out = out.replace(/「([^」]+)」/g, '<span class="lg-buff">「$1」</span>');
+  return out;
+}
+
+function renderLog() {
+  const log = $('#log');
+  let lastRound = null;
+  const rows = [];
+  for (const entry of state.narrations) {
+    if (entry.round !== lastRound) {
+      lastRound = entry.round;
+      rows.push(`<div class="le-round-tag">第 ${entry.round} 轮</div>`);
+    }
+    const actor = findUnit(entry.actorId);
+    const toneCls = entry.tone && entry.tone !== 'normal' ? ` t-${entry.tone}` : '';
+    const whoCls = actor?.team === 'foe' ? ' foe' : '';
+    const whoHtml = actor
+      ? `<span class="who${whoCls}"><img class="por" src="${actor.portrait}" alt=""></span>`
+      : `<i class="who mark">${icon('spark')}</i>`;
+    rows.push(`<div class="le${toneCls}">${whoHtml}<span class="tx">${formatLogText(entry.text)}</span></div>`);
+  }
+  log.className = `glass${state.logOpen ? ' open' : ''}`;
+  log.innerHTML = `
+    <button type="button" class="log-h" aria-expanded="${state.logOpen}">
+      <span class="ttl">${icon('scroll')}战斗记录</span>
+      <small>${state.narrations.length} 条</small>
+      <span class="tg">${icon('chevR')}</span>
+    </button>
+    <div class="log-b">${rows.join('')}</div>
+  `;
+  const body = log.querySelector('.log-b');
+  body.scrollTop = body.scrollHeight;
+  log.querySelector('.log-h').onclick = () => {
+    state.logOpen = !state.logOpen;
+    renderLog();
+  };
+}
+
+function renderAiPill() {
+  const wrap = $('#ai-pill-wrap');
+  wrap.hidden = !pill.visible;
+  if (!pill.visible) return;
+  wrap.classList.toggle('open', pill.open);
+  wrap.innerHTML = `
+    <div class="ai-pill">
+      <button type="button" class="ai-pill-main" id="pill-toggle" aria-expanded="${pill.open}">
+        <i class="ai-dot ${pill.kind}"></i>
+        <span class="stage">${html(pill.title)}</span>
+        <span class="elapsed">${pill.elapsed.toFixed(1)}s</span>
+        <span class="chev">${icon('chevR')}</span>
+      </button>
+    </div>
+    <div class="ai-pill-drawer">
+      <div class="pill-timeline">
+        ${pill.notes.map(n => `<div class="pill-ev"><div class="ev-tx"><b>${html(n)}</b></div></div>`).join('')}
+      </div>
+    </div>
+  `;
+  $('#pill-toggle').onclick = () => {
+    pill.open = !pill.open;
+    renderAiPill();
+  };
+}
+
+/* ============ Ask Player 浮层渲染与交互 ============ */
+function openAsk(sceneKey) {
+  const scene = SCENES[sceneKey] || SCENES.opportunity;
+  state.currentSceneKey = sceneKey;
+  state.activeAsk = {
+    sceneKey,
+    mode: scene.mode,
+    minSelect: scene.minSelect ?? 1,
+    maxSelect: scene.maxSelect ?? scene.options.length,
+    allowCustom: scene.allowCustom,
+    question: scene.question,
+    options: [...scene.options],
+    selected: new Set(),
+    customText: '',
+    minimized: false,
+    submitting: false,
+  };
+  updateSceneButtons();
+  renderDock();
+  renderAsk();
+}
+
+function closeAsk() {
+  state.activeAsk = null;
+  renderDock();
+  renderAsk();
+}
+
+function submitAskAnswer(answerText, meta = {}) {
+  const ask = state.activeAsk;
+  if (!ask || ask.submitting) return;
+  ask.submitting = true;
+
+  // 展示刚刚提交给 AI 的工具结果
+  const modeTag = meta.isCustom ? '自定义回答' : ask.mode === 'multi' ? '多选提交' : '单选即刻提交';
+  $('#last-answer').innerHTML = `<b>[${modeTag}]</b> ${html(answerText)}`;
+
+  const scene = SCENES[ask.sceneKey];
+  const wasSimulating = state.busy;
+
+  // 轻快 130ms 选中反馈后收起
+  setTimeout(() => {
+    state.activeAsk = null;
+    renderAsk();
+
+    if (wasSimulating) {
+      // 模拟 AI 拿到 tool_result 后继续推理并结束回合
+      pill.title = '收到回答，AI 继续结算…';
+      pill.kind = '';
+      pill.notes.push(`玩家回答：${answerText}`);
+      renderAiPill();
+
+      const t = setTimeout(() => {
+        state.narrations.push({
+          round: state.round,
+          actorId: 'unit_1',
+          tone: 'react',
+          text: scene?.simFollowup ? scene.simFollowup(answerText) : `AI 依据「${answerText}」完成了后续结算。`,
+        });
+        state.busy = false;
+        state.turnIndex = 0;
+        clearInterval(pill.clockTimer);
+        pill.title = '✓ 结算完成';
+        pill.kind = 'idle';
+        pill.notes.push('已提交后续操作，回到玩家回合');
+        renderInitiative();
+        renderParty();
+        renderTokens();
+        renderLog();
+        renderDock();
+        renderAiPill();
+        $('#move-svg').innerHTML = '';
+
+        const hidePill = setTimeout(() => {
+          if (!state.busy && !state.activeAsk) {
+            pill.visible = false;
+            renderAiPill();
+          }
+        }, 2000);
+        state.simTimers.push(hidePill);
+      }, 950);
+      state.simTimers.push(t);
+    } else {
+      renderDock();
+    }
+  }, 130);
+}
+
+function renderAsk() {
+  const wrap = $('#ask-wrap');
+  const ask = state.activeAsk;
+  if (!ask) {
+    wrap.hidden = true;
+    wrap.innerHTML = '';
+    return;
+  }
+
+  wrap.hidden = false;
+  const dockVisible = !$('#dock').classList.contains('collapsed');
+  wrap.className = [
+    `pos-${state.askPos}`,
+    state.askPos === 'bottom' && dockVisible ? 'above-dock' : '',
+    ask.minimized ? 'minimized' : '',
+  ].filter(Boolean).join(' ');
+
+  if (ask.minimized) {
+    wrap.innerHTML = `
+      <button type="button" class="ask-minimized" id="ask-reopen">
+        <i class="ask-dot"></i>
+        <span><b>等待你的决定</b> · 点击展开提问</span>
+      </button>
+    `;
+    $('#ask-reopen').onclick = () => {
+      ask.minimized = false;
+      renderAsk();
+    };
+    return;
+  }
+
+  const isMulti = ask.mode === 'multi';
+  const layoutCls = state.askLayout === 'grid' ? 'layout-grid' : '';
+  const customIndex = ask.options.length + 1;
+  const modeHint = isMulti
+    ? `多选 · ${ask.minSelect}~${ask.maxSelect} 项`
+    : '点击选项直接提交';
+
+  const optionsHtml = ask.options.map((text, idx) => {
+    const picked = ask.selected.has(idx);
+    return `
+      <button type="button" class="ask-opt${picked ? ' picked' : ''}" data-opt-idx="${idx}">
+        ${isMulti
+          ? `<span class="ask-check">${picked ? '✓' : ''}</span>`
+          : `<span class="ask-idx">${idx + 1}</span>`}
+        <span class="ask-opt-text">${html(text)}</span>
+        ${isMulti ? '' : '<span class="ask-opt-arrow">↵</span>'}
+      </button>
+    `;
+  }).join('');
+
+  const customRowHtml = ask.allowCustom ? `
+    <div class="ask-custom-row${ask.customText.trim() ? ' has-text' : ''}" id="ask-custom-row">
+      <span class="ask-idx">${customIndex}</span>
+      <input
+        type="text"
+        class="ask-custom-input"
+        id="ask-custom-input"
+        placeholder="其他想法…"
+        value="${html(ask.customText)}"
+        autocomplete="off"
+      >
+      <button type="button" class="ask-custom-send" id="ask-custom-send"${!isMulti && ask.customText.trim() ? '' : ' hidden'}>发送 ↵</button>
+    </div>
+  ` : '';
+
+  const totalPickedCount = ask.selected.size + (ask.customText.trim() ? 1 : 0);
+  const canConfirmMulti = totalPickedCount >= ask.minSelect && totalPickedCount <= ask.maxSelect;
+
+  const footHtml = isMulti ? `
+    <div class="ask-foot">
+      <span class="ask-foot-tip">已选 ${totalPickedCount} / ${ask.maxSelect} 项</span>
+      <button type="button" class="ask-confirm-btn" id="ask-multi-confirm"${canConfirmMulti ? '' : ' disabled'}>确认提交</button>
+    </div>
+  ` : '';
+
+  wrap.innerHTML = `
+    <div class="ask-card">
+      <div class="ask-head">
+        <div class="ask-head-l">
+          <i class="ask-dot"></i>
+          <span class="ask-label">询问玩家</span>
+          <span class="ask-mode-hint">· ${modeHint}</span>
+        </div>
+        <button type="button" class="ask-min-btn" id="ask-minimize" title="收起提问以查看地图">收起看地图</button>
+      </div>
+      <div class="ask-body">
+        <div class="ask-question">${html(ask.question)}</div>
+        <div class="ask-options ${layoutCls}">
+          ${optionsHtml}
+          ${customRowHtml}
+        </div>
+        ${footHtml}
+      </div>
+    </div>
+  `;
+
+  $('#ask-minimize').onclick = () => {
+    ask.minimized = true;
+    renderAsk();
+  };
+
+  wrap.querySelectorAll('.ask-opt').forEach(btn => {
+    btn.onclick = () => {
+      const idx = Number(btn.dataset.optIdx);
+      if (isMulti) {
+        if (ask.selected.has(idx)) {
+          ask.selected.delete(idx);
+        } else if (ask.selected.size + (ask.customText.trim() ? 1 : 0) < ask.maxSelect) {
+          ask.selected.add(idx);
+        }
+        renderAsk();
+      } else {
+        ask.selected.clear();
+        ask.selected.add(idx);
+        btn.classList.add('picked');
+        submitAskAnswer(ask.options[idx], { isCustom: false });
+      }
+    };
+  });
+
+  const customRow = $('#ask-custom-row');
+  const customInput = $('#ask-custom-input');
+  const customSend = $('#ask-custom-send');
+
+  if (customRow && customInput) {
+    customRow.onclick = e => {
+      if (e.target !== customSend) customInput.focus();
+    };
+    customInput.oninput = () => {
+      ask.customText = customInput.value;
+      const hasText = Boolean(ask.customText.trim());
+      customRow.classList.toggle('has-text', hasText);
+      if (customSend && !isMulti) customSend.hidden = !hasText;
+      if (isMulti) {
+        const cnt = ask.selected.size + (hasText ? 1 : 0);
+        const tip = wrap.querySelector('.ask-foot-tip');
+        const confirmBtn = $('#ask-multi-confirm');
+        if (tip) tip.textContent = `已选 ${cnt} / ${ask.maxSelect} 项`;
+        if (confirmBtn) confirmBtn.disabled = !(cnt >= ask.minSelect && cnt <= ask.maxSelect);
+      }
+    };
+    customInput.onkeydown = e => {
+      if (e.key === 'Escape') {
+        customInput.blur();
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const trimmed = ask.customText.trim();
+        if (!trimmed) return;
+        if (isMulti) {
+          confirmMulti();
+        } else {
+          submitAskAnswer(trimmed, { isCustom: true });
+        }
+      }
+    };
+    if (customSend) {
+      customSend.onclick = () => {
+        const trimmed = ask.customText.trim();
+        if (trimmed) submitAskAnswer(trimmed, { isCustom: true });
+      };
+    }
+  }
+
+  const confirmMulti = () => {
+    const picked = [...ask.selected].sort((a, b) => a - b).map(i => ask.options[i]);
+    if (ask.customText.trim()) picked.push(ask.customText.trim());
+    if (picked.length < ask.minSelect || picked.length > ask.maxSelect) return;
+    submitAskAnswer(picked.join('；'), { isCustom: Boolean(ask.customText.trim()) });
+  };
+  const multiBtn = $('#ask-multi-confirm');
+  if (multiBtn) multiBtn.onclick = confirmMulti;
+}
+
+/* ============ 模拟完整对战流：结算 -> 敌方移动 -> 弹窗 -> 回答 -> 继续结算 ============ */
+function clearSimTimers() {
+  state.simTimers.forEach(t => clearTimeout(t));
+  state.simTimers = [];
+  clearInterval(pill.clockTimer);
+}
+
+function runFullSimulation() {
+  clearSimTimers();
+  state.activeAsk = null;
+  state.busy = true;
+  state.turnIndex = 2; // 切到黑甲统领行动
+
+  // 重置黑甲统领起点
+  const boss = findUnit('unit_3');
+  boss.pos = { x: 52, y: 45 };
+  $('#move-svg').innerHTML = '';
+
+  // 启动顶部 AI 胶囊
+  pill.visible = true;
+  pill.open = false;
+  pill.title = 'AI 思考中 · 黑甲统领行动';
+  pill.kind = '';
+  pill.elapsed = 0;
+  pill.notes = ['读取战场状态，规划黑甲统领走位'];
+  const startedAt = performance.now();
+  pill.clockTimer = setInterval(() => {
+    pill.elapsed = (performance.now() - startedAt) / 1000;
+    const el = $('#ai-pill-wrap .elapsed');
+    if (el) el.textContent = `${pill.elapsed.toFixed(1)}s`;
+  }, 100);
+
+  renderInitiative();
+  renderParty();
+  renderTokens();
+  renderDock();
+  renderAiPill();
+  renderAsk();
+
+  // 第 1 步：敌方移动动画
+  state.simTimers.push(setTimeout(() => {
+    pill.title = '执行 · 黑甲统领向后撤步';
+    pill.notes.push('黑甲统领离开白露近战范围，检测潜在借机攻击');
+    renderAiPill();
+    $('#move-svg').innerHTML = `<path class="foe-path" d="M 52 45 L 44 37"></path>`;
+    boss.pos = { x: 44, y: 37 };
+    renderTokens();
+  }, 650));
+
+  // 第 2 步：动画播完后，依据「借机攻击」当前策略决定是否弹窗！
+  state.simTimers.push(setTimeout(() => {
+    const oppPolicy = state.reactions.find(r => r.id === 'opp')?.policy ?? 'ask';
+    if (state.currentSceneKey === 'opportunity' && oppPolicy !== 'ask') {
+      const isAuto = oppPolicy === 'auto';
+      pill.title = isAuto ? '借机攻击=自动 · AI 自动触发结算' : '借机攻击=关闭 · 跳过反应';
+      pill.notes.push(isAuto
+        ? '读取策略「借机攻击=自动」，不打扰玩家，AI 直接发动借机攻击'
+        : '读取策略「借机攻击=关闭」，跳过借机攻击并保留反应');
+      renderAiPill();
+      state.simTimers.push(setTimeout(() => {
+        state.narrations.push({
+          round: state.round,
+          actorId: isAuto ? 'unit_1' : 'unit_3',
+          tone: isAuto ? 'react' : 'normal',
+          text: isAuto
+            ? '[[unit_1]] 按「自动」策略顺势发动借机攻击，精准截击撤退中的 [[unit_3]]，造成 2400 点物理伤害。'
+            : '[[unit_3]] 脱离近战范围；[[unit_1]] 已关闭借机攻击，保留了本次反应。',
+        });
+        state.busy = false;
+        state.turnIndex = 0;
+        clearInterval(pill.clockTimer);
+        pill.title = '✓ 结算完成（未弹窗）';
+        pill.kind = 'idle';
+        renderInitiative();
+        renderParty();
+        renderTokens();
+        renderLog();
+        renderDock();
+        renderAiPill();
+        $('#move-svg').innerHTML = '';
+        state.simTimers.push(setTimeout(() => {
+          if (!state.busy && !state.activeAsk) {
+            pill.visible = false;
+            renderAiPill();
+          }
+        }, 2000));
+      }, 850));
+      return;
+    }
+
+    pill.title = '等待玩家回复…';
+    pill.notes.push('读取策略「每次询问」→ 调用 ask_player，暂停等待你的选择');
+    renderAiPill();
+    openAsk(state.currentSceneKey);
+  }, 1250));
+}
+
+/* ============ 快捷键支持：1-9 直接选，最后一个编号直接聚焦「其他想法…」 ============ */
+addEventListener('keydown', e => {
+  const ask = state.activeAsk;
+  if (!ask || ask.minimized || ask.submitting) return;
+  if (document.activeElement?.matches('input, textarea')) return;
+  if (!/^[1-9]$/.test(e.key)) return;
+
+  const num = Number(e.key);
+  if (num <= ask.options.length) {
+    e.preventDefault();
+    const idx = num - 1;
+    if (ask.mode === 'multi') {
+      if (ask.selected.has(idx)) ask.selected.delete(idx);
+      else if (ask.selected.size + (ask.customText.trim() ? 1 : 0) < ask.maxSelect) ask.selected.add(idx);
+      renderAsk();
+    } else {
+      const btn = document.querySelector(`.ask-opt[data-opt-idx="${idx}"]`);
+      if (btn) btn.classList.add('picked');
+      submitAskAnswer(ask.options[idx], { isCustom: false });
+    }
+  } else if (ask.allowCustom && num === ask.options.length + 1) {
+    e.preventDefault();
+    const input = $('#ask-custom-input');
+    if (input) input.focus();
+  }
+});
+
+/* ============ 控制台交互绑定 ============ */
+function updateSceneButtons() {
+  document.querySelectorAll('#scene-btns .proto-btn').forEach(b => {
+    b.classList.toggle('on', b.dataset.scene === state.currentSceneKey);
+  });
+}
+
+$('#proto-panel-toggle').onclick = () => {
+  const collapsed = $('#proto-panel').classList.toggle('collapsed');
+  $('#proto-toggle-hint').textContent = collapsed ? '点击展开' : '点击收起';
+};
+
+$('#btn-sim-flow').onclick = () => runFullSimulation();
+
+document.querySelectorAll('#pos-btns .proto-btn').forEach(btn => {
+  btn.onclick = () => {
+    state.askPos = btn.dataset.pos;
+    document.querySelectorAll('#pos-btns .proto-btn').forEach(b => b.classList.toggle('on', b === btn));
+    if (!state.activeAsk) openAsk(state.currentSceneKey);
+    else renderAsk();
+  };
+});
+
+document.querySelectorAll('#layout-btns .proto-btn').forEach(btn => {
+  btn.onclick = () => {
+    state.askLayout = btn.dataset.layout;
+    document.querySelectorAll('#layout-btns .proto-btn').forEach(b => b.classList.toggle('on', b === btn));
+    if (state.activeAsk) renderAsk();
+  };
+});
+
+document.querySelectorAll('#scene-btns .proto-btn').forEach(btn => {
+  btn.onclick = () => {
+    openAsk(btn.dataset.scene);
+  };
+});
+
+document.querySelectorAll('#react-mode-btns .proto-btn').forEach(btn => {
+  btn.onclick = () => {
+    state.reactionMode = btn.dataset.rmode;
+    state.reactionPopoverOpen = state.reactionMode === 'popover';
+    if (state.reactionMode === 'tab') state.dockTab = 'reactions';
+    else state.dockTab = 'skills';
+    document.querySelectorAll('#react-mode-btns .proto-btn').forEach(b => b.classList.toggle('on', b === btn));
+    renderDock();
+    renderReactionPopover();
+  };
+});
+
+document.addEventListener('pointerdown', e => {
+  if (!state.reactionPopoverOpen) return;
+  if (e.target.closest('#reaction-popover, #dock-react-trigger, #react-mode-btns')) return;
+  state.reactionPopoverOpen = false;
+  renderDock();
+  renderReactionPopover();
+});
+
+$('#btn-auto-hide-dock').onclick = e => {
+  state.autoHideDock = !state.autoHideDock;
+  e.currentTarget.classList.toggle('on', state.autoHideDock);
+  if (state.autoHideDock) state.reactionPopoverOpen = false;
+  renderDock();
+  renderReactionPopover();
+  renderAsk();
+};
+
+$('#btn-toggle-ask').onclick = () => {
+  if (state.activeAsk) closeAsk();
+  else openAsk(state.currentSceneKey);
+};
+
+/* ============ 初始渲染（默认操作坞常驻不隐藏 + 弹出二选一借机攻击） ============ */
+renderInitiative();
+renderParty();
+renderTokens();
+renderLog();
+renderReactionPreview();
+openAsk('opportunity');
+</script>
+</body>
+</html>

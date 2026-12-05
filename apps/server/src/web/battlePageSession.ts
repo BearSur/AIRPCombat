@@ -18,6 +18,12 @@ import type { GridCoord2D } from '../Battle/World/radiusHelper.js';
 import type { World } from '../Battle/World/World.js';
 import { BATTLE_INPUT_BOUNDARY_REASON, BattleSession } from '../Agent/BattleSession.js';
 import type { BattleAgent } from '../Agent/BattleSession.js';
+import {
+    collectUnitReactions,
+    isReactionPolicy,
+} from '../Agent/reactionPolicies.js';
+import type { ReactionPolicy } from '../Agent/reactionPolicies.js';
+import type { AskPlayerAnswer, AskPlayerRequest } from '../Agent/tools/AskPlayerTool.js';
 import type { MovementRecord } from '../Agent/tools/MoveUnitTool.js';
 import {
     createAgentActivityForwarder,
@@ -29,6 +35,7 @@ import type {
     BattleNarration,
     BattleStreamEvent,
     BuffChangeRecord,
+    PendingPlayerQuestion,
     ResourceDeltaRecord,
 } from './battleActivity.js';
 import { finalReplyText } from './finalReplyText.js';
@@ -57,6 +64,8 @@ export type BattleAction =
     | { kind: 'delayTurn' }
     | { kind: 'continue' }
     | { kind: 'setAutoControl'; unitId: string; enabled: boolean }
+    | { kind: 'setReactionPolicy'; unitId: string; reactionId: string; policy: ReactionPolicy }
+    | { kind: 'answerQuestion'; questionId: string; selectedOptions?: string[]; customText?: string }
     | { kind: 'settle'; reason?: string };
 
 function isActionRecord(value: unknown): value is Record<string, unknown> {
@@ -145,6 +154,41 @@ export function parseBattleAction(rawAction: unknown, host?: PluginHost): Battle
                 return { kind: 'setAutoControl', unitId: rawAction.unitId, enabled: rawAction.enabled };
             }
             break;
+        case 'setReactionPolicy':
+            if (isNonEmptyId(rawAction.unitId) && isNonEmptyId(rawAction.reactionId) && isReactionPolicy(rawAction.policy)) {
+                return {
+                    kind: 'setReactionPolicy',
+                    unitId: rawAction.unitId,
+                    reactionId: rawAction.reactionId,
+                    policy: rawAction.policy,
+                };
+            }
+            break;
+        case 'answerQuestion': {
+            if (!isNonEmptyId(rawAction.questionId)) break;
+            let selectedOptions: string[] | undefined;
+            if (rawAction.selectedOptions !== undefined) {
+                if (!Array.isArray(rawAction.selectedOptions)) break;
+                const rawList: unknown[] = [...rawAction.selectedOptions];
+                if (!rawList.every(isNonEmptyId)) break;
+                selectedOptions = rawList.map(item => item.trim());
+            }
+            let customText: string | undefined;
+            if (rawAction.customText !== undefined) {
+                if (typeof rawAction.customText !== 'string') break;
+                const trimmed = rawAction.customText.trim().slice(0, 500);
+                if (trimmed) customText = trimmed;
+            }
+            if ((!selectedOptions || selectedOptions.length === 0) && !customText) {
+                throw new WebBattleError(400, '请选择至少一个选项或填写自定义回复');
+            }
+            return {
+                kind: 'answerQuestion',
+                questionId: rawAction.questionId.trim(),
+                ...(selectedOptions && selectedOptions.length > 0 ? { selectedOptions } : {}),
+                ...(customText ? { customText } : {}),
+            };
+        }
         case 'endTurn':
         case 'delayTurn':
         case 'continue':
@@ -195,9 +239,19 @@ function legacySkillIcon(encounter: Encounter, skill: Unit['skills'][number]) {
     return encounter.skillIcons?.get(skill.id) ?? assetFor(contentCatalog.skills, skill.definitionId)?.iconKey;
 }
 
-function unitView(unit: Unit, encounter: Encounter) {
+function unitView(
+    unit: Unit,
+    encounter: Encounter,
+    getReactionPolicy?: (unitId: string, reactionId: string) => ReactionPolicy,
+) {
     const hasFormPortrait = unit.transformed && (unit.portraitKey || unit.portraitUrl);
     const legacyPortrait = encounter.portraits?.get(unit.id) ?? assetFor(contentCatalog.units, unit.definitionId)?.portraitKey;
+    const reactions = collectUnitReactions(
+        unit,
+        encounter.world,
+        reactionId => getReactionPolicy?.(unit.id, reactionId) ?? 'auto',
+        skill => skill.iconKey ?? legacySkillIcon(encounter, skill),
+    );
     return {
         id: unit.id,
         definitionId: unit.definitionId,
@@ -211,6 +265,7 @@ function unitView(unit: Unit, encounter: Encounter) {
         position: { x: unit.gridPosition.x, y: unit.gridPosition.y },
         stats: unit.stats,
         resources: Object.fromEntries(Object.entries(unit.resources).map(([key, resource]) => [key, { ...resource }])),
+        reactions,
         skills: availableSkills(unit, encounter.world).map(skill => ({
             id: skill.id,
             definitionId: skill.definitionId,
@@ -534,6 +589,13 @@ function resolveActionTargetDescription(
     };
 }
 
+interface ActivePlayerQuestion {
+    view: PendingPlayerQuestion;
+    resolve: (answer: AskPlayerAnswer) => void;
+    reject: (error: Error) => void;
+    cleanup: () => void;
+}
+
 export type BattleViewSnapshot = ReturnType<BattlePageSession['snapshot']>;
 
 export class BattlePageSession {
@@ -546,6 +608,8 @@ export class BattlePageSession {
     private revision = 0;
     private error: string | undefined;
     private pendingView: BattleViewSnapshot | undefined;
+    private activeQuestion: ActivePlayerQuestion | undefined;
+    private activeRunPromise: Promise<void> | undefined;
     private stepCommittedNarrationCount = 0;
     private finalReply: string | undefined;
     private operationFailure: string | undefined;
@@ -554,7 +618,9 @@ export class BattlePageSession {
     private closePromise: Promise<void> | undefined;
 
     constructor(private readonly encounter: Encounter, private readonly runtime: WebBattleRuntime) {
-        this.session = new BattleSession(encounter, runtime.agent);
+        this.session = new BattleSession(encounter, runtime.agent, {
+            onAskPlayer: (request, signal) => this.askPlayer(request, signal),
+        });
         this.flow = new BattleFlow(encounter.world);
         const forwardActivity = createAgentActivityForwarder<BattleViewSnapshot>(
             'battle', event => this.emit(event), this.id,
@@ -660,30 +726,156 @@ export class BattlePageSession {
     }
 
     async start(): Promise<void> {
-        await this.run();
+        await this.launchRun();
+        await this.activeRunPromise;
     }
 
     async act(revision: number, action: BattleAction): Promise<void> {
+        const { accepted } = await this.startAction(revision, action);
+        if (accepted && this.activeRunPromise) {
+            await this.activeRunPromise;
+        }
+    }
+
+    // 校验后立即受理并后台启动结算（方案 3：异步触发，进度/提问/结果统一走事件流）。
+    async startAction(revision: number, action: BattleAction): Promise<{ accepted: boolean }> {
         if (action.kind === 'setAutoControl') {
-            await this.setAutoControl(action.unitId, action.enabled);
-            return;
+            return { accepted: this.setAutoControl(action.unitId, action.enabled) };
+        }
+        if (action.kind === 'setReactionPolicy') {
+            this.setReactionPolicy(action.unitId, action.reactionId, action.policy);
+            return { accepted: false };
+        }
+        if (action.kind === 'answerQuestion') {
+            this.answerQuestion(action);
+            return { accepted: false };
+        }
+        if (action.kind === 'settle' && this.busy && this.activeQuestion) {
+            if (revision !== this.revision) throw new WebBattleError(409, '战斗状态已更新，请按最新状态操作');
+            this.cancelActiveQuestion('战斗已提前结算');
+            this.runtime.agent.abort();
+            this.settleEarly(action.reason);
+            return { accepted: false };
         }
         if (this.busy) throw new WebBattleError(409, '战斗正在结算，请等待当前操作完成');
         if (revision !== this.revision) throw new WebBattleError(409, '战斗状态已更新，请按最新状态操作');
         if (action.kind === 'settle') {
             this.settleEarly(action.reason);
-            return;
+            return { accepted: false };
         }
         const playerInput = this.playerInstruction(action);
         this.runtime.recordPlayerInput?.(playerInput ?? '/continue');
-        await this.run(playerInput);
+        this.launchRun(playerInput);
+        return { accepted: true };
+    }
+
+    private askPlayer(request: AskPlayerRequest, signal?: AbortSignal): Promise<AskPlayerAnswer> {
+        if (this.closePromise) {
+            return Promise.reject(new Error('战斗会话已关闭，无法向玩家提问'));
+        }
+        if (signal?.aborted) {
+            return Promise.reject(new Error('提问已取消'));
+        }
+        if (this.activeQuestion) {
+            return Promise.reject(new Error('已有尚未回答的玩家提问，不能并发重复提问'));
+        }
+
+        const view: PendingPlayerQuestion = {
+            questionId: randomUUID(),
+            question: request.question,
+            options: [...request.options],
+            multiSelect: request.multiSelect,
+            minSelect: request.minSelect,
+            maxSelect: request.maxSelect,
+            allowCustom: request.allowCustom,
+        };
+
+        return new Promise<AskPlayerAnswer>((resolve, reject) => {
+            const onAbort = () => {
+                if (this.activeQuestion?.view.questionId !== view.questionId) return;
+                this.activeQuestion = undefined;
+                this.syncPendingQuestionView(null);
+                reject(new Error('提问已取消'));
+            };
+            signal?.addEventListener('abort', onAbort, { once: true });
+            const cleanup = () => {
+                signal?.removeEventListener('abort', onAbort);
+            };
+            this.activeQuestion = { view, resolve, reject, cleanup };
+            this.syncPendingQuestionView(view);
+            this.emit({ type: 'question_asked', battleId: this.id, question: view });
+        });
+    }
+
+    private cancelActiveQuestion(reason: string): void {
+        const pending = this.activeQuestion;
+        if (!pending) return;
+        this.activeQuestion = undefined;
+        pending.cleanup();
+        this.syncPendingQuestionView(null);
+        pending.reject(new Error(reason));
+    }
+
+    private syncPendingQuestionView(question: PendingPlayerQuestion | null): void {
+        if (!this.pendingView) return;
+        this.pendingView = {
+            ...this.pendingView,
+            revision: this.revision,
+            pendingQuestion: question,
+        };
+    }
+
+    private answerQuestion(action: Extract<BattleAction, { kind: 'answerQuestion' }>): void {
+        const pending = this.activeQuestion;
+        if (!pending || pending.view.questionId !== action.questionId) {
+            throw new WebBattleError(409, '当前没有匹配的待回答问题');
+        }
+        const { view } = pending;
+        const selectedOptions: string[] = [];
+        const seen = new Set<string>();
+        for (const option of action.selectedOptions ?? []) {
+            if (!view.options.includes(option)) {
+                throw new WebBattleError(400, '所选选项不在本次提问列表中：' + option);
+            }
+            if (seen.has(option)) continue;
+            seen.add(option);
+            selectedOptions.push(option);
+        }
+        const customText = action.customText?.trim();
+        if (customText && !view.allowCustom) {
+            throw new WebBattleError(400, '本次提问不支持自定义输入');
+        }
+        const total = selectedOptions.length + (customText ? 1 : 0);
+        if (!view.multiSelect) {
+            if (total !== 1) {
+                throw new WebBattleError(400, '单选提问必须只选择一项或提交一条自定义回复');
+            }
+        } else if (total < view.minSelect || total > view.maxSelect) {
+            throw new WebBattleError(400, `本次提问需要选择 ${view.minSelect} 至 ${view.maxSelect} 项`);
+        }
+
+        const answerParts = [...selectedOptions, ...(customText ? [customText] : [])];
+        const answer = answerParts.join('；');
+
+        this.activeQuestion = undefined;
+        pending.cleanup();
+        this.revision += 1;
+        this.syncPendingQuestionView(null);
+        this.runtime.recordPlayerInput?.('/answer ' + answer);
+        this.emit({ type: 'question_answered', battleId: this.id, questionId: view.questionId, answer });
+        this.emit({ type: 'battle_sync', battle: this.view });
+        pending.resolve({
+            selectedOptions,
+            ...(customText ? { customText } : {}),
+            answer,
+        });
     }
 
     // 托管按角色写入目标状态，允许在结算期间使用旧版本提交。
-    private async setAutoControl(unitId: string, enabled: boolean): Promise<void> {
+    private setAutoControl(unitId: string, enabled: boolean): boolean {
         const wasWaitingForUnit = this.flow.currentUnitId === unitId && this.session.needsPlayerInput;
         try {
-            if (!this.session.setUnitAutoControl(unitId, enabled)) return;
+            if (!this.session.setUnitAutoControl(unitId, enabled)) return false;
         } catch (error) {
             if (!(error instanceof RangeError)) throw error;
             throw new WebBattleError(400, error.message);
@@ -705,8 +897,36 @@ export class BattlePageSession {
         }
         this.emit({ type: 'battle_sync', battle: this.view });
         if (enabled && wasWaitingForUnit && !this.busy && !this.session.needsPlayerInput) {
-            await this.run();
+            this.launchRun();
+            return true;
         }
+        return false;
+    }
+
+    // 反应策略允许在任意时机切换（含敌方回合与结算中），立即更新快照并同步前端。
+    private setReactionPolicy(unitId: string, reactionId: string, policy: ReactionPolicy): void {
+        try {
+            if (!this.session.setReactionPolicy(unitId, reactionId, policy)) return;
+        } catch (error) {
+            if (!(error instanceof RangeError)) throw error;
+            throw new WebBattleError(400, error.message);
+        }
+        this.revision += 1;
+        if (this.pendingView) {
+            this.pendingView = {
+                ...this.pendingView,
+                revision: this.revision,
+                units: this.pendingView.units.map(unit => unit.id !== unitId
+                    ? unit
+                    : {
+                        ...unit,
+                        reactions: unit.reactions.map(reaction => reaction.id === reactionId
+                            ? { ...reaction, policy }
+                            : reaction),
+                    }),
+            };
+        }
+        this.emit({ type: 'battle_sync', battle: this.view });
     }
 
     private settleEarly(rawReason?: string): void {
@@ -715,6 +935,7 @@ export class BattlePageSession {
         if (phase === 'preparing') throw new WebBattleError(409, '战斗尚未开始');
         const reason = rawReason?.trim() || '战斗中途终止';
         this.error = undefined;
+        this.pendingView = undefined;
         this.runtime.recordPlayerInput?.('/settle ' + reason);
         this.flow.finishBattle(reason);
         this.pushNarration({
@@ -733,6 +954,7 @@ export class BattlePageSession {
 
     private async dispose(): Promise<void> {
         try {
+            this.cancelActiveQuestion('战斗会话已关闭');
             this.unsubscribe?.();
             this.listeners.clear();
             if (this.busy) this.runtime.agent.abort();
@@ -762,7 +984,8 @@ export class BattlePageSession {
             width: battleMap.width,
             height: battleMap.height,
             heights: battleMap.grids.map(row => row.map(grid => grid.height)),
-            units: world.units.map(unit => unitView(unit, this.encounter)),
+            units: world.units.map(unit => unitView(unit, this.encounter, (unitId, reactionId) =>
+                this.session.getReactionPolicy(unitId, reactionId))),
             playerUnitIds: this.session.playerUnitIds,
             aiControlledPlayerUnitIds: this.session.getAiControlledPlayerUnitIds(),
             turnOrder: battleState.phase === 'preparing' ? [...turnOrder] : [...battleState.turnOrder],
@@ -773,13 +996,16 @@ export class BattlePageSession {
             currentUnitId: this.flow.currentUnitId,
             needsPlayerInput: this.session.needsPlayerInput,
             busy,
+            pendingQuestion: this.activeQuestion?.view ?? null,
             endReason: battleState.endReason,
             narrations: this.narrations.map(entry => ({ ...entry })),
             error: this.error,
         };
     }
 
-    private playerInstruction(action: Exclude<BattleAction, { kind: 'setAutoControl' }>): string | undefined {
+    private playerInstruction(
+        action: Exclude<BattleAction, { kind: 'setAutoControl' | 'setReactionPolicy' | 'answerQuestion' }>,
+    ): string | undefined {
         const { world } = this.encounter;
         const invalidActionStatus = action.kind === 'delayTurn' ? 400 : 409;
         if (world.battleState.phase === 'finished') throw new WebBattleError(invalidActionStatus, '战斗已结束');
@@ -1040,7 +1266,7 @@ export class BattlePageSession {
         }
     }
 
-    private async run(playerInput?: string): Promise<void> {
+    private launchRun(playerInput?: string): void {
         this.error = undefined;
         this.pendingView = this.snapshot(true);
         this.emit({
@@ -1049,6 +1275,15 @@ export class BattlePageSession {
             battleId: this.id,
             actorId: this.flow.currentUnitId,
         });
+        const runPromise = this.runPrepared(playerInput).finally(() => {
+            if (this.activeRunPromise === runPromise) {
+                this.activeRunPromise = undefined;
+            }
+        });
+        this.activeRunPromise = runPromise;
+    }
+
+    private async runPrepared(playerInput?: string): Promise<void> {
         try {
             if (playerInput !== undefined) await this.step(playerInput);
             const maxAutomaticSteps = this.encounter.turnOrder.length * 3 + 1;
@@ -1058,8 +1293,11 @@ export class BattlePageSession {
                 }
             }
         } catch (error) {
-            this.error = error instanceof Error ? error.message : '本次战斗结算失败';
+            if (this.encounter.world.battleState.phase !== 'finished') {
+                this.error = error instanceof Error ? error.message : '本次战斗结算失败';
+            }
         } finally {
+            this.cancelActiveQuestion('本次结算已结束');
             this.revision += 1;
             this.pendingView = undefined;
             const settledView = this.view;

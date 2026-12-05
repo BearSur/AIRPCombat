@@ -249,3 +249,78 @@ test('Pi 返回服务错误时保留具体原因供调用方排查', async () =>
     };
     await assert.rejects(new BattleSession(createTestEncounter(), agent).step(), /模拟认证失败/);
 });
+
+test('ask_player 在等待玩家回复期间暂停超时计时，且受单次提问次数上限保护', async () => {
+    const encounter = createTestEncounter();
+    new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+    let capturedAnswer = '';
+    let askToolError: unknown;
+    const agent: BattleAgent = {
+        state: { tools: createBattleTools(encounter.world) },
+        toolExecution: 'sequential',
+        async prompt() {
+            const askTool = this.state.tools?.find(tool => tool.name === 'ask_player');
+            assert.ok(askTool, '配置 onAskPlayer 后应挂载 ask_player 工具');
+            const res = await askTool.execute('ask-1', {
+                question: '是否发动借机攻击？',
+                options: ['发动', '放弃'],
+            });
+            capturedAnswer = String((res.details as { answer?: string }).answer ?? '');
+            // 连续超出 5 次调用保护上限
+            for (let i = 0; i < 4; i += 1) {
+                await askTool.execute(`ask-more-${i}`, {
+                    question: `追问 ${i}`,
+                    options: ['A', 'B'],
+                });
+            }
+            try {
+                await askTool.execute('ask-overflow', { question: '超限追问', options: ['A', 'B'] });
+            } catch (error) {
+                askToolError = error;
+            }
+        },
+        abort() {},
+    };
+
+    const session = new BattleSession(encounter, agent, {
+        timeoutMs: 40,
+        async onAskPlayer(request) {
+            // 首次等待 70ms（明显超过 40ms），验证等待玩家期间超时计时已暂停。
+            if (request.question.includes('借机攻击')) {
+                await new Promise(resolve => setTimeout(resolve, 70));
+            }
+            return { selectedOptions: [request.options[0]!], answer: request.options[0]! };
+        },
+    });
+    await session.step();
+    assert.equal(capturedAnswer, '发动');
+    assert.match(String(askToolError), /最多调用 5 次 ask_player/);
+    assert.equal(agent.state.tools?.some(tool => tool.name === 'ask_player'), false, '请求结束后应还原工具列表');
+});
+
+test('反应策略默认为自动，切换为每次询问或关闭后以纯文本注入步骤提示词', async () => {
+    const encounter = createTestEncounter();
+    new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+    const prompts: string[] = [];
+    const agent: BattleAgent = {
+        state: {},
+        toolExecution: 'sequential',
+        async prompt(input) { prompts.push(input); },
+        abort() {},
+    };
+    const session = new BattleSession(encounter, agent);
+    assert.equal(session.getReactionPolicy('unit_1', '__opportunity_attack__'), 'auto');
+    await session.step();
+    assert.doesNotMatch(prompts[0] ?? '', /反应策略/);
+
+    assert.equal(session.setReactionPolicy('unit_1', '__opportunity_attack__', 'ask'), true);
+    assert.equal(session.setReactionPolicy('unit_1', '__opportunity_attack__', 'ask'), false);
+    assert.equal(session.setReactionPolicy('unit_2', '__opportunity_attack__', 'off'), true);
+    await session.step();
+    assert.match(prompts[1] ?? '', /玩家角色当前反应策略/);
+    assert.match(prompts[1] ?? '', /战士（unit_1）：借机攻击=每次询问/);
+    assert.match(prompts[1] ?? '', /法师（unit_2）：借机攻击=关闭/);
+
+    assert.throws(() => session.setReactionPolicy('unit_3', '__opportunity_attack__', 'ask'), /不属于本场玩家可控角色/);
+    assert.throws(() => session.setReactionPolicy('unit_1', 'no_such_reaction', 'ask'), /没有这个反应项/);
+});

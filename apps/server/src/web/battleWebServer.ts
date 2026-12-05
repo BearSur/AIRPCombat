@@ -208,8 +208,11 @@ export function createBattleWebServer({
             if (startingBattle) throw new WebBattleError(409, '正在准备新战斗，请等待开局完成');
             const activeBattle = battle;
             if (!activeBattle || activeBattle.id !== battleId) throw new WebBattleError(409, '当前战斗已更换，请查看最新战斗');
-            await activeBattle.act(revision, action);
-            sendJson(response, 200, { battle: activeBattle.view });
+            const { accepted } = await activeBattle.startAction(revision, action);
+            sendJson(response, accepted ? 202 : 200, {
+                battle: activeBattle.view,
+                ...(accepted ? { accepted: true } : {}),
+            });
             return;
         }
         if (request.method !== 'GET' && request.method !== 'HEAD') throw new WebBattleError(405, '此路径支持 GET 和 HEAD');

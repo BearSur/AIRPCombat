@@ -913,3 +913,164 @@ test('同回合斜步在快照中累计，超出剩余 MOVE 的移动在调用 A
     assert.equal(session.view.turnDiagonalSteps[player.id], 2);
     assert.equal(first[player.id], 1);
 });
+
+test('BattlePageSession 支持 ask_player 挂起问答、单选/多选/自定义校验、提前结算中止与反应策略实时切换', async () => {
+    const encounter = createEncounter({
+        skills: [
+            {
+                name: '星辉护盾',
+                type: '反应',
+                description: '受击时展开护盾。',
+                target: '自身',
+                range: '自身',
+                cost: '1 REACTION',
+                costSpec: { action: 'REACTION' },
+                targeting: { mode: 'self' },
+                effect: '获得 10 点护盾。',
+            },
+        ],
+    });
+    const [player] = encounter.world.units;
+    assert.ok(player);
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('acting');
+
+    const answers: string[] = [];
+    const events: string[] = [];
+    let aborted = false;
+    let promptCall = 0;
+    const session = new BattlePageSession(encounter, {
+        agent: {
+            state: { tools: [] },
+            toolExecution: 'sequential',
+            async prompt() {
+                promptCall += 1;
+                const askTool = this.state.tools?.find(tool => tool.name === 'ask_player');
+                assert.ok(askTool);
+                if (promptCall === 2) {
+                    const res = await askTool.execute('ask-multi', {
+                        question: '请选择 1 至 2 项强化效果',
+                        options: ['延伸射程', '附加目盲', '星光伤害'],
+                        multiSelect: true,
+                        minSelect: 1,
+                        maxSelect: 2,
+                        allowCustom: true,
+                    });
+                    answers.push(String((res.details as { answer?: string }).answer ?? ''));
+                    return;
+                }
+                if (promptCall === 3) {
+                    await askTool.execute('ask-abort', {
+                        question: '是否触发反应？',
+                        options: ['触发', '放弃'],
+                    });
+                    return;
+                }
+                const res = await askTool.execute('ask-single', {
+                    question: '敌方脱离近战范围，是否发动借机攻击？',
+                    options: ['发动借机攻击', '保留反应'],
+                });
+                answers.push(String((res.details as { answer?: string }).answer ?? ''));
+            },
+            abort() { aborted = true; },
+        },
+    });
+    session.subscribe(event => { events.push(event.type); });
+
+    // 快照中自动包含通用借机攻击与角色反应技能，默认均为 auto
+    const initialReactions = session.view.units[0]?.reactions ?? [];
+    assert.equal(initialReactions.length, 2);
+    assert.equal(initialReactions[0]?.id, '__opportunity_attack__');
+    assert.equal(initialReactions[0]?.policy, 'auto');
+    assert.equal(initialReactions[1]?.name, '星辉护盾');
+    assert.equal(initialReactions[1]?.policy, 'auto');
+
+    // 切换反应策略并验证快照立刻同步
+    await session.startAction(session.view.revision, {
+        kind: 'setReactionPolicy',
+        unitId: player.id,
+        reactionId: '__opportunity_attack__',
+        policy: 'ask',
+    });
+    assert.equal(session.view.units[0]?.reactions[0]?.policy, 'ask');
+
+    // 1. 异步启动操作 -> 触发单选提问 -> 期间还能切换反应策略 -> 提交自定义回复继续完成
+    const { accepted } = await session.startAction(session.view.revision, { kind: 'endTurn' });
+    assert.equal(accepted, true);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const q1 = session.view.pendingQuestion;
+    assert.ok(q1);
+    assert.equal(session.view.busy, true);
+    assert.equal(q1.multiSelect, false);
+    assert.equal(q1.allowCustom, true);
+
+    // 结算挂起期间允许切反应策略
+    await session.startAction(0, {
+        kind: 'setReactionPolicy',
+        unitId: player.id,
+        reactionId: initialReactions[1]!.id,
+        policy: 'off',
+    });
+    assert.equal(session.view.units[0]?.reactions[1]?.policy, 'off');
+
+    // 错误 questionId 拒绝
+    await assert.rejects(
+        session.startAction(session.view.revision, { kind: 'answerQuestion', questionId: 'wrong-id', selectedOptions: ['发动借机攻击'] }),
+        error => error instanceof WebBattleError && error.status === 409,
+    );
+    // 提交「其他想法…」自定义文本
+    await session.startAction(session.view.revision, {
+        kind: 'answerQuestion',
+        questionId: q1.questionId,
+        customText: '改用推挤将其逼回角落',
+    });
+    while (session.view.busy) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(answers[0], '改用推挤将其逼回角落');
+    assert.equal(session.view.pendingQuestion, null);
+    assert.ok(events.includes('question_asked'));
+    assert.ok(events.includes('question_answered'));
+
+    // 2. 多选提问校验与提交
+    const readPendingQuestion = () => session.view.pendingQuestion;
+    await session.startAction(session.view.revision, {
+        kind: 'skill',
+        skillId: player.skills.find(s => s.kind === 'dash')!.id,
+        target: { kind: 'self' },
+    });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const q2 = readPendingQuestion();
+    assert.ok(q2);
+    assert.equal(q2.multiSelect, true);
+    // 超过 maxSelect=2 应返回 400
+    await assert.rejects(
+        session.startAction(session.view.revision, {
+            kind: 'answerQuestion',
+            questionId: q2.questionId,
+            selectedOptions: ['延伸射程', '附加目盲'],
+            customText: '再来一条',
+        }),
+        badRequest('本次提问需要选择 1 至 2 项'),
+    );
+    await session.startAction(session.view.revision, {
+        kind: 'answerQuestion',
+        questionId: q2.questionId,
+        selectedOptions: ['延伸射程'],
+        customText: '附带击退 1 格',
+    });
+    while (session.view.busy) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(answers[1], '延伸射程；附带击退 1 格');
+
+    // 3. 提问挂起期间提前结算应干净取消问题并结束战斗
+    await session.startAction(session.view.revision, {
+        kind: 'skill',
+        skillId: player.skills.find(s => s.kind === 'defend')!.id,
+        target: { kind: 'self' },
+    });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(readPendingQuestion());
+    await session.startAction(session.view.revision, { kind: 'settle', reason: '玩家中途撤退' });
+    assert.equal(aborted, true);
+    assert.equal(session.view.phase, 'finished');
+    assert.equal(readPendingQuestion(), null);
+});

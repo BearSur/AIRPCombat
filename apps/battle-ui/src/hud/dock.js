@@ -3,6 +3,8 @@ import {
   BUFF_SOURCES,
   DEFAULT_ICONS,
   ICONS,
+  REACTION_POLICY_META,
+  REACTION_POLICY_ORDER,
   STANDARD_RESOURCES,
   STATS,
   TABS,
@@ -25,6 +27,7 @@ import {
   fraction,
   hooks,
   isAutoControlled,
+  isPlayer,
   portrait,
   resetSelectedAction,
   resource,
@@ -150,6 +153,18 @@ export function computeDockCols(viewportWidth = globalThis.innerWidth || 1280) {
   return clamp(Math.floor((deckAvail - 48) / 54), DOCK_MIN_COLS, DOCK_MAX_COLS);
 }
 
+export function unitReactionSlots(unit) {
+  return Array.isArray(unit?.reactions) ? unit.reactions : [];
+}
+
+export function unitActiveSkills(unit) {
+  const skills = Array.isArray(unit?.skills) ? unit.skills : [];
+  const reactionSkillIds = new Set(unitReactionSlots(unit).map(entry => entry.skillId).filter(Boolean));
+  return reactionSkillIds.size > 0
+    ? skills.filter(skill => !reactionSkillIds.has(skill.id))
+    : skills;
+}
+
 export function deckSlots(unit, extraResources, cols = computeDockCols()) {
   const safeCols = clamp(cols, DOCK_MIN_COLS, DOCK_MAX_COLS);
   const pageSize = safeCols * DOCK_ROWS;
@@ -159,7 +174,9 @@ export function deckSlots(unit, extraResources, cols = computeDockCols()) {
     ...extraResources,
     ...unit.buffs.filter(buff => buff.category === 'passive'),
     ...unit.buffs.filter(buff => buff.category !== 'passive'),
-  ] : unit[ui.tab];
+  ] : ui.tab === 'skills' ? unitActiveSkills(unit)
+    : ui.tab === 'reactions' ? unitReactionSlots(unit)
+      : (unit[ui.tab] ?? []);
   ui.pages = Math.max(1, Math.ceil(slots.length / pageSize));
   ui.page = clamp(ui.page, 0, ui.pages - 1);
   const visible = slots.slice(ui.page * pageSize, (ui.page + 1) * pageSize);
@@ -173,6 +190,19 @@ export function slotHTML(entry, index, unit, isInspecting = false) {
   if (entry.extraResource) {
     return `<div class="slot readonly extra-resource" data-slot="${index}" data-resource="${html(entry.key)}" tabindex="0" aria-label="${html(entry.name)}">
       <span class="nm">${html(entry.name)}</span><b>${entry.current}/${entry.max}</b></div>`;
+  }
+  if (ui.tab === 'reactions') {
+    const policy = own(REACTION_POLICY_META, entry.policy) ? entry.policy : 'auto';
+    const meta = REACTION_POLICY_META[policy];
+    const iconKey = own(ICONS, entry.iconKey) ? entry.iconKey : DEFAULT_ICONS.reactions;
+    const canToggle = isPlayer(unit);
+    const classes = `slot react-slot p-${policy}${canToggle ? '' : ' readonly'}`;
+    const content = `${icon(iconKey)}<span class="nm">${html(entry.name)}</span><span class="rp-badge">${meta.short}</span>`;
+    if (canToggle) {
+      return `<button type="button" class="${classes}" data-slot="${index}" data-icon-key="${html(iconKey)}" data-reaction-id="${html(entry.id)}" data-reaction-policy="${policy}"
+        aria-label="${html(entry.name)}（当前策略：${meta.full}，点击切换）">${content}</button>`;
+    }
+    return `<div class="${classes}" data-slot="${index}" data-icon-key="${html(iconKey)}" tabindex="0" aria-label="${html(entry.name)}">${content}</div>`;
   }
   const isEquipment = ui.tab === 'equipments';
   const isBuff = ui.tab === 'buffs';
@@ -209,7 +239,7 @@ export function slotHTML(entry, index, unit, isInspecting = false) {
   return `<div ${attrs} tabindex="0" aria-label="${html(entry.name)}">${content}</div>`;
 }
 
-export function slotTip(entry, { canToggleEquip = false, unavailableReason = '' } = {}) {
+export function slotTip(entry, { canToggleEquip = false, canToggleReaction = false, unavailableReason = '' } = {}) {
   const stackLabel = entry.stacks === undefined
     ? (entry.maxStacks === undefined ? undefined : `最多 ${entry.maxStacks} 层`)
     : `${entry.stacks}${entry.maxStacks === undefined ? '' : `/${entry.maxStacks}`} 层`;
@@ -237,9 +267,13 @@ export function slotTip(entry, { canToggleEquip = false, unavailableReason = '' 
   const equipHint = canToggleEquip && entry.isEquipped !== undefined
     ? `<p class="tt-d" style="color:var(--gold)">点击选中后可${entry.isEquipped ? '卸下' : '穿戴'}</p>`
     : '';
+  const policyMeta = entry.policy !== undefined ? own(REACTION_POLICY_META, entry.policy) : undefined;
+  const reactionHint = policyMeta
+    ? `<p class="tt-d" style="color:var(--gold)">当前策略：${policyMeta.full}${canToggleReaction ? '（点击循环切换：自动 / 每次询问 / 关闭）' : ''}</p>`
+    : '';
   return `<div class="tt-h"><b>${html(entry.name)}</b></div>
     <div class="tt-m">${html(detail.join(' · '))}</div><div class="tt-d">${html(entry.description)}</div>
-    ${rules.map(rule => `<p class="tt-d">${html(rule)}</p>`).join('')}${unavailableHint}${equipHint}`;
+    ${rules.map(rule => `<p class="tt-d">${html(rule)}</p>`).join('')}${unavailableHint}${equipHint}${reactionHint}`;
 }
 
 export function renderSelectedHint(selected) {
@@ -447,8 +481,14 @@ export function renderDock(dockElement = $('#dock')) {
   const extraResources = extraResourceSlots(unit);
   const cols = computeDockCols();
   const slots = deckSlots(unit, extraResources, cols);
+  const tabCount = key => {
+    if (key === 'skills') return unitActiveSkills(unit).length;
+    if (key === 'reactions') return unitReactionSlots(unit).length;
+    if (key === 'buffs') return unit.buffs.length + extraResources.length;
+    return (unit[key] ?? []).length;
+  };
   const tabs = TABS.map(([key, label]) => `<button type="button" class="tab${ui.tab === key ? ' on' : ''}" data-tab="${key}"
-    aria-pressed="${ui.tab === key}">${label}<sup>${unit[key].length + (key === 'buffs' ? extraResources.length : 0)}</sup></button>`).join('');
+    aria-pressed="${ui.tab === key}">${label}<sup>${tabCount(key)}</sup></button>`).join('');
   const selected = !isInspecting ? resolveSelectedAction(unit) : null;
   const multi = isMultiTarget(selected?.targeting);
   const hasPager = ui.pages > 1;
@@ -470,13 +510,15 @@ export function renderDock(dockElement = $('#dock')) {
     : hasPendingJump && actor && unit.id === actor.id && canAct()
       ? resolveJumpPreview(actor, ui.pendingJumpCell, ui.battle)
       : null;
-  const hintHtml = isInspecting
-    ? '<span>只读查看 · 悬停看详情 · <b>再点头像 / 右键</b> 收起</span>'
-    : isAutoControlled(unit)
-      ? '<span><b>AI 托管中</b> · 点击名称旁开关可随时恢复手动</span>'
-      : multi ? '' : selected
-        ? renderSelectedHint(selected)
-        : '';
+  const hintHtml = ui.tab === 'reactions' && isPlayer(unit)
+    ? '<span>点击反应格子循环切换：<b>自动</b> / <b>每次询问</b> / <b>关闭</b></span>'
+    : isInspecting
+      ? '<span>只读查看 · 悬停看详情 · <b>再点头像 / 右键</b> 收起</span>'
+      : isAutoControlled(unit)
+        ? '<span><b>AI 托管中</b> · 点击名称旁开关可随时恢复手动</span>'
+        : multi ? '' : selected
+          ? renderSelectedHint(selected)
+          : '';
   const delayReason = isInspecting ? '' : delayTurnUnavailableReason();
   const endHtml = isInspecting
     ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="返回当前行动角色（ESC / 右键）">
@@ -505,13 +547,22 @@ export function renderDock(dockElement = $('#dock')) {
   for (const slot of dock.querySelectorAll('[data-slot]')) {
     const entry = slots[slot.dataset.slot];
     const canToggleEquip = !isInspecting && canAct() && ui.tab === 'equipments';
+    const canToggleReaction = ui.tab === 'reactions' && isPlayer(unit);
     const actionKind = slot.dataset.actionKind;
     const unavailableReason = !isInspecting && canAct() && actionKind
       ? actionUnavailableReason(unit, actionKind, entry)
       : '';
-    slot.onmouseenter = slot.onfocus = () => showTip(slot, entry, { canToggleEquip, unavailableReason });
+    slot.onmouseenter = slot.onfocus = () => showTip(slot, entry, { canToggleEquip, canToggleReaction, unavailableReason });
     slot.onmouseleave = slot.onblur = hideTip;
-    if (!isInspecting && slot.dataset.actionKind && slot.dataset.actionId) {
+    if (canToggleReaction && slot.dataset.reactionId) {
+      slot.onclick = () => {
+        const current = slot.dataset.reactionPolicy || 'auto';
+        const nextIndex = (REACTION_POLICY_ORDER.indexOf(current) + 1) % REACTION_POLICY_ORDER.length;
+        const nextPolicy = REACTION_POLICY_ORDER[nextIndex];
+        hideTip();
+        void hooks.setReactionPolicy(unit.id, slot.dataset.reactionId, nextPolicy);
+      };
+    } else if (!isInspecting && slot.dataset.actionKind && slot.dataset.actionId) {
       slot.onclick = () => selectAction(slot.dataset.actionKind, slot.dataset.actionId);
     }
   }

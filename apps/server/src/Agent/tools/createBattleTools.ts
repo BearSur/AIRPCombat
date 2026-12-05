@@ -12,9 +12,9 @@ export function createBattleTools(world: World): AgentTool[] {
         new RollDiceTool(),
         ...world.pluginHost.collectExternalTools(world).map(entry => entry.tool),
     ];
-    // 世界查询和玩家计划工具由 Agent 与会话分别挂载，也共享工具名。
+    // 世界查询、玩家计划与玩家提问工具由 Agent 与会话分别挂载，也共享工具名。
     assertUniqueToolNames([
-        'get_world_state', 'declare_player_actions', ...tools.map(tool => tool.name),
+        'get_world_state', 'declare_player_actions', 'ask_player', ...tools.map(tool => tool.name),
         ...world.pluginHost.collectOperationTools(world).map(entry => entry.tool.name),
     ]);
     return tools;

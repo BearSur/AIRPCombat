@@ -60,6 +60,13 @@ export const ui = {
   pillOpen: loadAiPillOpen(),
   settleOpen: false,
   settleReason: '',
+  ask: {
+    questionId: null,
+    selected: new Set(),
+    customText: '',
+    minimized: false,
+    submitting: false,
+  },
   introPlayedBattleId: null,
   heightMap: {
     enabled: true,
@@ -96,10 +103,12 @@ export const runtime = {
   propIconFiles: new Map(),
   playbackQueue: [],
   pendingFinalBattle: null,
+  pendingQuestion: null,
   playbackToken: 0,
   animatingUnitIds: new Set(),
   animatedPoses: new Map(),
   pendingAutoControlCount: 0,
+  pendingReactionCount: 0,
 };
 
 // 跨模块回调钩子，由 main.js 统一注册，避免模块间循环调用。
@@ -108,6 +117,8 @@ export const hooks = {
   applyBattle: () => {},
   requestBattle: () => Promise.resolve(),
   sendAction: () => {},
+  answerQuestion: () => Promise.resolve(),
+  setReactionPolicy: () => Promise.resolve(),
   toggleUnitAutoControl: () => Promise.resolve(),
   clickCell: () => {},
   handleRightClick: () => {},
@@ -124,6 +135,7 @@ export const hooks = {
   renderHeightLabels: () => {},
   renderHeightMap: () => {},
   renderAiPill: () => {},
+  renderAskPlayer: () => {},
   openSettleModal: () => {},
   closeSettleModal: () => {},
   confirmEarlySettle: () => {},

@@ -861,6 +861,13 @@ export async function drainPlaybackQueue() {
             && (runtime.pendingFinalBattle.revision ?? 0) >= (snapshot.revision ?? 0)) {
             snapshot = { ...snapshot, aiControlledPlayerUnitIds: runtime.pendingFinalBattle.aiControlledPlayerUnitIds };
           }
+          if (runtime.pendingReactionCount > 0 && ui.battle?.battleId === snapshot.battleId) {
+            const reactionMap = new Map((ui.battle.units ?? []).map(u => [u.id, u.reactions]));
+            snapshot = {
+              ...snapshot,
+              units: snapshot.units.map(u => (reactionMap.has(u.id) ? { ...u, reactions: reactionMap.get(u.id) } : u)),
+            };
+          }
           hooks.applyBattle(snapshot);
           hooks.renderBattle();
         }
@@ -899,6 +906,10 @@ export async function drainPlaybackQueue() {
       runtime.pendingFinalBattle = null;
       hooks.applyBattle(finalBattle);
     }
+    if (runtime.pendingQuestion && ui.battle?.busy && !ui.battle.pendingQuestion) {
+      ui.battle = { ...ui.battle, pendingQuestion: runtime.pendingQuestion };
+      runtime.pendingQuestion = null;
+    }
     if (!ui.ai.active) {
       finishAiPillIfIdle();
     }
@@ -926,6 +937,10 @@ export function skipPlayback() {
     const finalBattle = runtime.pendingFinalBattle;
     runtime.pendingFinalBattle = null;
     hooks.applyBattle(finalBattle);
+  }
+  if (runtime.pendingQuestion && ui.battle?.busy && !ui.battle.pendingQuestion) {
+    ui.battle = { ...ui.battle, pendingQuestion: runtime.pendingQuestion };
+    runtime.pendingQuestion = null;
   }
   if (!ui.ai.active) {
     finishAiPillIfIdle();

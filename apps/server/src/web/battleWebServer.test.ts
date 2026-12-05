@@ -57,6 +57,16 @@ function deferred() {
     return { promise, resolve };
 }
 
+async function waitForSettledBattle(endpoint: string, predicate?: (battle: BattleView) => boolean): Promise<BattleView> {
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+        const { battle }: { battle: BattleView } = await (await fetch(endpoint)).json();
+        if (!battle.busy && (!predicate || predicate(battle))) return battle;
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw new Error('等待战斗结算完成超时');
+}
+
 test('战斗页接口接收开局描述并提交移动、技能与结束回合', { timeout: 5000 }, async context => {
     let requests = 0;
     const logDirectory = await mkdtemp(join(tmpdir(), 'airpcombat-web-log-'));
@@ -182,7 +192,11 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
     const outOfBounds = await submit(initial, { kind: 'move', x: 18, y: 4 });
     assert.equal(outOfBounds.status, 400);
 
-    const pendingMove = submit(initial, { kind: 'move', x: 4, y: 4 });
+    const pendingMove = await submit(initial, { kind: 'move', x: 4, y: 4 });
+    assert.equal(pendingMove.status, 202);
+    const { battle: acceptedMove, accepted }: { battle: BattleView; accepted?: boolean } = await pendingMove.json();
+    assert.equal(accepted, true);
+    assert.equal(acceptedMove.busy, true);
     await moveRequested;
     try {
         const { battle: pending }: { battle: BattleView } = await (await fetch(endpoint)).json();
@@ -192,15 +206,15 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
     } finally {
         releaseMove();
     }
-    const { battle: moved }: { battle: BattleView } = await (await pendingMove).json();
+    const moved = await waitForSettledBattle(endpoint);
     assert.equal(moved.units[0]?.position.x, 4);
     assert.equal(moved.units[0]?.resources.MOVE?.current, 3);
     assert.deepEqual(moved.narrations.at(-1), { text: '战士前进一格', actorId: 'unit_1', tone: 'normal', round: 1 });
     assert.equal((await submit(initial, { kind: 'endTurn' })).status, 409);
 
     const strike = await submit(moved, { kind: 'skill', skillId: 'skill_1', target: { kind: 'unit', unitId: 'unit_3' } });
-    assert.equal(strike.status, 200);
-    const { battle: attacked }: { battle: BattleView } = await strike.json();
+    assert.equal(strike.status, 202);
+    const attacked = await waitForSettledBattle(endpoint);
     assert.equal(attacked.units[2]?.resources.HP?.current, 13);
     assert.equal(attacked.units[0]?.resources.ACTION?.current, 0);
     assert.deepEqual(attacked.narrations.slice(-2), [
@@ -208,10 +222,12 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
         { text: '战士击中哥布林打手', actorId: 'unit_1', tone: 'dmg', round: 1 },
     ]);
 
-    const { battle: next }: { battle: BattleView } = await (await submit(attacked, { kind: 'endTurn' })).json();
+    assert.equal((await submit(attacked, { kind: 'endTurn' })).status, 202);
+    const next = await waitForSettledBattle(endpoint);
     assert.equal(next.currentUnitId, 'unit_2');
     assert.equal(next.needsPlayerInput, true);
-    const { battle: partiallyCommitted }: { battle: BattleView } = await (await submit(next, { kind: 'move', x: 3, y: 5 })).json();
+    assert.equal((await submit(next, { kind: 'move', x: 3, y: 5 })).status, 202);
+    const partiallyCommitted = await waitForSettledBattle(endpoint);
     assert.match(partiallyCommitted.error ?? '', /已提交的操作保留/);
     assert.equal(partiallyCommitted.units[1]?.position.x, 3);
     assert.equal(partiallyCommitted.units[1]?.resources.HP?.current, 18);
@@ -235,7 +251,8 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
     assert.equal(events.find(event => event.type === 'tool_result' && event.toolCallId === 'broken')?.result.details.status, 'rolled_back');
     assert.equal(events.some(event => event.type === 'session_end'), false);
 
-    const { battle: finished }: { battle: BattleView } = await (await submit(partiallyCommitted, { kind: 'endTurn' })).json();
+    assert.equal((await submit(partiallyCommitted, { kind: 'endTurn' })).status, 202);
+    const finished = await waitForSettledBattle(endpoint);
     assert.equal(finished.phase, 'finished');
     const end = (await readEvents()).at(-1);
     assert.equal(end?.type, 'session_end');
@@ -406,7 +423,8 @@ test('战斗接口立即开始角色托管，取消后完成当前操作并交�
         action: { kind: 'setAutoControl', unitId: 'unit_1', enabled },
     });
 
-    const automaticRun = toggle(true);
+    const automaticRun = await toggle(true);
+    assert.equal(automaticRun.status, 202);
     try {
         await inOperation.promise;
         const response = await toggle(false);
@@ -420,9 +438,7 @@ test('战斗接口立即开始角色托管，取消后完成当前操作并交�
     } finally {
         resumeOperation.resolve();
     }
-    const settled = await automaticRun;
-    assert.equal(settled.status, 200);
-    const { battle: final }: { battle: BattleView } = await settled.json();
+    const final = await waitForSettledBattle(endpoint);
     assert.deepEqual(final.playerUnitIds, initial.playerUnitIds);
     assert.deepEqual(final.units[0]?.position, { x: 4, y: 4 });
     assert.equal(final.units[0]?.resources.HP?.current, 26);
@@ -433,8 +449,8 @@ test('战斗接口立即开始角色托管，取消后完成当前操作并交�
     assert.equal(prompts, 1);
 
     const restart = await toggle(true);
-    assert.equal(restart.status, 200);
-    const { battle: next }: { battle: BattleView } = await restart.json();
+    assert.equal(restart.status, 202);
+    const next = await waitForSettledBattle(endpoint);
     assert.deepEqual(next.aiControlledPlayerUnitIds, ['unit_1']);
     assert.equal(next.currentUnitId, 'unit_2');
     assert.equal(next.phase, 'acting');
@@ -655,8 +671,8 @@ test('角色卡开局在 valley 装配技能、物品、装备和状态并进入
         battleId: initial.battleId, revision: initial.revision,
         action: { kind: 'skill', skillId: 'skill_1', target: { kind: 'unit', unitId: 'unit_2' } },
     });
-    const { battle: attacked }: { battle: BattleView } = await strike.json();
-    assert.equal(strike.status, 200);
+    assert.equal(strike.status, 202);
+    const attacked = await waitForSettledBattle(endpoint);
     assert.equal(attacked.error, undefined);
     assert.equal(attacked.units[0]?.resources.MP?.current, 4);
     assert.equal(attacked.units[0]?.resources.ACTION?.current, 0);
@@ -787,14 +803,14 @@ test('支持物品使用、空地跳跃与 3D 1-2-1 范围技能命中名单附�
 
     // 2. cell 技能接受空地格 (4, 4)
     const okJump = await postAction(initial, { kind: 'skill', skillId: 'skill_jump', target: { kind: 'cell', x: 4, y: 4 } });
-    assert.equal(okJump.status, 200);
-    const { battle: afterJump }: { battle: BattleView } = await okJump.json();
+    assert.equal(okJump.status, 202);
+    const afterJump = await waitForSettledBattle(endpoint);
     assert.match(receivedInputs.at(-1) ?? '', /向空地位置 \(4, 4\).*奋力跳跃/);
 
     // 3. area 技能以 (4, 4) 为中心，半径 2 应包含 unit_1(3,4) 与 unit_3(5,4)
     const fireball = await postAction(afterJump, { kind: 'skill', skillId: 'skill_fireball', target: { kind: 'cell', x: 4, y: 4 } });
-    assert.equal(fireball.status, 200);
-    const { battle: afterFireball }: { battle: BattleView } = await fireball.json();
+    assert.equal(fireball.status, 202);
+    const afterFireball = await waitForSettledBattle(endpoint);
     assert.match(receivedInputs.at(-1) ?? '', /3D 1-2-1 半径 2 格范围内的存活单位.*unit_1.*unit_3/);
 
     // 4. 物品数量为 0 时拒绝使用
@@ -803,8 +819,8 @@ test('支持物品使用、空地跳跃与 3D 1-2-1 范围技能命中名单附�
 
     // 5. 治疗药水可对自己使用
     const usePotion = await postAction(afterFireball, { kind: 'item', itemId: 'item_potion', target: { kind: 'self' } });
-    assert.equal(usePotion.status, 200);
-    const { battle: afterPotion }: { battle: BattleView } = await usePotion.json();
+    assert.equal(usePotion.status, 202);
+    const afterPotion = await waitForSettledBattle(endpoint);
     assert.match(receivedInputs.at(-1) ?? '', /对战士（unit_1）使用物品「治疗药水」（item_potion，剩余数量 2）/);
     assert.equal(afterPotion.units[0]?.level, 3);
     assert.equal(afterPotion.units[0]?.resources.REACTION?.current, 1);
@@ -813,7 +829,8 @@ test('支持物品使用、空地跳跃与 3D 1-2-1 范围技能命中名单附�
     const redundantUnequip = await postAction(afterPotion, { kind: 'equipment', equipmentId: 'equip_sword', isEquipped: false });
     assert.equal(redundantUnequip.status, 400);
     const equipAxe = await postAction(afterPotion, { kind: 'equipment', equipmentId: 'equip_sword', isEquipped: true });
-    assert.equal(equipAxe.status, 200);
+    assert.equal(equipAxe.status, 202);
+    await waitForSettledBattle(endpoint);
     assert.match(receivedInputs.at(-1) ?? '', /穿戴装备「备用战斧」（equip_sword，部位：主手）.*set_equipment_state/);
 });
 
@@ -868,8 +885,8 @@ test('单步结算中操作回滚后若下一回复修正重试成功，不向�
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ battleId: initial.battleId, revision: initial.revision, action: { kind: 'move', x: 4, y: 4 } }),
     });
-    assert.equal(moveRes.status, 200);
-    const { battle: afterMove }: { battle: BattleView } = await moveRes.json();
+    assert.equal(moveRes.status, 202);
+    const afterMove = await waitForSettledBattle(endpoint);
     assert.equal(afterMove.error, undefined);
     assert.deepEqual(afterMove.units[0]?.position, { x: 4, y: 4 });
     assert.equal(afterMove.units[0]?.resources.MOVE?.current, 3);
@@ -946,4 +963,126 @@ test('支持战斗中途提前结算，保留当前伤势与资源状态且不�
         }),
     });
     assert.equal(repeatRes.status, 409);
+});
+
+test('异步 Action 流支持 ask_player 弹窗恢复与反应策略切换（HTTP + SSE 闭环）', { timeout: 5000 }, async context => {
+    const models = createModels();
+    models.setProvider(deepseekProvider());
+    const model = models.getModel('deepseek', 'deepseek-flash');
+    assert.ok(model);
+
+    let capturedAskToolResult = '';
+    let capturedPromptWithReaction = '';
+    const server = createBattleWebServer({
+        prepareFromDescription: async () => {
+            const encounter = createTestEncounter();
+            new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
+            return encounter;
+        },
+        createRuntime: encounter => {
+            let calls = 0;
+            const agent = attachOperationScheduling(new Agent({
+                initialState: { model, systemPrompt: '提问测试', tools: createBattleTools(encounter.world) },
+                streamFn: (_model, modelContext) => {
+                    calls += 1;
+                    if (calls === 1) return offlineResponse([operation('turn-start', '战士准备', turnStart('unit_1'))]);
+                    if (calls === 2) {
+                        const userMsg = modelContext.messages.findLast(m => m.role === 'user');
+                        capturedPromptWithReaction = JSON.stringify(userMsg?.content ?? '');
+                        return offlineResponse([{
+                            type: 'toolCall',
+                            id: 'ask-opp',
+                            name: 'ask_player',
+                            arguments: {
+                                question: '哥布林撤离近战范围，是否发动借机攻击？',
+                                options: ['发动借机攻击', '保留反应'],
+                            } as ToolCall['arguments'],
+                        }]);
+                    }
+                    if (calls === 3) {
+                        const toolResultMsg = modelContext.messages.findLast(m => m.role === 'toolResult');
+                        capturedAskToolResult = JSON.stringify(toolResultMsg?.content ?? '');
+                        return offlineResponse([operation('opp-hit', '战士顺势借机攻击命中', [
+                            apply(change('unit_1', 'REACTION', -1), change('unit_3', 'HP', -6)),
+                        ])]);
+                    }
+                    return offlineResponse([]);
+                },
+            }));
+            return { agent };
+        },
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    context.after(async () => {
+        const closed = once(server, 'close');
+        server.close();
+        server.closeAllConnections();
+        await closed;
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const endpoint = `http://127.0.0.1:${address.port}/api/battle`;
+
+    const startRes = await fetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ description: '测试 ask_player 与反应策略' }),
+    });
+    const { battle: initial }: { battle: BattleView } = await startRes.json();
+
+    // 先切换战士的借机攻击策略为「每次询问」
+    const policyRes = await fetch(endpoint + '/action', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            battleId: initial.battleId,
+            revision: initial.revision,
+            action: { kind: 'setReactionPolicy', unitId: 'unit_1', reactionId: '__opportunity_attack__', policy: 'ask' },
+        }),
+    });
+    assert.equal(policyRes.status, 200);
+    const { battle: withPolicy }: { battle: BattleView } = await policyRes.json();
+    assert.equal(withPolicy.units[0]?.reactions[0]?.policy, 'ask');
+
+    // 提交动作立刻返回 202 Accepted
+    const actRes = await fetch(endpoint + '/action', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ battleId: withPolicy.battleId, revision: withPolicy.revision, action: { kind: 'move', x: 4, y: 4 } }),
+    });
+    assert.equal(actRes.status, 202);
+
+    // 轮询 GET /api/battle 模拟刷新页面恢复 pendingQuestion
+    let pending: BattleView | undefined;
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+        const { battle: snap }: { battle: BattleView } = await (await fetch(endpoint)).json();
+        if (snap.pendingQuestion) {
+            pending = snap;
+            break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.ok(pending?.pendingQuestion);
+    assert.equal(pending.busy, true);
+    assert.match(capturedPromptWithReaction, /借机攻击=每次询问/);
+
+    // 提交回答（绕过 busy 锁，返回 200）
+    const answerRes = await fetch(endpoint + '/action', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            battleId: pending.battleId,
+            revision: pending.revision,
+            action: {
+                kind: 'answerQuestion',
+                questionId: pending.pendingQuestion.questionId,
+                selectedOptions: ['发动借机攻击'],
+            },
+        }),
+    });
+    assert.equal(answerRes.status, 200);
+
+    const final = await waitForSettledBattle(endpoint);
+    assert.equal(final.pendingQuestion, null);
+    assert.equal(final.units[0]?.resources.REACTION?.current, 0);
+    assert.equal(final.units[2]?.resources.HP?.current, 14);
+    assert.match(capturedAskToolResult, /发动借机攻击/);
 });

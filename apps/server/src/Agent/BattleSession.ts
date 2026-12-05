@@ -3,6 +3,15 @@ import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { PlayerActionPlan } from './PlayerActionPlan.js';
 import { buildBattleStepPrompt } from './prompts/battleStepPrompt.js';
+import type { UnitReactionPolicySummary } from './prompts/battleStepPrompt.js';
+import {
+    collectUnitReactions,
+    DEFAULT_REACTION_POLICY,
+    isReactionPolicy,
+} from './reactionPolicies.js';
+import type { ReactionPolicy } from './reactionPolicies.js';
+import { AskPlayerTool } from './tools/AskPlayerTool.js';
+import type { AskPlayerHandler } from './tools/AskPlayerTool.js';
 
 export interface BattleAgent {
     state: {
@@ -16,9 +25,16 @@ export interface BattleAgent {
     abort(): void;
 }
 
+export interface BattleSessionOptions {
+    timeoutMs?: number;
+    onAskPlayer?: AskPlayerHandler;
+}
+
+const DEFAULT_REQUEST_TIMEOUT_MS = 600_000;
 const MIN_REQUEST_TOOL_CALL_LIMIT = 80;
 const MAX_REQUEST_TOOL_CALL_LIMIT = 160;
 const TOOL_CALLS_PER_UNIT = 20;
+const MAX_ASK_PLAYER_CALLS_PER_REQUEST = 5;
 export const BATTLE_INPUT_BOUNDARY_REASON = '已到玩家输入点或战斗结束，请停止并等待玩家';
 
 function resolveToolCallLimit(unitCount: number): number {
@@ -37,12 +53,20 @@ export class BattleSession {
     readonly encounter: Encounter;
     private readonly agent: BattleAgent;
     private readonly timeoutMs: number;
+    private readonly onAskPlayer: AskPlayerHandler | undefined;
     private readonly aiControlledPlayerUnitIds = new Set<string>();
+    private readonly reactionPolicies = new Map<string, Map<string, ReactionPolicy>>();
 
-    constructor(encounter: Encounter, agent: BattleAgent, timeoutMs = 120_000) {
+    constructor(encounter: Encounter, agent: BattleAgent, timeoutMsOrOptions: number | BattleSessionOptions = DEFAULT_REQUEST_TIMEOUT_MS) {
         this.encounter = encounter;
         this.agent = agent;
-        this.timeoutMs = timeoutMs;
+        if (typeof timeoutMsOrOptions === 'number') {
+            this.timeoutMs = timeoutMsOrOptions;
+            this.onAskPlayer = undefined;
+        } else {
+            this.timeoutMs = timeoutMsOrOptions.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+            this.onAskPlayer = timeoutMsOrOptions.onAskPlayer;
+        }
         agent.toolExecution = 'sequential';
     }
 
@@ -68,6 +92,58 @@ export class BattleSession {
         return true;
     }
 
+    getReactionPolicy(unitId: string, reactionId: string): ReactionPolicy {
+        return this.reactionPolicies.get(unitId)?.get(reactionId) ?? DEFAULT_REACTION_POLICY;
+    }
+
+    // 切换玩家角色某项反应的触发策略（自动 / 每次询问 / 关闭），返回策略是否发生变化。
+    setReactionPolicy(unitId: string, reactionId: string, policy: ReactionPolicy): boolean {
+        if (!this.playerUnitIds.includes(unitId)) {
+            throw new RangeError(`角色不属于本场玩家可控角色：${unitId}`);
+        }
+        if (!isReactionPolicy(policy)) {
+            throw new RangeError(`无效的反应策略：${String(policy)}`);
+        }
+        const unit = this.encounter.world.units.find(candidate => candidate.id === unitId);
+        if (!unit) {
+            throw new RangeError(`角色不存在：${unitId}`);
+        }
+        const reactions = collectUnitReactions(unit, this.encounter.world);
+        if (!reactions.some(reaction => reaction.id === reactionId)) {
+            throw new RangeError(`该角色没有这个反应项：${reactionId}`);
+        }
+        let unitMap = this.reactionPolicies.get(unitId);
+        const current = unitMap?.get(reactionId) ?? DEFAULT_REACTION_POLICY;
+        if (current === policy) return false;
+        if (!unitMap) {
+            unitMap = new Map<string, ReactionPolicy>();
+            this.reactionPolicies.set(unitId, unitMap);
+        }
+        if (policy === DEFAULT_REACTION_POLICY) {
+            unitMap.delete(reactionId);
+        } else {
+            unitMap.set(reactionId, policy);
+        }
+        return true;
+    }
+
+    private collectManualPlayerReactionSummaries(): UnitReactionPolicySummary[] {
+        const playerIds = new Set(this.playerUnitIds);
+        return this.encounter.world.units
+            .filter(unit => playerIds.has(unit.id)
+                && (unit.resources.HP?.current ?? 0) > 0
+                && !this.aiControlledPlayerUnitIds.has(unit.id))
+            .map(unit => ({
+                unitId: unit.id,
+                unitName: unit.name,
+                reactions: collectUnitReactions(
+                    unit,
+                    this.encounter.world,
+                    reactionId => this.getReactionPolicy(unit.id, reactionId),
+                ).map(({ name, policy }) => ({ name, policy })),
+            }));
+    }
+
     // 当前 acting 角色是否需要玩家输入，托管和倒下角色交给 Agent。
     get needsPlayerInput(): boolean {
         const currentUnitId = new BattleFlow(this.encounter.world).currentUnitId;
@@ -85,7 +161,8 @@ export class BattleSession {
         const { world } = this.encounter;
         const { round, phase } = world.battleState;
         const currentUnitId = new BattleFlow(world).currentUnitId;
-        const prompt = buildBattleStepPrompt({ round, phase, currentUnitId, playerInput });
+        const reactionPolicies = this.collectManualPlayerReactionSummaries();
+        const prompt = buildBattleStepPrompt({ round, phase, currentUnitId, playerInput, reactionPolicies });
         const stepStartPhaseKey = turnPhaseKey(this.encounter);
         await this.runAgentRequest(prompt, playerInput);
         return turnPhaseKey(this.encounter) !== stepStartPhaseKey;
@@ -98,12 +175,58 @@ export class BattleSession {
         const previousTools = agent.state.tools;
         const playerPlan = playerInput === undefined ? undefined
             : new PlayerActionPlan(this.encounter.world, this.playerUnitIds, playerInput);
-        const requestTools = playerPlan && previousTools ? [...previousTools, playerPlan] : undefined;
         let operationStartPhaseKey = turnPhaseKey(this.encounter);
         const toolCallLimit = resolveToolCallLimit(this.encounter.world.units.length);
         let toolCallsUsed = 0;
+        let askCallsUsed = 0;
         let stoppedReason: string | undefined;
         let timer: ReturnType<typeof setTimeout> | undefined;
+        let remainingTimeoutMs = this.timeoutMs;
+        let timerStartedAt: number | undefined;
+        let finished = false;
+
+        const pauseTimeout = () => {
+            if (timer !== undefined) {
+                clearTimeout(timer);
+                timer = undefined;
+            }
+            if (timerStartedAt !== undefined) {
+                remainingTimeoutMs = Math.max(1000, remainingTimeoutMs - (Date.now() - timerStartedAt));
+                timerStartedAt = undefined;
+            }
+        };
+
+        const resumeTimeout = () => {
+            if (finished || stoppedReason || timer !== undefined) return;
+            timerStartedAt = Date.now();
+            timer = setTimeout(() => {
+                timer = undefined;
+                timerStartedAt = undefined;
+                stoppedReason = '模型请求超时，已中止；已提交操作保留，请先查看状态再继续未完成操作';
+                agent.abort();
+            }, remainingTimeoutMs);
+        };
+
+        const askTool = this.onAskPlayer
+            ? new AskPlayerTool(async (request, signal) => {
+                askCallsUsed += 1;
+                if (askCallsUsed > MAX_ASK_PLAYER_CALLS_PER_REQUEST) {
+                    throw new Error(`单次结算最多调用 ${MAX_ASK_PLAYER_CALLS_PER_REQUEST} 次 ask_player，请直接按当前战局和规则自行裁决`);
+                }
+                pauseTimeout();
+                try {
+                    return await this.onAskPlayer!(request, signal);
+                } finally {
+                    resumeTimeout();
+                }
+            })
+            : undefined;
+
+        const extraTools: AgentTool[] = [];
+        if (playerPlan) extraTools.push(playerPlan);
+        if (askTool) extraTools.push(askTool);
+        const requestTools = extraTools.length > 0 && previousTools ? [...previousTools, ...extraTools] : undefined;
+
         const reachedInputBoundary = () => this.encounter.world.battleState.phase === 'finished'
             || (this.needsPlayerInput && !playerPlan?.allowsCurrentTurn());
 
@@ -142,16 +265,14 @@ export class BattleSession {
                 const decision = await previousFinishTurn?.(turn, signal);
                 return decision || undefined;
             };
-            timer = setTimeout(() => {
-                stoppedReason = '模型请求超时，已中止；已提交操作保留，请先查看状态再继续未完成操作';
-                agent.abort();
-            }, this.timeoutMs);
+            resumeTimeout();
 
             await agent.prompt(prompt);
             if (stoppedReason) throw new Error(stoppedReason);
             if (agent.state.errorMessage) throw new Error('Agent 运行中断：' + agent.state.errorMessage);
         } finally {
-            clearTimeout(timer);
+            finished = true;
+            pauseTimeout();
             agent.beforeToolCall = previousBeforeToolCall;
             agent.finishTurn = previousFinishTurn;
             if (requestTools) agent.state.tools = previousTools;

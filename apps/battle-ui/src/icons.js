@@ -3,9 +3,15 @@ import '../data.js';
 export const ICONS = globalThis.AIRPCombatIcons;
 
 export const TABS = [
-  ['skills', '技能'], ['items', '物品'], ['equipments', '装备'], ['buffs', '效果'],
+  ['skills', '技能'], ['reactions', '反应'], ['items', '物品'], ['equipments', '装备'], ['buffs', '效果'],
 ];
-export const DEFAULT_ICONS = { skills: 'spark', items: 'potion', equipments: 'armor', buffs: 'bolt' };
+export const DEFAULT_ICONS = { skills: 'spark', reactions: 'shield', items: 'potion', equipments: 'armor', buffs: 'bolt' };
+export const REACTION_POLICY_ORDER = ['auto', 'ask', 'off'];
+export const REACTION_POLICY_META = {
+  auto: { short: '自动', full: '自动' },
+  ask: { short: '询问', full: '每次询问' },
+  off: { short: '关闭', full: '关闭' },
+};
 export const STANDARD_RESOURCES = new Set(['HP', 'MP', 'SP', 'MOVE', 'ACTION', 'BONUS_ACTION', 'REACTION', 'SHIELD']);
 export const BUFF_CATEGORIES = { buff: '增益', debuff: '减益', passive: '被动', special: '特殊' };
 export const BUFF_CATEGORY_ICONS = { buff: 'shield', debuff: 'flame', passive: 'sun', special: 'spark' };

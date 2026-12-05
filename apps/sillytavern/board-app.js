@@ -148,11 +148,18 @@
   var ICONS2 = globalThis.AIRPCombatIcons;
   var TABS = [
     ["skills", "\u6280\u80FD"],
+    ["reactions", "\u53CD\u5E94"],
     ["items", "\u7269\u54C1"],
     ["equipments", "\u88C5\u5907"],
     ["buffs", "\u6548\u679C"]
   ];
-  var DEFAULT_ICONS = { skills: "spark", items: "potion", equipments: "armor", buffs: "bolt" };
+  var DEFAULT_ICONS = { skills: "spark", reactions: "shield", items: "potion", equipments: "armor", buffs: "bolt" };
+  var REACTION_POLICY_ORDER = ["auto", "ask", "off"];
+  var REACTION_POLICY_META = {
+    auto: { short: "\u81EA\u52A8", full: "\u81EA\u52A8" },
+    ask: { short: "\u8BE2\u95EE", full: "\u6BCF\u6B21\u8BE2\u95EE" },
+    off: { short: "\u5173\u95ED", full: "\u5173\u95ED" }
+  };
   var STANDARD_RESOURCES = /* @__PURE__ */ new Set(["HP", "MP", "SP", "MOVE", "ACTION", "BONUS_ACTION", "REACTION", "SHIELD"]);
   var BUFF_CATEGORIES = { buff: "\u589E\u76CA", debuff: "\u51CF\u76CA", passive: "\u88AB\u52A8", special: "\u7279\u6B8A" };
   var BUFF_CATEGORY_ICONS = { buff: "shield", debuff: "flame", passive: "sun", special: "spark" };
@@ -237,6 +244,13 @@
     pillOpen: loadAiPillOpen(),
     settleOpen: false,
     settleReason: "",
+    ask: {
+      questionId: null,
+      selected: /* @__PURE__ */ new Set(),
+      customText: "",
+      minimized: false,
+      submitting: false
+    },
     introPlayedBattleId: null,
     heightMap: {
       enabled: true
@@ -272,10 +286,12 @@
     propIconFiles: /* @__PURE__ */ new Map(),
     playbackQueue: [],
     pendingFinalBattle: null,
+    pendingQuestion: null,
     playbackToken: 0,
     animatingUnitIds: /* @__PURE__ */ new Set(),
     animatedPoses: /* @__PURE__ */ new Map(),
-    pendingAutoControlCount: 0
+    pendingAutoControlCount: 0,
+    pendingReactionCount: 0
   };
   var hooks = {
     renderBattle: () => {
@@ -285,6 +301,8 @@
     requestBattle: () => Promise.resolve(),
     sendAction: () => {
     },
+    answerQuestion: () => Promise.resolve(),
+    setReactionPolicy: () => Promise.resolve(),
     toggleUnitAutoControl: () => Promise.resolve(),
     clickCell: () => {
     },
@@ -314,6 +332,8 @@
     renderHeightMap: () => {
     },
     renderAiPill: () => {
+    },
+    renderAskPlayer: () => {
     },
     openSettleModal: () => {
     },
@@ -4178,35 +4198,46 @@
     const initiative = $("#initiative");
     if (!tools || !tools.children.length) {
       root.style.removeProperty("--map-tools-top");
+      root.style.removeProperty("--map-tools-right");
       root.style.removeProperty("--map-tools-clearance");
       delete root.dataset.mapToolsWrapped;
-      syncHostToolbarOffset({ wrapped: false, top: 14 });
+      delete root.dataset.mapToolsNearRight;
+      syncHostToolbarOffset({ wrapped: false, top: 16, right: 14 });
       return;
     }
     const isFullscreen = root.dataset.airpFullscreen === "true";
     const edgeRight = window.innerWidth <= 560 ? 8 : 14;
-    const baseTop = 14;
     const hostWidth = isFullscreen ? 35 : 0;
     const toolsWidth = tools.offsetWidth || tools.children.length * 35 + 1;
-    const toolbarLeft = window.innerWidth - edgeRight - hostWidth - toolsWidth;
+    const toolsHeight = tools.offsetHeight || 36;
+    const totalWidth = toolsWidth + hostWidth;
     let wrapped = false;
-    let top = baseTop;
+    let top = 16;
+    const preferredRight = Math.round(Math.min(180, Math.max(edgeRight, window.innerWidth * 0.095)));
+    let barRight = preferredRight;
     const ribbon = initiative?.querySelector(".ribbon");
     const fullInitRect = initiative?.getBoundingClientRect();
     const ribbonRect = ribbon?.getBoundingClientRect();
     if (fullInitRect && fullInitRect.width > 0) {
       const initRight = Math.max(fullInitRect.right, ribbonRect?.right ?? 0);
-      if (initRight + 12 > toolbarLeft) {
+      const minGap = 12;
+      const maxRightX = window.innerWidth - edgeRight;
+      if (initRight + minGap + totalWidth > maxRightX) {
         wrapped = true;
         top = Math.max(108, Math.ceil(fullInitRect.bottom + 8));
+        barRight = edgeRight;
+      } else {
+        const maxAllowedRight = Math.floor(window.innerWidth - (initRight + minGap + totalWidth));
+        barRight = Math.max(edgeRight, Math.min(preferredRight, maxAllowedRight));
       }
     }
-    const toolsHeight = tools.offsetHeight || 36;
     const clearance = top + toolsHeight + 12;
     root.dataset.mapToolsWrapped = wrapped ? "true" : "false";
+    root.dataset.mapToolsNearRight = barRight < 96 ? "true" : "false";
     root.style.setProperty("--map-tools-top", `${top}px`);
+    root.style.setProperty("--map-tools-right", `${barRight + hostWidth}px`);
     root.style.setProperty("--map-tools-clearance", `${clearance}px`);
-    syncHostToolbarOffset({ wrapped, top });
+    syncHostToolbarOffset({ wrapped, top, right: barRight });
   }
   function renderMapTools({ toggleHeightMap: toggleHeightMap2, toggleViewMode: toggleViewMode2 } = {}) {
     const container = $("#map-tools");
@@ -4457,6 +4488,14 @@
     const deckAvail = dockWidth - 266;
     return clamp(Math.floor((deckAvail - 48) / 54), DOCK_MIN_COLS, DOCK_MAX_COLS);
   }
+  function unitReactionSlots(unit) {
+    return Array.isArray(unit?.reactions) ? unit.reactions : [];
+  }
+  function unitActiveSkills(unit) {
+    const skills = Array.isArray(unit?.skills) ? unit.skills : [];
+    const reactionSkillIds = new Set(unitReactionSlots(unit).map((entry) => entry.skillId).filter(Boolean));
+    return reactionSkillIds.size > 0 ? skills.filter((skill) => !reactionSkillIds.has(skill.id)) : skills;
+  }
   function deckSlots(unit, extraResources, cols = computeDockCols()) {
     const safeCols = clamp(cols, DOCK_MIN_COLS, DOCK_MAX_COLS);
     const pageSize = safeCols * DOCK_ROWS;
@@ -4466,7 +4505,7 @@
       ...extraResources,
       ...unit.buffs.filter((buff) => buff.category === "passive"),
       ...unit.buffs.filter((buff) => buff.category !== "passive")
-    ] : unit[ui.tab];
+    ] : ui.tab === "skills" ? unitActiveSkills(unit) : ui.tab === "reactions" ? unitReactionSlots(unit) : unit[ui.tab] ?? [];
     ui.pages = Math.max(1, Math.ceil(slots.length / pageSize));
     ui.page = clamp(ui.page, 0, ui.pages - 1);
     const visible = slots.slice(ui.page * pageSize, (ui.page + 1) * pageSize);
@@ -4479,6 +4518,19 @@
     if (entry.extraResource) {
       return `<div class="slot readonly extra-resource" data-slot="${index}" data-resource="${html(entry.key)}" tabindex="0" aria-label="${html(entry.name)}">
       <span class="nm">${html(entry.name)}</span><b>${entry.current}/${entry.max}</b></div>`;
+    }
+    if (ui.tab === "reactions") {
+      const policy = own(REACTION_POLICY_META, entry.policy) ? entry.policy : "auto";
+      const meta = REACTION_POLICY_META[policy];
+      const iconKey2 = own(ICONS2, entry.iconKey) ? entry.iconKey : DEFAULT_ICONS.reactions;
+      const canToggle = isPlayer(unit);
+      const classes2 = `slot react-slot p-${policy}${canToggle ? "" : " readonly"}`;
+      const content2 = `${icon(iconKey2)}<span class="nm">${html(entry.name)}</span><span class="rp-badge">${meta.short}</span>`;
+      if (canToggle) {
+        return `<button type="button" class="${classes2}" data-slot="${index}" data-icon-key="${html(iconKey2)}" data-reaction-id="${html(entry.id)}" data-reaction-policy="${policy}"
+        aria-label="${html(entry.name)}\uFF08\u5F53\u524D\u7B56\u7565\uFF1A${meta.full}\uFF0C\u70B9\u51FB\u5207\u6362\uFF09">${content2}</button>`;
+      }
+      return `<div class="${classes2}" data-slot="${index}" data-icon-key="${html(iconKey2)}" tabindex="0" aria-label="${html(entry.name)}">${content2}</div>`;
     }
     const isEquipment = ui.tab === "equipments";
     const isBuff = ui.tab === "buffs";
@@ -4511,7 +4563,7 @@
     }
     return `<div ${attrs} tabindex="0" aria-label="${html(entry.name)}">${content}</div>`;
   }
-  function slotTip(entry, { canToggleEquip = false, unavailableReason = "" } = {}) {
+  function slotTip(entry, { canToggleEquip = false, canToggleReaction = false, unavailableReason = "" } = {}) {
     const stackLabel = entry.stacks === void 0 ? entry.maxStacks === void 0 ? void 0 : `\u6700\u591A ${entry.maxStacks} \u5C42` : `${entry.stacks}${entry.maxStacks === void 0 ? "" : `/${entry.maxStacks}`} \u5C42`;
     const remainingCooldown = entry.remainingCooldown === void 0 ? "" : `\u5269\u4F59 ${entry.remainingCooldown} \u56DE\u5408`;
     const cooldownLabel = entry.cooldownRounds === void 0 ? remainingCooldown && `\u51B7\u5374${remainingCooldown}` : `\u51B7\u5374 ${entry.cooldownRounds} \u56DE\u5408${remainingCooldown ? `\uFF08${remainingCooldown}\uFF09` : ""}`;
@@ -4536,9 +4588,11 @@
     const rules = [...Object.values(entry.effect ?? {}), ...Object.values(entry.specialRules ?? {})];
     const unavailableHint = unavailableReason ? `<p class="tt-d" style="color:#ff9a85">\u4E0D\u53EF\u7528\uFF1A${html(unavailableReason)}</p>` : "";
     const equipHint = canToggleEquip && entry.isEquipped !== void 0 ? `<p class="tt-d" style="color:var(--gold)">\u70B9\u51FB\u9009\u4E2D\u540E\u53EF${entry.isEquipped ? "\u5378\u4E0B" : "\u7A7F\u6234"}</p>` : "";
+    const policyMeta = entry.policy !== void 0 ? own(REACTION_POLICY_META, entry.policy) : void 0;
+    const reactionHint = policyMeta ? `<p class="tt-d" style="color:var(--gold)">\u5F53\u524D\u7B56\u7565\uFF1A${policyMeta.full}${canToggleReaction ? "\uFF08\u70B9\u51FB\u5FAA\u73AF\u5207\u6362\uFF1A\u81EA\u52A8 / \u6BCF\u6B21\u8BE2\u95EE / \u5173\u95ED\uFF09" : ""}</p>` : "";
     return `<div class="tt-h"><b>${html(entry.name)}</b></div>
     <div class="tt-m">${html(detail.join(" \xB7 "))}</div><div class="tt-d">${html(entry.description)}</div>
-    ${rules.map((rule) => `<p class="tt-d">${html(rule)}</p>`).join("")}${unavailableHint}${equipHint}`;
+    ${rules.map((rule) => `<p class="tt-d">${html(rule)}</p>`).join("")}${unavailableHint}${equipHint}${reactionHint}`;
   }
   function renderSelectedHint(selected) {
     if (!selected) return "";
@@ -4729,8 +4783,14 @@
     const extraResources = extraResourceSlots(unit);
     const cols = computeDockCols();
     const slots = deckSlots(unit, extraResources, cols);
+    const tabCount = (key) => {
+      if (key === "skills") return unitActiveSkills(unit).length;
+      if (key === "reactions") return unitReactionSlots(unit).length;
+      if (key === "buffs") return unit.buffs.length + extraResources.length;
+      return (unit[key] ?? []).length;
+    };
     const tabs = TABS.map(([key, label]) => `<button type="button" class="tab${ui.tab === key ? " on" : ""}" data-tab="${key}"
-    aria-pressed="${ui.tab === key}">${label}<sup>${unit[key].length + (key === "buffs" ? extraResources.length : 0)}</sup></button>`).join("");
+    aria-pressed="${ui.tab === key}">${label}<sup>${tabCount(key)}</sup></button>`).join("");
     const selected = !isInspecting ? resolveSelectedAction(unit) : null;
     const multi = isMultiTarget(selected?.targeting);
     const hasPager = ui.pages > 1;
@@ -4744,7 +4804,7 @@
     const hasPendingMove = Boolean(!isInspecting && !selected && ui.pendingMoveCell);
     const hasPendingJump = Boolean(!isInspecting && selected?.kind === "skill" && selected.entry.kind === "jump" && ui.pendingJumpCell);
     const movePreview = hasPendingMove && actor && unit.id === actor.id && canAct() ? resolveMovePreview(actor, ui.pendingMoveCell, ui.battle) : hasPendingJump && actor && unit.id === actor.id && canAct() ? resolveJumpPreview(actor, ui.pendingJumpCell, ui.battle) : null;
-    const hintHtml = isInspecting ? "<span>\u53EA\u8BFB\u67E5\u770B \xB7 \u60AC\u505C\u770B\u8BE6\u60C5 \xB7 <b>\u518D\u70B9\u5934\u50CF / \u53F3\u952E</b> \u6536\u8D77</span>" : isAutoControlled(unit) ? "<span><b>AI \u6258\u7BA1\u4E2D</b> \xB7 \u70B9\u51FB\u540D\u79F0\u65C1\u5F00\u5173\u53EF\u968F\u65F6\u6062\u590D\u624B\u52A8</span>" : multi ? "" : selected ? renderSelectedHint(selected) : "";
+    const hintHtml = ui.tab === "reactions" && isPlayer(unit) ? "<span>\u70B9\u51FB\u53CD\u5E94\u683C\u5B50\u5FAA\u73AF\u5207\u6362\uFF1A<b>\u81EA\u52A8</b> / <b>\u6BCF\u6B21\u8BE2\u95EE</b> / <b>\u5173\u95ED</b></span>" : isInspecting ? "<span>\u53EA\u8BFB\u67E5\u770B \xB7 \u60AC\u505C\u770B\u8BE6\u60C5 \xB7 <b>\u518D\u70B9\u5934\u50CF / \u53F3\u952E</b> \u6536\u8D77</span>" : isAutoControlled(unit) ? "<span><b>AI \u6258\u7BA1\u4E2D</b> \xB7 \u70B9\u51FB\u540D\u79F0\u65C1\u5F00\u5173\u53EF\u968F\u65F6\u6062\u590D\u624B\u52A8</span>" : multi ? "" : selected ? renderSelectedHint(selected) : "";
     const delayReason = isInspecting ? "" : delayTurnUnavailableReason();
     const endHtml = isInspecting ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="\u8FD4\u56DE\u5F53\u524D\u884C\u52A8\u89D2\u8272\uFF08ESC / \u53F3\u952E\uFF09">
         ${icon("chevL")}<span>\u8FD4\u56DE\u64CD\u63A7</span><span class="ret-sub">${html(active?.name ?? "")}</span><kbd>ESC</kbd></button>` : `<button type="button" class="endbtn${canAct() ? "" : " wait"}" data-end-turn${canAct() ? "" : " disabled"}>
@@ -4771,11 +4831,20 @@
     for (const slot of dock.querySelectorAll("[data-slot]")) {
       const entry = slots[slot.dataset.slot];
       const canToggleEquip = !isInspecting && canAct() && ui.tab === "equipments";
+      const canToggleReaction = ui.tab === "reactions" && isPlayer(unit);
       const actionKind = slot.dataset.actionKind;
       const unavailableReason = !isInspecting && canAct() && actionKind ? actionUnavailableReason(unit, actionKind, entry) : "";
-      slot.onmouseenter = slot.onfocus = () => showTip(slot, entry, { canToggleEquip, unavailableReason });
+      slot.onmouseenter = slot.onfocus = () => showTip(slot, entry, { canToggleEquip, canToggleReaction, unavailableReason });
       slot.onmouseleave = slot.onblur = hideTip;
-      if (!isInspecting && slot.dataset.actionKind && slot.dataset.actionId) {
+      if (canToggleReaction && slot.dataset.reactionId) {
+        slot.onclick = () => {
+          const current = slot.dataset.reactionPolicy || "auto";
+          const nextIndex = (REACTION_POLICY_ORDER.indexOf(current) + 1) % REACTION_POLICY_ORDER.length;
+          const nextPolicy = REACTION_POLICY_ORDER[nextIndex];
+          hideTip();
+          void hooks.setReactionPolicy(unit.id, slot.dataset.reactionId, nextPolicy);
+        };
+      } else if (!isInspecting && slot.dataset.actionKind && slot.dataset.actionId) {
         slot.onclick = () => selectAction(slot.dataset.actionKind, slot.dataset.actionId);
       }
     }
@@ -5195,6 +5264,259 @@
     wrap.querySelector("[data-skip-playback]").hidden = !ui.playing;
     wrap.querySelector("[data-pill-dismiss]").hidden = !ui.pillOpen && !ui.ai.settled;
     syncAiTimelineDom();
+  }
+
+  // apps/battle-ui/src/hud/askPlayer.js
+  function resetAskState() {
+    ui.ask.questionId = null;
+    ui.ask.selected = /* @__PURE__ */ new Set();
+    ui.ask.customText = "";
+    ui.ask.minimized = false;
+    ui.ask.submitting = false;
+  }
+  function activePendingQuestion() {
+    if (ui.playing || runtime.playbackQueue.length > 0) return null;
+    return ui.battle?.pendingQuestion ?? null;
+  }
+  function submitSingleOption(question, index) {
+    if (ui.ask.submitting) return;
+    const option = question.options[index];
+    if (!option) return;
+    ui.ask.submitting = true;
+    ui.ask.selected = /* @__PURE__ */ new Set([index]);
+    const btn = document.querySelector(`#ask-player .ask-opt[data-opt-idx="${index}"]`);
+    if (btn) btn.classList.add("picked");
+    void hooks.answerQuestion({
+      questionId: question.questionId,
+      selectedOptions: [option]
+    });
+  }
+  function submitCustomSingle(question) {
+    if (ui.ask.submitting) return;
+    const trimmed = ui.ask.customText.trim();
+    if (!trimmed || question.allowCustom === false) return;
+    ui.ask.submitting = true;
+    void hooks.answerQuestion({
+      questionId: question.questionId,
+      customText: trimmed
+    });
+  }
+  function submitMulti(question) {
+    if (ui.ask.submitting) return;
+    const selectedOptions = [...ui.ask.selected].sort((a, b) => a - b).map((index) => question.options[index]).filter(Boolean);
+    const customText = question.allowCustom !== false ? ui.ask.customText.trim() : "";
+    const total = selectedOptions.length + (customText ? 1 : 0);
+    if (total < question.minSelect || total > question.maxSelect) return;
+    ui.ask.submitting = true;
+    void hooks.answerQuestion({
+      questionId: question.questionId,
+      ...selectedOptions.length > 0 ? { selectedOptions } : {},
+      ...customText ? { customText } : {}
+    });
+  }
+  function handleAskKeydown(event) {
+    const question = activePendingQuestion();
+    if (!question || ui.ask.submitting) return false;
+    if (event.key === "Escape") {
+      const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+      if (activeEl?.id === "ask-custom-input") {
+        activeEl.blur();
+        return true;
+      }
+      if (!ui.ask.minimized) {
+        ui.ask.minimized = true;
+        renderAskPlayer();
+        return true;
+      }
+      return false;
+    }
+    if (ui.ask.minimized) return false;
+    if (event.target?.closest?.("input, textarea, [contenteditable]")) return false;
+    if (!/^[1-9]$/.test(event.key) || event.ctrlKey || event.metaKey || event.altKey) return false;
+    const num = Number(event.key);
+    if (num <= question.options.length) {
+      event.preventDefault();
+      const index = num - 1;
+      if (question.multiSelect) {
+        const hasCustom = question.allowCustom !== false && Boolean(ui.ask.customText.trim());
+        if (ui.ask.selected.has(index)) {
+          ui.ask.selected.delete(index);
+        } else if (ui.ask.selected.size + (hasCustom ? 1 : 0) < question.maxSelect) {
+          ui.ask.selected.add(index);
+        }
+        renderAskPlayer(void 0, { force: true });
+      } else {
+        submitSingleOption(question, index);
+      }
+      return true;
+    }
+    if (question.allowCustom !== false && num === question.options.length + 1) {
+      event.preventDefault();
+      $("#ask-custom-input")?.focus();
+      return true;
+    }
+    return false;
+  }
+  function renderAskPlayer(container = $("#ask-player"), { force = false } = {}) {
+    if (!container) return;
+    const question = activePendingQuestion();
+    if (!question) {
+      if (ui.ask.questionId !== null) resetAskState();
+      container.hidden = true;
+      container.className = "";
+      if (container.innerHTML) container.innerHTML = "";
+      return;
+    }
+    const isNewQuestion = ui.ask.questionId !== question.questionId;
+    if (isNewQuestion) {
+      resetAskState();
+      ui.ask.questionId = question.questionId;
+    }
+    const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+    if (!force && !isNewQuestion && !container.hidden && activeEl?.id === "ask-custom-input") {
+      return;
+    }
+    container.hidden = false;
+    container.className = ui.ask.minimized ? "minimized" : "";
+    if (ui.ask.minimized) {
+      container.innerHTML = `
+      <button type="button" class="ask-minimized" id="ask-reopen">
+        <i class="ask-dot" aria-hidden="true"></i>
+        <span><b>\u7B49\u5F85\u4F60\u7684\u51B3\u5B9A</b> \xB7 \u70B9\u51FB\u5C55\u5F00\u63D0\u95EE</span>
+      </button>
+    `;
+      const reopen = container.querySelector("#ask-reopen");
+      if (reopen) {
+        reopen.onclick = () => {
+          ui.ask.minimized = false;
+          renderAskPlayer(container, { force: true });
+        };
+      }
+      return;
+    }
+    const isMulti = Boolean(question.multiSelect);
+    const allowCustom = question.allowCustom !== false;
+    const customIndex = question.options.length + 1;
+    const modeHint = isMulti ? `\u591A\u9009 \xB7 ${question.minSelect}~${question.maxSelect} \u9879` : "\u70B9\u51FB\u9009\u9879\u76F4\u63A5\u63D0\u4EA4";
+    const optionsHtml = question.options.map((text, index) => {
+      const picked = ui.ask.selected.has(index);
+      return `
+      <button type="button" class="ask-opt${picked ? " picked" : ""}" data-opt-idx="${index}"${ui.ask.submitting ? " disabled" : ""}>
+        ${isMulti ? `<span class="ask-check">${picked ? "\u2713" : ""}</span>` : `<span class="ask-idx">${index + 1}</span>`}
+        <span class="ask-opt-text">${html(text)}</span>
+        ${isMulti ? "" : '<span class="ask-opt-arrow">\u21B5</span>'}
+      </button>
+    `;
+    }).join("");
+    const hasCustomText = Boolean(ui.ask.customText.trim());
+    const customRowHtml = allowCustom ? `
+    <div class="ask-custom-row${hasCustomText ? " has-text" : ""}" id="ask-custom-row">
+      <span class="ask-idx">${customIndex}</span>
+      <input
+        type="text"
+        class="ask-custom-input"
+        id="ask-custom-input"
+        placeholder="\u5176\u4ED6\u60F3\u6CD5\u2026"
+        maxlength="500"
+        value="${html(ui.ask.customText)}"
+        autocomplete="off"${ui.ask.submitting ? " disabled" : ""}
+      >
+      <button type="button" class="ask-custom-send" id="ask-custom-send"${!isMulti && hasCustomText && !ui.ask.submitting ? "" : " hidden"}>\u53D1\u9001 \u21B5</button>
+    </div>
+  ` : "";
+    const totalPickedCount = ui.ask.selected.size + (allowCustom && hasCustomText ? 1 : 0);
+    const canConfirmMulti = !ui.ask.submitting && totalPickedCount >= question.minSelect && totalPickedCount <= question.maxSelect;
+    const footHtml = isMulti ? `
+    <div class="ask-foot">
+      <span class="ask-foot-tip">\u5DF2\u9009 ${totalPickedCount} / ${question.maxSelect} \u9879</span>
+      <button type="button" class="ask-confirm-btn" id="ask-multi-confirm"${canConfirmMulti ? "" : " disabled"}>\u786E\u8BA4\u63D0\u4EA4</button>
+    </div>
+  ` : "";
+    container.innerHTML = `
+    <div class="ask-card" role="dialog" aria-label="\u8BE2\u95EE\u73A9\u5BB6">
+      <div class="ask-head">
+        <div class="ask-head-l">
+          <i class="ask-dot" aria-hidden="true"></i>
+          <span class="ask-label">\u8BE2\u95EE\u73A9\u5BB6</span>
+          <span class="ask-mode-hint">\xB7 ${modeHint}</span>
+        </div>
+        <button type="button" class="ask-min-btn" id="ask-minimize" title="\u6536\u8D77\u63D0\u95EE\u4EE5\u67E5\u770B\u5730\u56FE">\u6536\u8D77\u770B\u5730\u56FE</button>
+      </div>
+      <div class="ask-body">
+        <div class="ask-question">${html(question.question)}</div>
+        <div class="ask-options">
+          ${optionsHtml}
+          ${customRowHtml}
+        </div>
+        ${footHtml}
+      </div>
+    </div>
+  `;
+    const minBtn = container.querySelector("#ask-minimize");
+    if (minBtn) {
+      minBtn.onclick = () => {
+        ui.ask.minimized = true;
+        renderAskPlayer(container, { force: true });
+      };
+    }
+    for (const button of container.querySelectorAll(".ask-opt")) {
+      button.onclick = () => {
+        if (ui.ask.submitting) return;
+        const index = Number(button.dataset.optIdx);
+        if (isMulti) {
+          const hasCustom = allowCustom && Boolean(ui.ask.customText.trim());
+          if (ui.ask.selected.has(index)) {
+            ui.ask.selected.delete(index);
+          } else if (ui.ask.selected.size + (hasCustom ? 1 : 0) < question.maxSelect) {
+            ui.ask.selected.add(index);
+          }
+          renderAskPlayer(container, { force: true });
+        } else {
+          submitSingleOption(question, index);
+        }
+      };
+    }
+    const customRow = container.querySelector("#ask-custom-row");
+    const customInput = container.querySelector("#ask-custom-input");
+    const customSend = container.querySelector("#ask-custom-send");
+    if (customRow && customInput) {
+      customRow.onclick = (event) => {
+        if (event.target !== customSend) customInput.focus();
+      };
+      customInput.oninput = () => {
+        ui.ask.customText = customInput.value;
+        const hasText = Boolean(ui.ask.customText.trim());
+        customRow.classList.toggle("has-text", hasText);
+        if (customSend && !isMulti) customSend.hidden = !hasText || ui.ask.submitting;
+        if (isMulti) {
+          const count = ui.ask.selected.size + (hasText ? 1 : 0);
+          const tip = container.querySelector(".ask-foot-tip");
+          const confirmBtn = container.querySelector("#ask-multi-confirm");
+          if (tip) tip.textContent = `\u5DF2\u9009 ${count} / ${question.maxSelect} \u9879`;
+          if (confirmBtn) {
+            confirmBtn.disabled = ui.ask.submitting || count < question.minSelect || count > question.maxSelect;
+          }
+        }
+      };
+      customInput.onkeydown = (event) => {
+        if (event.key === "Escape") {
+          customInput.blur();
+          return;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          if (isMulti) submitMulti(question);
+          else submitCustomSingle(question);
+        }
+      };
+      if (customSend) {
+        customSend.onclick = () => submitCustomSingle(question);
+      }
+    }
+    const multiConfirm = container.querySelector("#ask-multi-confirm");
+    if (multiConfirm) {
+      multiConfirm.onclick = () => submitMulti(question);
+    }
   }
 
   // apps/battle-ui/src/playback.js
@@ -5970,6 +6292,13 @@
             } else if (runtime.pendingFinalBattle && runtime.pendingFinalBattle.battleId === snapshot.battleId && (runtime.pendingFinalBattle.revision ?? 0) >= (snapshot.revision ?? 0)) {
               snapshot = { ...snapshot, aiControlledPlayerUnitIds: runtime.pendingFinalBattle.aiControlledPlayerUnitIds };
             }
+            if (runtime.pendingReactionCount > 0 && ui.battle?.battleId === snapshot.battleId) {
+              const reactionMap = new Map((ui.battle.units ?? []).map((u) => [u.id, u.reactions]));
+              snapshot = {
+                ...snapshot,
+                units: snapshot.units.map((u) => reactionMap.has(u.id) ? { ...u, reactions: reactionMap.get(u.id) } : u)
+              };
+            }
             hooks.applyBattle(snapshot);
             hooks.renderBattle();
           }
@@ -6003,6 +6332,10 @@
         runtime.pendingFinalBattle = null;
         hooks.applyBattle(finalBattle);
       }
+      if (runtime.pendingQuestion && ui.battle?.busy && !ui.battle.pendingQuestion) {
+        ui.battle = { ...ui.battle, pendingQuestion: runtime.pendingQuestion };
+        runtime.pendingQuestion = null;
+      }
       if (!ui.ai.active) {
         finishAiPillIfIdle();
       }
@@ -6029,6 +6362,10 @@
       const finalBattle = runtime.pendingFinalBattle;
       runtime.pendingFinalBattle = null;
       hooks.applyBattle(finalBattle);
+    }
+    if (runtime.pendingQuestion && ui.battle?.busy && !ui.battle.pendingQuestion) {
+      ui.battle = { ...ui.battle, pendingQuestion: runtime.pendingQuestion };
+      runtime.pendingQuestion = null;
     }
     if (!ui.ai.active) {
       finishAiPillIfIdle();
@@ -6136,10 +6473,12 @@
       runtime.playbackToken += 1;
       runtime.playbackQueue = [];
       runtime.pendingFinalBattle = null;
+      runtime.pendingQuestion = null;
       clearMoveTrail();
       runtime.animatingUnitIds.clear();
       runtime.animatedPoses.clear();
       ui.playing = false;
+      resetAskState();
       dismissAiPill();
       if (battle.phase !== "finished" && !hasPlayedBattleIntro(battle.battleId)) {
         markBattleIntroPlayed(battle.battleId);
@@ -6174,7 +6513,7 @@
     } finally {
       ui.loading = false;
       renderBattle();
-      if (ui.battle?.busy && !ui.error && !ui.ai.active) {
+      if (ui.battle?.busy && !ui.error && !ui.ai.active && !ui.battle?.pendingQuestion) {
         runtime.busyRefresh = setTimeout(() => requestBattle(), 1200);
       }
     }
@@ -6235,6 +6574,107 @@
       ui.error = "\u65E0\u6CD5\u8FDE\u63A5\u6218\u6597\u670D\u52A1\uFF0C\u6258\u7BA1\u72B6\u6001\u5207\u6362\u5931\u8D25\u3002";
     } finally {
       runtime.pendingAutoControlCount = Math.max(0, runtime.pendingAutoControlCount - 1);
+    }
+    renderBattle();
+  }
+  async function answerQuestion({ questionId, selectedOptions, customText }) {
+    if (!ui.battle || !questionId) return;
+    const { battleId, revision } = ui.battle;
+    ui.error = "";
+    try {
+      const response = await apiFetch("/api/battle/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          battleId,
+          revision,
+          action: {
+            kind: "answerQuestion",
+            questionId,
+            ...selectedOptions?.length ? { selectedOptions } : {},
+            ...customText ? { customText } : {}
+          }
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        ui.ask.submitting = false;
+        ui.error = result.error ?? "\u63D0\u4EA4\u56DE\u7B54\u5931\u8D25";
+      } else {
+        runtime.pendingQuestion = null;
+        resetAskState();
+        if (Object.hasOwn(result, "battle") && result.battle) {
+          if (ui.playing || runtime.playbackQueue.length > 0) {
+            runtime.pendingFinalBattle = result.battle;
+          } else {
+            applyBattle(result.battle);
+          }
+        }
+      }
+    } catch {
+      ui.ask.submitting = false;
+      ui.error = "\u65E0\u6CD5\u8FDE\u63A5\u6218\u6597\u670D\u52A1\uFF0C\u56DE\u7B54\u63D0\u4EA4\u5931\u8D25\u3002";
+    }
+    renderBattle();
+  }
+  function patchUnitReactionPolicy(battle, unitId, reactionId, policy) {
+    if (!battle?.units) return battle;
+    return {
+      ...battle,
+      units: battle.units.map((unit) => unit.id !== unitId ? unit : {
+        ...unit,
+        reactions: (unit.reactions ?? []).map((entry) => entry.id === reactionId ? { ...entry, policy } : entry)
+      })
+    };
+  }
+  async function setReactionPolicy(unitId, reactionId, policy) {
+    if (!ui.battle || !unitId || !reactionId) return;
+    const { battleId, revision } = ui.battle;
+    const previousUnits = ui.battle.units;
+    ui.battle = patchUnitReactionPolicy(ui.battle, unitId, reactionId, policy);
+    renderDock();
+    runtime.pendingReactionCount += 1;
+    try {
+      const response = await apiFetch("/api/battle/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          battleId,
+          revision,
+          action: { kind: "setReactionPolicy", unitId, reactionId, policy }
+        })
+      });
+      const result = await response.json();
+      if (Object.hasOwn(result, "battle") && result.battle) {
+        const sameBattle = ui.battle && result.battle.battleId === ui.battle.battleId;
+        const isStale = sameBattle && typeof ui.battle.revision === "number" && typeof result.battle.revision === "number" && result.battle.revision < ui.battle.revision;
+        if (!isStale) {
+          if (ui.playing || runtime.playbackQueue.length > 0) {
+            runtime.pendingFinalBattle = result.battle;
+            if (sameBattle) {
+              const updatedUnit = result.battle.units?.find((u) => u.id === unitId);
+              if (updatedUnit?.reactions) {
+                ui.battle = {
+                  ...ui.battle,
+                  units: ui.battle.units.map((u) => u.id === unitId ? { ...u, reactions: updatedUnit.reactions } : u)
+                };
+              }
+            }
+          } else {
+            applyBattle(result.battle);
+          }
+        }
+      } else if (!response.ok && ui.battle?.battleId === battleId) {
+        ui.battle = { ...ui.battle, units: previousUnits };
+      }
+      if (!response.ok) ui.error = result.error ?? "\u5207\u6362\u53CD\u5E94\u7B56\u7565\u5931\u8D25";
+    } catch {
+      if (ui.battle?.battleId === battleId) {
+        ui.battle = { ...ui.battle, units: previousUnits };
+      }
+      ui.error = "\u65E0\u6CD5\u8FDE\u63A5\u6218\u6597\u670D\u52A1\uFF0C\u53CD\u5E94\u7B56\u7565\u5207\u6362\u5931\u8D25\u3002";
+    } finally {
+      runtime.pendingReactionCount = Math.max(0, runtime.pendingReactionCount - 1);
     }
     renderBattle();
   }
@@ -6362,6 +6802,29 @@
       void drainPlaybackQueue();
       return;
     }
+    if (event.type === "question_asked") {
+      if (ui.battle && event.battleId !== ui.battle.battleId) return;
+      setCompactPillTitle("\u7B49\u5F85\u73A9\u5BB6\u56DE\u590D\u2026", "", true);
+      if (ui.playing || runtime.playbackQueue.length > 0) {
+        runtime.pendingQuestion = event.question;
+      } else if (ui.battle) {
+        runtime.pendingQuestion = null;
+        ui.battle = { ...ui.battle, pendingQuestion: event.question };
+        renderAskPlayer();
+      }
+      return;
+    }
+    if (event.type === "question_answered") {
+      if (ui.battle && event.battleId !== ui.battle.battleId) return;
+      runtime.pendingQuestion = null;
+      resetAskState();
+      if (ui.battle?.pendingQuestion?.questionId === event.questionId) {
+        ui.battle = { ...ui.battle, pendingQuestion: null };
+      }
+      setCompactPillTitle("AI \u7EE7\u7EED\u7ED3\u7B97\u2026", "", true);
+      renderAskPlayer();
+      return;
+    }
     if (event.type === "activity_end") {
       ui.ai.active = false;
       ui.ai.lastError = event.error || "";
@@ -6370,16 +6833,34 @@
     }
     if (event.type === "battle_sync") {
       if (!event.battle) return;
+      let incoming = event.battle;
+      if (runtime.pendingReactionCount > 0 && ui.battle?.battleId === incoming.battleId) {
+        const reactionMap = new Map((ui.battle.units ?? []).map((u) => [u.id, u.reactions]));
+        incoming = {
+          ...incoming,
+          units: incoming.units.map((u) => reactionMap.has(u.id) ? { ...u, reactions: reactionMap.get(u.id) } : u)
+        };
+      }
       if (ui.playing || runtime.playbackQueue.length > 0) {
-        runtime.pendingFinalBattle = event.battle;
-        if (ui.battle && event.battle.battleId === ui.battle.battleId && runtime.pendingAutoControlCount === 0) {
-          ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: event.battle.aiControlledPlayerUnitIds };
+        runtime.pendingFinalBattle = incoming;
+        if (incoming.pendingQuestion) runtime.pendingQuestion = incoming.pendingQuestion;
+        if (ui.battle && incoming.battleId === ui.battle.battleId) {
+          const nextBattle = { ...ui.battle };
+          if (runtime.pendingAutoControlCount === 0) {
+            nextBattle.aiControlledPlayerUnitIds = incoming.aiControlledPlayerUnitIds;
+          }
+          if (runtime.pendingReactionCount === 0) {
+            const incomingReactions = new Map((incoming.units ?? []).map((u) => [u.id, u.reactions]));
+            nextBattle.units = nextBattle.units.map((u) => incomingReactions.has(u.id) ? { ...u, reactions: incomingReactions.get(u.id) } : u);
+          }
+          ui.battle = nextBattle;
           renderParty();
           renderDock();
           renderInitiative();
         }
       } else {
-        applyBattle(event.battle);
+        runtime.pendingQuestion = null;
+        applyBattle(incoming);
         renderBattle();
       }
     }
@@ -6411,6 +6892,7 @@
     renderMapToolsPanel();
     renderLog();
     renderAiPill();
+    renderAskPlayer();
     renderBattleStatus();
     renderSettleModal();
   }
@@ -6419,6 +6901,8 @@
     applyBattle,
     requestBattle,
     sendAction,
+    answerQuestion,
+    setReactionPolicy,
     toggleUnitAutoControl,
     clickCell,
     handleRightClick,
@@ -6435,6 +6919,7 @@
     renderHeightLabels,
     renderHeightMap,
     renderAiPill,
+    renderAskPlayer,
     openSettleModal,
     closeSettleModal,
     confirmEarlySettle,
@@ -6453,6 +6938,7 @@
       }
     }, true);
     addEventListener("keydown", (event) => {
+      if (handleAskKeydown(event)) return;
       if (event.key === "Escape") {
         const introLayer = $("#battle-intro");
         if (introLayer && !introLayer.hidden) stopBattleTitleIntro();

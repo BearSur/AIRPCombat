@@ -82,6 +82,7 @@ import {
   startAiClock,
   stopAiTypewriter,
 } from './hud/aiPill.js';
+import { handleAskKeydown, renderAskPlayer, resetAskState } from './hud/askPlayer.js';
 import { clearMoveTrail, drainPlaybackQueue, redrawActiveTrail, skipPlayback } from './playback.js';
 
 function clickCell(cell, hitUnit = null) {
@@ -184,10 +185,12 @@ function applyBattle(battle) {
     runtime.playbackToken += 1;
     runtime.playbackQueue = [];
     runtime.pendingFinalBattle = null;
+    runtime.pendingQuestion = null;
     clearMoveTrail();
     runtime.animatingUnitIds.clear();
     runtime.animatedPoses.clear();
     ui.playing = false;
+    resetAskState();
     dismissAiPill();
     if (battle.phase !== 'finished' && !hasPlayedBattleIntro(battle.battleId)) {
       markBattleIntroPlayed(battle.battleId);
@@ -223,7 +226,7 @@ async function requestBattle(path = '/api/battle', options) {
   } finally {
     ui.loading = false;
     renderBattle();
-    if (ui.battle?.busy && !ui.error && !ui.ai.active) {
+    if (ui.battle?.busy && !ui.error && !ui.ai.active && !ui.battle?.pendingQuestion) {
       runtime.busyRefresh = setTimeout(() => requestBattle(), 1200);
     }
   }
@@ -287,6 +290,115 @@ async function toggleUnitAutoControl(unitId, enabled) {
     ui.error = '无法连接战斗服务，托管状态切换失败。';
   } finally {
     runtime.pendingAutoControlCount = Math.max(0, runtime.pendingAutoControlCount - 1);
+  }
+  renderBattle();
+}
+
+async function answerQuestion({ questionId, selectedOptions, customText }) {
+  if (!ui.battle || !questionId) return;
+  const { battleId, revision } = ui.battle;
+  ui.error = '';
+  try {
+    const response = await apiFetch('/api/battle/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        battleId,
+        revision,
+        action: {
+          kind: 'answerQuestion',
+          questionId,
+          ...(selectedOptions?.length ? { selectedOptions } : {}),
+          ...(customText ? { customText } : {}),
+        },
+      }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      ui.ask.submitting = false;
+      ui.error = result.error ?? '提交回答失败';
+    } else {
+      runtime.pendingQuestion = null;
+      resetAskState();
+      if (Object.hasOwn(result, 'battle') && result.battle) {
+        if (ui.playing || runtime.playbackQueue.length > 0) {
+          runtime.pendingFinalBattle = result.battle;
+        } else {
+          applyBattle(result.battle);
+        }
+      }
+    }
+  } catch {
+    ui.ask.submitting = false;
+    ui.error = '无法连接战斗服务，回答提交失败。';
+  }
+  renderBattle();
+}
+
+function patchUnitReactionPolicy(battle, unitId, reactionId, policy) {
+  if (!battle?.units) return battle;
+  return {
+    ...battle,
+    units: battle.units.map(unit => (unit.id !== unitId
+      ? unit
+      : {
+          ...unit,
+          reactions: (unit.reactions ?? []).map(entry => (entry.id === reactionId
+            ? { ...entry, policy }
+            : entry)),
+        })),
+  };
+}
+
+async function setReactionPolicy(unitId, reactionId, policy) {
+  if (!ui.battle || !unitId || !reactionId) return;
+  const { battleId, revision } = ui.battle;
+  const previousUnits = ui.battle.units;
+  ui.battle = patchUnitReactionPolicy(ui.battle, unitId, reactionId, policy);
+  renderDock();
+  runtime.pendingReactionCount += 1;
+  try {
+    const response = await apiFetch('/api/battle/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        battleId,
+        revision,
+        action: { kind: 'setReactionPolicy', unitId, reactionId, policy },
+      }),
+    });
+    const result = await response.json();
+    if (Object.hasOwn(result, 'battle') && result.battle) {
+      const sameBattle = ui.battle && result.battle.battleId === ui.battle.battleId;
+      const isStale = sameBattle && typeof ui.battle.revision === 'number'
+        && typeof result.battle.revision === 'number' && result.battle.revision < ui.battle.revision;
+      if (!isStale) {
+        if (ui.playing || runtime.playbackQueue.length > 0) {
+          runtime.pendingFinalBattle = result.battle;
+          if (sameBattle) {
+            const updatedUnit = result.battle.units?.find(u => u.id === unitId);
+            if (updatedUnit?.reactions) {
+              ui.battle = {
+                ...ui.battle,
+                units: ui.battle.units.map(u => (u.id === unitId ? { ...u, reactions: updatedUnit.reactions } : u)),
+              };
+            }
+          }
+        } else {
+          applyBattle(result.battle);
+        }
+      }
+    } else if (!response.ok && ui.battle?.battleId === battleId) {
+      ui.battle = { ...ui.battle, units: previousUnits };
+    }
+    if (!response.ok) ui.error = result.error ?? '切换反应策略失败';
+  } catch {
+    if (ui.battle?.battleId === battleId) {
+      ui.battle = { ...ui.battle, units: previousUnits };
+    }
+    ui.error = '无法连接战斗服务，反应策略切换失败。';
+  } finally {
+    runtime.pendingReactionCount = Math.max(0, runtime.pendingReactionCount - 1);
   }
   renderBattle();
 }
@@ -419,6 +531,29 @@ function handleStreamEvent(event) {
     void drainPlaybackQueue();
     return;
   }
+  if (event.type === 'question_asked') {
+    if (ui.battle && event.battleId !== ui.battle.battleId) return;
+    setCompactPillTitle('等待玩家回复…', '', true);
+    if (ui.playing || runtime.playbackQueue.length > 0) {
+      runtime.pendingQuestion = event.question;
+    } else if (ui.battle) {
+      runtime.pendingQuestion = null;
+      ui.battle = { ...ui.battle, pendingQuestion: event.question };
+      renderAskPlayer();
+    }
+    return;
+  }
+  if (event.type === 'question_answered') {
+    if (ui.battle && event.battleId !== ui.battle.battleId) return;
+    runtime.pendingQuestion = null;
+    resetAskState();
+    if (ui.battle?.pendingQuestion?.questionId === event.questionId) {
+      ui.battle = { ...ui.battle, pendingQuestion: null };
+    }
+    setCompactPillTitle('AI 继续结算…', '', true);
+    renderAskPlayer();
+    return;
+  }
   if (event.type === 'activity_end') {
     ui.ai.active = false;
     ui.ai.lastError = event.error || '';
@@ -427,16 +562,36 @@ function handleStreamEvent(event) {
   }
   if (event.type === 'battle_sync') {
     if (!event.battle) return;
+    let incoming = event.battle;
+    if (runtime.pendingReactionCount > 0 && ui.battle?.battleId === incoming.battleId) {
+      const reactionMap = new Map((ui.battle.units ?? []).map(u => [u.id, u.reactions]));
+      incoming = {
+        ...incoming,
+        units: incoming.units.map(u => (reactionMap.has(u.id) ? { ...u, reactions: reactionMap.get(u.id) } : u)),
+      };
+    }
     if (ui.playing || runtime.playbackQueue.length > 0) {
-      runtime.pendingFinalBattle = event.battle;
-      if (ui.battle && event.battle.battleId === ui.battle.battleId && runtime.pendingAutoControlCount === 0) {
-        ui.battle = { ...ui.battle, aiControlledPlayerUnitIds: event.battle.aiControlledPlayerUnitIds };
+      runtime.pendingFinalBattle = incoming;
+      if (incoming.pendingQuestion) runtime.pendingQuestion = incoming.pendingQuestion;
+      if (ui.battle && incoming.battleId === ui.battle.battleId) {
+        const nextBattle = { ...ui.battle };
+        if (runtime.pendingAutoControlCount === 0) {
+          nextBattle.aiControlledPlayerUnitIds = incoming.aiControlledPlayerUnitIds;
+        }
+        if (runtime.pendingReactionCount === 0) {
+          const incomingReactions = new Map((incoming.units ?? []).map(u => [u.id, u.reactions]));
+          nextBattle.units = nextBattle.units.map(u => (incomingReactions.has(u.id)
+            ? { ...u, reactions: incomingReactions.get(u.id) }
+            : u));
+        }
+        ui.battle = nextBattle;
         renderParty();
         renderDock();
         renderInitiative();
       }
     } else {
-      applyBattle(event.battle);
+      runtime.pendingQuestion = null;
+      applyBattle(incoming);
       renderBattle();
     }
   }
@@ -471,6 +626,7 @@ function renderBattle() {
   renderMapToolsPanel();
   renderLog();
   renderAiPill();
+  renderAskPlayer();
   renderBattleStatus();
   renderSettleModal();
 }
@@ -480,6 +636,8 @@ Object.assign(hooks, {
   applyBattle,
   requestBattle,
   sendAction,
+  answerQuestion,
+  setReactionPolicy,
   toggleUnitAutoControl,
   clickCell,
   handleRightClick,
@@ -496,6 +654,7 @@ Object.assign(hooks, {
   renderHeightLabels,
   renderHeightMap,
   renderAiPill,
+  renderAskPlayer,
   openSettleModal,
   closeSettleModal,
   confirmEarlySettle,
@@ -520,6 +679,7 @@ function boot() {
   }, true);
 
   addEventListener('keydown', event => {
+    if (handleAskKeydown(event)) return;
     if (event.key === 'Escape') {
       const introLayer = $('#battle-intro');
       if (introLayer && !introLayer.hidden) stopBattleTitleIntro();

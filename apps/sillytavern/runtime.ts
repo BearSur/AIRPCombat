@@ -543,8 +543,11 @@ export async function boardRequest(session: BattlePageSession | undefined, path:
             || !('action' in command)) {
             throw new WebBattleError(409, '战斗状态已更换，请查看当前棋盘');
         }
-        await session.act(command.revision, parseBattleAction(command.action, session.pluginHost));
-        return Response.json({ battle: session.view });
+        const { accepted } = await session.startAction(command.revision, parseBattleAction(command.action, session.pluginHost));
+        return Response.json(
+            { battle: session.view, ...(accepted ? { accepted: true } : {}) },
+            { status: accepted ? 202 : 200 },
+        );
     } catch (error) {
         return Response.json({
             battle: session?.view ?? null,

@@ -27,6 +27,16 @@ export interface BuffChangeRecord {
 
 export type ActivityScope = 'setup' | 'battle';
 
+export interface PendingPlayerQuestion {
+    questionId: string;
+    question: string;
+    options: string[];
+    multiSelect: boolean;
+    minSelect: number;
+    maxSelect: number;
+    allowCustom: boolean;
+}
+
 export type BattleStreamEvent<TSnapshot = unknown> =
     | { type: 'activity_start'; scope: ActivityScope; battleId?: string; actorId?: string | null; label?: string }
     | { type: 'activity_end'; scope: ActivityScope; battleId?: string; error?: string }
@@ -57,6 +67,8 @@ export type BattleStreamEvent<TSnapshot = unknown> =
         narration?: BattleNarration;
         snapshot: TSnapshot;
     }
+    | { type: 'question_asked'; battleId: string; question: PendingPlayerQuestion }
+    | { type: 'question_answered'; battleId: string; questionId: string; answer: string }
     | { type: 'battle_sync'; battle: TSnapshot };
 
 export type ActivityListener<TSnapshot = unknown> = (event: BattleStreamEvent<TSnapshot>) => void;
@@ -161,6 +173,7 @@ export function formatToolLabel(toolName: string, args?: unknown, toolLabelResol
         case 'get_units': return '查询单位信息';
         case 'get_battle_state': return '查询回合状态';
         case 'declare_player_actions': return '登记玩家行动计划';
+        case 'ask_player': return '询问玩家';
         case 'submit_encounter': {
             const title = readOptionalString(args, 'title');
             return title ? `生成战场：${title}` : '生成开战配置';
@@ -210,6 +223,9 @@ export function summarizeToolResult(toolName: string, result: unknown, isError: 
         if ((details.status === 'rolled_back' || details.status === 'partial') && typeof details.error === 'string') {
             return '已回滚：' + details.error;
         }
+    }
+    if (toolName === 'ask_player' && details && typeof details.answer === 'string' && details.answer.trim()) {
+        return `玩家回复：${details.answer.trim().slice(0, 80)}`;
     }
     if (toolName === 'submit_encounter') {
         return '开战配置已就绪';

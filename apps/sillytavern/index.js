@@ -2565,6 +2565,7 @@ function clearBattle() {
     battle = undefined;
     fsHud.classList.remove('is-wrapped');
     fsHud.style.removeProperty('--airp-fs-top');
+    fsHud.style.removeProperty('--airp-fs-right');
     setStatusText('');
     renderBattleDialog();
 }
@@ -2591,15 +2592,19 @@ function mountBattle(runtime, match, controller) {
             bufferedEvents.push(event);
             if (bufferedEvents.length > 200) bufferedEvents.shift();
         }
+        if (event?.type === 'battle_sync' && battle?.frame === frame) {
+            renderBattleDialog();
+        }
     });
     frame.airpBattle = {
         openSetup: () => openSettings('tools'),
         isFullscreen: () => battle?.frame === frame && battle.boardMode === 'fullscreen',
         closeMenu: () => setFsMenuOpen(false),
-        setToolbarOffset({ wrapped = false, top = 14 } = {}) {
+        setToolbarOffset({ wrapped = false, top = 14, right = 14 } = {}) {
             if (battle?.frame !== frame) return;
             fsHud.classList.toggle('is-wrapped', Boolean(wrapped));
             fsHud.style.setProperty('--airp-fs-top', `${Math.max(14, Math.round(top))}px`);
+            fsHud.style.setProperty('--airp-fs-right', `${Math.max(8, Math.round(right))}px`);
         },
         subscribe(listener) {
             frameListener = listener;
