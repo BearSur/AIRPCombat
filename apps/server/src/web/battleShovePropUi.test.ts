@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-test('选中推挤时仅高亮相邻可推物件，非可推物件与远处物件不高亮', async () => {
+test('选中推挤时仅高亮相邻可推物件，选中交互时高亮相邻任意非撤离点物件', async () => {
     const layers = await import(new URL('../../../battle-ui/src/board/pluginLayers.js', import.meta.url).href) as {
+        canInteractProp: (prop: unknown, actor: unknown, battle: unknown, state?: unknown) => boolean;
         canShoveProp: (prop: unknown, actor: unknown, battle: unknown, state?: unknown) => boolean;
         isPropTargetableByAction: (prop: unknown, selected: unknown, actor: unknown, battle: unknown, state?: unknown) => boolean;
     };
@@ -23,6 +24,7 @@ test('选中推挤时仅高亮相邻可推物件，非可推物件与远处物�
     const evacProp = { id: 'p4', name: '撤离点', category: 'evacuation', gridPosition: { x: 2, y: 1 }, pushable: false };
 
     const shoveSelected = { kind: 'skill', entry: { id: 's_shove', kind: 'shove' }, targeting: { mode: 'unit' } };
+    const interactSelected = { kind: 'skill', entry: { id: 's_interact', kind: 'interact' }, targeting: { mode: 'unit' } };
     const attackSelected = { kind: 'skill', entry: { id: 's_atk', kind: 'basicAttack' }, targeting: { mode: 'unit' } };
 
     assert.equal(layers.canShoveProp(nearBoulder, actor, battle, state), true);
@@ -33,6 +35,15 @@ test('选中推挤时仅高亮相邻可推物件，非可推物件与远处物�
     assert.equal(layers.isPropTargetableByAction(farBoulder, shoveSelected, actor, battle, state), false);
     assert.equal(layers.isPropTargetableByAction(nearIceWall, shoveSelected, actor, battle, state), false);
     assert.equal(layers.isPropTargetableByAction(evacProp, shoveSelected, actor, battle, state), false);
+
+    // 选中交互时，相邻 1 格内的任意非撤离点物件均可选，远处与撤离点不可选
+    assert.equal(layers.canInteractProp(nearBoulder, actor, battle, state), true);
+    assert.equal(layers.canInteractProp(nearIceWall, actor, battle, state), true);
+    assert.equal(layers.canInteractProp(farBoulder, actor, battle, state), false);
+    assert.equal(layers.canInteractProp(evacProp, actor, battle, state), false);
+    assert.equal(layers.isPropTargetableByAction(nearIceWall, interactSelected, actor, battle, state), true);
+    assert.equal(layers.isPropTargetableByAction(farBoulder, interactSelected, actor, battle, state), false);
+    assert.equal(layers.isPropTargetableByAction(evacProp, interactSelected, actor, battle, state), false);
 
     // 常规攻击依然可以点选冰墙，但不会把绿色撤离点当成攻击目标
     assert.equal(layers.isPropTargetableByAction(nearIceWall, attackSelected, actor, battle, state), true);

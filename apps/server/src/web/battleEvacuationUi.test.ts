@@ -34,8 +34,8 @@ test('撤离点绘制绿色逃生区，角色站上撤离点且双动作充足�
     const battle = {
         width: 6, height: 3, heights: Array.from({ length: 3 }, () => Array(6).fill(0)),
         units: [unit], playerUnitIds: ['u1'], currentUnitId: 'u1', needsPlayerInput: true, busy: false,
-        catalog: { 'builtin.terrain-props': { terrains: {}, surfaceEffects: {}, propPresets: {} } },
-        extensions: { 'builtin.terrain-props': { terrains: [], surfaceEffects: [], props: [evacProp] } },
+        catalog: { 'builtin.terrain-props': { propIcons: [] } },
+        extensions: { 'builtin.terrain-props': { surfaceEffects: [], props: [evacProp] } },
     };
 
     assert.equal(targeting.isEvacuationProp(evacProp), true);

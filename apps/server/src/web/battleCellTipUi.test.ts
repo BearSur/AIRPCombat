@@ -19,31 +19,22 @@ test('选中格地形与地表合并为单一提示数据，普通地面不弹�
         height: 5,
         heights: Array.from({ length: 5 }, () => Array(5).fill(0)),
         units: [],
-        catalog: {
-            'builtin.terrain-props': {
-                terrains: {
-                    normal: { id: 'normal', name: '普通地面', rules: '正常通行', passable: true },
-                    shallow_water: {
-                        id: 'shallow_water', name: '浅水', rules: '潮湿，易导电、可冻结', passable: true,
-                        hazardLabel: '潮湿浅水', visual: { color: '#4ea8de' },
-                    },
-                },
-                surfaceEffects: {
-                    electric: {
-                        id: 'electric', name: '感电', rules: '进入时结算电击',
-                        hazardLabel: '感电水面', visual: { color: '#e5d65c', iconKey: 'electric' },
-                    },
-                },
-                propPresets: {},
-            },
-        },
+        catalog: { 'builtin.terrain-props': { propIcons: [] } },
         extensions: {
             'builtin.terrain-props': {
-                terrains: [{ x: 1, y: 1, terrainId: 'shallow_water' }],
-                surfaceEffects: [{
-                    id: 'surface_1', type: 'electric', name: '感电', description: '踏入结算电击伤害',
-                    remainingRounds: 2, cells: [{ x: 1, y: 1 }, { x: 2, y: 1 }],
-                }],
+                surfaceEffects: [
+                    {
+                        id: 'map_water', name: '浅水', description: '潮湿，易导电、可冻结',
+                        fromMap: true, passable: true, hazardLabel: '潮湿浅水',
+                        visual: { color: '#4ea8de', opacity: 0.44 },
+                        remainingRounds: null, cells: [{ x: 1, y: 1 }],
+                    },
+                    {
+                        id: 'surface_1', name: '感电', description: '踏入结算电击伤害',
+                        hazardLabel: '感电水面', visual: { color: '#e5d65c', opacity: 0.5 },
+                        remainingRounds: 2, cells: [{ x: 1, y: 1 }, { x: 2, y: 1 }],
+                    },
+                ],
                 props: [],
             },
         },

@@ -15,19 +15,19 @@ import {
   cellsInArea,
   isDirectionalTargeting,
   resolveJumpPreview,
-  previewFastestPath,
+  resolveMovePreview,
   resolveSelectedAction,
   sameCell,
   selectedTargetMarkers,
   targetMarkerLabel,
 } from '../targeting.js';
 import { quad, toRenderLevel } from './camera.js';
-import { buildPluginOverlayShapes, surfacesAt, terrainAt } from './pluginLayers.js';
+import { buildPluginOverlayShapes, surfacesAt } from './pluginLayers.js';
 import { applyTokenTargetingClasses } from './tokens.js';
 
-function cellPolygon(board, scene, x, y, cls, inset = 0.08) {
+function cellPolygon(board, scene, x, y, cls, inset = 0.08, battle = ui.battle) {
   const tile = board.tiles[y * board.width + x];
-  const z = (tile ? tile.renderLevel : toRenderLevel(cellHeightAt(x, y))) * scene.heightScale;
+  const z = (tile ? tile.renderLevel : toRenderLevel(cellHeightAt(x, y, battle))) * scene.heightScale;
   const corners = quad(scene.project, x + inset, y + inset, z, 1 - inset * 2, 1 - inset * 2);
   const points = corners.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(' ');
   return `<polygon class="${cls}" points="${points}"/>`;
@@ -56,6 +56,68 @@ function dangerBadgeSvg(cx, cy) {
     + `<line x1="${cx.toFixed(1)}" y1="${(cy - 2.3).toFixed(1)}" x2="${cx.toFixed(1)}" y2="${(cy + 1.4).toFixed(1)}"/>`
     + `<circle cx="${cx.toFixed(1)}" cy="${(cy + 3.4).toFixed(1)}" r="0.95"/>`
     + `</g>`;
+}
+
+export function buildMovePreviewShapes(board, scene, actor, targetCell, battle = ui.battle) {
+  const shapes = [];
+  if (!board || !scene || !actor || !targetCell || !inMap(targetCell, battle)) return shapes;
+
+  const preview = resolveMovePreview(actor, targetCell, battle);
+  if (!preview.reachable) {
+    shapes.push(cellPolygon(board, scene, targetCell.x, targetCell.y, 'dest bad', 0.06, battle));
+    const tile = board.tiles[targetCell.y * board.width + targetCell.x];
+    const z = (tile ? tile.renderLevel : toRenderLevel(cellHeightAt(targetCell.x, targetCell.y, battle))) * scene.heightScale;
+    const [px, py, pxPerCell] = scene.project(targetCell.x + 0.5, targetCell.y + 0.5, z);
+    shapes.push(unreachableMarkerSvg(px, py, pxPerCell));
+    return shapes;
+  }
+
+  if (preview.path.length >= 2) {
+    const pts = preview.path.map(step => {
+      const st = board.tiles[step.y * board.width + step.x];
+      const sz = (st ? st.renderLevel : toRenderLevel(cellHeightAt(step.x, step.y, battle))) * scene.heightScale;
+      const [px, py] = scene.project(step.x + 0.5, step.y + 0.5, sz);
+      return `${px.toFixed(1)},${py.toFixed(1)}`;
+    }).join(' ');
+    const lineCls = preview.hasDanger ? 'move-preview-line is-warn' : 'move-preview-line';
+    shapes.push(`<polyline class="${lineCls}" points="${pts}"/>`);
+  }
+
+  const dest = preview.destCell;
+  shapes.push(cellPolygon(board, scene, dest.x, dest.y, 'dest preview-dest', 0.06, battle));
+
+  // 沿途特殊地形浮字、额外移动消耗 (+1/+2) 与红色危险标（普通平坦安全地面不显示）
+  for (let i = 1; i < preview.stepDetails.length; i++) {
+    const step = preview.stepDetails[i];
+    const names = [...step.terrainNames];
+    if (step.opportunityAttackers.length > 0 && !names.includes('借机')) {
+      names.push('借机');
+    }
+    const nameText = names.slice(0, 2).join('·');
+    const costText = step.extraCost > 0 ? `+${step.extraCost}` : '';
+    if (!nameText && !costText && !step.isDanger) continue;
+
+    const st = board.tiles[step.y * board.width + step.x];
+    const sz = (st ? st.renderLevel : toRenderLevel(cellHeightAt(step.x, step.y, battle))) * scene.heightScale;
+    const [px, py] = scene.project(step.x + 0.5, step.y + 0.5, sz);
+    const labelY = py - 10;
+
+    if (nameText || costText) {
+      const spans = [
+        nameText ? `<tspan>${html(nameText)}</tspan>` : '',
+        costText ? `<tspan class="move-step-cost${step.isDanger ? ' is-danger' : ''}">${nameText ? ' ' : ''}${html(costText)}</tspan>` : '',
+      ].join('');
+      shapes.push(
+        `<text class="move-step-label${step.isDanger ? ' is-danger' : ''}" x="${px.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle">${spans}</text>`,
+      );
+    }
+    if (step.isDanger) {
+      const badgeY = (nameText || costText) ? labelY - 15 : labelY - 4;
+      shapes.push(dangerBadgeSvg(px, badgeY));
+    }
+  }
+
+  return shapes;
 }
 
 function sampleJumpArcPoints(board, scene, fromCell, toCell, battle = ui.battle, samples = 20) {
@@ -156,7 +218,6 @@ export function buildJumpPreviewShapes(board, scene, actor, targetCell, battle =
   return shapes;
 }
 
-
 export function renderProjectedOverlay(board, scene) {
   const overlay = $('#overlay');
   if (!overlay) return;
@@ -180,42 +241,9 @@ export function renderProjectedOverlay(board, scene) {
     shapes.push(cellPolygon(board, scene, ui.selectedMapCell.x, ui.selectedMapCell.y, 'dest cell-pick', 0.05));
   }
 
-  // 两步移动：第 1 下直接预览最速路径、MOVE 消耗与沿途危险/借机提示
+  // 两步移动：第 1 下预览预算内最速路径与沿途地形/消耗/危险浮标，不可达时直接打红 X
   if (!selected && ui.pendingMoveCell && inMap(ui.pendingMoveCell)) {
-    const dest = ui.pendingMoveCell;
-    const tile = board.tiles[dest.y * board.width + dest.x];
-    const z = (tile ? tile.renderLevel : 0) * scene.heightScale;
-    const destPt = scene.project(dest.x + 0.5, dest.y + 0.5, z);
-    const preview = actor ? previewFastestPath(actor.position, dest, actor.id, ui.battle) : null;
-    const moveLeft = actor ? resource(actor, 'MOVE').current : Infinity;
-    const overBudget = Boolean(preview?.reachable && preview.moveCost > moveLeft);
-    const hasRisk = Boolean(preview?.hazards?.length || preview?.opportunityAttackers?.length);
-
-    if (preview?.reachable && preview.path.length >= 2) {
-      const pts = preview.path.map(step => {
-        const st = board.tiles[step.y * board.width + step.x];
-        const sz = (st ? st.renderLevel : toRenderLevel(cellHeightAt(step.x, step.y))) * scene.heightScale;
-        const [px, py] = scene.project(step.x + 0.5, step.y + 0.5, sz);
-        return `${px.toFixed(1)},${py.toFixed(1)}`;
-      }).join(' ');
-      const lineCls = overBudget ? 'move-preview-line is-bad' : hasRisk ? 'move-preview-line is-warn' : 'move-preview-line';
-      shapes.push(`<polyline class="${lineCls}" points="${pts}"/>`);
-    }
-
-    const polyCls = !preview?.reachable || overBudget ? 'dest bad' : 'dest preview-dest';
-    shapes.push(cellPolygon(board, scene, dest.x, dest.y, polyCls, 0.06));
-    const mainLabel = !preview?.reachable
-      ? '路径不可达'
-      : overBudget
-        ? `需 ${preview.moveCost} MOVE（剩余 ${moveLeft}）`
-        : `再次点击确认 · ${preview.moveCost} MOVE`;
-    shapes.push(`<text class="dist" x="${destPt[0].toFixed(1)}" y="${(destPt[1] - 16).toFixed(1)}" text-anchor="middle">${html(mainLabel)}</text>`);
-    if (preview?.reachable && hasRisk) {
-      const notes = [];
-      if (preview.hazards.length) notes.push(preview.hazards.slice(0, 2).join('/'));
-      if (preview.opportunityAttackers.length) notes.push('借机:' + preview.opportunityAttackers.slice(0, 2).join('/'));
-      shapes.push(`<text class="move-preview-warn${overBudget ? ' is-bad' : ''}" x="${destPt[0].toFixed(1)}" y="${(destPt[1] - 32).toFixed(1)}" text-anchor="middle">${html('⚠ ' + notes.join(' · '))}</text>`);
-    }
+    shapes.push(...buildMovePreviewShapes(board, scene, actor, ui.pendingMoveCell, ui.battle));
   }
 
   if (selected) {
@@ -312,9 +340,8 @@ export function renderProjectedHeightLabels(board, scene) {
       parts.push(`<text class="hm-lbl${isCenter ? ' center' : ''}" x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" ` +
         `font-size="${fontSize.toFixed(1)}" fill="#000000" opacity="${opacity}">${html(label)}</text>`);
       if (isCenter) {
-        const terrain = terrainAt(x, y, battle);
         const surfaces = surfacesAt(x, y, battle);
-        const tags = [terrain?.name, ...surfaces.map(s => s.name)].filter(Boolean);
+        const tags = surfaces.map(s => s.name).filter(Boolean);
         if (tags.length) {
           parts.push(`<text class="move-preview-warn" x="${cx.toFixed(1)}" y="${(cy + 18).toFixed(1)}" text-anchor="middle">${html(tags.join(' · '))}</text>`);
         }

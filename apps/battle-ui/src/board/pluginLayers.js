@@ -1,31 +1,12 @@
 import { html } from '../icons.js';
-import { $, alive, canAct, cellHeightAt, currentUnit, hooks, ui } from '../state.js';
+import { $, alive, canAct, cellHeightAt, currentUnit, hooks, runtime, ui } from '../state.js';
 import { gridDistance3D121, isEvacuationProp, isUnitOnEvacuationPoint, resolveSelectedAction } from '../targeting.js';
 import { quad, toRenderLevel } from './camera.js';
+import { computeTokenScale } from './tokens.js';
 
 export { isEvacuationProp, isUnitOnEvacuationPoint };
 
 export const TERRAIN_PLUGIN_ID = 'builtin.terrain-props';
-
-const PROP_SVG = {
-  bomb: '<circle cx="10.2" cy="14.8" r="5.8"/><path d="M13 9.7l1.8-1.8 1.4 1.4-1.8 1.8"/><path d="M15.6 8.6c1-1.6 2.2-2.2 3.4-1.6"/><path d="M19.5 3.2v2.4M17.2 4.5l1.6 1M21.5 6.8h-2.2"/><path d="M7.4 13.8a3.2 3.2 0 012.6-2.4" opacity=".5"/>',
-  boulder: '<path d="M4.5 17.5l-1-5.5 4.2-6 6.8-1 5.5 4.8-1.2 7.7z"/><path d="M7.7 6l2.8 5.2 4.5 1.3M10.5 11.2L8 17.5" opacity=".55"/>',
-  ice_wall: '<path d="M3.5 19.5L6.5 7l3.5 4.5L12.5 4l3 7.5L18 8l2.5 11.5z"/><path d="M12.5 4v15.5M6.5 7l1.5 12.5M18 8l-1 11.5" opacity=".5"/>',
-  barricade: '<path d="M5 19L10.5 5M19 19L13.5 5"/><path d="M3.5 11h17M4 15.5h16"/><path d="M12 6.5v12.5" opacity=".6"/>',
-  trap: '<path d="M3.5 15.5a8.5 8.5 0 0117 0"/><path d="M4.5 15.5l2.5-3.5 2.5 3 2.5-3.2 2.5 3.2 2.5-3.5 2.5 3.5"/><circle cx="12" cy="17" r="2"/><path d="M3.5 17h6.5M14 17h6.5" opacity=".6"/>',
-  lever: '<path d="M5 19h14M12 19l5.2-11.5"/><circle cx="17.8" cy="6" r="2"/><path d="M8.5 19a3.5 3.5 0 017 0" opacity=".6"/>',
-  fire: '<path d="M12 3c.8 3.6 5.5 5.6 5.5 10.5a5.5 5.5 0 01-11 0c0-2.6 1.6-3.8 2-6.3 1.6 1 2.6 2.6 2.7 4C12.7 9 12.6 6 12 3z"/>',
-  ice: '<path d="M12 3L12 21M19.8 7.5L4.2 16.5M19.8 16.5L4.2 7.5"/><path d="M9.4 4.5L12 6.4L14.6 4.5M17.2 6L16.8 9.2L19.8 10.5M19.8 13.5L16.8 14.8L17.2 18M14.6 19.5L12 17.6L9.4 19.5M6.8 18L7.2 14.8L4.2 13.5M4.2 10.5L7.2 9.2L6.8 6"/>',
-  oil: '<path d="M12 3.5s5 5.6 5 9.2a5 5 0 01-10 0c0-3.6 5-9.2 5-9.2z"/><path d="M4.5 19.5c2.5 1.2 12.5 1.2 15 0" opacity=".6"/>',
-  poison: '<path d="M9.5 3.5h5M10.5 3.5v3L7 9.5v8.5a2 2 0 002 2h6a2 2 0 002-2V9.5l-3.5-3v-3"/><path d="M10 12.5l4 4M14 12.5l-4 4"/>',
-  acid: '<path d="M12 3.5s3.5 4 3.5 6.5a3.5 3.5 0 01-7 0c0-2.5 3.5-6.5 3.5-6.5z"/><path d="M4 17.5c2-1.5 4-1.5 6 0s4 1.5 6 0 2.5-1 4 0"/><path d="M6.5 14l1.2 1.2M17.5 14l-1.2 1.2M7 20.5h10" opacity=".55"/>',
-  electric: '<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/>',
-  rubble: '<path d="M3 18.5l2.5-6 4.5-1 2.2 7z"/><path d="M11 18.5l2-7.5 4.5-2.5 3.5 4.5-1 5.5z"/><path d="M15.5 11.5l1.5 7" opacity=".55"/>',
-  web: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="M12 6.8a6 6 0 004.5 2.6 6 6 0 000 5.2 6 6 0 00-4.5 2.6 6 6 0 00-4.5-2.6 6 6 0 000-5.2A6 6 0 0012 6.8z" opacity=".8"/><path d="M12 9.5a3 3 0 002.2 1.3 3 3 0 000 2.4 3 3 0 00-2.2 1.3 3 3 0 00-2.2-1.3 3 3 0 000-2.4A3 3 0 0012 9.5z" opacity=".55"/>',
-  smoke: '<path d="M6.5 16a3.8 3.8 0 01.8-7.5A4.8 4.8 0 0116.5 9a3.5 3.5 0 01.5 7z"/><path d="M5 19.2h8.5M16 19.2h3" opacity=".55"/>',
-  custom: '<path d="M12 3l1.8 6.2L20 11l-6.2 1.8L12 19l-1.8-6.2L4 11l6.2-1.8z"/><path d="M19 2.5v3.5M17.25 4.25h3.5"/>',
-  exit: '<path d="M4 20V4h8.5v3.5M4 20h8.5v-3"/><circle cx="15.2" cy="6.5" r="1.4"/><path d="M11.8 11.2l3.1-1.9 2.4 2.4 2.7-.5"/><path d="M14.9 9.3l-1.4 4.5 2.5 2.5V20"/><path d="M13.5 13.8l-2.8 2.4"/>',
-};
 
 let terrainLayerOn = true;
 
@@ -38,7 +19,7 @@ export function getTerrainExtension(battle = ui.battle) {
 }
 
 export function hasTerrainTintData(battle = ui.battle) {
-  return Boolean(getTerrainExtension(battle)?.terrains?.length);
+  return Boolean(getTerrainExtension(battle)?.surfaceEffects?.some(surface => surface.fromMap));
 }
 
 export function isTerrainLayerEnabled() {
@@ -49,15 +30,6 @@ export function toggleTerrainLayer() {
   terrainLayerOn = !terrainLayerOn;
   syncTerrainLayerToggleButton();
   hooks.renderOverlay();
-}
-
-export function terrainAt(x, y, battle = ui.battle) {
-  const ext = getTerrainExtension(battle);
-  const cat = getTerrainCatalog(battle);
-  if (!ext || !cat) return null;
-  const hit = ext.terrains?.find(entry => entry.x === x && entry.y === y);
-  if (!hit) return null;
-  return cat.terrains?.[hit.terrainId] ?? { id: hit.terrainId, name: hit.terrainId };
 }
 
 export function surfacesAt(x, y, battle = ui.battle) {
@@ -73,68 +45,42 @@ export function propsAt(x, y, battle = ui.battle) {
 }
 
 /**
- * 汇总选中格的非普通基底地形与动态地表信息，合并为单一可折叠提示数据；
- * 普通地面且无动态地表时返回 null。
+ * 汇总选中格的全部地表信息，合并为单一可折叠提示数据；
+ * 无地表效果时返回 null。
  */
 export function buildSelectedCellTerrainInfo(cell, battle = ui.battle) {
   if (!cell || !battle) return null;
-  const cat = getTerrainCatalog(battle);
-  const rawTerrain = terrainAt(cell.x, cell.y, battle);
-  const terrain = rawTerrain && rawTerrain.id !== 'normal' ? rawTerrain : null;
   const surfaces = surfacesAt(cell.x, cell.y, battle);
-  if (!terrain && surfaces.length === 0) return null;
+  if (surfaces.length === 0) return null;
 
   const entries = [];
   let hasDanger = false;
   let accentColor = '';
-  let iconKey = '';
-
-  if (terrain) {
-    const tags = [];
-    if (terrain.passable === false) tags.push('不可步行');
-    if ((terrain.extraMoveCost ?? 0) > 0) tags.push(`移动 +${terrain.extraMoveCost}`);
-    if (terrain.hazardLabel) {
-      tags.push(terrain.hazardLabel);
-      hasDanger = true;
-    }
-    if (terrain.visual?.color) accentColor = terrain.visual.color;
-    entries.push({
-      kind: 'terrain',
-      badge: '地形',
-      name: terrain.name || terrain.id,
-      color: terrain.visual?.color || '#c8b48e',
-      tags,
-      rules: terrain.rules || '',
-      extraLines: [],
-    });
-  }
 
   for (const surface of surfaces) {
-    const preset = cat?.surfaceEffects?.[surface.type];
-    const color = surface.visual?.color ?? preset?.visual?.color ?? '#e08b3b';
-    const sIcon = surface.visual?.iconKey ?? preset?.visual?.iconKey ?? '';
+    const color = surface.visual?.color ?? (surface.fromMap ? '#c8b48e' : '#e08b3b');
     const tags = [];
-    if ((preset?.extraMoveCost ?? 0) > 0) tags.push(`移动 +${preset.extraMoveCost}`);
+    if (surface.passable === false) tags.push('不可步行');
+    if ((surface.extraMoveCost ?? 0) > 0) tags.push(`移动 +${surface.extraMoveCost}`);
     if (surface.remainingRounds !== null && surface.remainingRounds !== undefined) {
       tags.push(`剩余 ${surface.remainingRounds} 轮`);
     }
-    if (preset?.hazardLabel) {
-      tags.push(preset.hazardLabel);
+    if (surface.hazardLabel) {
+      tags.push(surface.hazardLabel);
       hasDanger = true;
     }
     accentColor = color;
-    if (!iconKey && sIcon && PROP_SVG[sIcon]) iconKey = sIcon;
     const extraLines = [
       ...Object.values(surface.effect ?? {}),
       ...Object.values(surface.specialRules ?? {}),
     ].filter(Boolean);
     entries.push({
-      kind: 'surface',
-      badge: '地表',
-      name: surface.name || preset?.name || surface.type,
+      kind: surface.fromMap ? 'terrain' : 'surface',
+      badge: surface.fromMap ? '地形' : '地表',
+      name: surface.name || '地表',
       color,
       tags,
-      rules: surface.description || preset?.rules || '',
+      rules: surface.description || '',
       extraLines,
     });
   }
@@ -148,7 +94,6 @@ export function buildSelectedCellTerrainInfo(cell, battle = ui.battle) {
     cell: { x: cell.x, y: cell.y },
     chipLabel,
     accentColor: accentColor || '#e2bc79',
-    iconKey,
     hasDanger,
     entries,
   };
@@ -194,10 +139,7 @@ export function renderProjectedCellTip(board, scene, battle = ui.battle) {
       + (expanded ? ' is-open' : '');
     chip.style.setProperty('--tip-accent', info.accentColor);
     chip.setAttribute('aria-expanded', String(expanded));
-    const iconSvg = info.iconKey && PROP_SVG[info.iconKey]
-      ? `<svg class="cell-tip-ic" viewBox="0 0 24 24" aria-hidden="true">${PROP_SVG[info.iconKey]}</svg>`
-      : `<span class="cell-tip-dot" aria-hidden="true"></span>`;
-    chip.innerHTML = `${iconSvg}<span class="cell-tip-lbl">${html(info.chipLabel)}</span><span class="cell-tip-chev" aria-hidden="true">${expanded ? '▴' : '▾'}</span>`;
+    chip.innerHTML = `<span class="cell-tip-dot" aria-hidden="true"></span><span class="cell-tip-lbl">${html(info.chipLabel)}</span><span class="cell-tip-chev" aria-hidden="true">${expanded ? '▴' : '▾'}</span>`;
     chip.addEventListener('click', event => {
       event.stopPropagation();
       ui.cellTipExpanded = !ui.cellTipExpanded;
@@ -264,32 +206,27 @@ function projectedQuadPoints(board, scene, x, y, inset = 0.04) {
     .map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(' ');
 }
 
-/** 图层 2（静态地形染色）+ 图层 3（常驻动态地表贴片与角标），纯图鉴驱动 */
+/** 统一地表着色（地图开局自带区域受材质图层开关控制，战中地表常驻）+ 撤离点高亮框 */
 export function buildPluginOverlayShapes(board, scene, battle = ui.battle) {
   const ext = getTerrainExtension(battle);
-  const cat = getTerrainCatalog(battle);
-  if (!ext || !cat) return [];
+  if (!ext) return [];
   const shapes = [];
-
-  if (terrainLayerOn && Array.isArray(ext.terrains)) {
-    for (const cell of ext.terrains) {
-      const def = cat.terrains?.[cell.terrainId];
-      const color = def?.visual?.color;
-      if (!color) continue;
-      const opacity = def?.visual?.opacity ?? 0.42;
-      const pts = projectedQuadPoints(board, scene, cell.x, cell.y, 0.03);
-      shapes.push(
-        `<polygon class="terrain-tint-poly" points="${pts}" fill="${html(color)}" fill-opacity="${opacity}"/>`,
-      );
-    }
-  }
 
   if (Array.isArray(ext.surfaceEffects)) {
     for (const surface of ext.surfaceEffects) {
-      const preset = cat.surfaceEffects?.[surface.type];
-      const color = surface.visual?.color ?? preset?.visual?.color ?? '#e08b3b';
-      const opacity = surface.visual?.opacity ?? preset?.visual?.opacity ?? 0.42;
-      const badge = (surface.name || preset?.name || surface.type || '').slice(0, 1);
+      if (surface.fromMap && !terrainLayerOn) continue;
+      const color = surface.visual?.color ?? (surface.fromMap ? '#9c7848' : '#e08b3b');
+      const opacity = surface.visual?.opacity ?? (surface.fromMap ? 0.42 : 0.48);
+      if (surface.fromMap) {
+        for (const cell of surface.cells ?? []) {
+          const pts = projectedQuadPoints(board, scene, cell.x, cell.y, 0.03);
+          shapes.push(
+            `<polygon class="terrain-tint-poly" points="${pts}" fill="${html(color)}" fill-opacity="${opacity}"/>`,
+          );
+        }
+        continue;
+      }
+      const badge = (surface.name || '').slice(0, 1);
       for (const cell of surface.cells ?? []) {
         const pts = projectedQuadPoints(board, scene, cell.x, cell.y, 0.06);
         shapes.push(
@@ -315,13 +252,23 @@ export function buildPluginOverlayShapes(board, scene, battle = ui.battle) {
   return shapes;
 }
 
-function propIconMarkup(prop, cat) {
-  const iconKey = prop.visual?.iconKey ?? cat?.propPresets?.[prop.category]?.visual?.iconKey ?? '';
-  if (iconKey && PROP_SVG[iconKey]) {
-    return `<svg viewBox="0 0 24 24" aria-hidden="true">${PROP_SVG[iconKey]}</svg>`;
-  }
+export function resolvePropIconUrl(prop, battle = ui.battle) {
+  const imageUrl = typeof prop?.visual?.imageUrl === 'string' ? prop.visual.imageUrl.trim() : '';
+  if (imageUrl) return imageUrl;
+  const iconKey = typeof prop?.visual?.iconKey === 'string' ? prop.visual.iconKey.trim() : '';
+  if (!iconKey) return '';
+  const file = runtime.propIconFiles.get(iconKey)
+    ?? getTerrainCatalog(battle)?.propIcons?.find(entry => entry.id === iconKey)?.file;
+  return file ? `assets/props/${encodeURIComponent(file)}` : '';
+}
+
+function propIconMarkup(prop, iconUrl) {
   const fallback = (prop.name || prop.category || '物').slice(0, 1);
-  return `<span>${html(fallback)}</span>`;
+  const fallbackSpan = `<span class="board-prop-fallback" aria-hidden="true">${html(fallback)}</span>`;
+  if (iconUrl) {
+    return `${fallbackSpan}<img class="prop-art-img" src="${html(iconUrl)}" alt="" referrerpolicy="no-referrer">`;
+  }
+  return fallbackSpan;
 }
 
 function propTipEntry(prop) {
@@ -330,7 +277,6 @@ function propTipEntry(prop) {
   if (prop.blocksMovement) details.push('阻挡移动');
   if (prop.blocksLineOfSight) details.push('阻挡视线');
   if (prop.pushable) details.push('可推挤');
-  if (prop.interactive) details.push(`可交互：${prop.interactLabel || '交互'}`);
   return {
     name: prop.name,
     type: '场景物件',
@@ -343,17 +289,11 @@ function propTipEntry(prop) {
   };
 }
 
-export function canInteractProp(prop, actor, battle = ui.battle) {
-  if (!prop?.interactive || !canAct() || !actor || !alive(actor)) return false;
+export function canInteractProp(prop, actor, battle = ui.battle, state = ui) {
+  if (!prop || isEvacuationProp(prop) || !canAct(state) || !actor || !alive(actor)) return false;
   const a = { ...actor.position, height: cellHeightAt(actor.position.x, actor.position.y, battle) };
   const p = { ...prop.gridPosition, height: cellHeightAt(prop.gridPosition.x, prop.gridPosition.y, battle) };
   return gridDistance3D121(a, p) <= 1;
-}
-
-export function nearbyInteractiveProps(actor = currentUnit(), battle = ui.battle) {
-  const ext = getTerrainExtension(battle);
-  if (!ext?.props?.length || !actor) return [];
-  return ext.props.filter(prop => canInteractProp(prop, actor, battle));
 }
 
 export function canShoveProp(prop, actor, battle = ui.battle, state = ui) {
@@ -368,6 +308,9 @@ export function isPropTargetableByAction(prop, selected, actor, battle = ui.batt
   if (selected.kind === 'skill' && selected.entry?.kind === 'shove') {
     return canShoveProp(prop, actor, battle, state);
   }
+  if (selected.kind === 'skill' && selected.entry?.kind === 'interact') {
+    return canInteractProp(prop, actor, battle, state);
+  }
   return selected.targeting?.mode !== 'self' && selected.targeting?.mode !== 'cell';
 }
 
@@ -380,7 +323,6 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
   syncTerrainLayerToggleButton(battle);
   if (!layer) return;
   const ext = getTerrainExtension(battle);
-  const cat = getTerrainCatalog(battle);
   const props = ext?.props ?? [];
   if (!board || !scene || !props.length) {
     layer.replaceChildren();
@@ -390,6 +332,7 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
   const actor = currentUnit(battle);
   const selected = canAct() ? resolveSelectedAction(actor) : null;
   const isShoveSelected = Boolean(selected?.kind === 'skill' && selected.entry?.kind === 'shove');
+  const isInteractSelected = Boolean(selected?.kind === 'skill' && selected.entry?.kind === 'interact');
 
   const existingById = new Map();
   for (const child of [...layer.children]) {
@@ -404,12 +347,13 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
     const z = tileZ(board, scene, x, y);
     const offsetX = prop.blocksMovement ? 0.5 : 0.26;
     const offsetY = prop.blocksMovement ? 0.5 : 0.78;
-    const [sx, sy] = scene.project(x + offsetX, y + offsetY, z);
+    const [sx, sy, pxPerCell] = scene.project(x + offsetX, y + offsetY, z);
+    const propScale = computeTokenScale(Number.isFinite(pxPerCell) ? pxPerCell : 60);
 
     const isEvac = isEvacuationProp(prop);
     const targetable = isPropTargetableByAction(prop, selected, actor, battle);
-    const showInteract = !selected && canInteractProp(prop, actor, battle);
     const gridPosKey = `${x},${y}`;
+    const iconUrl = resolvePropIconUrl(prop, battle);
 
     let el = existingById.get(prop.id);
     const isNew = !el;
@@ -430,10 +374,6 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
         if (!meta) return;
         if (meta.targetable) {
           hooks.submitPropTarget?.(meta.prop);
-          return;
-        }
-        if (!meta.selected && canInteractProp(meta.prop, meta.actor, meta.battle)) {
-          hooks.sendAction({ kind: 'interact', propId: meta.prop.id });
           return;
         }
         hooks.clickCell({ x: meta.prop.gridPosition.x, y: meta.prop.gridPosition.y }, null);
@@ -459,17 +399,16 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
     el.classList.toggle('is-evacuation', isEvac);
     el.classList.toggle('is-targetable', targetable);
     el.classList.toggle('is-pushable', isShoveSelected && targetable);
-    el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -65%)`;
+    el.classList.toggle('is-interactable', isInteractSelected && targetable);
+    el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -65%) scale(${propScale.toFixed(4)})`;
 
     const contentSig = JSON.stringify([
       prop.name,
       prop.category,
-      prop.visual?.iconKey ?? '',
+      iconUrl,
       prop.visual?.color ?? '',
       prop.remainingRounds ?? null,
       prop.hp ? [prop.hp.current, prop.hp.max] : null,
-      showInteract,
-      prop.interactLabel ?? '',
     ]);
     if (el.dataset.contentSig !== contentSig) {
       el.dataset.contentSig = contentSig;
@@ -478,7 +417,7 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
       const badge = document.createElement('div');
       badge.className = 'board-prop-badge';
       if (prop.visual?.color && !isEvac) badge.style.borderColor = prop.visual.color;
-      badge.innerHTML = propIconMarkup(prop, cat);
+      badge.innerHTML = propIconMarkup(prop, iconUrl);
       el.append(badge);
 
       if (prop.remainingRounds !== null && prop.remainingRounds !== undefined) {
@@ -496,20 +435,6 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
         fill.style.width = `${pct.toFixed(0)}%`;
         hpBar.append(fill);
         el.append(hpBar);
-      }
-
-      if (showInteract) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'board-prop-interact';
-        btn.textContent = prop.interactLabel || '交互';
-        btn.addEventListener('pointerdown', event => event.stopPropagation());
-        btn.addEventListener('click', event => {
-          event.stopPropagation();
-          hooks.hideTip();
-          hooks.sendAction({ kind: 'interact', propId: prop.id });
-        });
-        el.append(btn);
       }
     }
   }

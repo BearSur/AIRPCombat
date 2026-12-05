@@ -47,59 +47,94 @@
   // apps/battle-ui/data.js
   var ICONS = {
     sword: '<path d="M20 4l-1.2 4.2L10 17l-3-3 8.8-8.8z"/><path d="M5 12.5l6.5 6.5"/><path d="M7.5 16.5L4 20"/>',
-    dagger: '<path d="M18.5 5.5L17.8 9 12 14.8 9.2 12 15 6.2z"/><path d="M7.5 10.5l6 6"/><path d="M10 14l-5 5"/>',
-    axe: '<path d="M5 20L15.5 9.5"/><path d="M12.5 6.5c2-2.6 5.4-3.6 8-3 .6 2.6-.4 6-3 8z"/>',
+    dagger: '<path d="M19.5 4.5l-6.8 3.7-2.2 3.3 2 2 3.3-2.2z"/><path d="M8.5 11.5l4 4"/><path d="M10.5 13.5L6.8 17.2"/><circle cx="5.5" cy="18.5" r="1.5"/>',
+    axe: '<path d="M4.5 19.5L18.5 5.5"/><path d="M15.2 8.8c1.9.4 3.6 1 4.8 1.9-.6 3.2-2.6 5.8-5.5 7.3-.9-1.8-1.5-4.1-2-6.5z"/><path d="M13.8 10.2l-1.8-1.8"/>',
     hammer: '<path d="M4 20l8.5-8.5"/><path d="M10.5 7.5l4-4 6 6-4 4z"/>',
-    bow: '<path d="M5 4c8.5 0 15 6.5 15 15"/><path d="M5 4l15 15" opacity=".45"/><path d="M4 20L16 8M16 8h-3.5M16 8v3.5"/>',
-    arrow: '<path d="M4 20L19 5"/><path d="M19 5h-5.5M19 5v5.5"/><path d="M4 20v-3.5M4 20h3.5"/>',
+    bow: '<path d="M5 6.5c6-1.5 11 1.5 12.5 12.5"/><path d="M5 6.5l3 9.5 9.5 3" opacity=".5"/><path d="M8 16L20 4"/><path d="M15.5 4H20v4.5"/>',
+    arrow: '<path d="M7.5 16.5L19.5 4.5"/><path d="M15 4.5h4.5V9"/><path d="M4.5 16.5h3v3"/>',
     volley: '<path d="M3 15L13 5M13 5H9M13 5v4"/><path d="M7 19L17 9M17 9h-4M17 9v4"/><path d="M11 21l9-9M20 12h-3.5M20 12v3.5"/>',
     target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
     shield: '<path d="M12 3l7 2.8V11c0 4.8-3 8-7 10-4-2-7-5.2-7-10V5.8z"/>',
     bash: '<path d="M14 4l6 2.4V11c0 4-2.5 6.8-6 8.5-3.5-1.7-6-4.5-6-8.5V6.4z"/><path d="M2 9h3.5M2 13h3.5M3 17h3"/>',
-    horn: '<path d="M4 10v4h3l7 4V6l-7 4z"/><path d="M17 9.5a3.5 3.5 0 010 5"/><path d="M19.5 7a7 7 0 010 10"/>',
+    horn: '<path d="M3.5 14l1.5-2c3 2.2 6.8 1.5 9.2-3.8l5 4.2c-4.2 6.2-11.2 6.6-15.7 1.6z"/><path d="M14.2 8.2c1.8-.8 4.8 1 5 4.2"/><path d="M17.5 4.2a4.5 4.5 0 013.2 3.3M19.8 3.2a6.8 6.8 0 012.2 4.8" opacity=".55"/>',
     boots: '<path d="M8 3h5v9l6 3v5H6v-7l2-1.5z"/><path d="M6 17h13"/>',
     jump: '<path d="M4 18Q12 2 19 14"/><path d="M15 13.5L19.5 14.5L19 10"/><path d="M3 20h18" opacity=".45"/>',
-    parry: '<path d="M5 5l14 14M19 5L5 19"/><path d="M4 8V4h4M20 8V4h-4"/><path d="M7 15l2 2M17 15l-2 2"/>',
+    parry: '<path d="M14.5 17.5L4 7V4h3l10.5 10.5"/><path d="M13 19l6-6M16 16l4 4"/><path d="M14 7.5L17 4h3v3l-3.5 3.5"/><path d="M5 13l6 6M8 16l-4 4"/>',
     wind: '<path d="M3 8h10a3 3 0 10-3-3"/><path d="M3 12h15a3 3 0 11-3 3"/><path d="M3 16h7"/>',
     vine: '<path d="M5 20c0-6 3-9 7-10s7-4 7-7"/><path d="M9 13c-3 0-5-2-5-4 2 0 4 1 5 4z"/><path d="M14 9c0-2.5 1.5-4 4-4 0 2.5-1.5 4-4 4z"/>',
     heal: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9M7.5 12h9"/>',
     sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
     bolt: '<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/>',
     flame: '<path d="M12 3c.8 3.6 5.5 5.6 5.5 10.5a5.5 5.5 0 01-11 0c0-2.6 1.6-3.8 2-6.3 1.6 1 2.6 2.6 2.7 4C12.7 9 12.6 6 12 3z"/>',
-    snow: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/>',
+    snow: '<path d="M12 3L12 21M19.8 7.5L4.2 16.5M19.8 16.5L4.2 7.5"/><path d="M9.4 4.5L12 6.4L14.6 4.5M17.2 6L16.8 9.2L19.8 10.5M19.8 13.5L16.8 14.8L17.2 18M14.6 19.5L12 17.6L9.4 19.5M6.8 18L7.2 14.8L4.2 13.5M4.2 10.5L7.2 9.2L6.8 6"/>',
     moon: '<path d="M19.5 14.5A8 8 0 019.5 4.5a8 8 0 1010 10z"/>',
     spark: '<path d="M12 3l1.8 6.2L20 11l-6.2 1.8L12 19l-1.8-6.2L4 11l6.2-1.8z"/><path d="M19 2.5v3.5M17.25 4.25h3.5"/>',
     drop: '<path d="M12 3.5s6 6.6 6 10.8a6 6 0 01-12 0C6 10.1 12 3.5 12 3.5z"/>',
     eyeoff: '<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.6"/><path d="M4 20L20 4"/>',
-    hand: '<path d="M4 12h10"/><path d="M10 7l5 5-5 5"/><path d="M19 4.5v15"/>',
+    hand: '<path d="M3.5 16V10a1.2 1.2 0 012.4 0V7a1.2 1.2 0 012.4 0V6a1.2 1.2 0 012.4 0v5.2l1.2-1a1.2 1.2 0 011.8 1.6L10.5 16.5A3.8 3.8 0 017.5 18.5H6A2.5 2.5 0 013.5 16z"/><path d="M15.5 12h5.5M18 9l3 3-3 3"/>',
     back: '<path d="M20 12H6"/><path d="M10 7l-5 5 5 5"/><path d="M20 7v10" opacity=".5"/>',
-    whirl: '<path d="M19.5 12a7.5 7.5 0 11-2.6-5.7"/><path d="M19.5 3.5v4h-4"/><path d="M12 9.5v5M9.5 12h5" opacity=".6"/>',
+    whirl: '<path d="M12 4.5c4.5 0 7.5 3 7.5 7 0 4.5-3.5 7.8-8 7.8-3.5 0-6-2.4-6-5.5 0-2.4 1.8-4.2 4.2-4.2 1.8 0 3.1 1.2 3.1 2.8 0 1.2-.9 2-2 2"/><path d="M5 8.5C6.5 5.8 9 4.5 12 4.5" opacity=".55"/><path d="M19 15.5c-1.5 2.5-4 3.8-7.5 3.8" opacity=".55"/>',
     potion: '<path d="M10 3h4M10.5 3v5.2L6.3 15a4 4 0 003.4 6h4.6a4 4 0 003.4-6l-4.2-6.8V3"/><path d="M7.6 14.5h8.8"/>',
-    bomb: '<circle cx="11" cy="14" r="6"/><path d="M15.2 9.8l2.6-2.6"/><path d="M19 3.5v1.8M21 5.5h-1.8M17.8 4.2l1 1"/>',
-    scroll: '<path d="M7 4h11v12.5a3.5 3.5 0 01-3.5 3.5H6.5A2.5 2.5 0 014 17.5V16h11v1.5"/><path d="M7 4a2 2 0 00-2 2v10"/><path d="M10 8h5M10 11.5h5"/>',
+    bomb: '<circle cx="10.2" cy="14.8" r="5.8"/><path d="M13 9.7l1.8-1.8 1.4 1.4-1.8 1.8"/><path d="M15.6 8.6c1-1.6 2.2-2.2 3.4-1.6"/><path d="M19.5 3.2v2.4M17.2 4.5l1.6 1M21.5 6.8h-2.2"/><path d="M7.4 13.8a3.2 3.2 0 012.6-2.4" opacity=".5"/>',
+    scroll: '<path d="M5.5 5.5a1.5 1.5 0 00-1.5 1.5v10a1.5 1.5 0 003 0V7a1.5 1.5 0 00-1.5-1.5z"/><path d="M18.5 5.5a1.5 1.5 0 00-1.5 1.5v10a1.5 1.5 0 003 0V7a1.5 1.5 0 00-1.5-1.5z"/><path d="M5.5 3.5v2M5.5 18.5v2M18.5 3.5v2M18.5 18.5v2"/><path d="M7 7h10M7 17h10"/><path d="M9.5 10.5h5M9.5 13.5h4" opacity=".6"/>',
     herb: '<path d="M5 19C5 10.5 10.5 5 19 5c0 8.5-5.5 14-14 14z"/><path d="M5 19l9-9"/>',
-    rope: '<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="4"/><path d="M19.5 12c0 4 1.5 6 1.5 8"/>',
+    rope: '<path d="M12 4.5c4.5 0 7.5 2.5 7.5 5.5s-3 5.5-7.5 5.5-7.5-2.5-7.5-5.5S7.5 4.5 12 4.5z"/><path d="M12 7.5c2.2 0 4 1.1 4 2.5s-1.8 2.5-4 2.5-4-1.1-4-2.5 1.8-2.5 4-2.5z" opacity=".6"/><path d="M5 12.2c0 3 3.1 5.3 7 5.3s7-2.3 7-5.3"/><path d="M15.5 16.8c1.5 1.2 3 2.2 4.5 2.7"/>',
     key: '<circle cx="8" cy="8" r="4"/><path d="M11 11l9 9M16 16l2-2M18.5 18.5l2-2"/>',
     gem: '<path d="M6 4h12l3 5-9 11L3 9z"/><path d="M3 9h18M9 4l-1.5 5L12 20l4.5-11L15 4"/>',
-    coin: '<ellipse cx="12" cy="8" rx="7" ry="3"/><path d="M5 8v4c0 1.7 3.1 3 7 3s7-1.3 7-3V8"/><path d="M5 12v4c0 1.7 3.1 3 7 3s7-1.3 7-3v-4"/>',
-    helm: '<path d="M5 15a7 7 0 0114 0v4h-4.5v-4h-5v4H5z"/><path d="M12 5v5"/>',
-    armor: '<path d="M8 4l4 2 4-2 4 3-2 4v9H6v-9L4 7z"/><path d="M12 6v14"/>',
+    coin: '<circle cx="12" cy="12" r="8.2"/><path d="M12 8.6L15.4 12 12 15.4 8.6 12z"/>',
+    helm: '<path d="M5.5 12a6.5 6.5 0 0113 0v6.5L14 20v-5.5h-4V20l-4.5-1.5z"/><path d="M5.5 12h13"/><path d="M12 3.5v2"/>',
+    armor: '<path d="M8.5 4.5L12 7l3.5-2.5L20 7l-1.5 4-2.5-.5-.8 6.5L12 20.5 8.8 17 8 10.5l-2.5.5L4 7z"/><path d="M12 7v13.5M8.8 11.5L12 13.5l3.2-2" opacity=".55"/>',
     gloves: '<path d="M7 21v-6l-2-4V7.5a1.2 1.2 0 012.4 0V10V5a1.2 1.2 0 012.4 0v5V4a1.2 1.2 0 012.4 0v6V5.5a1.2 1.2 0 012.4 0V14l-1.6 7z"/>',
-    ring: '<circle cx="12" cy="14.5" r="5.5"/><path d="M9.5 7.5L12 4l2.5 3.5z"/>',
+    ring: '<circle cx="12" cy="14.5" r="5.5"/><path d="M9.5 8.2L12 4.5l2.5 3.7-2.5 1z"/>',
     amulet: '<path d="M5 3c0 5 3.5 8 7 9.5C15.5 11 19 8 19 3"/><path d="M12 13l3.5 3.5L12 20l-3.5-3.5z"/>',
-    cloak: '<path d="M9 3h6l4.5 18h-15z"/><path d="M9 3c0 3 6 3 6 0"/><path d="M12 6v15" opacity=".5"/>',
-    staff: '<path d="M6 21L16.5 7.5"/><circle cx="18" cy="5.5" r="2.5"/>',
+    cloak: '<path d="M9 7.2c0-2.5 1.4-3.8 3-3.8s3 1.3 3 3.8"/><path d="M9 7.2C6 8.5 4.2 12 3.5 19.5c2.8 1 5.6 1 8.5 0 2.9 1 5.7 1 8.5 0-.7-7.5-2.5-11-5.5-12.3"/><path d="M9.5 8.5c1.5 1 3.5 1 5 0M12 9.5v10" opacity=".55"/>',
+    staff: '<path d="M4.5 20.5L14.5 10.5"/><path d="M11.8 9.8l2.8 2.8"/><path d="M13.2 5.8a4 4 0 005.5 5.5"/><path d="M17.5 4.8l1.8 1.8-1.8 1.8-1.8-1.8z"/>',
     book: '<path d="M4 5.5C6.5 4 9.5 4 12 5.5v14C9.5 18 6.5 18 4 19.5z"/><path d="M20 5.5C17.5 4 14.5 4 12 5.5v14c2.5-1.5 5.5-1.5 8 0z"/>',
     chevL: '<path d="M14.5 6l-6 6 6 6"/>',
     chevR: '<path d="M9.5 6l6 6-6 6"/>',
     torch: '<path d="M10 11h4l-1 10h-2z"/><path d="M12 3c.6 2.2 3 3.2 3 5.5a3 3 0 01-6 0c0-1.5 1-2.2 1.3-3.6.8.6 1.3 1.4 1.4 2.2.4-1.2.4-2.6.3-4.1z"/>',
     bread: '<path d="M4 12a8 5 0 0116 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2z"/><path d="M9 9.5l-1 3M13 9l-1 3.5M17 10l-1 3"/>',
-    quiver: '<path d="M8 9h8l-1.5 12h-5z"/><path d="M10 9l-2-6M12 9V2.5M14 9l2-6"/><path d="M7 3.5l1 .5M12 2.5v1M17 3.5l-1 .5" opacity=".6"/>',
+    quiver: '<path d="M4.5 16.5l5.5-7.5 4.5 4.5-5.5 7.5a2.5 2.5 0 01-4.5-4.5z"/><path d="M7.2 12.8l4.5 4.5" opacity=".55"/><path d="M12.2 10.5L17.5 5.2M15.8 4.2l-.3 2.5 2.5-.3"/><path d="M10.5 8.8l3.5-4.8M14.8 12.8l4.8-3.5"/>',
     hourglass: '<path d="M6 3h12M6 21h12"/><path d="M7.5 3c0 5 4.5 6 4.5 9s-4.5 4-4.5 9M16.5 3c0 5-4.5 6-4.5 9s4.5 4 4.5 9"/><path d="M9.5 18.5h5"/>',
     feet: '<path d="M8 3.5c1.8 0 2.8 2 2.8 4.6S9.7 12 8 12 5.2 10.7 5.2 8.1 6.2 3.5 8 3.5z"/><path d="M6 14.5h4v1.8a2 2 0 01-4 0z"/><path d="M16 7.5c1.8 0 2.8 2 2.8 4.6S17.7 16 16 16s-2.8-1.3-2.8-3.9 1-4.6 2.8-4.6z"/><path d="M14 18.5h4v.3a2 2 0 01-4 0z"/>',
     skull: '<path d="M12 3a7.5 7.5 0 00-7.5 7.5c0 2.8 1.4 4.4 3 5.4V19h9v-3.1c1.6-1 3-2.6 3-5.4A7.5 7.5 0 0012 3z"/><circle cx="9" cy="11" r="1.6"/><circle cx="15" cy="11" r="1.6"/><path d="M10.5 19v-2M13.5 19v-2"/>',
     terrain: '<path d="M12 4L3.5 8.5 12 13l8.5-4.5z"/><path d="M3.5 12.5L12 17l8.5-4.5"/><path d="M3.5 16.5L12 21l8.5-4.5" opacity=".7"/>',
-    cube3d: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>'
+    cube3d: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
+    exit: '<path d="M4 20V4h8.5v3.5M4 20h8.5v-3"/><circle cx="15.2" cy="6.5" r="1.4"/><path d="M11.8 11.2l3.1-1.9 2.4 2.4 2.7-.5"/><path d="M14.9 9.3l-1.4 4.5 2.5 2.5V20"/><path d="M13.5 13.8l-2.8 2.4"/>',
+    // ---- D&D 拓展：武器与怪物攻击 ----
+    spear: '<path d="M4 20L15.2 8.8"/><path d="M20 4l-6.8 2.8 4 4z"/><path d="M11.8 9.2l3 3" opacity=".65"/>',
+    crossbow: '<path d="M3.5 10.2Q12 5 20.5 10.2"/><path d="M3.5 10.2L12 14.5l8.5-4.3" opacity=".5"/><path d="M12 14.5V3.5M9.5 6L12 3.5 14.5 6"/><path d="M12 14.5V20.5M9.5 20.5h5M10.5 17h3"/>',
+    fist: '<path d="M6.5 12.5V8.5a1.5 1.5 0 013 0v2.5V7.5a1.5 1.5 0 013 0V11V8a1.5 1.5 0 013 0v3V9.5a1.5 1.5 0 013 0V14a5.5 5.5 0 01-5.5 5.5h-2A5.5 5.5 0 015.5 14v-1.5"/><path d="M6.5 12.5h5a1.5 1.5 0 010 3H9"/>',
+    claw: '<path d="M13 4c-3.5 2-6.5 5-8.5 8.5"/><path d="M18.5 5.5c-4.5 3-8.5 7-11.5 12"/><path d="M20 11.5c-3.5 2.5-6.5 5.5-8.5 8.5"/>',
+    bite: '<path d="M3.5 6.8c3.5-3 13.5-3 17 0L18.2 11l-2.4-3.5L13.8 10 12 7.5 10.2 10 8.2 7.5 5.8 11z"/><path d="M3.5 17.2c3.5 3 13.5 3 17 0L18.2 13l-2.4 3.5-2-2.5-1.8 2.5-1.8-2.5-2 2.5L5.8 13z"/>',
+    slash: '<path d="M19.8 4.2C16.2 12.2 11.2 17.2 4.2 19.8"/><path d="M15.8 4C12.2 9.2 8.8 12.6 4 15.6" opacity=".55"/><path d="M20 9.5c-2.8 4.2-6 7.4-10.5 10.2" opacity=".45"/>',
+    // ---- D&D 拓展：魔法学派与元素伤害 ----
+    poison: '<path d="M12 3.2a5.2 5.2 0 00-5.2 5.2c0 2 1 3.2 2.2 3.9V14h6v-1.7c1.2-.7 2.2-1.9 2.2-3.9A5.2 5.2 0 0012 3.2z"/><circle cx="10" cy="8.5" r="1"/><circle cx="14" cy="8.5" r="1"/><path d="M6.5 16.5l11 4M17.5 16.5l-11 4"/>',
+    acid: '<path d="M12 3.5s3.5 4 3.5 6.5a3.5 3.5 0 01-7 0c0-2.5 3.5-6.5 3.5-6.5z"/><path d="M4 17.5c2-1.5 4-1.5 6 0s4 1.5 6 0 2.5-1 4 0"/><path d="M6.5 14l1.2 1.2M17.5 14l-1.2 1.2M7 20.5h10" opacity=".55"/>',
+    psychic: '<path d="M12 8.5l2.5 3.5-2.5 3.5-2.5-3.5z"/><path d="M7.2 7.8a6 6 0 000 8.4M16.8 7.8a6 6 0 010 8.4"/><path d="M4.5 5.5a9.5 9.5 0 000 13M19.5 5.5a9.5 9.5 0 010 13" opacity=".55"/>',
+    earth: '<path d="M3 19l5.5-11 4 6.5 3-4.5 5.5 9z"/><path d="M8.5 8l1.2 5.2L7.5 19" opacity=".55"/>',
+    ward: '<path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><path d="M12 7.2l4.2 2.4v4.8L12 16.8l-4.2-2.4V9.6z" opacity=".55"/>',
+    wave: '<circle cx="5.5" cy="12" r="1.8"/><path d="M9.5 8.5a5 5 0 010 7"/><path d="M13.2 6a8.5 8.5 0 010 12"/><path d="M17 3.8a12 12 0 010 16.4" opacity=".55"/>',
+    orb: '<circle cx="12" cy="12" r="5"/><path d="M16.5 8.5c3-.8 4.8.4 3.2 2.8-2 3-7.5 6.5-12.5 7.2-3 .4-4.5-.8-2.8-3.2"/><path d="M9.8 10.5a2.5 2.5 0 012.2-1.5" opacity=".55"/>',
+    music: '<path d="M9 17V6.5l10-2V15"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/><path d="M9 10l10-2" opacity=".55"/>',
+    // ---- D&D 拓展：异常状态与效果 ----
+    chain: '<path d="M10.5 9.5l3-3a3.5 3.5 0 015 5l-3 3a3.5 3.5 0 01-5 0"/><path d="M13.5 14.5l-3 3a3.5 3.5 0 01-5-5l3-3a3.5 3.5 0 015 0"/>',
+    dizzy: '<path d="M4.2 15.8C2.4 13.4 4.8 9.2 10 6.8c5.2-2.4 10.2-2 11.4.4 1.2 2.4-1.6 6.2-6.8 8.6-2.8 1.3-5.6 1.8-7.6 1.6"/><path d="M4.8 7.6C6.4 5.4 11.4 5.8 16 8.4c4.6 2.6 6.4 6.4 4.6 8.6-1.6 2-5.8 1.8-10-.4" opacity=".55"/><path d="M19 2.8L19.3 4.5L21 4.9L19.5 5.8L19.5 7.5L18.3 6.3L16.6 6.9L17.4 5.3L16.3 4L18.1 4.2z"/><path d="M5.5 15.9L6.1 17.4L7.7 17.5L6.5 18.5L6.9 20.1L5.5 19.2L4.1 20.1L4.5 18.5L3.3 17.5L4.9 17.4z"/>',
+    bleed: '<path d="M9 7.5s4.5 4.8 4.5 8a4.5 4.5 0 01-9 0c0-3.2 4.5-8 4.5-8z"/><path d="M16.8 4s2.7 3 2.7 5a2.7 2.7 0 01-5.4 0c0-2 2.7-5 2.7-5z"/>',
+    fear: '<path d="M5.5 19V10.5a6.5 6.5 0 0113 0V19c-1.1 1.2-2.2 1.2-3.2 0-1.1-1.2-2.2-1.2-3.3 0-1.1 1.2-2.2 1.2-3.3 0-1-1.2-2.1-1.2-3.2 0z"/><circle cx="9.5" cy="10.2" r="1.1"/><circle cx="14.5" cy="10.2" r="1.1"/><ellipse cx="12" cy="14.2" rx="1.4" ry="1.9"/><path d="M2.8 9.5a8 8 0 000 5M21.2 9.5a8 8 0 010 5" opacity=".55"/>',
+    heart: '<path d="M12 20s-7.5-4.8-7.5-10.2A4.4 4.4 0 0112 6.8a4.4 4.4 0 017.5 3C19.5 15.2 12 20 12 20z"/>',
+    rage: '<circle cx="11.5" cy="12.5" r="7.5"/><path d="M7.5 9.8l3 1.8M15.5 9.8l-3 1.8"/><circle cx="9.2" cy="12.5" r=".7"/><circle cx="13.8" cy="12.5" r=".7"/><path d="M8.5 16.2c1-1.5 5-1.5 6 0"/><path d="M17.5 3.5l1 2 2-1M21 6.5l-2 1 1 2" opacity=".8"/>',
+    sleep: '<path d="M4.5 12h6.5l-6.5 7.5H11"/><path d="M14 5h5.5L14 11h5.5"/>',
+    silence: '<path d="M12 5a7 5.8 0 017 5.8 7 5.8 0 01-7 5.8c-1.2 0-2.4-.2-3.4-.7L4.5 18.2l1.2-3.1A5.5 5.5 0 015 10.8 7 5.8 0 0112 5z"/><path d="M4.5 4.5l15 15"/>',
+    crack: '<path d="M12 3L5 5.8V11c0 4.8 3 8 7 10"/><path d="M12 3l7 2.8V11c0 4.8-3 8-7 10"/><path d="M12.5 5.5L10 10.5l4 1.5-2.5 5.5"/>',
+    // ---- D&D 拓展：战术机动、探索与界面 ----
+    eye: '<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.8"/>',
+    portal: '<ellipse cx="14.5" cy="12" rx="5.5" ry="8.5"/><ellipse cx="15" cy="12" rx="2.8" ry="5" opacity=".55"/><path d="M3.5 12h10.5M10.5 8.8L14 12l-3.5 3.2"/>',
+    wing: '<path d="M4 19c1.5-6.5 6.5-12.5 15.5-14.5-1.5 3.5-3.5 5.8-6.5 7 2 0 4-.5 5.5-1.2-1.8 3-4.2 4.7-7.5 5.2 1.8.3 3.2.2 4.5-.2-2 2.5-5.5 3.7-11.5 3.7z"/>',
+    hood: '<path d="M12 3.5c-3.8 1.5-5.8 4.8-6 9.5l-2.5 6.5c2.8 1 5.6 1 8.5 1s5.7 0 8.5-1L18 13c-.2-4.7-2.2-8-6-9.5z"/><path d="M8.2 10.2L12 12l3.8-1.8"/><path d="M8.5 10.5c0 3 1.5 5 3.5 5s3.5-2 3.5-5" opacity=".65"/>',
+    delay: '<path d="M19.5 12.5a7.5 7.5 0 11-2.5-5.8"/><path d="M17.5 3.8v3.5H14"/><path d="M12 8.5v4l2.8 1.8"/>',
+    bag: '<path d="M9 7.5L7.5 4.5h9L15 7.5"/><path d="M8.5 7.5h7"/><path d="M8.5 7.5C6 10 5 13 5 16a4.5 4.5 0 004.5 4.5h5A4.5 4.5 0 0019 16c0-3-1-6-3.5-8.5"/><path d="M12 7.5v2.5" opacity=".55"/>',
+    paw: '<path d="M12 12.5c-2.8 0-4.8 2.2-4.8 4.4 0 1.4 1.1 2.4 2.6 2.1 1.4-.3 3-.3 4.4 0 1.5.3 2.6-.7 2.6-2.1 0-2.2-2-4.4-4.8-4.4z"/><circle cx="6.2" cy="10.2" r="1.5"/><circle cx="9.8" cy="7.2" r="1.6"/><circle cx="14.2" cy="7.2" r="1.6"/><circle cx="17.8" cy="10.2" r="1.5"/>'
   };
   globalThis.AIRPCombatIcons = ICONS;
 
@@ -142,7 +177,9 @@
   var escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
   // apps/battle-ui/src/state.js
-  var PAGE_SIZE = 18;
+  var DOCK_ROWS = 2;
+  var DOCK_MIN_COLS = 3;
+  var DOCK_MAX_COLS = 9;
   var HEIGHT_MAP_K = 4;
   var HEIGHT_MAP_RADIUS = 2;
   var HEIGHT_MAP_DEFAULT_OPACITY = 0.65;
@@ -210,6 +247,7 @@
     prevPlayerTab: "skills",
     page: 0,
     pages: 1,
+    dockCols: DOCK_MAX_COLS,
     selectedAction: null,
     // { kind: 'skill' | 'item' | 'equipment', id: string }
     multiTargets: [],
@@ -220,6 +258,8 @@
     selectedMapCell: null,
     pendingMoveCell: null,
     pendingMovePath: null,
+    pendingJumpCell: null,
+    cellTipExpanded: false,
     viewMode: "top",
     // 'top' = 90° 俯视, 'raised' = 3D 立体
     logOpen: false,
@@ -260,6 +300,7 @@
     cellHeight: 60,
     renderedHeightSignature: "",
     portraitFiles: /* @__PURE__ */ new Map(),
+    propIconFiles: /* @__PURE__ */ new Map(),
     playbackQueue: [],
     pendingFinalBattle: null,
     playbackToken: 0,
@@ -417,6 +458,7 @@
   function resetSelectedAction() {
     ui.selectedAction = null;
     ui.multiTargets = [];
+    ui.pendingJumpCell = null;
   }
   async function loadPortraits() {
     try {
@@ -424,6 +466,17 @@
       if (!response.ok) return;
       const entries = await response.json();
       runtime.portraitFiles = new Map(entries.map(({ id, file }) => [id, file]));
+    } catch {
+    }
+  }
+  async function loadPropIcons() {
+    try {
+      const response = await apiFetch("assets/props/props.json");
+      if (!response.ok) return;
+      const entries = await response.json();
+      if (Array.isArray(entries)) {
+        runtime.propIconFiles = new Map(entries.map(({ id, file }) => [id, file]));
+      }
     } catch {
     }
   }
@@ -524,7 +577,16 @@
       targeting: kind === "equipment" ? { mode: "self" } : entry.targeting ?? { mode: "any" }
     };
   }
-  function actionUnavailableReason(unit, kind, entry) {
+  function isEvacuationProp(prop) {
+    return Boolean(prop && (prop.category === "evacuation" || prop.visual?.iconKey === "exit"));
+  }
+  function isUnitOnEvacuationPoint(unit, battle = ui.battle) {
+    if (!unit || !alive(unit) || !battle) return false;
+    const props = battle.extensions?.["builtin.terrain-props"]?.props;
+    if (!Array.isArray(props) || !props.length) return false;
+    return props.some((prop) => isEvacuationProp(prop) && prop.gridPosition?.x === unit.position?.x && prop.gridPosition?.y === unit.position?.y);
+  }
+  function actionUnavailableReason(unit, kind, entry, battle = ui.battle) {
     if (!unit || !entry) return "\u5F53\u524D\u65E0\u6CD5\u64CD\u4F5C";
     if (kind === "item") return (entry.count ?? 0) > 0 ? "" : "\u7269\u54C1\u6570\u91CF\u5DF2\u8017\u5C3D";
     if (kind === "equipment") return "";
@@ -538,8 +600,13 @@
         if (resource(unit, "BONUS_ACTION").current <= 0) return "\u672C\u56DE\u5408\u6CA1\u6709\u53EF\u7528\u7684\u9644\u8D60\u52A8\u4F5C";
         if (resource(unit, "MOVE").current <= 0) return "\u672C\u56DE\u5408\u6CA1\u6709\u53EF\u7528\u7684\u79FB\u52A8\u529B";
       }
-      if (entry.kind === "shove" && resource(unit, "BONUS_ACTION").current <= 0) {
+      if ((entry.kind === "shove" || entry.kind === "interact") && resource(unit, "BONUS_ACTION").current <= 0) {
         return "\u672C\u56DE\u5408\u6CA1\u6709\u53EF\u7528\u7684\u9644\u8D60\u52A8\u4F5C";
+      }
+      if (entry.kind === "evacuate") {
+        if (resource(unit, "ACTION").current <= 0) return "\u672C\u56DE\u5408\u6CA1\u6709\u53EF\u7528\u7684\u52A8\u4F5C";
+        if (resource(unit, "BONUS_ACTION").current <= 0) return "\u672C\u56DE\u5408\u6CA1\u6709\u53EF\u7528\u7684\u9644\u8D60\u52A8\u4F5C";
+        if (!isUnitOnEvacuationPoint(unit, battle)) return "\u9700\u5148\u79FB\u52A8\u81F3\u7EFF\u8272\u64A4\u79BB\u70B9\u4E0A";
       }
       if (entry.costSpec && !entry.costSpec.conditional) {
         const { action: actionCost, actionAmount = 1, resources } = entry.costSpec;
@@ -562,7 +629,7 @@
   }
   function actionAvailable(unit, kind, entry, state = ui) {
     if (!canAct(state) || !entry) return false;
-    return actionUnavailableReason(unit, kind, entry) === "";
+    return actionUnavailableReason(unit, kind, entry, state.battle) === "";
   }
   function delayTurnUnavailableReason(state = ui) {
     if (!canAct(state)) return "\u5F53\u524D\u65E0\u6CD5\u64CD\u4F5C";
@@ -628,74 +695,481 @@
   function targetMarkerLabel(marker, targeting) {
     return targeting.allowDuplicate ? `\xD7${marker.count}` : String(marker.index);
   }
-  function findGridPath(from, to, unitId, battle = ui.battle) {
-    if (!battle || from.x === to.x && from.y === to.y) return [from];
-    const width = battle.width;
-    const height = battle.height;
+  function previewFastestPath(from, to, unitId, battle = ui.battle) {
+    const unreachable = {
+      reachable: false,
+      moveCost: Infinity,
+      path: [],
+      stepDetails: [],
+      hazards: [],
+      opportunityAttackers: []
+    };
+    if (!battle || !from || !to) return unreachable;
+    const { width, height } = battle;
+    const onMap = (x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < width && y < height;
+    if (!onMap(from.x, from.y) || !onMap(to.x, to.y)) return unreachable;
+    if (from.x === to.x && from.y === to.y) {
+      return {
+        reachable: true,
+        moveCost: 0,
+        path: [{ x: from.x, y: from.y }],
+        stepDetails: [{
+          x: from.x,
+          y: from.y,
+          stepCost: 0,
+          cumulativeCost: 0,
+          extraCost: 0,
+          terrainNames: [],
+          dangerLabels: [],
+          opportunityAttackers: [],
+          isDanger: false
+        }],
+        hazards: [],
+        opportunityAttackers: []
+      };
+    }
     const key = (x, y) => `${x},${y}`;
-    const startKey = key(from.x, from.y);
-    const targetKey = key(to.x, to.y);
-    const blocked = new Set(
-      battle.units.filter((unit) => unit.id !== unitId && alive(unit)).map((unit) => key(unit.position.x, unit.position.y))
+    const mover = findUnit(unitId, battle);
+    const startDiag = battle.turnDiagonalSteps?.[unitId] ?? 0;
+    const occupied = new Set(
+      battle.units.filter((u) => u.id !== unitId && alive(u)).map((u) => key(u.position.x, u.position.y))
     );
-    const dirs = [
-      [1, 0, 1],
-      [-1, 0, 1],
-      [0, 1, 1],
-      [0, -1, 1],
-      [1, 1, 1.414],
-      [1, -1, 1.414],
-      [-1, 1, 1.414],
-      [-1, -1, 1.414]
-    ];
-    const h = (x, y) => Math.hypot(to.x - x, to.y - y);
-    const open = [{ x: from.x, y: from.y, g: 0, f: h(from.x, from.y) }];
-    const gScore = /* @__PURE__ */ new Map([[startKey, 0]]);
-    const prev = /* @__PURE__ */ new Map([[startKey, null]]);
-    const closed = /* @__PURE__ */ new Set();
+    const ext = battle.extensions?.["builtin.terrain-props"] ?? null;
+    const surfaceCells = /* @__PURE__ */ new Map();
+    for (const surface of ext?.surfaceEffects ?? []) {
+      for (const cell of surface.cells ?? []) {
+        const ck = key(cell.x, cell.y);
+        const list = surfaceCells.get(ck) ?? [];
+        list.push(surface);
+        surfaceCells.set(ck, list);
+      }
+    }
+    const propCells = /* @__PURE__ */ new Map();
+    for (const prop of ext?.props ?? []) {
+      const ck = key(prop.gridPosition.x, prop.gridPosition.y);
+      const list = propCells.get(ck) ?? [];
+      list.push(prop);
+      propCells.set(ck, list);
+    }
+    function addUnique(list, value) {
+      if (value && !list.includes(value)) list.push(value);
+    }
+    function evalStep(fx, fy, tx, ty) {
+      if (!onMap(tx, ty) || occupied.has(key(tx, ty))) return null;
+      const rise = cellHeightAt(tx, ty, battle) - cellHeightAt(fx, fy, battle);
+      if (Math.abs(rise) > 1) return null;
+      let extra = rise > 0 ? 1 : 0;
+      const hazards = [];
+      const terrainNames = [];
+      const dangerLabels = [];
+      for (const surface of surfaceCells.get(key(tx, ty)) ?? []) {
+        if (surface.passable === false) return null;
+        const cost = surface.extraMoveCost ?? 0;
+        extra += cost;
+        addUnique(terrainNames, surface.name);
+        if (surface.hazardLabel) addUnique(dangerLabels, surface.hazardLabel);
+        if (!surface.fromMap || surface.hazardLabel || cost > 0) {
+          hazards.push(surface.hazardLabel || surface.name);
+        }
+      }
+      for (const prop of propCells.get(key(tx, ty)) ?? []) {
+        if (prop.blocksMovement) return null;
+        addUnique(terrainNames, prop.name);
+        if (prop.hazardLabel) addUnique(dangerLabels, prop.hazardLabel);
+        hazards.push(prop.hazardLabel || prop.name);
+      }
+      return { extra, hazards, terrainNames, dangerLabels };
+    }
+    const startNode = {
+      x: from.x,
+      y: from.y,
+      cost: 0,
+      diag: startDiag,
+      steps: 0,
+      prev: null,
+      extraCost: 0,
+      hazards: [],
+      terrainNames: [],
+      dangerLabels: []
+    };
+    const nodeKey = (n) => `${n.x},${n.y},${n.diag % 2}`;
+    const best = /* @__PURE__ */ new Map([[nodeKey(startNode), startNode]]);
+    const open = [startNode];
+    const cheaper = (a, b) => a.cost < b.cost || a.cost === b.cost && a.steps < b.steps;
     while (open.length) {
-      open.sort((a, b) => a.f - b.f);
-      const cur2 = open.shift();
-      const ck = key(cur2.x, cur2.y);
-      if (closed.has(ck)) continue;
-      closed.add(ck);
-      if (ck === targetKey) break;
-      for (const [dx, dy, cost] of dirs) {
-        const nx = cur2.x + dx;
-        const ny = cur2.y + dy;
-        const nk = key(nx, ny);
-        if (nx < 0 || ny < 0 || nx >= width || ny >= height || closed.has(nk)) continue;
-        if (blocked.has(nk) && nk !== targetKey) continue;
-        if (dx !== 0 && dy !== 0 && blocked.has(key(cur2.x + dx, cur2.y)) && blocked.has(key(cur2.x, cur2.y + dy))) continue;
-        const ng = cur2.g + cost;
-        if (ng < (gScore.get(nk) ?? Infinity)) {
-          gScore.set(nk, ng);
-          prev.set(nk, { x: cur2.x, y: cur2.y });
-          open.push({ x: nx, y: ny, g: ng, f: ng + h(nx, ny) });
+      open.sort((a, b) => a.cost - b.cost || a.steps - b.steps);
+      const node = open.shift();
+      if (best.get(nodeKey(node)) !== node) continue;
+      if (node.x === to.x && node.y === to.y) {
+        const chain = [];
+        for (let cur = node; cur; cur = cur.prev) chain.push(cur);
+        chain.reverse();
+        const path = chain.map((cur) => ({ x: cur.x, y: cur.y }));
+        const hazardSet = /* @__PURE__ */ new Set();
+        const stepDetails = chain.map((cur, index) => {
+          for (const label of cur.hazards) hazardSet.add(label);
+          return {
+            x: cur.x,
+            y: cur.y,
+            stepCost: index === 0 ? 0 : cur.cost - chain[index - 1].cost,
+            cumulativeCost: cur.cost,
+            extraCost: cur.extraCost,
+            terrainNames: [...cur.terrainNames],
+            dangerLabels: [...cur.dangerLabels],
+            opportunityAttackers: [],
+            isDanger: cur.dangerLabels.length > 0
+          };
+        });
+        const controlled = /* @__PURE__ */ new Set(["\u7729\u6655", "\u51BB\u7ED3", "\u7761\u7720", "\u77F3\u5316", "\u660F\u8FF7", "\u5F3A\u63A7"]);
+        const opportunityAttackers = [];
+        if (mover) {
+          const raised = (p) => ({ x: p.x, y: p.y, height: cellHeightAt(p.x, p.y, battle) });
+          const pts = path.map(raised);
+          for (const enemy of battle.units) {
+            if (enemy.teamId === mover.teamId || !alive(enemy)) continue;
+            if (enemy.buffs?.some((b) => b.remainingRounds !== 0 && controlled.has(b.name))) continue;
+            const ep = raised(enemy.position);
+            for (let i = 1; i < pts.length; i++) {
+              if (gridDistance3D121(ep, pts[i - 1]) === 1 && gridDistance3D121(ep, pts[i]) > 1) {
+                opportunityAttackers.push(enemy.name);
+                stepDetails[i].opportunityAttackers.push(enemy.name);
+                stepDetails[i].isDanger = true;
+                break;
+              }
+            }
+          }
+        }
+        return {
+          reachable: true,
+          moveCost: node.cost,
+          path,
+          stepDetails,
+          hazards: [...hazardSet],
+          opportunityAttackers
+        };
+      }
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const nx = node.x + dx;
+          const ny = node.y + dy;
+          const step = evalStep(node.x, node.y, nx, ny);
+          if (!step) continue;
+          const diagonal = dx !== 0 && dy !== 0;
+          if (diagonal && !evalStep(node.x, node.y, nx, node.y) && !evalStep(node.x, node.y, node.x, ny)) continue;
+          const next = {
+            x: nx,
+            y: ny,
+            cost: node.cost + 1 + (diagonal ? node.diag % 2 : 0) + step.extra,
+            diag: node.diag + (diagonal ? 1 : 0),
+            steps: node.steps + 1,
+            prev: node,
+            extraCost: step.extra,
+            hazards: step.hazards,
+            terrainNames: step.terrainNames,
+            dangerLabels: step.dangerLabels
+          };
+          const nk = nodeKey(next);
+          const prevBest = best.get(nk);
+          if (prevBest && !cheaper(next, prevBest)) continue;
+          best.set(nk, next);
+          open.push(next);
         }
       }
     }
-    if (!prev.has(targetKey)) return [from, to];
-    const path = [];
-    let cur = to;
-    while (cur) {
-      path.push(cur);
-      cur = prev.get(key(cur.x, cur.y));
+    return unreachable;
+  }
+  function resolveMovePreview(actor, targetCell, battle = ui.battle) {
+    const moveLeft = actor ? resource(actor, "MOVE").current : 0;
+    const empty = {
+      reachable: false,
+      canConfirm: false,
+      clipped: false,
+      targetCell,
+      destCell: targetCell,
+      moveCost: 0,
+      moveLeft,
+      path: [],
+      stepDetails: [],
+      hazards: [],
+      opportunityAttackers: [],
+      hasDanger: false
+    };
+    if (!actor || !targetCell || !battle) return empty;
+    const raw = previewFastestPath(actor.position, targetCell, actor.id, battle);
+    if (!raw.reachable) return empty;
+    if (raw.path.length <= 1) {
+      return {
+        ...empty,
+        reachable: true,
+        destCell: { x: actor.position.x, y: actor.position.y },
+        path: raw.path,
+        stepDetails: raw.stepDetails
+      };
     }
-    return path.reverse();
+    let lastIdx = 0;
+    for (let i = 1; i < raw.stepDetails.length; i++) {
+      if (raw.stepDetails[i].cumulativeCost <= moveLeft) lastIdx = i;
+      else break;
+    }
+    if (lastIdx === 0) return empty;
+    const clipped = lastIdx < raw.stepDetails.length - 1;
+    const path = clipped ? raw.path.slice(0, lastIdx + 1) : raw.path;
+    const stepDetails = clipped ? raw.stepDetails.slice(0, lastIdx + 1) : raw.stepDetails;
+    const destCell = path[path.length - 1];
+    const moveCost = stepDetails[stepDetails.length - 1].cumulativeCost;
+    const hazardSet = /* @__PURE__ */ new Set();
+    const oppSet = /* @__PURE__ */ new Set();
+    let hasDanger = false;
+    for (let i = 1; i < stepDetails.length; i++) {
+      const step = stepDetails[i];
+      if (step.isDanger) hasDanger = true;
+      for (const label of step.dangerLabels) hazardSet.add(label);
+      for (const name of step.opportunityAttackers) oppSet.add(name);
+    }
+    return {
+      reachable: true,
+      canConfirm: moveCost > 0,
+      clipped,
+      targetCell,
+      destCell,
+      moveCost,
+      moveLeft,
+      path,
+      stepDetails,
+      hazards: [...hazardSet],
+      opportunityAttackers: [...oppSet],
+      hasDanger
+    };
+  }
+  function findGridPath(from, to, unitId, battle = ui.battle) {
+    const preview = previewFastestPath(from, to, unitId, battle);
+    if (preview.reachable && preview.path.length) return preview.path;
+    if (!battle || from.x === to.x && from.y === to.y) return [from];
+    return [from, to];
+  }
+  function resolveJumpPreview(actor, targetCell, battle = ui.battle) {
+    const moveLeft = actor ? resource(actor, "MOVE").current : 0;
+    const empty = {
+      reachable: false,
+      canConfirm: false,
+      clipped: false,
+      targetCell,
+      destCell: targetCell,
+      blockedAt: null,
+      blockedReason: "",
+      fromHeight: 0,
+      toHeight: 0,
+      planarDistance: 0,
+      climbCost: 0,
+      moveCost: 0,
+      moveLeft,
+      dropHeight: 0,
+      fallDamageDice: 0,
+      landingTerrainNames: [],
+      landingDangerLabels: [],
+      takeoffOpportunityAttackers: [],
+      hasDanger: false
+    };
+    if (!actor || !targetCell || !battle) return empty;
+    const { width, height } = battle;
+    const onMap = (x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < width && y < height;
+    const from = actor.position;
+    if (!onMap(from.x, from.y) || !onMap(targetCell.x, targetCell.y)) return empty;
+    if (from.x === targetCell.x && from.y === targetCell.y) return empty;
+    const key = (x, y) => `${x},${y}`;
+    const fromHeight = cellHeightAt(from.x, from.y, battle);
+    const occupied = new Set(
+      battle.units.filter((u) => u.id !== actor.id && alive(u)).map((u) => key(u.position.x, u.position.y))
+    );
+    const ext = battle.extensions?.["builtin.terrain-props"] ?? null;
+    const surfaceCells = /* @__PURE__ */ new Map();
+    for (const surface of ext?.surfaceEffects ?? []) {
+      for (const cell of surface.cells ?? []) {
+        const ck = key(cell.x, cell.y);
+        const list = surfaceCells.get(ck) ?? [];
+        list.push(surface);
+        surfaceCells.set(ck, list);
+      }
+    }
+    const propCells = /* @__PURE__ */ new Map();
+    for (const prop of ext?.props ?? []) {
+      const ck = key(prop.gridPosition.x, prop.gridPosition.y);
+      const list = propCells.get(ck) ?? [];
+      list.push(prop);
+      propCells.set(ck, list);
+    }
+    function isCellStandable(x, y) {
+      if (!onMap(x, y) || x === from.x && y === from.y) return false;
+      if (occupied.has(key(x, y))) return false;
+      for (const surface of surfaceCells.get(key(x, y)) ?? []) {
+        if (surface.passable === false) return false;
+      }
+      for (const prop of propCells.get(key(x, y)) ?? []) {
+        if (prop.blocksMovement) return false;
+      }
+      return true;
+    }
+    function blocksAir(x, y, clearanceHeight) {
+      if (cellHeightAt(x, y, battle) > clearanceHeight) return "height";
+      for (const prop of propCells.get(key(x, y)) ?? []) {
+        if (prop.blocksLineOfSight) return "prop";
+      }
+      return null;
+    }
+    function evaluateRay(to) {
+      const toHeight = cellHeightAt(to.x, to.y, battle);
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const planarDistance = gridDistance121(dx, dy);
+      const climbCost = Math.max(0, toHeight - fromHeight);
+      const moveCost = planarDistance + climbCost;
+      const dropHeight = Math.max(0, fromHeight - toHeight);
+      const fallDamageDice = dropHeight >= 3 ? dropHeight - 2 : 0;
+      const clearanceHeight = Math.max(fromHeight, toHeight);
+      const steps = Math.max(Math.abs(dx), Math.abs(dy));
+      let blocker = null;
+      for (let step = 1; step < steps; step++) {
+        const cx = Math.round(from.x + dx * step / steps);
+        const cy = Math.round(from.y + dy * step / steps);
+        if (cx === from.x && cy === from.y || cx === to.x && cy === to.y) continue;
+        const reason = blocksAir(cx, cy, clearanceHeight);
+        if (reason) {
+          blocker = { x: cx, y: cy, reason };
+          break;
+        }
+      }
+      return { to, fromHeight, toHeight, planarDistance, climbCost, moveCost, dropHeight, fallDamageDice, blocker };
+    }
+    const full = evaluateRay(targetCell);
+    let chosen = null;
+    let clipped = false;
+    let blockedAt = null;
+    let blockedReason = "";
+    if (!full.blocker && full.moveCost <= moveLeft && isCellStandable(targetCell.x, targetCell.y)) {
+      chosen = full;
+    } else {
+      blockedAt = full.blocker ? { x: full.blocker.x, y: full.blocker.y } : { x: targetCell.x, y: targetCell.y };
+      blockedReason = full.blocker ? full.blocker.reason === "prop" ? "\u8DEF\u5F84\u88AB\u9AD8\u5927\u969C\u788D\u963B\u6321" : "\u8DEF\u5F84\u88AB\u66F4\u9AD8\u5730\u5F62\u963B\u6321" : full.moveCost > moveLeft ? "\u8D85\u51FA\u5269\u4F59\u79FB\u52A8\u529B" : "\u76EE\u6807\u683C\u4E0D\u53EF\u7AD9\u7ACB";
+      const dx = targetCell.x - from.x;
+      const dy = targetCell.y - from.y;
+      const steps = Math.max(Math.abs(dx), Math.abs(dy));
+      const rayCells = [];
+      const seen = /* @__PURE__ */ new Set([key(from.x, from.y)]);
+      for (let step = 1; step <= steps; step++) {
+        const cx = Math.round(from.x + dx * step / steps);
+        const cy = Math.round(from.y + dy * step / steps);
+        const ck = key(cx, cy);
+        if (seen.has(ck)) continue;
+        seen.add(ck);
+        rayCells.push({ x: cx, y: cy });
+      }
+      let searchEnd = rayCells.length - 1;
+      if (full.blocker) {
+        const blockIdx = rayCells.findIndex((cell) => cell.x === full.blocker.x && cell.y === full.blocker.y);
+        searchEnd = blockIdx >= 0 ? blockIdx - 1 : rayCells.length - 2;
+      } else if (!isCellStandable(targetCell.x, targetCell.y) || full.moveCost > moveLeft) {
+        searchEnd = rayCells.length - 2;
+      }
+      for (let i = searchEnd; i >= 0; i--) {
+        const cand = rayCells[i];
+        if (!isCellStandable(cand.x, cand.y)) continue;
+        const candEval = evaluateRay(cand);
+        if (!candEval.blocker && candEval.moveCost <= moveLeft) {
+          chosen = candEval;
+          clipped = true;
+          break;
+        }
+      }
+    }
+    if (!chosen) {
+      return {
+        ...empty,
+        fromHeight,
+        toHeight: full.toHeight,
+        planarDistance: full.planarDistance,
+        climbCost: full.climbCost,
+        moveCost: full.moveCost,
+        dropHeight: full.dropHeight,
+        fallDamageDice: full.fallDamageDice,
+        blockedAt,
+        blockedReason
+      };
+    }
+    const dest = chosen.to;
+    const addUnique = (list, value) => {
+      if (value && !list.includes(value)) list.push(value);
+    };
+    const landingTerrainNames = [];
+    const landingDangerLabels = [];
+    for (const surface of surfaceCells.get(key(dest.x, dest.y)) ?? []) {
+      addUnique(landingTerrainNames, surface.name);
+      if (surface.hazardLabel) addUnique(landingDangerLabels, surface.hazardLabel);
+    }
+    for (const prop of propCells.get(key(dest.x, dest.y)) ?? []) {
+      if (!prop.blocksMovement) {
+        addUnique(landingTerrainNames, prop.name);
+        if (prop.hazardLabel) addUnique(landingDangerLabels, prop.hazardLabel);
+      }
+    }
+    if (chosen.fallDamageDice > 0) {
+      addUnique(landingDangerLabels, `\u5760\u4F24 ${chosen.fallDamageDice}d3`);
+    }
+    const disengaged = actor.buffs?.some((b) => b.remainingRounds !== 0 && b.name === "\u8131\u79BB");
+    const controlled = /* @__PURE__ */ new Set(["\u7729\u6655", "\u51BB\u7ED3", "\u7761\u7720", "\u77F3\u5316", "\u660F\u8FF7", "\u5F3A\u63A7"]);
+    const takeoffOpportunityAttackers = [];
+    if (!disengaged) {
+      const fromCoord = { x: from.x, y: from.y, height: fromHeight };
+      const destCoord = { x: dest.x, y: dest.y, height: chosen.toHeight };
+      for (const enemy of battle.units) {
+        if (enemy.teamId === actor.teamId || !alive(enemy)) continue;
+        if (enemy.buffs?.some((b) => b.remainingRounds !== 0 && controlled.has(b.name))) continue;
+        const ep = { x: enemy.position.x, y: enemy.position.y, height: cellHeightAt(enemy.position.x, enemy.position.y, battle) };
+        if (gridDistance3D121(ep, fromCoord) === 1 && gridDistance3D121(ep, destCoord) > 1) {
+          takeoffOpportunityAttackers.push(enemy.name);
+        }
+      }
+    }
+    return {
+      reachable: true,
+      canConfirm: chosen.moveCost > 0,
+      clipped,
+      targetCell,
+      destCell: { x: dest.x, y: dest.y },
+      blockedAt,
+      blockedReason,
+      fromHeight: chosen.fromHeight,
+      toHeight: chosen.toHeight,
+      planarDistance: chosen.planarDistance,
+      climbCost: chosen.climbCost,
+      moveCost: chosen.moveCost,
+      moveLeft,
+      dropHeight: chosen.dropHeight,
+      fallDamageDice: chosen.fallDamageDice,
+      landingTerrainNames,
+      landingDangerLabels,
+      takeoffOpportunityAttackers,
+      hasDanger: landingDangerLabels.length > 0 || takeoffOpportunityAttackers.length > 0
+    };
   }
 
   // apps/battle-ui/src/selection.js
   function clearMovePreview(state = ui) {
     state.pendingMoveCell = null;
     state.pendingMovePath = null;
+    state.cellTipExpanded = false;
   }
   function clearCellSelection(state = ui) {
     state.selectedMapCell = null;
+    state.cellTipExpanded = false;
+  }
+  function clearJumpPreview(state = ui) {
+    state.pendingJumpCell = null;
   }
   function clearMapIntents(state = ui) {
     clearMovePreview(state);
     clearCellSelection(state);
+    clearJumpPreview(state);
   }
   function canControlSelectedUnit(state = ui) {
     if (!canAct(state)) return false;
@@ -788,12 +1262,16 @@
         state.dockOpen = true;
         state.tab = "skills";
       } else if (state.selectedUnitId && !findUnit(state.selectedUnitId, battle)) {
+        resetSelectedAction();
+        clearMapIntents(state);
         state.selectedUnitId = null;
         syncInspectId(state);
       }
       return;
     }
     if (state.selectedUnitId && !findUnit(state.selectedUnitId, battle)) {
+      resetSelectedAction();
+      clearMapIntents(state);
       state.selectedUnitId = null;
       syncInspectId(state);
     }
@@ -807,23 +1285,36 @@
     }
     const actor = currentUnit(state.battle);
     if (canControlSelectedUnit(state) && actor && resource(actor, "MOVE").current > 0) {
-      if (sameCell(state.pendingMoveCell, cell)) {
-        clearMapIntents(state);
-        return { type: "confirmMove", cell: { x: cell.x, y: cell.y } };
+      if (state.pendingMoveCell) {
+        const preview = resolveMovePreview(actor, state.pendingMoveCell, state.battle);
+        if (preview.canConfirm && (sameCell(state.pendingMoveCell, cell) || sameCell(preview.destCell, cell))) {
+          clearMapIntents(state);
+          return { type: "confirmMove", cell: { x: preview.destCell.x, y: preview.destCell.y } };
+        }
+        if (!preview.canConfirm && sameCell(state.pendingMoveCell, cell)) {
+          clearMovePreview(state);
+          return { type: "previewMove", cell: null };
+        }
       }
       state.pendingMoveCell = { x: cell.x, y: cell.y };
       state.pendingMovePath = null;
       state.selectedMapCell = null;
+      state.cellTipExpanded = false;
       return { type: "previewMove", cell: { x: cell.x, y: cell.y } };
     }
     if (sameCell(state.selectedMapCell, cell)) {
       return { type: "centerCell", cell: { x: cell.x, y: cell.y } };
     }
     state.selectedMapCell = { x: cell.x, y: cell.y };
+    state.cellTipExpanded = false;
     clearMovePreview(state);
     return { type: "selectCell", cell: { x: cell.x, y: cell.y } };
   }
   function stepCancelSelection(state = ui) {
+    if (state.pendingJumpCell) {
+      clearJumpPreview(state);
+      return "clearedJumpPreview";
+    }
     if (resolveSelectedAction(currentUnit(state.battle), state)) {
       resetSelectedAction();
       return "clearedAction";
@@ -867,6 +1358,52 @@
   }
   function toRenderLevel(level) {
     return clamp(Number.isFinite(level) ? level : 0, -RENDER_LEVEL_LIMIT, RENDER_LEVEL_LIMIT);
+  }
+  function groundRenderLevelAt(board2, x, y) {
+    if (!board2?.tiles?.length || !board2.width || !board2.height) return 0;
+    const gx = clamp(Math.floor(x), 0, board2.width - 1);
+    const gy = clamp(Math.floor(y), 0, board2.height - 1);
+    const tile = board2.tiles[gy * board2.width + gx];
+    return tile ? tile.renderLevel : 0;
+  }
+  function moveCameraFocus(board2, freeCamera2, rightCells, forwardCells, effectiveYaw = 0, zBlend = 1) {
+    if (!board2 || !freeCamera2) return;
+    const cosYaw = Math.cos(effectiveYaw);
+    const sinYaw = Math.sin(effectiveYaw);
+    const dx = rightCells * cosYaw - forwardCells * sinYaw;
+    const dy = -rightCells * sinYaw - forwardCells * cosYaw;
+    freeCamera2.focusX = clamp(freeCamera2.focusX + dx, 0, board2.width);
+    freeCamera2.focusY = clamp(freeCamera2.focusY + dy, 0, board2.height);
+    const targetZ = groundRenderLevelAt(board2, freeCamera2.focusX, freeCamera2.focusY);
+    const blend = clamp(zBlend, 0, 1);
+    freeCamera2.focusZ += (targetZ - freeCamera2.focusZ) * blend;
+  }
+  function panScreenDeltaToFocus(board2, freeCamera2, dxPx, dyPx, sceneCamera2, zBlend = 1) {
+    if (!board2 || !freeCamera2) return false;
+    const scale = sceneCamera2?.screen?.[2];
+    if (!Number.isFinite(scale) || scale <= 0) return false;
+    const turn = sceneCamera2?.turn ?? 0;
+    const effectiveYaw = freeCamera2.yaw * turn;
+    const effectivePitch = freeCamera2.pitch * turn;
+    const cosPitch = Math.max(0.28, Math.cos(effectivePitch));
+    const rightCells = -dxPx / scale;
+    const forwardCells = dyPx / (scale * cosPitch);
+    moveCameraFocus(board2, freeCamera2, rightCells, forwardCells, effectiveYaw, zBlend);
+    return true;
+  }
+  function absorbPanIntoFocus(board2, freeCamera2, sceneCamera2, zBlend = 1) {
+    if (!board2 || !freeCamera2 || !sceneCamera2) return false;
+    if (Math.abs(freeCamera2.panX) < 0.01 && Math.abs(freeCamera2.panY) < 0.01) {
+      freeCamera2.panX = 0;
+      freeCamera2.panY = 0;
+      return false;
+    }
+    const applied = panScreenDeltaToFocus(board2, freeCamera2, freeCamera2.panX, freeCamera2.panY, sceneCamera2, zBlend);
+    if (applied) {
+      freeCamera2.panX = 0;
+      freeCamera2.panY = 0;
+    }
+    return applied;
   }
   function viewProjection({ width, height, distance }, yaw, pitch, strength, pivot) {
     const cosYaw = Math.cos(yaw);
@@ -1833,7 +2370,7 @@
       const item = projections[index];
       const { unit, sx, sy, liftPx, tokenScale, world } = item;
       let token = existing.get(unit.id);
-      const expectedPortrait = JSON.stringify([unit.portraitUrl, runtime.portraitFiles.get(unit.portraitKey)]);
+      const expectedPortrait = JSON.stringify([unit.portraitUrl, runtime.portraitFiles.get(unit.portraitKey), unit.name]);
       if (!token) {
         token = document.createElement("div");
         token.dataset.unitId = unit.id;
@@ -1842,6 +2379,7 @@
         <div class="token-pin" aria-hidden="true"></div>
         <div class="token-body">
           <div class="halo"></div><div class="face">${portrait(unit)}</div>
+          <span class="morph-badge" aria-hidden="true" hidden>${icon("spark")}</span>
           <div class="hpb"><div class="hpb-inner"><i class="hp-fill"></i></div>
             <div class="sh-shell" hidden></div><span class="sh-mark" aria-hidden="true" hidden>${icon("shield")}</span></div>
           <div class="sts"></div>
@@ -1872,6 +2410,9 @@
       token.classList.toggle("inspected", isSelected);
       token.classList.toggle("dead", isDead);
       token.classList.toggle("has-shield", hasShield);
+      token.classList.toggle("is-transformed", Boolean(unit.transformed));
+      const morphBadge = token.querySelector(".morph-badge");
+      if (morphBadge) morphBadge.hidden = !unit.transformed;
       token.style.transform = `translate3d(${sx.toFixed(2)}px, ${sy.toFixed(2)}px, 0) scale(${tokenScale.toFixed(4)})`;
       token.style.zIndex = String(10 + index + (runtime.animatingUnitIds.has(unit.id) ? 200 : 0));
       const shadow = token.querySelector(".token-shadow");
@@ -1915,11 +2456,12 @@
   function applyTokenTargetingClasses({ coveredCellKeys, selected, mode, actor, hoveredUnit, markers }) {
     const tokensContainer = $("#tokens");
     if (!tokensContainer) return;
+    const isInteractSelected = Boolean(selected?.kind === "skill" && selected.entry?.kind === "interact");
     for (const token of tokensContainer.children) {
       const target = findUnit(token.dataset.unitId);
       const isAlive = Boolean(target && alive(target));
       const inArea = isAlive && coveredCellKeys.has(`${target.position.x},${target.position.y}`);
-      const unitSelectable = isAlive && Boolean(selected) && (mode === "unit" || mode === "any" || mode === "self" && target === actor);
+      const unitSelectable = isAlive && Boolean(selected) && !isInteractSelected && (mode === "unit" || mode === "any" || mode === "self" && target === actor);
       const highlightFoe = (unitSelectable || inArea) && !isFriendly(target);
       const highlightAlly = (unitSelectable || inArea) && isFriendly(target);
       token.classList.toggle("tgt", highlightFoe);
@@ -1939,13 +2481,559 @@
     return targeting?.allowDuplicate ? `\xD7${marker.count}` : String(marker.index);
   }
 
-  // apps/battle-ui/src/board/overlay.js
-  function cellPolygon(board2, scene, x, y, cls, inset = 0.08) {
+  // apps/battle-ui/src/board/pluginLayers.js
+  var TERRAIN_PLUGIN_ID = "builtin.terrain-props";
+  var terrainLayerOn = true;
+  function getTerrainCatalog(battle = ui.battle) {
+    return battle?.catalog?.[TERRAIN_PLUGIN_ID] ?? null;
+  }
+  function getTerrainExtension(battle = ui.battle) {
+    return battle?.extensions?.[TERRAIN_PLUGIN_ID] ?? null;
+  }
+  function hasTerrainTintData(battle = ui.battle) {
+    return Boolean(getTerrainExtension(battle)?.surfaceEffects?.some((surface) => surface.fromMap));
+  }
+  function toggleTerrainLayer() {
+    terrainLayerOn = !terrainLayerOn;
+    syncTerrainLayerToggleButton();
+    hooks.renderOverlay();
+  }
+  function surfacesAt(x, y, battle = ui.battle) {
+    const ext = getTerrainExtension(battle);
+    if (!ext?.surfaceEffects?.length) return [];
+    return ext.surfaceEffects.filter((surface) => surface.cells?.some((cell) => cell.x === x && cell.y === y));
+  }
+  function buildSelectedCellTerrainInfo(cell, battle = ui.battle) {
+    if (!cell || !battle) return null;
+    const surfaces = surfacesAt(cell.x, cell.y, battle);
+    if (surfaces.length === 0) return null;
+    const entries = [];
+    let hasDanger = false;
+    let accentColor = "";
+    for (const surface of surfaces) {
+      const color = surface.visual?.color ?? (surface.fromMap ? "#c8b48e" : "#e08b3b");
+      const tags = [];
+      if (surface.passable === false) tags.push("\u4E0D\u53EF\u6B65\u884C");
+      if ((surface.extraMoveCost ?? 0) > 0) tags.push(`\u79FB\u52A8 +${surface.extraMoveCost}`);
+      if (surface.remainingRounds !== null && surface.remainingRounds !== void 0) {
+        tags.push(`\u5269\u4F59 ${surface.remainingRounds} \u8F6E`);
+      }
+      if (surface.hazardLabel) {
+        tags.push(surface.hazardLabel);
+        hasDanger = true;
+      }
+      accentColor = color;
+      const extraLines = [
+        ...Object.values(surface.effect ?? {}),
+        ...Object.values(surface.specialRules ?? {})
+      ].filter(Boolean);
+      entries.push({
+        kind: surface.fromMap ? "terrain" : "surface",
+        badge: surface.fromMap ? "\u5730\u5F62" : "\u5730\u8868",
+        name: surface.name || "\u5730\u8868",
+        color,
+        tags,
+        rules: surface.description || "",
+        extraLines
+      });
+    }
+    const names = entries.map((entry) => entry.name);
+    const chipLabel = names.length <= 2 ? names.join(" \xB7 ") : `${names.slice(0, 2).join(" \xB7 ")} +${names.length - 2}`;
+    return {
+      cell: { x: cell.x, y: cell.y },
+      chipLabel,
+      accentColor: accentColor || "#e2bc79",
+      hasDanger,
+      entries
+    };
+  }
+  function renderProjectedCellTip(board2, scene, battle = ui.battle) {
+    const layer = $("#cell-tip");
+    if (!layer) return;
+    const actor = currentUnit(battle);
+    const selected = canAct() ? resolveSelectedAction(actor) : null;
+    const activeCell = selected ? null : ui.pendingMoveCell ?? ui.selectedMapCell;
+    const info = board2 && scene && activeCell ? buildSelectedCellTerrainInfo(activeCell, battle) : null;
+    if (!info) {
+      if (layer.dataset.sig) {
+        layer.replaceChildren();
+        layer.dataset.sig = "";
+      }
+      return;
+    }
+    const expanded = Boolean(ui.cellTipExpanded);
+    const sig = JSON.stringify([
+      info.cell.x,
+      info.cell.y,
+      expanded,
+      info.chipLabel,
+      info.entries.map((entry) => [entry.kind, entry.name, entry.tags.join(","), entry.rules])
+    ]);
+    let anchor = layer.firstElementChild;
+    if (layer.dataset.sig !== sig || !anchor) {
+      layer.dataset.sig = sig;
+      anchor = document.createElement("div");
+      anchor.className = "cell-tip-anchor";
+      anchor.addEventListener("pointerdown", (event) => event.stopPropagation());
+      anchor.addEventListener("click", (event) => event.stopPropagation());
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "cell-tip-chip" + (info.hasDanger ? " is-danger" : "") + (expanded ? " is-open" : "");
+      chip.style.setProperty("--tip-accent", info.accentColor);
+      chip.setAttribute("aria-expanded", String(expanded));
+      chip.innerHTML = `<span class="cell-tip-dot" aria-hidden="true"></span><span class="cell-tip-lbl">${html(info.chipLabel)}</span><span class="cell-tip-chev" aria-hidden="true">${expanded ? "\u25B4" : "\u25BE"}</span>`;
+      chip.addEventListener("click", (event) => {
+        event.stopPropagation();
+        ui.cellTipExpanded = !ui.cellTipExpanded;
+        hooks.renderOverlay();
+      });
+      anchor.append(chip);
+      if (expanded) {
+        const card = document.createElement("div");
+        card.className = "cell-tip-card";
+        const head = document.createElement("div");
+        head.className = "cell-tip-head";
+        head.innerHTML = `<b>\u5730\u5F62\u4E0E\u5730\u8868</b><span>(${info.cell.x}, ${info.cell.y})</span>`;
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "cell-tip-close";
+        closeBtn.setAttribute("aria-label", "\u6536\u8D77\u63D0\u793A");
+        closeBtn.textContent = "\xD7";
+        closeBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          ui.cellTipExpanded = false;
+          hooks.renderOverlay();
+        });
+        head.append(closeBtn);
+        card.append(head);
+        const list = document.createElement("div");
+        list.className = "cell-tip-list";
+        for (const entry of info.entries) {
+          const item = document.createElement("div");
+          item.className = `cell-tip-item is-${entry.kind}`;
+          item.style.setProperty("--item-accent", entry.color);
+          const tagsHtml = entry.tags.length ? `<div class="cell-tip-tags">${entry.tags.map((tag) => `<span>${html(tag)}</span>`).join("")}</div>` : "";
+          const rulesHtml = entry.rules ? `<p class="cell-tip-desc">${html(entry.rules)}</p>` : "";
+          const extrasHtml = entry.extraLines.map((line) => `<p class="cell-tip-desc">${html(line)}</p>`).join("");
+          item.innerHTML = `<div class="cell-tip-item-h"><i class="cell-tip-kind">${html(entry.badge)}</i><strong>${html(entry.name)}</strong></div>${tagsHtml}${rulesHtml}${extrasHtml}`;
+          list.append(item);
+        }
+        card.append(list);
+        anchor.append(card);
+      }
+      layer.replaceChildren(anchor);
+    }
+    const z = tileZ(board2, scene, info.cell.x, info.cell.y);
+    const [rawX, rawY] = scene.project(info.cell.x + 0.86, info.cell.y + 0.2, z);
+    const sx = Math.max(16, Math.min(scene.screenWidth - 16, rawX));
+    const sy = Math.max(16, Math.min(scene.screenHeight - 16, rawY));
+    anchor.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
+    anchor.classList.toggle("flip-left", sx > scene.screenWidth - 250);
+    anchor.classList.toggle("flip-down", sy < 190);
+  }
+  function tileZ(board2, scene, x, y) {
     const tile = board2.tiles[y * board2.width + x];
-    const z = (tile ? tile.renderLevel : toRenderLevel(cellHeightAt(x, y))) * scene.heightScale;
+    return (tile ? tile.renderLevel : toRenderLevel(cellHeightAt(x, y))) * scene.heightScale;
+  }
+  function projectedQuadPoints(board2, scene, x, y, inset = 0.04) {
+    const z = tileZ(board2, scene, x, y);
+    return quad(scene.project, x + inset, y + inset, z, 1 - inset * 2, 1 - inset * 2).map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
+  }
+  function buildPluginOverlayShapes(board2, scene, battle = ui.battle) {
+    const ext = getTerrainExtension(battle);
+    if (!ext) return [];
+    const shapes = [];
+    if (Array.isArray(ext.surfaceEffects)) {
+      for (const surface of ext.surfaceEffects) {
+        if (surface.fromMap && !terrainLayerOn) continue;
+        const color = surface.visual?.color ?? (surface.fromMap ? "#9c7848" : "#e08b3b");
+        const opacity = surface.visual?.opacity ?? (surface.fromMap ? 0.42 : 0.48);
+        if (surface.fromMap) {
+          for (const cell of surface.cells ?? []) {
+            const pts = projectedQuadPoints(board2, scene, cell.x, cell.y, 0.03);
+            shapes.push(
+              `<polygon class="terrain-tint-poly" points="${pts}" fill="${html(color)}" fill-opacity="${opacity}"/>`
+            );
+          }
+          continue;
+        }
+        const badge = (surface.name || "").slice(0, 1);
+        for (const cell of surface.cells ?? []) {
+          const pts = projectedQuadPoints(board2, scene, cell.x, cell.y, 0.06);
+          shapes.push(
+            `<polygon class="surface-poly" points="${pts}" fill="${html(color)}" fill-opacity="${opacity}" stroke="${html(color)}"/>`
+          );
+          if (badge) {
+            const z = tileZ(board2, scene, cell.x, cell.y);
+            const [px, py] = scene.project(cell.x + 0.82, cell.y + 0.24, z);
+            shapes.push(`<text class="surface-badge" x="${px.toFixed(1)}" y="${py.toFixed(1)}" text-anchor="middle">${html(badge)}</text>`);
+          }
+        }
+      }
+    }
+    if (Array.isArray(ext.props)) {
+      for (const prop of ext.props) {
+        if (!isEvacuationProp(prop) || !prop.gridPosition) continue;
+        const pts = projectedQuadPoints(board2, scene, prop.gridPosition.x, prop.gridPosition.y, 0.05);
+        shapes.push(`<polygon class="evac-zone-poly" points="${pts}"/>`);
+      }
+    }
+    return shapes;
+  }
+  function resolvePropIconUrl(prop, battle = ui.battle) {
+    const imageUrl = typeof prop?.visual?.imageUrl === "string" ? prop.visual.imageUrl.trim() : "";
+    if (imageUrl) return imageUrl;
+    const iconKey = typeof prop?.visual?.iconKey === "string" ? prop.visual.iconKey.trim() : "";
+    if (!iconKey) return "";
+    const file = runtime.propIconFiles.get(iconKey) ?? getTerrainCatalog(battle)?.propIcons?.find((entry) => entry.id === iconKey)?.file;
+    return file ? `assets/props/${encodeURIComponent(file)}` : "";
+  }
+  function propIconMarkup(prop, iconUrl) {
+    const fallback = (prop.name || prop.category || "\u7269").slice(0, 1);
+    const fallbackSpan = `<span class="board-prop-fallback" aria-hidden="true">${html(fallback)}</span>`;
+    if (iconUrl) {
+      return `${fallbackSpan}<img class="prop-art-img" src="${html(iconUrl)}" alt="" referrerpolicy="no-referrer">`;
+    }
+    return fallbackSpan;
+  }
+  function propTipEntry(prop) {
+    const details = [];
+    if (prop.hp) details.push(`\u8010\u4E45 ${prop.hp.current}/${prop.hp.max}`);
+    if (prop.blocksMovement) details.push("\u963B\u6321\u79FB\u52A8");
+    if (prop.blocksLineOfSight) details.push("\u963B\u6321\u89C6\u7EBF");
+    if (prop.pushable) details.push("\u53EF\u63A8\u6324");
+    return {
+      name: prop.name,
+      type: "\u573A\u666F\u7269\u4EF6",
+      target: `(${prop.gridPosition.x}, ${prop.gridPosition.y})`,
+      range: details.join(" \xB7 ") || void 0,
+      description: prop.description || "",
+      remainingRounds: prop.remainingRounds,
+      effect: prop.effect ?? {},
+      specialRules: prop.specialRules ?? {}
+    };
+  }
+  function canInteractProp(prop, actor, battle = ui.battle, state = ui) {
+    if (!prop || isEvacuationProp(prop) || !canAct(state) || !actor || !alive(actor)) return false;
+    const a = { ...actor.position, height: cellHeightAt(actor.position.x, actor.position.y, battle) };
+    const p = { ...prop.gridPosition, height: cellHeightAt(prop.gridPosition.x, prop.gridPosition.y, battle) };
+    return gridDistance3D121(a, p) <= 1;
+  }
+  function canShoveProp(prop, actor, battle = ui.battle, state = ui) {
+    if (!prop?.pushable || !canAct(state) || !actor || !alive(actor)) return false;
+    const a = { ...actor.position, height: cellHeightAt(actor.position.x, actor.position.y, battle) };
+    const p = { ...prop.gridPosition, height: cellHeightAt(prop.gridPosition.x, prop.gridPosition.y, battle) };
+    return gridDistance3D121(a, p) <= 1;
+  }
+  function isPropTargetableByAction(prop, selected, actor, battle = ui.battle, state = ui) {
+    if (!prop || !selected || isEvacuationProp(prop)) return false;
+    if (selected.kind === "skill" && selected.entry?.kind === "shove") {
+      return canShoveProp(prop, actor, battle, state);
+    }
+    if (selected.kind === "skill" && selected.entry?.kind === "interact") {
+      return canInteractProp(prop, actor, battle, state);
+    }
+    return selected.targeting?.mode !== "self" && selected.targeting?.mode !== "cell";
+  }
+  var propMoveTimers = /* @__PURE__ */ new Map();
+  var propMetaMap = /* @__PURE__ */ new WeakMap();
+  function renderProjectedProps(board2, scene, battle = ui.battle) {
+    const layer = $("#props");
+    syncTerrainLayerToggleButton(battle);
+    if (!layer) return;
+    const ext = getTerrainExtension(battle);
+    const props = ext?.props ?? [];
+    if (!board2 || !scene || !props.length) {
+      layer.replaceChildren();
+      return;
+    }
+    const actor = currentUnit(battle);
+    const selected = canAct() ? resolveSelectedAction(actor) : null;
+    const isShoveSelected = Boolean(selected?.kind === "skill" && selected.entry?.kind === "shove");
+    const isInteractSelected = Boolean(selected?.kind === "skill" && selected.entry?.kind === "interact");
+    const existingById = /* @__PURE__ */ new Map();
+    for (const child of [...layer.children]) {
+      const id = child.dataset?.propId;
+      if (id) existingById.set(id, child);
+    }
+    const activeIds = /* @__PURE__ */ new Set();
+    for (const prop of props) {
+      activeIds.add(prop.id);
+      const { x, y } = prop.gridPosition;
+      const z = tileZ(board2, scene, x, y);
+      const offsetX = prop.blocksMovement ? 0.5 : 0.26;
+      const offsetY = prop.blocksMovement ? 0.5 : 0.78;
+      const [sx, sy, pxPerCell] = scene.project(x + offsetX, y + offsetY, z);
+      const propScale = computeTokenScale(Number.isFinite(pxPerCell) ? pxPerCell : 60);
+      const isEvac = isEvacuationProp(prop);
+      const targetable = isPropTargetableByAction(prop, selected, actor, battle);
+      const gridPosKey = `${x},${y}`;
+      const iconUrl = resolvePropIconUrl(prop, battle);
+      let el = existingById.get(prop.id);
+      const isNew = !el;
+      if (!el) {
+        el = document.createElement("div");
+        el.dataset.propId = prop.id;
+        el.dataset.gridPos = gridPosKey;
+        el.addEventListener("pointerdown", (event) => event.stopPropagation());
+        el.addEventListener("pointerenter", () => {
+          const meta = propMetaMap.get(el);
+          if (meta) hooks.showTip(el, propTipEntry(meta.prop));
+        });
+        el.addEventListener("pointerleave", () => hooks.hideTip());
+        el.addEventListener("click", (event) => {
+          event.stopPropagation();
+          hooks.hideTip();
+          const meta = propMetaMap.get(el);
+          if (!meta) return;
+          if (meta.targetable) {
+            hooks.submitPropTarget?.(meta.prop);
+            return;
+          }
+          hooks.clickCell({ x: meta.prop.gridPosition.x, y: meta.prop.gridPosition.y }, null);
+        });
+        layer.append(el);
+      }
+      if (!isNew && el.dataset.gridPos !== gridPosKey) {
+        el.dataset.gridPos = gridPosKey;
+        el.classList.add("is-moving");
+        clearTimeout(propMoveTimers.get(prop.id));
+        propMoveTimers.set(prop.id, setTimeout(() => {
+          el.classList.remove("is-moving");
+          propMoveTimers.delete(prop.id);
+        }, 360));
+      }
+      propMetaMap.set(el, { prop, targetable, selected, actor, battle });
+      el.classList.add("board-prop");
+      el.classList.toggle("is-ground", !prop.blocksMovement);
+      el.classList.toggle("is-evacuation", isEvac);
+      el.classList.toggle("is-targetable", targetable);
+      el.classList.toggle("is-pushable", isShoveSelected && targetable);
+      el.classList.toggle("is-interactable", isInteractSelected && targetable);
+      el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -65%) scale(${propScale.toFixed(4)})`;
+      const contentSig = JSON.stringify([
+        prop.name,
+        prop.category,
+        iconUrl,
+        prop.visual?.color ?? "",
+        prop.remainingRounds ?? null,
+        prop.hp ? [prop.hp.current, prop.hp.max] : null
+      ]);
+      if (el.dataset.contentSig !== contentSig) {
+        el.dataset.contentSig = contentSig;
+        el.replaceChildren();
+        const badge = document.createElement("div");
+        badge.className = "board-prop-badge";
+        if (prop.visual?.color && !isEvac) badge.style.borderColor = prop.visual.color;
+        badge.innerHTML = propIconMarkup(prop, iconUrl);
+        el.append(badge);
+        if (prop.remainingRounds !== null && prop.remainingRounds !== void 0) {
+          const rounds = document.createElement("span");
+          rounds.className = "board-prop-rounds";
+          rounds.textContent = String(prop.remainingRounds);
+          el.append(rounds);
+        }
+        if (prop.hp && prop.hp.max > 0) {
+          const hpBar = document.createElement("div");
+          hpBar.className = "board-prop-hp";
+          const fill = document.createElement("i");
+          const pct = Math.max(0, Math.min(100, prop.hp.current / prop.hp.max * 100));
+          fill.style.width = `${pct.toFixed(0)}%`;
+          hpBar.append(fill);
+          el.append(hpBar);
+        }
+      }
+    }
+    for (const [id, el] of existingById) {
+      if (!activeIds.has(id)) {
+        clearTimeout(propMoveTimers.get(id));
+        propMoveTimers.delete(id);
+        el.remove();
+      }
+    }
+  }
+  function syncTerrainLayerToggleButton(battle = ui.battle) {
+    let btn = $("#terrain-layer-toggle");
+    const visible = hasTerrainTintData(battle);
+    if (!visible) {
+      if (btn) btn.hidden = true;
+      return;
+    }
+    if (!btn && typeof document !== "undefined") {
+      const hud = $("#hud");
+      if (!hud) return;
+      btn = document.createElement("button");
+      btn.id = "terrain-layer-toggle";
+      btn.type = "button";
+      btn.addEventListener("click", () => toggleTerrainLayer());
+      hud.append(btn);
+    }
+    if (!btn) return;
+    btn.hidden = false;
+    btn.classList.toggle("is-on", terrainLayerOn);
+    btn.textContent = terrainLayerOn ? "\u6750\u8D28\u56FE\u5C42\uFF1A\u5F00" : "\u6750\u8D28\u56FE\u5C42\uFF1A\u5173";
+  }
+
+  // apps/battle-ui/src/board/overlay.js
+  function cellPolygon(board2, scene, x, y, cls, inset = 0.08, battle = ui.battle) {
+    const tile = board2.tiles[y * board2.width + x];
+    const z = (tile ? tile.renderLevel : toRenderLevel(cellHeightAt(x, y, battle))) * scene.heightScale;
     const corners = quad(scene.project, x + inset, y + inset, z, 1 - inset * 2, 1 - inset * 2);
     const points = corners.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
     return `<polygon class="${cls}" points="${points}"/>`;
+  }
+  function unreachableMarkerSvg(x, y, pxPerCell = 60) {
+    const r = Math.max(7, Math.min(13, pxPerCell * 0.18));
+    const x1 = (x - r).toFixed(1);
+    const y1 = (y - r).toFixed(1);
+    const x2 = (x + r).toFixed(1);
+    const y2 = (y + r).toFixed(1);
+    return `<g class="move-unreachable-x" aria-hidden="true"><line class="x-outline" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/><line class="x-outline" x1="${x2}" y1="${y1}" x2="${x1}" y2="${y2}"/><line class="x-stroke" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/><line class="x-stroke" x1="${x2}" y1="${y1}" x2="${x1}" y2="${y2}"/></g>`;
+  }
+  function dangerBadgeSvg(cx, cy) {
+    const top = `${cx.toFixed(1)},${(cy - 6.5).toFixed(1)}`;
+    const bl = `${(cx - 6.8).toFixed(1)},${(cy + 5.2).toFixed(1)}`;
+    const br = `${(cx + 6.8).toFixed(1)},${(cy + 5.2).toFixed(1)}`;
+    return `<g class="move-danger-badge" aria-hidden="true"><polygon points="${top} ${br} ${bl}"/><line x1="${cx.toFixed(1)}" y1="${(cy - 2.3).toFixed(1)}" x2="${cx.toFixed(1)}" y2="${(cy + 1.4).toFixed(1)}"/><circle cx="${cx.toFixed(1)}" cy="${(cy + 3.4).toFixed(1)}" r="0.95"/></g>`;
+  }
+  function buildMovePreviewShapes(board2, scene, actor, targetCell, battle = ui.battle) {
+    const shapes = [];
+    if (!board2 || !scene || !actor || !targetCell || !inMap(targetCell, battle)) return shapes;
+    const preview = resolveMovePreview(actor, targetCell, battle);
+    if (!preview.reachable) {
+      shapes.push(cellPolygon(board2, scene, targetCell.x, targetCell.y, "dest bad", 0.06, battle));
+      const tile = board2.tiles[targetCell.y * board2.width + targetCell.x];
+      const z = (tile ? tile.renderLevel : toRenderLevel(cellHeightAt(targetCell.x, targetCell.y, battle))) * scene.heightScale;
+      const [px, py, pxPerCell] = scene.project(targetCell.x + 0.5, targetCell.y + 0.5, z);
+      shapes.push(unreachableMarkerSvg(px, py, pxPerCell));
+      return shapes;
+    }
+    if (preview.path.length >= 2) {
+      const pts = preview.path.map((step) => {
+        const st = board2.tiles[step.y * board2.width + step.x];
+        const sz = (st ? st.renderLevel : toRenderLevel(cellHeightAt(step.x, step.y, battle))) * scene.heightScale;
+        const [px, py] = scene.project(step.x + 0.5, step.y + 0.5, sz);
+        return `${px.toFixed(1)},${py.toFixed(1)}`;
+      }).join(" ");
+      const lineCls = preview.hasDanger ? "move-preview-line is-warn" : "move-preview-line";
+      shapes.push(`<polyline class="${lineCls}" points="${pts}"/>`);
+    }
+    const dest = preview.destCell;
+    shapes.push(cellPolygon(board2, scene, dest.x, dest.y, "dest preview-dest", 0.06, battle));
+    for (let i = 1; i < preview.stepDetails.length; i++) {
+      const step = preview.stepDetails[i];
+      const names = [...step.terrainNames];
+      if (step.opportunityAttackers.length > 0 && !names.includes("\u501F\u673A")) {
+        names.push("\u501F\u673A");
+      }
+      const nameText = names.slice(0, 2).join("\xB7");
+      const costText = step.extraCost > 0 ? `+${step.extraCost}` : "";
+      if (!nameText && !costText && !step.isDanger) continue;
+      const st = board2.tiles[step.y * board2.width + step.x];
+      const sz = (st ? st.renderLevel : toRenderLevel(cellHeightAt(step.x, step.y, battle))) * scene.heightScale;
+      const [px, py] = scene.project(step.x + 0.5, step.y + 0.5, sz);
+      const labelY = py - 10;
+      if (nameText || costText) {
+        const spans = [
+          nameText ? `<tspan>${html(nameText)}</tspan>` : "",
+          costText ? `<tspan class="move-step-cost${step.isDanger ? " is-danger" : ""}">${nameText ? " " : ""}${html(costText)}</tspan>` : ""
+        ].join("");
+        shapes.push(
+          `<text class="move-step-label${step.isDanger ? " is-danger" : ""}" x="${px.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle">${spans}</text>`
+        );
+      }
+      if (step.isDanger) {
+        const badgeY = nameText || costText ? labelY - 15 : labelY - 4;
+        shapes.push(dangerBadgeSvg(px, badgeY));
+      }
+    }
+    return shapes;
+  }
+  function sampleJumpArcPoints(board2, scene, fromCell, toCell, battle = ui.battle, samples = 20) {
+    const tileLevel = (cell) => {
+      const t = board2.tiles[cell.y * board2.width + cell.x];
+      return t ? t.renderLevel : toRenderLevel(cellHeightAt(cell.x, cell.y, battle));
+    };
+    const rl1 = tileLevel(fromCell);
+    const rl2 = tileLevel(toCell);
+    const dist = Math.hypot(toCell.x - fromCell.x, toCell.y - fromCell.y);
+    const peakExtraZ = Math.min(2.4, Math.max(0.7, 0.45 + dist * 0.22)) * (scene.heightScale || 0.5);
+    const peak2dLiftPx = Math.min(54, Math.max(20, 14 + dist * 7));
+    const turn = scene.turn ?? 0;
+    const pts = [];
+    for (let i = 0; i <= samples; i++) {
+      const t = i / samples;
+      const x = fromCell.x + 0.5 + (toCell.x - fromCell.x) * t;
+      const y = fromCell.y + 0.5 + (toCell.y - fromCell.y) * t;
+      const rl = rl1 + (rl2 - rl1) * t;
+      const arc = Math.sin(Math.PI * t);
+      const [sx, sy] = scene.project(x, y, rl * scene.heightScale + arc * peakExtraZ);
+      const lift2d = (1 - turn) * arc * peak2dLiftPx;
+      pts.push(`${sx.toFixed(1)},${(sy - lift2d).toFixed(1)}`);
+    }
+    return pts.join(" ");
+  }
+  function buildJumpPreviewShapes(board2, scene, actor, targetCell, battle = ui.battle, isHover = false) {
+    const shapes = [];
+    if (!board2 || !scene || !actor || !targetCell || !inMap(targetCell, battle)) return shapes;
+    const preview = resolveJumpPreview(actor, targetCell, battle);
+    const cellCenter = (cell) => {
+      const tile = board2.tiles[cell.y * board2.width + cell.x];
+      const z = (tile ? tile.renderLevel : toRenderLevel(cellHeightAt(cell.x, cell.y, battle))) * scene.heightScale;
+      return scene.project(cell.x + 0.5, cell.y + 0.5, z);
+    };
+    if (!preview.reachable) {
+      shapes.push(cellPolygon(board2, scene, targetCell.x, targetCell.y, "dest bad", 0.06, battle));
+      const [tx, ty, pxPerCell] = cellCenter(targetCell);
+      if (preview.blockedAt && !sameCell(preview.blockedAt, targetCell)) {
+        const [fx, fy] = cellCenter(actor.position);
+        const [bx, by] = cellCenter(preview.blockedAt);
+        shapes.push(`<line class="jump-blocked-line" x1="${fx.toFixed(1)}" y1="${fy.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}"/>`);
+        shapes.push(`<circle class="jump-block-dot" cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="4.5"/>`);
+      }
+      shapes.push(unreachableMarkerSvg(tx, ty, pxPerCell));
+      return shapes;
+    }
+    const dest = preview.destCell;
+    const arcPts = sampleJumpArcPoints(board2, scene, actor.position, dest, battle);
+    const arcCls = "jump-preview-arc" + (preview.hasDanger ? " is-warn" : "") + (isHover ? " is-hover" : "");
+    shapes.push(`<polyline class="${arcCls}" points="${arcPts}"/>`);
+    if (preview.clipped) {
+      const endCell = preview.blockedAt ?? targetCell;
+      const [dx2, dy2] = cellCenter(dest);
+      const [bx, by] = cellCenter(endCell);
+      shapes.push(`<line class="jump-blocked-line" x1="${dx2.toFixed(1)}" y1="${dy2.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}"/>`);
+      shapes.push(`<circle class="jump-block-dot" cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="4.2"/>`);
+      if (!sameCell(targetCell, dest)) {
+        shapes.push(cellPolygon(board2, scene, targetCell.x, targetCell.y, "dest bad", 0.08, battle));
+      }
+    }
+    shapes.push(cellPolygon(board2, scene, dest.x, dest.y, "dest preview-dest", 0.06, battle));
+    if (preview.takeoffOpportunityAttackers.length > 0) {
+      const [fx, fy] = cellCenter(actor.position);
+      const ly = fy - 14;
+      shapes.push(`<text class="move-step-label is-danger" x="${fx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle">\u8D77\u8DF3\u501F\u673A</text>`);
+      shapes.push(dangerBadgeSvg(fx, ly - 15));
+    }
+    const [dx, dy] = cellCenter(dest);
+    const parts = [];
+    const terrainText = preview.landingTerrainNames.slice(0, 2).join("\xB7");
+    if (terrainText) parts.push(terrainText);
+    if (preview.fallDamageDice > 0) parts.push(`\u5760\u4F24 ${preview.fallDamageDice}d3`);
+    const costText = preview.climbCost > 0 ? `\u8DC3 ${preview.moveCost} (\u722C+${preview.climbCost})` : `\u8DC3 ${preview.moveCost}`;
+    const isLandingDanger = preview.landingDangerLabels.length > 0;
+    const labelY = dy - 10;
+    const spans = [
+      parts.length ? `<tspan>${html(parts.join(" \xB7 "))}</tspan>` : "",
+      `<tspan class="move-step-cost${isLandingDanger ? " is-danger" : ""}">${parts.length ? " " : ""}${html(costText)}</tspan>`
+    ].join("");
+    shapes.push(
+      `<text class="move-step-label${isLandingDanger ? " is-danger" : ""}" x="${dx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle">${spans}</text>`
+    );
+    if (isLandingDanger) {
+      shapes.push(dangerBadgeSvg(dx, labelY - 15));
+    }
+    return shapes;
   }
   function renderProjectedOverlay(board2, scene) {
     const overlay = $("#overlay");
@@ -1959,24 +3047,26 @@
     const hoveredUnit = cell && unitAt(cell);
     const actor = currentUnit();
     const selected = canAct() ? resolveSelectedAction(actor) : null;
-    const shapes = [];
+    const shapes = buildPluginOverlayShapes(board2, scene, ui.battle);
     const coveredCellKeys = /* @__PURE__ */ new Set();
     const markers = selectedTargetMarkers(selected?.targeting);
     if (!selected && ui.selectedMapCell && inMap(ui.selectedMapCell)) {
       shapes.push(cellPolygon(board2, scene, ui.selectedMapCell.x, ui.selectedMapCell.y, "dest cell-pick", 0.05));
     }
     if (!selected && ui.pendingMoveCell && inMap(ui.pendingMoveCell)) {
-      const dest = ui.pendingMoveCell;
-      const tile = board2.tiles[dest.y * board2.width + dest.x];
-      const z = (tile ? tile.renderLevel : 0) * scene.heightScale;
-      const destPt = scene.project(dest.x + 0.5, dest.y + 0.5, z);
-      shapes.push(cellPolygon(board2, scene, dest.x, dest.y, "dest preview-dest", 0.06));
-      shapes.push(`<text class="dist" x="${destPt[0].toFixed(1)}" y="${(destPt[1] - 16).toFixed(1)}" text-anchor="middle">\u518D\u6B21\u70B9\u51FB\u786E\u8BA4\u79FB\u52A8</text>`);
+      shapes.push(...buildMovePreviewShapes(board2, scene, actor, ui.pendingMoveCell, ui.battle));
     }
     if (selected) {
       const { targeting } = selected;
       const { mode: mode2 } = targeting;
-      if (mode2 === "unit") {
+      const isJump = selected.kind === "skill" && selected.entry.kind === "jump";
+      if (isJump) {
+        if (ui.pendingJumpCell && inMap(ui.pendingJumpCell)) {
+          shapes.push(...buildJumpPreviewShapes(board2, scene, actor, ui.pendingJumpCell, ui.battle, false));
+        } else if (cell && !sameCell(cell, actor?.position)) {
+          shapes.push(...buildJumpPreviewShapes(board2, scene, actor, cell, ui.battle, true));
+        }
+      } else if (mode2 === "unit") {
         if (cell && hoveredUnit) shapes.push(cellPolygon(board2, scene, cell.x, cell.y, "dest"));
       } else if (mode2 === "cell") {
         if (cell) shapes.push(cellPolygon(board2, scene, cell.x, cell.y, hoveredUnit ? "dest bad" : "dest cell-pick"));
@@ -2050,6 +3140,13 @@
         const baseFont = (isCenter ? 20 : 16) * cellScale;
         const fontSize = label.length >= 5 ? baseFont * 0.74 : label.length >= 4 ? baseFont * 0.84 : baseFont;
         parts.push(`<text class="hm-lbl${isCenter ? " center" : ""}" x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" font-size="${fontSize.toFixed(1)}" fill="#000000" opacity="${opacity}">${html(label)}</text>`);
+        if (isCenter) {
+          const surfaces = surfacesAt(x, y, battle);
+          const tags = surfaces.map((s) => s.name).filter(Boolean);
+          if (tags.length) {
+            parts.push(`<text class="move-preview-warn" x="${cx.toFixed(1)}" y="${(cy + 18).toFixed(1)}" text-anchor="middle">${html(tags.join(" \xB7 "))}</text>`);
+          }
+        }
       }
     }
     heightLabels.innerHTML = parts.join("");
@@ -2211,15 +3308,29 @@
     }
     if (pressedCamKeys.size > 0 && board) {
       const dtSec = dt > 0 ? dt / 1e3 : 1 / 60;
-      const panSpeed = 640 * dtSec;
-      const yawSpeed = 1.85 * dtSec;
-      if (pressedCamKeys.has("KeyW")) freeCamera.panY += panSpeed;
-      if (pressedCamKeys.has("KeyS")) freeCamera.panY -= panSpeed;
-      if (pressedCamKeys.has("KeyA")) freeCamera.panX += panSpeed;
-      if (pressedCamKeys.has("KeyD")) freeCamera.panX -= panSpeed;
+      const moveRight = (pressedCamKeys.has("KeyD") ? 1 : 0) - (pressedCamKeys.has("KeyA") ? 1 : 0);
+      const moveForward = (pressedCamKeys.has("KeyW") ? 1 : 0) - (pressedCamKeys.has("KeyS") ? 1 : 0);
+      if (moveRight !== 0 || moveForward !== 0) {
+        if (sceneCamera) absorbPanIntoFocus(board, freeCamera, sceneCamera, instant ? 1 : 0.35);
+        const len = Math.hypot(moveRight, moveForward);
+        const cellsPerSec = 10.5 / clamp(freeCamera.zoom, 0.45, 2.5);
+        const effectiveYaw = freeCamera.yaw * smoothStep(0.23, 1, progress);
+        const zBlend = instant ? 1 : 1 - Math.exp(-8 * dtSec);
+        moveCameraFocus(
+          board,
+          freeCamera,
+          moveRight / len * cellsPerSec * dtSec,
+          moveForward / len * cellsPerSec * dtSec,
+          effectiveYaw,
+          zBlend
+        );
+      }
       if (ui.viewMode === "raised") {
-        if (pressedCamKeys.has("KeyQ")) freeCamera.yaw -= yawSpeed;
-        if (pressedCamKeys.has("KeyE")) freeCamera.yaw += yawSpeed;
+        const yawDir = (pressedCamKeys.has("KeyE") ? 1 : 0) - (pressedCamKeys.has("KeyQ") ? 1 : 0);
+        if (yawDir !== 0) {
+          if (sceneCamera) absorbPanIntoFocus(board, freeCamera, sceneCamera, 1);
+          freeCamera.yaw += yawDir * 1.85 * dtSec;
+        }
       }
       cameraAnim = null;
       moving = true;
@@ -2257,7 +3368,9 @@
       }
     }
     syncTokensDom(projections, sceneCamera);
+    renderProjectedProps(board, sceneCamera);
     renderProjectedOverlay(board, sceneCamera);
+    renderProjectedCellTip(board, sceneCamera);
     renderProjectedHeightLabels(board, sceneCamera);
     hooks.onStageFrame?.(sceneCamera, board);
   }
@@ -2435,7 +3548,9 @@
   }
   function renderOverlay() {
     if (board && sceneCamera) {
+      renderProjectedProps(board, sceneCamera);
       renderProjectedOverlay(board, sceneCamera);
+      renderProjectedCellTip(board, sceneCamera);
     } else {
       scheduleDraw(false);
     }
@@ -2488,6 +3603,7 @@
   }
   function orbitBy(dx, dy) {
     cameraAnim = null;
+    if (board && sceneCamera) absorbPanIntoFocus(board, freeCamera, sceneCamera, 1);
     freeCamera.yaw += dx * 8e-3;
     freeCamera.pitch = clamp(freeCamera.pitch + dy * 7e-3, 0.14, 1.39);
     scheduleDraw(true);
@@ -2529,6 +3645,7 @@
     reducedMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)") ?? null;
     setupRenderer(gpuCanvas, canvas2d);
     function startDrag(event) {
+      if (event.target?.closest?.(".board-prop, .cell-tip-anchor")) return;
       if (![0, 2].includes(event.button) || pointers.has(event.pointerId) || pointers.size >= 2) return;
       if (pointers.size && (event.pointerType !== "touch" || [...pointers.values()].some((p) => p.type !== "touch"))) return;
       pointers.set(event.pointerId, {
@@ -2583,8 +3700,13 @@
       } else if (pointer.orbit && ui.viewMode === "raised") {
         orbitBy(dx, dy);
       } else {
-        freeCamera.panX += dx;
-        freeCamera.panY += dy;
+        if (board && sceneCamera) {
+          absorbPanIntoFocus(board, freeCamera, sceneCamera, 0.35);
+          panScreenDeltaToFocus(board, freeCamera, dx, dy, sceneCamera, 0.35);
+        } else {
+          freeCamera.panX += dx;
+          freeCamera.panY += dy;
+        }
         scheduleDraw(true);
       }
     }
@@ -2653,8 +3775,13 @@
         zoomAt(Math.exp(-clamp(dy, -350, 350) * 18e-4), event.clientX, event.clientY);
         return;
       }
-      freeCamera.panX -= dx;
-      freeCamera.panY -= dy;
+      if (board && sceneCamera) {
+        absorbPanIntoFocus(board, freeCamera, sceneCamera, 0.35);
+        panScreenDeltaToFocus(board, freeCamera, -dx, -dy, sceneCamera, 0.35);
+      } else {
+        freeCamera.panX -= dx;
+        freeCamera.panY -= dy;
+      }
       scheduleDraw(true);
     }, { passive: false });
     view.addEventListener("gesturestart", (event) => {
@@ -2847,23 +3974,24 @@
     renderSettleModal();
   }
   function confirmEarlySettle() {
-    if (!ui.battle || ui.battle.phase === "finished" || ui.battle.busy || ui.loading || ui.playing) return;
+    if (!ui.battle || ui.battle.phase === "finished" || ui.battle.phase === "preparing" || ui.battle.busy || ui.loading || ui.playing) return;
     const reason = ui.settleReason.trim();
     ui.settleOpen = false;
     ui.settleReason = "";
     renderSettleModal();
-    hooks.sendAction(reason ? { kind: "settleEarly", reason } : { kind: "settleEarly" });
+    hooks.sendAction(reason ? { kind: "settle", reason } : { kind: "settle" });
   }
   function renderSettleModal() {
     const modal = $("#settle-modal");
     if (!modal) return;
-    const visible = Boolean(ui.settleOpen && ui.battle && ui.battle.phase !== "finished");
+    const visible = Boolean(ui.settleOpen && ui.battle && ui.battle.phase !== "finished" && ui.battle.phase !== "preparing");
+    if (!visible) ui.settleOpen = false;
     modal.hidden = !visible;
     if (!visible) {
       modal.replaceChildren();
       return;
     }
-    const presets = SETTLE_REASON_PRESETS.map((text) => `<button type="button" class="settle-chip" data-settle-preset="${html(text)}">${html(text)}</button>`).join("");
+    const presets = SETTLE_REASON_PRESETS.map((text) => `<button type="button" class="settle-chip${ui.settleReason.trim() === text ? " on" : ""}" data-settle-preset="${html(text)}">${html(text)}</button>`).join("");
     modal.innerHTML = `<div class="settle-dialog glass" role="dialog" aria-modal="true" aria-labelledby="settle-title">
     <div class="settle-head">
       <h2 id="settle-title">\u63D0\u524D\u7ED3\u7B97\u6218\u6597</h2>
@@ -2873,7 +4001,7 @@
     <div class="settle-presets">${presets}</div>
     <label class="settle-field">
       <span>\u7ED3\u7B97\u539F\u56E0\uFF08\u53EF\u9009\uFF09</span>
-      <textarea rows="2" maxlength="120" placeholder="\u4F8B\u5982\uFF1A\u53CC\u65B9\u8FBE\u6210\u505C\u6218\u534F\u8BAE / \u63A9\u62A4\u64A4\u79BB\u6210\u529F">${html(ui.settleReason)}</textarea>
+      <textarea class="settle-input" rows="2" maxlength="120" placeholder="\u4F8B\u5982\uFF1A\u53CC\u65B9\u8FBE\u6210\u505C\u6218\u534F\u8BAE / \u63A9\u62A4\u64A4\u79BB\u6210\u529F">${html(ui.settleReason)}</textarea>
     </label>
     <div class="settle-actions">
       <button type="button" class="settle-btn" data-settle-cancel>\u53D6\u6D88</button>
@@ -2887,8 +4015,15 @@
       btn.onclick = closeSettleModal;
     }
     const textarea = modal.querySelector("textarea");
+    const syncPresetHighlight = () => {
+      const trimmed = ui.settleReason.trim();
+      for (const chip of modal.querySelectorAll("[data-settle-preset]")) {
+        chip.classList.toggle("on", chip.dataset.settlePreset === trimmed);
+      }
+    };
     textarea.oninput = () => {
       ui.settleReason = textarea.value;
+      syncPresetHighlight();
     };
     textarea.onkeydown = (event) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
@@ -2900,6 +4035,7 @@
       chip.onclick = () => {
         ui.settleReason = chip.dataset.settlePreset;
         textarea.value = ui.settleReason;
+        syncPresetHighlight();
         textarea.focus();
       };
     }
@@ -3087,13 +4223,14 @@
     const levelHtml = Number.isInteger(unit.level) && unit.level > 0 ? `<span class="lvl" title="\u7B49\u7EA7 ${unit.level}">${unit.level}</span>` : "";
     const shield = resource(unit, "SHIELD");
     const shieldHtml = shield.current > 0 ? `<span class="shield-badge" data-resource="SHIELD" title="\u4E34\u65F6\u62A4\u76FE ${shield.current}\uFF08\u4F18\u5148\u5438\u6536\u76F4\u63A5\u4F24\u5BB3\uFF09">${icon("shield")}<span>${shield.current}</span></span>` : "";
+    const morphHtml = unit.transformed ? `<span class="morph-medal-badge" title="\u5F53\u524D\u5904\u4E8E\u53D8\u8EAB\u5F62\u6001">${icon("spark")}<span>\u53D8\u8EAB</span></span>` : "";
     return `<div class="medal">
-    <div class="medal-frame${isAlive ? "" : " down"}" style="--lost-pct:${lostPct}">
+    <div class="medal-frame${isAlive ? "" : " down"}${unit.transformed ? " transformed" : ""}" style="--lost-pct:${lostPct}">
       ${portrait(unit)}
       ${lostPct > 0 && isAlive ? '<div class="dmg-wash" aria-hidden="true"></div>' : ""}
-    </div>${levelHtml}${shieldHtml}${badgeHtml}</div>`;
+    </div>${levelHtml}${shieldHtml}${morphHtml}${badgeHtml}</div>`;
   }
-  function renderResources(unit) {
+  function renderResources(unit, movePreview = null) {
     const hp = resource(unit, "HP");
     const mp = resource(unit, "MP");
     const sp = resource(unit, "SP");
@@ -3101,6 +4238,12 @@
     const bonusAction = resource(unit, "BONUS_ACTION");
     const reaction = resource(unit, "REACTION");
     const move = resource(unit, "MOVE");
+    const previewCost = movePreview?.reachable && movePreview.moveCost > 0 ? Math.min(move.current, movePreview.moveCost) : 0;
+    const totalRatio = fraction(move);
+    const remainRatio = move.max > 0 ? clamp((move.current - previewCost) / move.max, 0, 1) : 0;
+    const ghostRatio = Math.max(0, totalRatio - remainRatio);
+    const moveValueHtml = previewCost > 0 ? `${move.current}<em class="mv-cost${movePreview?.hasDanger ? " is-warn" : ""}">-${previewCost}</em><span>/${move.max}</span>` : `${move.current}<span>/${move.max}</span>`;
+    const moveBarHtml = previewCost > 0 ? `<div class="bar mv-bar is-preview${movePreview?.hasDanger ? " is-warn" : ""}" aria-label="\u79FB\u52A8\u529B ${move.current} \u9884\u6263 ${previewCost} / ${move.max}"><i class="mv-remain" style="--v:${remainRatio}"></i><i class="mv-ghost" style="--from:${remainRatio};--w:${ghostRatio}"></i></div>` : `<div class="bar mv-bar"><i class="mv-remain" style="--v:${totalRatio}"></i></div>`;
     const meter = (kind, value) => `<div class="${kind.toLowerCase()}" data-resource="${kind}"><small>${kind}</small><b>${value.current}</b><span>/ ${value.max}</span></div>`;
     const ecoCount = (value) => value.max > 1 ? `${value.current}<span>/${value.max}</span>` : `${value.current}`;
     return `<div class="info">
@@ -3111,23 +4254,38 @@
       <div class="e${bonusAction.current <= 0 ? " used" : ""}"><span>\u9644\u8D60</span><b data-resource="BONUS_ACTION">${ecoCount(bonusAction)}</b></div>
       <div class="e react${reaction.current <= 0 ? " used" : ""}"><span>\u53CD\u5E94</span><b data-resource="REACTION">${ecoCount(reaction)}</b></div>
     </div>
-    <div class="mv"><div class="mv-head"><span>\u79FB\u52A8\u529B</span><b data-resource="MOVE">${move.current}<span>/${move.max}</span></b></div>${bar("", move)}</div>
+    <div class="mv"><div class="mv-head"><span>\u79FB\u52A8\u529B</span><b data-resource="MOVE">${moveValueHtml}</b></div>${moveBarHtml}</div>
   </div>`;
   }
   function extraResourceSlots(unit) {
     return Object.entries(unit.resources).filter(([key]) => !STANDARD_RESOURCES.has(key)).map(([key, value]) => ({ ...value, key, extraResource: true }));
   }
-  function deckSlots(unit, extraResources) {
+  function computeDockCols(viewportWidth = globalThis.innerWidth || 1280) {
+    const width = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 1280;
+    if (width >= 1060) return DOCK_MAX_COLS;
+    if (width <= 680) {
+      const dockWidth2 = Math.max(260, width - 16);
+      const deckAvail2 = dockWidth2 - 18;
+      return clamp(Math.floor((deckAvail2 - 56) / 54), DOCK_MIN_COLS, 8);
+    }
+    const dockWidth = Math.min(1020, Math.max(320, width - 20));
+    const deckAvail = dockWidth - 266;
+    return clamp(Math.floor((deckAvail - 48) / 54), DOCK_MIN_COLS, DOCK_MAX_COLS);
+  }
+  function deckSlots(unit, extraResources, cols = computeDockCols()) {
+    const safeCols = clamp(cols, DOCK_MIN_COLS, DOCK_MAX_COLS);
+    const pageSize = safeCols * DOCK_ROWS;
+    ui.dockCols = safeCols;
     const slots = ui.tab === "buffs" ? [
       ...STATS.map(([key, label]) => ({ stat: label, value: unit.stats[key] })),
       ...extraResources,
       ...unit.buffs.filter((buff) => buff.category === "passive"),
       ...unit.buffs.filter((buff) => buff.category !== "passive")
     ] : unit[ui.tab];
-    ui.pages = Math.max(1, Math.ceil(slots.length / PAGE_SIZE));
+    ui.pages = Math.max(1, Math.ceil(slots.length / pageSize));
     ui.page = clamp(ui.page, 0, ui.pages - 1);
-    const visible = slots.slice(ui.page * PAGE_SIZE, (ui.page + 1) * PAGE_SIZE);
-    while (visible.length < PAGE_SIZE) visible.push(null);
+    const visible = slots.slice(ui.page * pageSize, (ui.page + 1) * pageSize);
+    while (visible.length < pageSize) visible.push(null);
     return visible;
   }
   function slotHTML(entry, index, unit, isInspecting = false) {
@@ -3156,7 +4314,8 @@
     const readonly = isInspecting || !actionKind;
     const equipCls = isEquipment ? entry.isEquipped ? " equipped" : " unequipped" : "";
     const buffCls = isBuff ? isPassive ? " st passive" : entry.category === "debuff" ? " st bad" : " st" : "";
-    const skillCls = `${cooling ? " cooling" : ""}${exhausted ? " exhausted" : ""}`;
+    const evacuateReady = !isInspecting && actionKind === "skill" && entry.kind === "evacuate" && actionAvailable(unit, actionKind, entry);
+    const skillCls = `${cooling ? " cooling" : ""}${exhausted ? " exhausted" : ""}${evacuateReady ? " evacuate-ready" : ""}`;
     const classes = `slot${readonly ? " readonly" : ""}${equipCls}${buffCls}${skillCls}${selected ? " sel" : ""}`;
     const content = `${icon(iconKey)}<span class="nm">${html(entry.name)}</span>
     ${badge !== void 0 ? `<span class="cnt${isEquipment ? " eq" : ""}">${html(badge)}</span>` : ""}`;
@@ -3205,6 +4364,20 @@
     }
     const { targeting } = selected;
     const { mode } = targeting;
+    if (selected.kind === "skill" && selected.entry.kind === "jump") {
+      if (ui.pendingJumpCell) {
+        const preview = resolveJumpPreview(currentUnit(), ui.pendingJumpCell, ui.battle);
+        if (preview.canConfirm) {
+          const clipTag = preview.clipped ? `\uFF08\u5DF2\u622A\u65AD\u81F3 (${preview.destCell.x}, ${preview.destCell.y})\uFF09` : "";
+          return `<span>\u518D\u6B21\u70B9\u51FB\u786E\u8BA4\u8DF3\u8DC3 \xB7 \u8017 <b>${preview.moveCost} MOVE</b>${clipTag}</span>`;
+        }
+        return `<span>${html(preview.blockedReason || "\u76EE\u6807\u4E0D\u53EF\u8DC3\u8FBE")} \xB7 \u70B9\u51FB\u5176\u4ED6\u683C\u91CD\u9009</span>`;
+      }
+      return `<span>\u70B9\u51FB\u76EE\u6807\u683C\u9884\u89C8\u8DF3\u8DC3\uFF08\u518D\u6B21\u70B9\u51FB\u786E\u8BA4\uFF09 \xB7 <b>${name}</b></span>`;
+    }
+    if (selected.kind === "skill" && selected.entry.kind === "interact") {
+      return `<span>\u9009\u62E9\u76F8\u90BB 1 \u683C\u5185\u7684\u573A\u666F\u7269\u4EF6 \xB7 <b>${name}</b></span>`;
+    }
     if (mode === "unit") return `<span>\u9009\u62E9\u76EE\u6807\u89D2\u8272 \xB7 <b>${name}</b></span>`;
     if (mode === "cell") return `<span>\u9009\u62E9\u7A7A\u5730\u843D\u70B9 \xB7 <b>${name}</b></span>`;
     if (mode === "area") {
@@ -3220,8 +4393,9 @@
   function renderMultiTargetHint(selected) {
     const count = ui.multiTargets.length;
     const disabled = count && canAct() ? "" : " disabled";
+    const showCapTip = Boolean(selected.targeting.allowDuplicate && count >= selected.targeting.maxTargets);
     return `<div class="multi-target-hint glass">
-    <span aria-live="polite">\u9009\u62E9\u76EE\u6807\uFF08\u5DF2\u9009 <span data-target-count>${count}</span>/${selected.targeting.maxTargets}\uFF09\xB7 <b>${html(selected.entry.name)}</b></span>
+    <span aria-live="polite">\u9009\u62E9\u76EE\u6807\uFF08\u5DF2\u9009 <span data-target-count>${count}</span>/${selected.targeting.maxTargets}\uFF09\xB7 <b>${html(selected.entry.name)}</b><span data-target-cap-tip${showCapTip ? "" : " hidden"}> \xB7 \u518D\u70B9\u5DF2\u9009\u76EE\u6807\u53EF\u6E05\u7A7A</span></span>
     <div class="multi-target-controls">
       <button type="button" class="hint-cast-btn" data-cast-multi${disabled}>\u786E\u8BA4\u65BD\u653E</button>
       <button type="button" data-undo-target${disabled}>\u64A4\u9500</button>
@@ -3268,6 +4442,11 @@
     const hint = $("#dock .multi-target-hint");
     if (hint) {
       hint.querySelector("[data-target-count]").textContent = ui.multiTargets.length;
+      const capTip = hint.querySelector("[data-target-cap-tip]");
+      if (capTip) {
+        const selected = resolveSelectedAction();
+        capTip.hidden = !(selected?.targeting?.allowDuplicate && ui.multiTargets.length >= selected.targeting.maxTargets);
+      }
       for (const button of hint.querySelectorAll("button")) button.disabled = ui.multiTargets.length === 0;
     }
     hooks.renderOverlay();
@@ -3279,6 +4458,8 @@
       ui.multiTargets.splice(index, 1);
     } else if (ui.multiTargets.length < maxTargets) {
       ui.multiTargets.push(target);
+    } else if (allowDuplicate && index !== -1) {
+      ui.multiTargets = ui.multiTargets.filter((pick) => multiTargetKey(pick) !== key);
     } else {
       return;
     }
@@ -3306,7 +4487,7 @@
     const list = kind === "item" ? unit?.items : kind === "equipment" ? unit?.equipments : unit?.skills;
     const entry = list?.find((candidate) => candidate.id === id);
     if (!actionAvailable(unit, kind, entry)) return;
-    if (kind === "skill" && ["dash", "defend", "disengage"].includes(entry.kind)) {
+    if (kind === "skill" && ["dash", "defend", "disengage", "evacuate"].includes(entry.kind)) {
       hooks.sendAction({ kind: "skill", skillId: entry.id, target: { kind: "self" } });
       return;
     }
@@ -3361,27 +4542,34 @@
       return;
     }
     const extraResources = extraResourceSlots(unit);
-    const slots = deckSlots(unit, extraResources);
+    const cols = computeDockCols();
+    const slots = deckSlots(unit, extraResources, cols);
     const tabs = TABS.map(([key, label]) => `<button type="button" class="tab${ui.tab === key ? " on" : ""}" data-tab="${key}"
     aria-pressed="${ui.tab === key}">${label}<sup>${unit[key].length + (key === "buffs" ? extraResources.length : 0)}</sup></button>`).join("");
     const selected = !isInspecting ? resolveSelectedAction(unit) : null;
     const multi = isMultiTarget(selected?.targeting);
-    const pager = ui.pages > 1 ? `<span class="pager">
+    const hasPager = ui.pages > 1;
+    const pager = hasPager ? `<span class="pager">
     <button type="button" data-page="-1" class="pg-btn" aria-label="\u4E0A\u4E00\u9875"${ui.page === 0 ? " disabled" : ""}>${icon("chevL")}</button>
-    <span>${ui.page + 1}/${ui.pages}</span>
-    <button type="button" data-page="1" class="pg-btn" aria-label="\u4E0B\u4E00\u9875"${ui.page === ui.pages - 1 ? " disabled" : ""}>${icon("chevR")}</button></span>` : "";
+    <span class="pg-ind">${ui.page + 1}/${ui.pages}</span>
+    <button type="button" data-page="1" class="pg-btn" aria-label="\u4E0B\u4E00\u9875"${ui.page >= ui.pages - 1 ? " disabled" : ""}>${icon("chevR")}</button></span>` : "";
+    const prevSideBtn = hasPager ? `<button type="button" class="grid-pg prev" data-page="-1" aria-label="\u4E0A\u4E00\u9875"${ui.page === 0 ? " disabled" : ""}>${icon("chevL")}</button>` : "";
+    const nextSideBtn = hasPager ? `<button type="button" class="grid-pg next" data-page="1" aria-label="\u4E0B\u4E00\u9875"${ui.page >= ui.pages - 1 ? " disabled" : ""}>${icon("chevR")}</button>` : "";
+    const actor = currentUnit();
     const hasPendingMove = Boolean(!isInspecting && !selected && ui.pendingMoveCell);
-    const hintHtml = isInspecting ? "<span>\u53EA\u8BFB\u67E5\u770B \xB7 \u60AC\u505C\u770B\u8BE6\u60C5 \xB7 <b>\u518D\u70B9\u5934\u50CF / \u53F3\u952E</b> \u6536\u8D77</span>" : isAutoControlled(unit) ? "<span><b>AI \u6258\u7BA1\u4E2D</b> \xB7 \u70B9\u51FB\u540D\u79F0\u65C1\u5F00\u5173\u53EF\u968F\u65F6\u6062\u590D\u624B\u52A8</span>" : multi ? "" : selected ? renderSelectedHint(selected) : hasPendingMove ? "<span>\u5DF2\u9009\u4E2D\u79FB\u52A8\u843D\u70B9 \xB7 <b>\u518D\u6B21\u70B9\u51FB\u786E\u8BA4\u79FB\u52A8</b> \xB7 \u53F3\u952E\u53D6\u6D88</span>" : "";
+    const hasPendingJump = Boolean(!isInspecting && selected?.kind === "skill" && selected.entry.kind === "jump" && ui.pendingJumpCell);
+    const movePreview = hasPendingMove && actor && unit.id === actor.id && canAct() ? resolveMovePreview(actor, ui.pendingMoveCell, ui.battle) : hasPendingJump && actor && unit.id === actor.id && canAct() ? resolveJumpPreview(actor, ui.pendingJumpCell, ui.battle) : null;
+    const hintHtml = isInspecting ? "<span>\u53EA\u8BFB\u67E5\u770B \xB7 \u60AC\u505C\u770B\u8BE6\u60C5 \xB7 <b>\u518D\u70B9\u5934\u50CF / \u53F3\u952E</b> \u6536\u8D77</span>" : isAutoControlled(unit) ? "<span><b>AI \u6258\u7BA1\u4E2D</b> \xB7 \u70B9\u51FB\u540D\u79F0\u65C1\u5F00\u5173\u53EF\u968F\u65F6\u6062\u590D\u624B\u52A8</span>" : multi ? "" : selected ? renderSelectedHint(selected) : "";
     const delayReason = isInspecting ? "" : delayTurnUnavailableReason();
     const endHtml = isInspecting ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="\u8FD4\u56DE\u5F53\u524D\u884C\u52A8\u89D2\u8272\uFF08ESC / \u53F3\u952E\uFF09">
         ${icon("chevL")}<span>\u8FD4\u56DE\u64CD\u63A7</span><span class="ret-sub">${html(active?.name ?? "")}</span><kbd>ESC</kbd></button>` : `<button type="button" class="endbtn${canAct() ? "" : " wait"}" data-end-turn${canAct() ? "" : " disabled"}>
-        ${icon("hourglass")}<span>\u7ED3\u675F\u56DE\u5408</span><kbd>SPACE</kbd></button>
+        ${icon("hourglass")}<span>\u7ED3\u675F\u56DE\u5408</span></button>
       <button type="button" class="delaybtn" data-delay-turn title="${html(delayReason || "\u79FB\u81F3\u672C\u8F6E\u672B\u5C3E")}"${delayReason ? " disabled" : ""}>
-        ${icon("whirl")}<span>\u5EF6\u8FDF\u884C\u52A8</span></button>`;
+        ${icon("delay")}<span>\u5EF6\u8FDF\u884C\u52A8</span></button>`;
     const inspectCls = isInspecting ? ` inspecting inspect-${unitRelation(unit)}` : "";
-    dock.innerHTML = `${multi ? renderMultiTargetHint(selected) : ""}<div class="capsule glass${inspectCls}">${renderMedal(unit, isInspecting)}${renderResources(unit)}<div class="sep"></div>
+    dock.innerHTML = `${multi ? renderMultiTargetHint(selected) : ""}<div class="capsule glass${inspectCls}">${renderMedal(unit, isInspecting)}${renderResources(unit, movePreview)}<div class="sep"></div>
     <div class="deck"><div class="tabs">${tabs}<div class="hint">${hintHtml}</div>${pager}</div>
-      <div class="grid">${slots.map((entry, index) => slotHTML(entry, index, unit, isInspecting)).join("")}</div></div>
+      <div class="grid-wrap${hasPager ? " has-pager" : ""}" style="--grid-cols:${cols}">${prevSideBtn}<div class="grid">${slots.map((entry, index) => slotHTML(entry, index, unit, isInspecting)).join("")}</div>${nextSideBtn}</div></div>
     <div class="endwrap">${endHtml}</div></div>`;
     bindAutoControlButtons(dock);
     for (const tab of dock.querySelectorAll("[data-tab]")) {
@@ -3971,7 +5159,7 @@
     setTimeout(() => el.remove(), 1400);
   }
   async function playMovement(movement, token, { keepEndPose = false } = {}) {
-    const { unitId, from, to, style = "walk" } = movement;
+    const { unitId, from, to, style = "walk", path: serverPath } = movement;
     if (!from || !to || from.x === to.x && from.y === to.y) return;
     const unit = findUnit(unitId);
     const foe = unit ? !isFriendly(unit) : false;
@@ -4250,7 +5438,7 @@
         clearMoveTrail();
         return;
       }
-      const path = findGridPath(from, to, unitId);
+      const path = Array.isArray(serverPath) && serverPath.length >= 2 ? serverPath : findGridPath(from, to, unitId);
       const totalSteps = path.length - 1;
       const stepMs = totalSteps > 5 ? 115 : 145;
       const stepPauseMs = totalSteps > 5 ? 40 : 65;
@@ -4670,6 +5858,31 @@
     const selected = canAct() ? resolveSelectedAction() : null;
     if (selected) {
       const { mode } = selected.targeting;
+      if (selected.kind === "skill" && selected.entry.kind === "jump") {
+        const actor = currentUnit();
+        if (!actor || sameCell(cell, actor.position)) return;
+        if (ui.pendingJumpCell) {
+          const preview = resolveJumpPreview(actor, ui.pendingJumpCell, ui.battle);
+          if (preview.canConfirm && (sameCell(ui.pendingJumpCell, cell) || sameCell(preview.destCell, cell))) {
+            ui.pendingJumpCell = null;
+            submitSelectedAction({ kind: "cell", x: preview.destCell.x, y: preview.destCell.y });
+            return;
+          }
+          if (!preview.canConfirm && sameCell(ui.pendingJumpCell, cell)) {
+            ui.pendingJumpCell = null;
+            renderDock();
+            renderOverlay();
+            return;
+          }
+        }
+        ui.pendingJumpCell = { x: cell.x, y: cell.y };
+        renderDock();
+        renderOverlay();
+        return;
+      }
+      if (selected.kind === "skill" && selected.entry.kind === "interact") {
+        return;
+      }
       if (isMultiTarget(selected.targeting)) {
         if (mode === "unit" && unit) pickMultiTarget({ kind: "unit", unitId: unit.id }, selected.targeting);
         if (mode === "cell" && !unit) pickMultiTarget({ kind: "cell", x: cell.x, y: cell.y }, selected.targeting);
@@ -5045,13 +6258,14 @@
     inspectUnitInDock,
     exitDockInspect,
     clearSelectedAction,
+    submitPropTarget: (prop) => submitSelectedAction({ kind: "prop", propId: prop.id }),
     hideTip,
     showTip
   });
   function boot() {
     initHostBridge();
     addEventListener("error", (event) => {
-      if (event.target instanceof HTMLImageElement && event.target.classList.contains("remote-portrait")) {
+      if (event.target instanceof HTMLImageElement && (event.target.classList.contains("remote-portrait") || event.target.classList.contains("prop-art-img"))) {
         event.target.remove();
       }
     }, true);
@@ -5065,10 +6279,7 @@
       }
       if (event.target.closest?.("button, input, textarea, [contenteditable]")) return;
       if (!ui.battle) return;
-      if (event.code === "Space" && !ui.dockInspectId) {
-        event.preventDefault();
-        endTurn();
-      } else if ((event.key === "h" || event.key === "H") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if ((event.key === "h" || event.key === "H") && !event.ctrlKey && !event.metaKey && !event.altKey) {
         toggleHeightMap();
       } else if ((event.key === "v" || event.key === "V") && !event.ctrlKey && !event.metaKey && !event.altKey) {
         toggleViewMode();
@@ -5081,8 +6292,13 @@
         }
       }
     });
+    addEventListener("resize", () => {
+      if (ui.battle && computeDockCols() !== ui.dockCols) {
+        renderDock();
+      }
+    });
     initStage();
-    loadPortraits().then(() => {
+    Promise.all([loadPortraits(), loadPropIcons()]).then(() => {
       subscribeBattleStream(handleStreamEvent);
       return requestBattle();
     });

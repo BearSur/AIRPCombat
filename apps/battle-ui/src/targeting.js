@@ -122,7 +122,7 @@ export function actionUnavailableReason(unit, kind, entry, battle = ui.battle) {
       if (resource(unit, 'BONUS_ACTION').current <= 0) return '本回合没有可用的附赠动作';
       if (resource(unit, 'MOVE').current <= 0) return '本回合没有可用的移动力';
     }
-    if (entry.kind === 'shove' && resource(unit, 'BONUS_ACTION').current <= 0) {
+    if ((entry.kind === 'shove' || entry.kind === 'interact') && resource(unit, 'BONUS_ACTION').current <= 0) {
       return '本回合没有可用的附赠动作';
     }
     if (entry.kind === 'evacuate') {
@@ -224,13 +224,37 @@ export function targetMarkerLabel(marker, targeting) {
 }
 
 export function previewFastestPath(from, to, unitId, battle = ui.battle) {
-  const unreachable = { reachable: false, moveCost: Infinity, path: [], hazards: [], opportunityAttackers: [] };
+  const unreachable = {
+    reachable: false,
+    moveCost: Infinity,
+    path: [],
+    stepDetails: [],
+    hazards: [],
+    opportunityAttackers: [],
+  };
   if (!battle || !from || !to) return unreachable;
   const { width, height } = battle;
   const onMap = (x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < width && y < height;
   if (!onMap(from.x, from.y) || !onMap(to.x, to.y)) return unreachable;
   if (from.x === to.x && from.y === to.y) {
-    return { reachable: true, moveCost: 0, path: [{ x: from.x, y: from.y }], hazards: [], opportunityAttackers: [] };
+    return {
+      reachable: true,
+      moveCost: 0,
+      path: [{ x: from.x, y: from.y }],
+      stepDetails: [{
+        x: from.x,
+        y: from.y,
+        stepCost: 0,
+        cumulativeCost: 0,
+        extraCost: 0,
+        terrainNames: [],
+        dangerLabels: [],
+        opportunityAttackers: [],
+        isDanger: false,
+      }],
+      hazards: [],
+      opportunityAttackers: [],
+    };
   }
 
   const key = (x, y) => `${x},${y}`;
@@ -241,8 +265,6 @@ export function previewFastestPath(from, to, unitId, battle = ui.battle) {
   );
 
   const ext = battle.extensions?.['builtin.terrain-props'] ?? null;
-  const cat = battle.catalog?.['builtin.terrain-props'] ?? null;
-  const terrainMap = new Map((ext?.terrains ?? []).map(item => [key(item.x, item.y), item.terrainId]));
   const surfaceCells = new Map();
   for (const surface of ext?.surfaceEffects ?? []) {
     for (const cell of surface.cells ?? []) {
@@ -260,6 +282,10 @@ export function previewFastestPath(from, to, unitId, battle = ui.battle) {
     propCells.set(ck, list);
   }
 
+  function addUnique(list, value) {
+    if (value && !list.includes(value)) list.push(value);
+  }
+
   function evalStep(fx, fy, tx, ty) {
     if (!onMap(tx, ty) || occupied.has(key(tx, ty))) return null;
     const rise = cellHeightAt(tx, ty, battle) - cellHeightAt(fx, fy, battle);
@@ -267,34 +293,39 @@ export function previewFastestPath(from, to, unitId, battle = ui.battle) {
 
     let extra = rise > 0 ? 1 : 0;
     const hazards = [];
-    if (cat) {
-      const terrainId = terrainMap.get(key(tx, ty)) ?? 'normal';
-      const terrain = cat.terrains?.[terrainId];
-      if (terrain) {
-        if (terrain.passable === false) return null;
-        if (terrainId !== 'normal' && (terrain.hazardLabel || terrain.extraMoveCost > 0)) {
-          hazards.push(terrain.hazardLabel || terrain.name);
-        }
+    const terrainNames = [];
+    const dangerLabels = [];
+    for (const surface of surfaceCells.get(key(tx, ty)) ?? []) {
+      if (surface.passable === false) return null;
+      const cost = surface.extraMoveCost ?? 0;
+      extra += cost;
+      addUnique(terrainNames, surface.name);
+      if (surface.hazardLabel) addUnique(dangerLabels, surface.hazardLabel);
+      if (!surface.fromMap || surface.hazardLabel || cost > 0) {
+        hazards.push(surface.hazardLabel || surface.name);
       }
-      let difficultCost = terrainId === 'difficult' ? (terrain?.extraMoveCost ?? 0) : 0;
-      let otherCost = terrainId === 'difficult' ? 0 : (terrain?.extraMoveCost ?? 0);
-      for (const surface of surfaceCells.get(key(tx, ty)) ?? []) {
-        const preset = cat.surfaceEffects?.[surface.type];
-        const cost = preset?.extraMoveCost ?? 0;
-        if (surface.type === 'rubble' || surface.type === 'web') difficultCost = Math.max(difficultCost, cost);
-        else otherCost += cost;
-        hazards.push(preset?.hazardLabel || surface.name);
-      }
-      extra += difficultCost + otherCost;
     }
     for (const prop of propCells.get(key(tx, ty)) ?? []) {
       if (prop.blocksMovement) return null;
+      addUnique(terrainNames, prop.name);
+      if (prop.hazardLabel) addUnique(dangerLabels, prop.hazardLabel);
       hazards.push(prop.hazardLabel || prop.name);
     }
-    return { extra, hazards };
+    return { extra, hazards, terrainNames, dangerLabels };
   }
 
-  const startNode = { x: from.x, y: from.y, cost: 0, diag: startDiag, steps: 0, prev: null, hazards: [] };
+  const startNode = {
+    x: from.x,
+    y: from.y,
+    cost: 0,
+    diag: startDiag,
+    steps: 0,
+    prev: null,
+    extraCost: 0,
+    hazards: [],
+    terrainNames: [],
+    dangerLabels: [],
+  };
   const nodeKey = n => `${n.x},${n.y},${n.diag % 2}`;
   const best = new Map([[nodeKey(startNode), startNode]]);
   const open = [startNode];
@@ -305,13 +336,25 @@ export function previewFastestPath(from, to, unitId, battle = ui.battle) {
     const node = open.shift();
     if (best.get(nodeKey(node)) !== node) continue;
     if (node.x === to.x && node.y === to.y) {
-      const path = [];
+      const chain = [];
+      for (let cur = node; cur; cur = cur.prev) chain.push(cur);
+      chain.reverse();
+      const path = chain.map(cur => ({ x: cur.x, y: cur.y }));
       const hazardSet = new Set();
-      for (let cur = node; cur; cur = cur.prev) {
-        path.push({ x: cur.x, y: cur.y });
+      const stepDetails = chain.map((cur, index) => {
         for (const label of cur.hazards) hazardSet.add(label);
-      }
-      path.reverse();
+        return {
+          x: cur.x,
+          y: cur.y,
+          stepCost: index === 0 ? 0 : cur.cost - chain[index - 1].cost,
+          cumulativeCost: cur.cost,
+          extraCost: cur.extraCost,
+          terrainNames: [...cur.terrainNames],
+          dangerLabels: [...cur.dangerLabels],
+          opportunityAttackers: [],
+          isDanger: cur.dangerLabels.length > 0,
+        };
+      });
       const controlled = new Set(['眩晕', '冻结', '睡眠', '石化', '昏迷', '强控']);
       const opportunityAttackers = [];
       if (mover) {
@@ -324,6 +367,8 @@ export function previewFastestPath(from, to, unitId, battle = ui.battle) {
           for (let i = 1; i < pts.length; i++) {
             if (gridDistance3D121(ep, pts[i - 1]) === 1 && gridDistance3D121(ep, pts[i]) > 1) {
               opportunityAttackers.push(enemy.name);
+              stepDetails[i].opportunityAttackers.push(enemy.name);
+              stepDetails[i].isDanger = true;
               break;
             }
           }
@@ -333,6 +378,7 @@ export function previewFastestPath(from, to, unitId, battle = ui.battle) {
         reachable: true,
         moveCost: node.cost,
         path,
+        stepDetails,
         hazards: [...hazardSet],
         opportunityAttackers,
       };
@@ -353,7 +399,10 @@ export function previewFastestPath(from, to, unitId, battle = ui.battle) {
           diag: node.diag + (diagonal ? 1 : 0),
           steps: node.steps + 1,
           prev: node,
+          extraCost: step.extra,
           hazards: step.hazards,
+          terrainNames: step.terrainNames,
+          dangerLabels: step.dangerLabels,
         };
         const nk = nodeKey(next);
         const prevBest = best.get(nk);
@@ -364,6 +413,70 @@ export function previewFastestPath(from, to, unitId, battle = ui.battle) {
     }
   }
   return unreachable;
+}
+
+export function resolveMovePreview(actor, targetCell, battle = ui.battle) {
+  const moveLeft = actor ? resource(actor, 'MOVE').current : 0;
+  const empty = {
+    reachable: false,
+    canConfirm: false,
+    clipped: false,
+    targetCell,
+    destCell: targetCell,
+    moveCost: 0,
+    moveLeft,
+    path: [],
+    stepDetails: [],
+    hazards: [],
+    opportunityAttackers: [],
+    hasDanger: false,
+  };
+  if (!actor || !targetCell || !battle) return empty;
+  const raw = previewFastestPath(actor.position, targetCell, actor.id, battle);
+  if (!raw.reachable) return empty;
+  if (raw.path.length <= 1) {
+    return {
+      ...empty,
+      reachable: true,
+      destCell: { x: actor.position.x, y: actor.position.y },
+      path: raw.path,
+      stepDetails: raw.stepDetails,
+    };
+  }
+  let lastIdx = 0;
+  for (let i = 1; i < raw.stepDetails.length; i++) {
+    if (raw.stepDetails[i].cumulativeCost <= moveLeft) lastIdx = i;
+    else break;
+  }
+  if (lastIdx === 0) return empty;
+  const clipped = lastIdx < raw.stepDetails.length - 1;
+  const path = clipped ? raw.path.slice(0, lastIdx + 1) : raw.path;
+  const stepDetails = clipped ? raw.stepDetails.slice(0, lastIdx + 1) : raw.stepDetails;
+  const destCell = path[path.length - 1];
+  const moveCost = stepDetails[stepDetails.length - 1].cumulativeCost;
+  const hazardSet = new Set();
+  const oppSet = new Set();
+  let hasDanger = false;
+  for (let i = 1; i < stepDetails.length; i++) {
+    const step = stepDetails[i];
+    if (step.isDanger) hasDanger = true;
+    for (const label of step.dangerLabels) hazardSet.add(label);
+    for (const name of step.opportunityAttackers) oppSet.add(name);
+  }
+  return {
+    reachable: true,
+    canConfirm: moveCost > 0,
+    clipped,
+    targetCell,
+    destCell,
+    moveCost,
+    moveLeft,
+    path,
+    stepDetails,
+    hazards: [...hazardSet],
+    opportunityAttackers: [...oppSet],
+    hasDanger,
+  };
 }
 
 export function findGridPath(from, to, unitId, battle = ui.battle) {
@@ -415,8 +528,6 @@ export function resolveJumpPreview(actor, targetCell, battle = ui.battle) {
     battle.units.filter(u => u.id !== actor.id && alive(u)).map(u => key(u.position.x, u.position.y)),
   );
   const ext = battle.extensions?.['builtin.terrain-props'] ?? null;
-  const cat = battle.catalog?.['builtin.terrain-props'] ?? null;
-  const terrainMap = new Map((ext?.terrains ?? []).map(item => [key(item.x, item.y), item.terrainId]));
   const surfaceCells = new Map();
   for (const surface of ext?.surfaceEffects ?? []) {
     for (const cell of surface.cells ?? []) {
@@ -437,10 +548,8 @@ export function resolveJumpPreview(actor, targetCell, battle = ui.battle) {
   function isCellStandable(x, y) {
     if (!onMap(x, y) || (x === from.x && y === from.y)) return false;
     if (occupied.has(key(x, y))) return false;
-    if (cat) {
-      const terrainId = terrainMap.get(key(x, y)) ?? 'normal';
-      const terrain = cat.terrains?.[terrainId];
-      if (terrain && terrain.passable === false) return false;
+    for (const surface of surfaceCells.get(key(x, y)) ?? []) {
+      if (surface.passable === false) return false;
     }
     for (const prop of propCells.get(key(x, y)) ?? []) {
       if (prop.blocksMovement) return false;
@@ -551,18 +660,9 @@ export function resolveJumpPreview(actor, targetCell, battle = ui.battle) {
   };
   const landingTerrainNames = [];
   const landingDangerLabels = [];
-  if (cat) {
-    const terrainId = terrainMap.get(key(dest.x, dest.y)) ?? 'normal';
-    const terrain = cat.terrains?.[terrainId];
-    if (terrain && terrainId !== 'normal') {
-      addUnique(landingTerrainNames, terrain.name);
-      if (terrain.hazardLabel) addUnique(landingDangerLabels, terrain.hazardLabel);
-    }
-    for (const surface of surfaceCells.get(key(dest.x, dest.y)) ?? []) {
-      const preset = cat.surfaceEffects?.[surface.type];
-      addUnique(landingTerrainNames, surface.name || preset?.name);
-      if (preset?.hazardLabel) addUnique(landingDangerLabels, preset.hazardLabel);
-    }
+  for (const surface of surfaceCells.get(key(dest.x, dest.y)) ?? []) {
+    addUnique(landingTerrainNames, surface.name);
+    if (surface.hazardLabel) addUnique(landingDangerLabels, surface.hazardLabel);
   }
   for (const prop of propCells.get(key(dest.x, dest.y)) ?? []) {
     if (!prop.blocksMovement) {

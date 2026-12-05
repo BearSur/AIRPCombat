@@ -49,24 +49,13 @@ test('跳跃本地预判支持抛物线、高墙/障碍/预算截断、坠伤与
         height: 4,
         heights,
         units: [actor, enemy],
-        catalog: {
-            'builtin.terrain-props': {
-                terrains: {
-                    normal: { id: 'normal', name: '普通地面', passable: true },
-                    chasm: { id: 'chasm', name: '裂谷', passable: false },
-                },
-                surfaceEffects: {
-                    fire: { id: 'fire', name: '燃烧', hazardLabel: '火焰灼烧' },
-                },
-                propPresets: {},
-            },
-        },
+        catalog: { 'builtin.terrain-props': { propIcons: [] } },
         extensions: {
             'builtin.terrain-props': {
-                terrains: [{ x: 2, y: 2, terrainId: 'chasm' }],
                 surfaceEffects: [
-                    { id: 's_mid', type: 'fire', name: '中间火海', cells: [{ x: 3, y: 2 }] },
-                    { id: 's_end', type: 'fire', name: '落点火海', cells: [{ x: 4, y: 2 }] },
+                    { id: 'map_chasm', name: '裂谷', fromMap: true, passable: false, cells: [{ x: 2, y: 2 }] },
+                    { id: 's_mid', name: '中间火海', hazardLabel: '火焰灼烧', cells: [{ x: 3, y: 2 }] },
+                    { id: 's_end', name: '落点火海', hazardLabel: '火焰灼烧', cells: [{ x: 4, y: 2 }] },
                 ],
                 props: [
                     { id: 'wall', name: '冰墙', gridPosition: { x: 3, y: 3 }, blocksMovement: true, blocksLineOfSight: true },

@@ -40,6 +40,7 @@ import {
   isMultiTarget,
   multiTargetKey,
   resolveJumpPreview,
+  resolveMovePreview,
   resolveSelectedAction,
   targetingLabel,
 } from '../targeting.js';
@@ -48,8 +49,7 @@ import {
   returnToActiveUnit,
   toggleUnitSelection,
 } from '../selection.js';
-import { autoControlButtonHtml, bindAutoControlButtons, bar } from './panels.js';
-import { nearbyInteractiveProps } from '../board/pluginLayers.js';
+import { autoControlButtonHtml, bindAutoControlButtons } from './panels.js';
 
 export function showTip(element, entry, options) {
   const tip = $('#tip');
@@ -93,7 +93,7 @@ export function renderMedal(unit, isInspecting = false) {
     </div>${levelHtml}${shieldHtml}${morphHtml}${badgeHtml}</div>`;
 }
 
-export function renderResources(unit) {
+export function renderResources(unit, movePreview = null) {
   const hp = resource(unit, 'HP');
   const mp = resource(unit, 'MP');
   const sp = resource(unit, 'SP');
@@ -101,6 +101,18 @@ export function renderResources(unit) {
   const bonusAction = resource(unit, 'BONUS_ACTION');
   const reaction = resource(unit, 'REACTION');
   const move = resource(unit, 'MOVE');
+  const previewCost = movePreview?.reachable && movePreview.moveCost > 0
+    ? Math.min(move.current, movePreview.moveCost)
+    : 0;
+  const totalRatio = fraction(move);
+  const remainRatio = move.max > 0 ? clamp((move.current - previewCost) / move.max, 0, 1) : 0;
+  const ghostRatio = Math.max(0, totalRatio - remainRatio);
+  const moveValueHtml = previewCost > 0
+    ? `${move.current}<em class="mv-cost${movePreview?.hasDanger ? ' is-warn' : ''}">-${previewCost}</em><span>/${move.max}</span>`
+    : `${move.current}<span>/${move.max}</span>`;
+  const moveBarHtml = previewCost > 0
+    ? `<div class="bar mv-bar is-preview${movePreview?.hasDanger ? ' is-warn' : ''}" aria-label="移动力 ${move.current} 预扣 ${previewCost} / ${move.max}"><i class="mv-remain" style="--v:${remainRatio}"></i><i class="mv-ghost" style="--from:${remainRatio};--w:${ghostRatio}"></i></div>`
+    : `<div class="bar mv-bar"><i class="mv-remain" style="--v:${totalRatio}"></i></div>`;
   const meter = (kind, value) => `<div class="${kind.toLowerCase()}" data-resource="${kind}"><small>${kind}</small><b>${value.current}</b><span>/ ${value.max}</span></div>`;
   const ecoCount = value => (value.max > 1 ? `${value.current}<span>/${value.max}</span>` : `${value.current}`);
   return `<div class="info">
@@ -111,7 +123,7 @@ export function renderResources(unit) {
       <div class="e${bonusAction.current <= 0 ? ' used' : ''}"><span>附赠</span><b data-resource="BONUS_ACTION">${ecoCount(bonusAction)}</b></div>
       <div class="e react${reaction.current <= 0 ? ' used' : ''}"><span>反应</span><b data-resource="REACTION">${ecoCount(reaction)}</b></div>
     </div>
-    <div class="mv"><div class="mv-head"><span>移动力</span><b data-resource="MOVE">${move.current}<span>/${move.max}</span></b></div>${bar('', move)}</div>
+    <div class="mv"><div class="mv-head"><span>移动力</span><b data-resource="MOVE">${moveValueHtml}</b></div>${moveBarHtml}</div>
   </div>`;
 }
 
@@ -249,6 +261,9 @@ export function renderSelectedHint(selected) {
       return `<span>${html(preview.blockedReason || '目标不可跃达')} · 点击其他格重选</span>`;
     }
     return `<span>点击目标格预览跳跃（再次点击确认） · <b>${name}</b></span>`;
+  }
+  if (selected.kind === 'skill' && selected.entry.kind === 'interact') {
+    return `<span>选择相邻 1 格内的场景物件 · <b>${name}</b></span>`;
   }
   if (mode === 'unit') return `<span>选择目标角色 · <b>${name}</b></span>`;
   if (mode === 'cell') return `<span>选择空地落点 · <b>${name}</b></span>`;
@@ -447,22 +462,21 @@ export function renderDock(dockElement = $('#dock')) {
   const nextSideBtn = hasPager
     ? `<button type="button" class="grid-pg next" data-page="1" aria-label="下一页"${ui.page >= ui.pages - 1 ? ' disabled' : ''}>${icon('chevR')}</button>`
     : '';
+  const actor = currentUnit();
   const hasPendingMove = Boolean(!isInspecting && !selected && ui.pendingMoveCell);
-  const interactProps = !isInspecting && !selected && !hasPendingMove && !isAutoControlled(unit) && canAct()
-    ? nearbyInteractiveProps(unit)
-    : [];
-  const interactHintHtml = interactProps.length
-    ? interactProps.map(prop => `<button type="button" class="hint-cast-btn dock-interact-btn" data-interact-prop="${html(prop.id)}" title="${html(prop.description || prop.name)}">互动：${html(prop.interactLabel || '交互')}（${html(prop.name)}）</button>`).join('')
-    : '';
+  const hasPendingJump = Boolean(!isInspecting && selected?.kind === 'skill' && selected.entry.kind === 'jump' && ui.pendingJumpCell);
+  const movePreview = hasPendingMove && actor && unit.id === actor.id && canAct()
+    ? resolveMovePreview(actor, ui.pendingMoveCell, ui.battle)
+    : hasPendingJump && actor && unit.id === actor.id && canAct()
+      ? resolveJumpPreview(actor, ui.pendingJumpCell, ui.battle)
+      : null;
   const hintHtml = isInspecting
     ? '<span>只读查看 · 悬停看详情 · <b>再点头像 / 右键</b> 收起</span>'
     : isAutoControlled(unit)
       ? '<span><b>AI 托管中</b> · 点击名称旁开关可随时恢复手动</span>'
       : multi ? '' : selected
         ? renderSelectedHint(selected)
-        : hasPendingMove
-          ? '<span>已选中移动落点 · <b>再次点击确认移动</b> · 右键取消</span>'
-          : interactHintHtml;
+        : '';
   const delayReason = isInspecting ? '' : delayTurnUnavailableReason();
   const endHtml = isInspecting
     ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="返回当前行动角色（ESC / 右键）">
@@ -472,7 +486,7 @@ export function renderDock(dockElement = $('#dock')) {
       <button type="button" class="delaybtn" data-delay-turn title="${html(delayReason || '移至本轮末尾')}"${delayReason ? ' disabled' : ''}>
         ${icon('delay')}<span>延迟行动</span></button>`;
   const inspectCls = isInspecting ? ` inspecting inspect-${unitRelation(unit)}` : '';
-  dock.innerHTML = `${multi ? renderMultiTargetHint(selected) : ''}<div class="capsule glass${inspectCls}">${renderMedal(unit, isInspecting)}${renderResources(unit)}<div class="sep"></div>
+  dock.innerHTML = `${multi ? renderMultiTargetHint(selected) : ''}<div class="capsule glass${inspectCls}">${renderMedal(unit, isInspecting)}${renderResources(unit, movePreview)}<div class="sep"></div>
     <div class="deck"><div class="tabs">${tabs}<div class="hint">${hintHtml}</div>${pager}</div>
       <div class="grid-wrap${hasPager ? ' has-pager' : ''}" style="--grid-cols:${cols}">${prevSideBtn}<div class="grid">${slots.map((entry, index) => slotHTML(entry, index, unit, isInspecting)).join('')}</div>${nextSideBtn}</div></div>
     <div class="endwrap">${endHtml}</div></div>`;
@@ -503,12 +517,6 @@ export function renderDock(dockElement = $('#dock')) {
   }
   const castSelfBtn = dock.querySelector('[data-cast-self]');
   if (castSelfBtn) castSelfBtn.onclick = () => submitSelectedAction({ kind: 'self' });
-  for (const btn of dock.querySelectorAll('[data-interact-prop]')) {
-    btn.onclick = () => {
-      hideTip();
-      hooks.sendAction({ kind: 'interact', propId: btn.dataset.interactProp });
-    };
-  }
   if (multi) {
     dock.querySelector('[data-cast-multi]').onclick = submitMultiTargets;
     dock.querySelector('[data-undo-target]').onclick = () => {

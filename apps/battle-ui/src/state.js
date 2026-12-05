@@ -137,6 +137,7 @@ export const runtime = {
   cellHeight: 60,
   renderedHeightSignature: '',
   portraitFiles: new Map(),
+  propIconFiles: new Map(),
   playbackQueue: [],
   pendingFinalBattle: null,
   playbackToken: 0,
@@ -301,6 +302,19 @@ export async function loadPortraits() {
     runtime.portraitFiles = new Map(entries.map(({ id, file }) => [id, file]));
   } catch {
     // 清单加载失败时，战斗仍可使用头盔图标。
+  }
+}
+
+export async function loadPropIcons() {
+  try {
+    const response = await apiFetch('assets/props/props.json');
+    if (!response.ok) return;
+    const entries = await response.json();
+    if (Array.isArray(entries)) {
+      runtime.propIconFiles = new Map(entries.map(({ id, file }) => [id, file]));
+    }
+  } catch {
+    // 清单加载失败或为空时，地图物件将自动回退为圆形单字图牌。
   }
 }
 

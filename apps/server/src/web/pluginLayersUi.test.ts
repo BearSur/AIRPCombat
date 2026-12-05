@@ -3,8 +3,10 @@ import test from 'node:test';
 
 const targetingUrl = new URL('../../../battle-ui/src/targeting.js', import.meta.url).href;
 const layersUrl = new URL('../../../battle-ui/src/board/pluginLayers.js', import.meta.url).href;
+const overlayUrl = new URL('../../../battle-ui/src/board/overlay.js', import.meta.url).href;
+const dockUrl = new URL('../../../battle-ui/src/hud/dock.js', import.meta.url).href;
 
-const { previewFastestPath } = await import(targetingUrl) as {
+const { previewFastestPath, resolveMovePreview } = await import(targetingUrl) as {
     previewFastestPath: (
         from: { x: number; y: number },
         to: { x: number; y: number },
@@ -14,20 +16,59 @@ const { previewFastestPath } = await import(targetingUrl) as {
         reachable: boolean;
         moveCost: number;
         path: Array<{ x: number; y: number }>;
+        stepDetails: Array<{
+            x: number;
+            y: number;
+            cumulativeCost: number;
+            extraCost: number;
+            terrainNames: string[];
+            isDanger: boolean;
+            opportunityAttackers: string[];
+        }>;
         hazards: string[];
         opportunityAttackers: string[];
     };
+    resolveMovePreview: (
+        actor: unknown,
+        targetCell: { x: number; y: number },
+        battle: unknown,
+    ) => {
+        reachable: boolean;
+        canConfirm: boolean;
+        clipped: boolean;
+        destCell: { x: number; y: number };
+        moveCost: number;
+        path: Array<{ x: number; y: number }>;
+        stepDetails: Array<{ x: number; y: number; terrainNames: string[]; extraCost: number; isDanger: boolean }>;
+        hasDanger: boolean;
+    };
 };
 
-const { buildPluginOverlayShapes } = await import(layersUrl) as {
+const { buildPluginOverlayShapes, hasTerrainTintData, resolvePropIconUrl } = await import(layersUrl) as {
     buildPluginOverlayShapes: (
         board: { width: number; height: number; tiles: Array<{ renderLevel: number }> },
         scene: { heightScale: number; project: (x: number, y: number, z: number) => [number, number, number] },
         battle: unknown,
     ) => string[];
+    hasTerrainTintData: (battle: unknown) => boolean;
+    resolvePropIconUrl: (prop: unknown, battle?: unknown) => string;
 };
 
-test('前端最速寻路与通用图层纯图鉴驱动识别 L2 流沙 MOD 与阻挡物件', () => {
+const { buildMovePreviewShapes } = await import(overlayUrl) as {
+    buildMovePreviewShapes: (
+        board: { width: number; height: number; tiles: Array<{ renderLevel: number }> },
+        scene: { heightScale: number; project: (x: number, y: number, z: number) => [number, number, number] },
+        actor: unknown,
+        targetCell: { x: number; y: number },
+        battle: unknown,
+    ) => string[];
+};
+
+const { renderResources } = await import(dockUrl) as {
+    renderResources: (unit: unknown, movePreview?: unknown) => string;
+};
+
+test('前端最速寻路与通用图层纯数据驱动识别统一地表区域、阻挡物件与纯外观图库接口', () => {
     const battle = {
         width: 4,
         height: 3,
@@ -42,27 +83,33 @@ test('前端最速寻路与通用图层纯图鉴驱动识别 L2 流沙 MOD 与�
         ],
         catalog: {
             'builtin.terrain-props': {
-                terrains: {
-                    normal: { id: 'normal', name: '普通地面', passable: true, extraMoveCost: 0 },
-                    'swamp:quicksand': {
-                        id: 'swamp:quicksand', name: '流沙', passable: true, extraMoveCost: 2, hazardLabel: '流沙下陷',
-                        visual: { color: '#c2a25d', opacity: 0.55 },
-                    },
-                },
-                surfaceEffects: {
-                    'swamp:miasma': { id: 'swamp:miasma', name: '毒瘴', hazardLabel: '毒瘴侵蚀', visual: { color: '#877399', opacity: 0.5 } },
-                },
-                propPresets: {},
+                propIcons: [{ id: 'barricade', file: 'barricade.png', name: '木质路障', tags: ['路障'] }],
             },
         },
         extensions: {
             'builtin.terrain-props': {
-                terrains: [{ x: 1, y: 1, terrainId: 'swamp:quicksand' }],
-                surfaceEffects: [{ id: 'surface_1', type: 'swamp:miasma', name: '毒瘴', cells: [{ x: 2, y: 1 }], visual: { color: '#877399', opacity: 0.5 } }],
-                props: [{ id: 'prop_1', name: '路障', gridPosition: { x: 1, y: 2 }, blocksMovement: true }],
+                surfaceEffects: [
+                    {
+                        id: 'map_quicksand', name: '流沙', description: '每格额外消耗 2 MOVE',
+                        fromMap: true, passable: true, extraMoveCost: 2, hazardLabel: '流沙下陷',
+                        cells: [{ x: 1, y: 1 }], visual: { color: '#c2a25d', opacity: 0.55 },
+                    },
+                    {
+                        id: 'surface_1', name: '毒瘴', description: '进入时结算抗毒检定',
+                        hazardLabel: '毒瘴侵蚀', cells: [{ x: 2, y: 1 }], visual: { color: '#877399', opacity: 0.5 },
+                    },
+                ],
+                props: [
+                    { id: 'prop_1', name: '路障', gridPosition: { x: 1, y: 2 }, blocksMovement: true, visual: { iconKey: 'barricade' } },
+                ],
             },
         },
     };
+
+    assert.equal(hasTerrainTintData(battle), true);
+    assert.equal(resolvePropIconUrl(battle.extensions['builtin.terrain-props'].props[0], battle), 'assets/props/barricade.png');
+    assert.equal(resolvePropIconUrl({ visual: { imageUrl: 'https://example.com/barrel.png' } }, battle), 'https://example.com/barrel.png');
+    assert.equal(resolvePropIconUrl({ name: '神秘箱子', visual: {} }, battle), '');
 
     const preview = previewFastestPath({ x: 0, y: 1 }, { x: 2, y: 1 }, 'unit_1', battle);
     assert.equal(preview.reachable, true);
@@ -84,4 +131,72 @@ test('前端最速寻路与通用图层纯图鉴驱动识别 L2 流沙 MOD 与�
     const shapes = buildPluginOverlayShapes(board, scene, battle).join('\n');
     assert.match(shapes, /#c2a25d/);
     assert.match(shapes, /#877399/);
+
+    // 移动预览：去除终点确认字、沿途仅特殊地形飘名 + 额外消耗 + 红色危险标、不可达直接画 X
+    const actorWithMove = {
+        ...battle.units[0],
+        resources: {
+            HP: { current: 20, max: 20 },
+            MP: { current: 10, max: 10 },
+            SP: { current: 10, max: 10 },
+            ACTION: { current: 1, max: 1 },
+            BONUS_ACTION: { current: 1, max: 1 },
+            REACTION: { current: 1, max: 1 },
+            MOVE: { current: 6, max: 6 },
+        },
+    };
+    const battleWithMove = { ...battle, units: [actorWithMove, battle.units[1]] };
+    const quicksandSvg = buildMovePreviewShapes(board, scene, actorWithMove, { x: 1, y: 1 }, battleWithMove).join('\n');
+    assert.doesNotMatch(quicksandSvg, /再次点击确认|MOVE/);
+    assert.doesNotMatch(quicksandSvg, /普通地面/);
+    assert.match(quicksandSvg, /流沙/);
+    assert.match(quicksandSvg, /\+2/);
+    assert.match(quicksandSvg, /move-danger-badge/);
+
+    const blockedSvg = buildMovePreviewShapes(board, scene, actorWithMove, { x: 1, y: 2 }, battleWithMove).join('\n');
+    assert.match(blockedSvg, /move-unreachable-x/);
+    assert.doesNotMatch(blockedSvg, /路径不可达/);
+
+    // 超出移动力时仅截断显示至当前剩余移动力可达处
+    const longActor = {
+        ...actorWithMove,
+        position: { x: 0, y: 0 },
+        resources: { ...actorWithMove.resources, MOVE: { current: 5, max: 6 } },
+    };
+    const longBattle = {
+        width: 12,
+        height: 3,
+        heights: Array.from({ length: 3 }, () => Array(12).fill(0)),
+        units: [longActor],
+        catalog: battle.catalog,
+        extensions: {
+            'builtin.terrain-props': {
+                surfaceEffects: [{
+                    id: 'map_quicksand', name: '流沙', fromMap: true, passable: true, extraMoveCost: 2,
+                    hazardLabel: '流沙下陷', cells: [{ x: 7, y: 0 }], visual: { color: '#c2a25d', opacity: 0.55 },
+                }],
+                props: [],
+            },
+        },
+    };
+    const clipped = resolveMovePreview(longActor, { x: 10, y: 0 }, longBattle);
+    assert.equal(clipped.reachable, true);
+    assert.equal(clipped.clipped, true);
+    assert.equal(clipped.moveCost, 5);
+    assert.deepEqual(clipped.destCell, { x: 5, y: 0 });
+    assert.equal(clipped.path.length, 6);
+    const longBoard = { width: 12, height: 3, tiles: Array.from({ length: 36 }, () => ({ renderLevel: 0 })) };
+    const clippedSvg = buildMovePreviewShapes(longBoard, scene, longActor, { x: 10, y: 0 }, longBattle).join('\n');
+    // 超出预算位置 (7,0) 的流沙标签不应被渲染
+    assert.doesNotMatch(clippedSvg, /流沙/);
+
+    // 底栏移动力预扣显示 6-2/6 与虚血条 .mv-ghost
+    const twoStepPreview = resolveMovePreview(
+        { ...actorWithMove, position: { x: 0, y: 0 } },
+        { x: 2, y: 0 },
+        longBattle,
+    );
+    const dockHtml = renderResources(actorWithMove, twoStepPreview);
+    assert.match(dockHtml, /6<em class="mv-cost">-2<\/em><span>\/6<\/span>/);
+    assert.match(dockHtml, /class="mv-ghost"/);
 });

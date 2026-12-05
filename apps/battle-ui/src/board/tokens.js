@@ -244,11 +244,12 @@ export function syncTokensDom(projections, scene) {
 export function applyTokenTargetingClasses({ coveredCellKeys, selected, mode, actor, hoveredUnit, markers }) {
   const tokensContainer = $('#tokens');
   if (!tokensContainer) return;
+  const isInteractSelected = Boolean(selected?.kind === 'skill' && selected.entry?.kind === 'interact');
   for (const token of tokensContainer.children) {
     const target = findUnit(token.dataset.unitId);
     const isAlive = Boolean(target && alive(target));
     const inArea = isAlive && coveredCellKeys.has(`${target.position.x},${target.position.y}`);
-    const unitSelectable = isAlive && Boolean(selected) && (
+    const unitSelectable = isAlive && Boolean(selected) && !isInteractSelected && (
       mode === 'unit' || mode === 'any' || (mode === 'self' && target === actor)
     );
     const highlightFoe = (unitSelectable || inArea) && !isFriendly(target);

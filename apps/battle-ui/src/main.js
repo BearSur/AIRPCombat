@@ -8,6 +8,7 @@ import {
   hooks,
   inMap,
   loadPortraits,
+  loadPropIcons,
   markBattleIntroPlayed,
   resetSelectedAction,
   resource,
@@ -109,6 +110,9 @@ function clickCell(cell, hitUnit = null) {
       ui.pendingJumpCell = { x: cell.x, y: cell.y };
       renderDock();
       renderOverlay();
+      return;
+    }
+    if (selected.kind === 'skill' && selected.entry.kind === 'interact') {
       return;
     }
     if (isMultiTarget(selected.targeting)) {
@@ -509,7 +513,10 @@ function boot() {
   initHostBridge();
 
   addEventListener('error', event => {
-    if (event.target instanceof HTMLImageElement && event.target.classList.contains('remote-portrait')) {
+    if (event.target instanceof HTMLImageElement && (
+      event.target.classList.contains('remote-portrait')
+      || event.target.classList.contains('prop-art-img')
+    )) {
       event.target.remove();
     }
   }, true);
@@ -545,7 +552,7 @@ function boot() {
   });
 
   initStage();
-  loadPortraits().then(() => {
+  Promise.all([loadPortraits(), loadPropIcons()]).then(() => {
     subscribeBattleStream(handleStreamEvent);
     return requestBattle();
   });
