@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AIRPCombat 提示词编辑器</title>
+    <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+    <div id="app" class="app-shell">
+        <!-- Top Header -->
+        <header class="topbar">
+            <div class="topbar-left">
+                <div class="brand">
+                    <span class="brand-dot"></span>
+                    <span class="brand-title">Prompt Studio</span>
+                    <span class="brand-sub">AIRPCombat</span>
+                </div>
+                <nav class="role-tabs" id="roleTabs" aria-label="Agent 视角">
+                    <button class="role-tab active" data-role="battle">Battle 战斗裁判</button>
+                    <button class="role-tab" data-role="setup">Setup 开战配置</button>
+                    <button class="role-tab" data-role="forge">Forge 蓝图锻造</button>
+                    <button class="role-tab" data-role="step">Step 步骤提示</button>
+                    <button class="role-tab" data-role="all">全部文件</button>
+                </nav>
+            </div>
+
+            <div class="topbar-right">
+                <div class="metrics-pill" id="roleMetricsPill" title="当前视角已启用条目的实时组装估算">
+                    <span class="metric-item"><strong id="roleChars">0</strong> 字</span>
+                    <span class="metric-sep">·</span>
+                    <span class="metric-item">约 <strong id="roleTokens">0</strong> tokens</span>
+                </div>
+
+                <button class="btn btn-ghost" id="btnSearch" title="跨文件全文搜索与替换 (⌘K / ⌘⇧F)">
+                    <span>🔍 搜索/替换</span>
+                    <kbd>⌘K</kbd>
+                </button>
+                <button class="btn btn-ghost" id="btnPreview" title="查看最终拼装 Prompt 与各分组占比统计">
+                    <span>👁 组装预览</span>
+                </button>
+                <button class="btn btn-ghost" id="btnTypecheck" title="运行 @airpcombat/server TypeScript 类型校验">
+                    <span>✓ TS 校验</span>
+                </button>
+                <button class="btn btn-ghost" id="btnReload" title="从磁盘重新读取最新文件">
+                    <span>↺ 重载</span>
+                </button>
+                <button class="btn btn-primary" id="btnSaveAll" disabled title="保存所有修改回 .ts 文件 (⌘S)">
+                    <span>保存修改</span>
+                    <span class="dirty-badge hidden" id="dirtyCountBadge">0</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Split Workspace -->
+        <main class="workspace">
+            <!-- Sidebar Navigation -->
+            <aside class="sidebar">
+                <div class="sidebar-toolbar">
+                    <input
+                        type="search"
+                        id="sidebarFilter"
+                        class="input-search"
+                        placeholder="筛选分组、条目或 ID..."
+                        autocomplete="off"
+                    />
+                    <div class="sidebar-quick-actions">
+                        <button class="btn btn-xs btn-ghost" id="btnExpandAll" title="展开全部分组">展开</button>
+                        <button class="btn btn-xs btn-ghost" id="btnCollapseAll" title="折叠全部分组">折叠</button>
+                    </div>
+                </div>
+                <div class="sidebar-tree" id="sidebarTree"></div>
+            </aside>
+
+            <!-- Editor Panel -->
+            <section class="editor-panel" id="editorPanel">
+                <div class="empty-state" id="emptyState">
+                    <div class="empty-icon">✦</div>
+                    <h2>选择左侧分组或条目开始编辑</h2>
+                    <p>所有修改均先保存在草稿中，按 <kbd>⌘S</kbd> 或点击「保存修改」安全回写到对应 <code>.ts</code> 源码。</p>
+                </div>
+
+                <!-- Entry Editor View -->
+                <div class="editor-view hidden" id="entryEditorView">
+                    <div class="editor-breadcrumb-bar">
+                        <div class="breadcrumb" id="entryBreadcrumb"></div>
+                        <div class="breadcrumb-actions">
+                            <button class="btn btn-xs btn-ghost" id="btnViewRawTs">查看 TS 源码</button>
+                            <button class="btn btn-xs btn-ghost" id="btnRevertEntry" disabled>还原此条</button>
+                        </div>
+                    </div>
+
+                    <div class="meta-bar">
+                        <label class="field-group field-grow">
+                            <span class="field-label">条目名称</span>
+                            <input type="text" id="entryNameInput" class="input-text" />
+                        </label>
+                        <label class="field-group field-id">
+                            <span class="field-label" title="条目唯一 ID，修改 ID 可能影响旧的运行时 PromptPatch 覆盖键">条目 ID</span>
+                            <input type="text" id="entryIdInput" class="input-text mono" />
+                        </label>
+                        <div class="field-group field-toggle" id="entryEnabledWrapper">
+                            <span class="field-label">状态</span>
+                            <label class="switch">
+                                <input type="checkbox" id="entryEnabledInput" />
+                                <span class="slider"></span>
+                                <span class="switch-text" id="entryEnabledLabel">已启用</span>
+                            </label>
+                        </div>
+                        <div class="meta-actions" id="entryOrderActions">
+                            <button class="btn btn-xs btn-ghost" id="btnEntryMoveUp" title="上移条目">↑</button>
+                            <button class="btn btn-xs btn-ghost" id="btnEntryMoveDown" title="下移条目">↓</button>
+                            <button class="btn btn-xs btn-ghost" id="btnEntryDuplicate" title="克隆一份条目">复制</button>
+                            <button class="btn btn-xs btn-danger-ghost" id="btnEntryDelete" title="删除此条目">删除</button>
+                        </div>
+                    </div>
+
+                    <!-- Dynamic Interpolation Banner -->
+                    <div class="dynamic-banner hidden" id="dynamicBanner">
+                        <div class="dynamic-banner-head">
+                            <div class="dynamic-banner-title" id="dynamicBannerTitle"></div>
+                            <div class="dynamic-banner-actions" id="dynamicBannerActions"></div>
+                        </div>
+                        <details class="dynamic-details" id="dynamicDetails">
+                            <summary>查看当前动态插值实时展开内容</summary>
+                            <pre class="dynamic-preview-code" id="dynamicPreviewCode"></pre>
+                        </details>
+                    </div>
+
+                    <!-- Editor Sub-toolbar -->
+                    <div class="content-toolbar">
+                        <div class="content-stats" id="entryStats">
+                            <span>0 字</span>
+                            <span>·</span>
+                            <span>0 行</span>
+                            <span>·</span>
+                            <span>约 0 tokens</span>
+                            <span>·</span>
+                            <span id="entryShareStat">占当前视角 0%</span>
+                        </div>
+                        <div class="content-controls">
+                            <div class="segmented" id="editorModeSeg">
+                                <button class="seg-btn active" data-mode="edit">纯编辑</button>
+                                <button class="seg-btn" data-mode="split">分屏预览</button>
+                                <button class="seg-btn" data-mode="preview">仅预览</button>
+                            </div>
+                            <button class="btn btn-xs btn-ghost" id="btnToggleFont" title="切换正文字体（无衬线 / 等宽）">等宽字体</button>
+                        </div>
+                    </div>
+
+                    <!-- Content Split Area -->
+                    <div class="content-body mode-edit" id="contentBody">
+                        <div class="pane-edit">
+                            <textarea
+                                id="entryContentInput"
+                                class="prompt-textarea"
+                                spellcheck="false"
+                                placeholder="在此输入提示词正文（支持 Markdown）..."
+                            ></textarea>
+                        </div>
+                        <div class="pane-preview">
+                            <div class="markdown-preview" id="entryMarkdownPreview"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Group Overview Editor View -->
+                <div class="editor-view hidden" id="groupEditorView">
+                    <div class="editor-breadcrumb-bar">
+                        <div class="breadcrumb" id="groupBreadcrumb"></div>
+                        <div class="breadcrumb-actions">
+                            <button class="btn btn-xs btn-ghost" id="btnGroupViewRawTs">查看 TS 源码</button>
+                            <button class="btn btn-xs btn-ghost" id="btnRevertGroup" disabled>还原此分组</button>
+                        </div>
+                    </div>
+
+                    <div class="meta-bar">
+                        <label class="field-group field-grow">
+                            <span class="field-label">分组名称</span>
+                            <input type="text" id="groupNameInput" class="input-text" />
+                        </label>
+                        <label class="field-group field-id">
+                            <span class="field-label" title="输出 XML 标签 &lt;group_id&gt;...&lt;/group_id&gt;">分组 ID</span>
+                            <input type="text" id="groupIdInput" class="input-text mono" />
+                        </label>
+                        <div class="field-group field-toggle" id="groupEnabledWrapper">
+                            <span class="field-label">整组状态</span>
+                            <label class="switch">
+                                <input type="checkbox" id="groupEnabledInput" />
+                                <span class="slider"></span>
+                                <span class="switch-text" id="groupEnabledLabel">已启用</span>
+                            </label>
+                        </div>
+                        <div class="meta-actions" id="groupOrderActions">
+                            <button class="btn btn-xs btn-ghost" id="btnGroupMoveUp" title="上移分组">↑</button>
+                            <button class="btn btn-xs btn-ghost" id="btnGroupMoveDown" title="下移分组">↓</button>
+                            <button class="btn btn-xs btn-danger-ghost" id="btnGroupDelete" title="删除分组">删除分组</button>
+                        </div>
+                    </div>
+
+                    <div class="group-overview-body">
+                        <div class="group-overview-header">
+                            <div>
+                                <h3>组内条目（可拖拽或点击按钮调整顺序）</h3>
+                                <p class="muted" id="groupOverviewStats"></p>
+                            </div>
+                            <button class="btn btn-primary btn-sm" id="btnGroupAddEntry">+ 新增条目</button>
+                        </div>
+                        <div class="group-entry-cards" id="groupEntryCards"></div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Modal: Global Search & Replace -->
+    <div class="modal-backdrop hidden" id="searchModal">
+        <div class="modal modal-lg">
+            <div class="modal-header">
+                <h3>🔍 跨文件全文搜索与替换</h3>
+                <button class="btn btn-xs btn-ghost modal-close" data-close="searchModal">✕</button>
+            </div>
+            <div class="modal-body search-modal-body">
+                <div class="search-controls">
+                    <div class="search-input-row">
+                        <input type="text" id="globalSearchQuery" class="input-text" placeholder="搜索关键词或正则表达式..." autocomplete="off" />
+                        <label class="checkbox-inline"><input type="checkbox" id="searchCaseSensitive" /> 区分大小写</label>
+                        <label class="checkbox-inline"><input type="checkbox" id="searchRegex" /> 正则</label>
+                        <label class="checkbox-inline"><input type="checkbox" id="searchCurrentRoleOnly" /> 仅当前视角</label>
+                    </div>
+                    <div class="search-input-row">
+                        <input type="text" id="globalReplaceText" class="input-text" placeholder="替换为（留空则仅搜索，或替换为空字符串）..." autocomplete="off" />
+                        <button class="btn btn-sm btn-ghost" id="btnSearchSelectAll">全选/反选</button>
+                        <button class="btn btn-sm btn-primary" id="btnReplaceSelected" disabled>替换选中条目</button>
+                    </div>
+                </div>
+                <div class="search-summary" id="searchSummary">输入关键词开始跨全部提示词文件检索</div>
+                <div class="search-results" id="searchResults"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Assembly Preview & Token Breakdown -->
+    <div class="modal-backdrop hidden" id="previewModal">
+        <div class="modal modal-xl">
+            <div class="modal-header">
+                <div class="preview-header-left">
+                    <h3>👁 最终组装预览 &amp; 占比统计</h3>
+                    <div class="segmented" id="previewRoleSeg">
+                        <button class="seg-btn active" data-preview-role="battle">Battle</button>
+                        <button class="seg-btn" data-preview-role="setup">Setup</button>
+                        <button class="seg-btn" data-preview-role="forge">Forge</button>
+                        <button class="seg-btn" data-preview-role="step">Battle Step</button>
+                    </div>
+                    <select id="previewStepPhase" class="input-select hidden">
+                        <option value="preparing">阶段：preparing（开始战斗）</option>
+                        <option value="turn_start">阶段：turn_start（回合开始）</option>
+                        <option value="acting" selected>阶段：acting（自主行动）</option>
+                        <option value="turn_end">阶段：turn_end（回合结束）</option>
+                        <option value="player_input">阶段：player_input（玩家输入）</option>
+                    </select>
+                </div>
+                <div class="preview-header-right">
+                    <label class="checkbox-inline" title="按 props.json 实时展开动态代码插值，与真实运行时一致">
+                        <input type="checkbox" id="previewExpandDynamic" checked />
+                        展开动态插值
+                    </label>
+                    <button class="btn btn-sm btn-primary" id="btnCopyAssembled">复制完整文本</button>
+                    <button class="btn btn-xs btn-ghost modal-close" data-close="previewModal">✕</button>
+                </div>
+            </div>
+            <div class="modal-body preview-modal-body">
+                <div class="preview-kpis" id="previewKpis"></div>
+                <div class="preview-split">
+                    <div class="preview-breakdown-col">
+                        <div class="breakdown-toolbar">
+                            <span>分组 &amp; 条目 Token 占比</span>
+                            <div class="segmented segmented-xs" id="breakdownSortSeg">
+                                <button class="seg-btn active" data-sort="order">按拼装顺序</button>
+                                <button class="seg-btn" data-sort="size">按占比降序</button>
+                            </div>
+                        </div>
+                        <div class="breakdown-list" id="previewBreakdownList"></div>
+                    </div>
+                    <div class="preview-text-col">
+                        <div class="preview-text-toolbar">
+                            <span id="previewTextHint">与 buildAgentPrompt() 运行时输出一致</span>
+                        </div>
+                        <pre class="assembled-output" id="assembledOutput"></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Raw TS Source Viewer / Typecheck Result -->
+    <div class="modal-backdrop hidden" id="codeModal">
+        <div class="modal modal-lg">
+            <div class="modal-header">
+                <h3 id="codeModalTitle">源码预览</h3>
+                <button class="btn btn-xs btn-ghost modal-close" data-close="codeModal">✕</button>
+            </div>
+            <div class="modal-body">
+                <pre class="code-viewer" id="codeModalContent"></pre>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script type="module" src="./app.js"></script>
+</body>
+</html>
