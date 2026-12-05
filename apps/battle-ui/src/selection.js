@@ -185,7 +185,12 @@ export function handleEmptyOrUnitCellClick(cell, hitUnit = null, state = ui) {
   }
 
   const actor = currentUnit(state.battle);
-  if (canControlSelectedUnit(state) && actor && resource(actor, 'MOVE').current > 0) {
+  const hasBlockingProp = Boolean(
+    state.battle?.extensions?.['builtin.terrain-props']?.props?.some(
+      prop => prop.blocksMovement && prop.gridPosition?.x === cell.x && prop.gridPosition?.y === cell.y,
+    ),
+  );
+  if (!hasBlockingProp && canControlSelectedUnit(state) && actor && resource(actor, 'MOVE').current > 0) {
     if (state.pendingMoveCell) {
       const preview = resolveMovePreview(actor, state.pendingMoveCell, state.battle);
       if (preview.canConfirm && (sameCell(state.pendingMoveCell, cell) || sameCell(preview.destCell, cell))) {

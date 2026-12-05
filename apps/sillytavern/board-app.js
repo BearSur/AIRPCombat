@@ -1284,7 +1284,12 @@
       return { type: result.action === "selected" ? "selectUnit" : "deselectUnit", unit };
     }
     const actor = currentUnit(state.battle);
-    if (canControlSelectedUnit(state) && actor && resource(actor, "MOVE").current > 0) {
+    const hasBlockingProp = Boolean(
+      state.battle?.extensions?.["builtin.terrain-props"]?.props?.some(
+        (prop) => prop.blocksMovement && prop.gridPosition?.x === cell.x && prop.gridPosition?.y === cell.y
+      )
+    );
+    if (!hasBlockingProp && canControlSelectedUnit(state) && actor && resource(actor, "MOVE").current > 0) {
       if (state.pendingMoveCell) {
         const preview = resolveMovePreview(actor, state.pendingMoveCell, state.battle);
         if (preview.canConfirm && (sameCell(state.pendingMoveCell, cell) || sameCell(preview.destCell, cell))) {
@@ -2503,13 +2508,51 @@
     if (!ext?.surfaceEffects?.length) return [];
     return ext.surfaceEffects.filter((surface) => surface.cells?.some((cell) => cell.x === x && cell.y === y));
   }
+  function propsAt(x, y, battle = ui.battle) {
+    const ext = getTerrainExtension(battle);
+    if (!ext?.props?.length) return [];
+    return ext.props.filter((prop) => prop.gridPosition?.x === x && prop.gridPosition?.y === y);
+  }
   function buildSelectedCellTerrainInfo(cell, battle = ui.battle) {
     if (!cell || !battle) return null;
+    const props = propsAt(cell.x, cell.y, battle);
     const surfaces = surfacesAt(cell.x, cell.y, battle);
-    if (surfaces.length === 0) return null;
+    if (props.length === 0 && surfaces.length === 0) return null;
     const entries = [];
     let hasDanger = false;
     let accentColor = "";
+    for (const prop of props) {
+      const isEvac = isEvacuationProp(prop);
+      const color = prop.visual?.color || (isEvac ? "#3ec97d" : "#e2bc79");
+      const tags = [];
+      if (prop.hp) tags.push(`\u8010\u4E45 ${prop.hp.current}/${prop.hp.max}`);
+      if (prop.blocksMovement) tags.push("\u963B\u6321\u79FB\u52A8");
+      if (prop.blocksLineOfSight) tags.push("\u963B\u6321\u89C6\u7EBF");
+      if (prop.pushable) tags.push("\u53EF\u63A8\u6324");
+      if (prop.remainingRounds !== null && prop.remainingRounds !== void 0) {
+        tags.push(`\u5269\u4F59 ${prop.remainingRounds} \u8F6E`);
+      }
+      if (prop.hazardLabel) {
+        tags.push(prop.hazardLabel);
+        hasDanger = true;
+      }
+      if (!accentColor) accentColor = color;
+      const extraLines = [
+        ...Object.values(prop.effect ?? {}),
+        ...Object.values(prop.specialRules ?? {})
+      ].filter(Boolean);
+      entries.push({
+        kind: "prop",
+        badge: "\u7269\u4EF6",
+        name: prop.name || "\u573A\u666F\u7269\u4EF6",
+        color,
+        iconUrl: resolvePropIconUrl(prop, battle),
+        fallback: (prop.name || prop.category || "\u7269").slice(0, 1),
+        tags,
+        rules: prop.description || "",
+        extraLines
+      });
+    }
     for (const surface of surfaces) {
       const color = surface.visual?.color ?? (surface.fromMap ? "#c8b48e" : "#e08b3b");
       const tags = [];
@@ -2532,6 +2575,8 @@
         badge: surface.fromMap ? "\u5730\u5F62" : "\u5730\u8868",
         name: surface.name || "\u5730\u8868",
         color,
+        iconUrl: "",
+        fallback: "",
         tags,
         rules: surface.description || "",
         extraLines
@@ -2547,89 +2592,86 @@
       entries
     };
   }
+  function ensureCellInspectorElement() {
+    if (typeof document === "undefined") return null;
+    let panel = $("#cell-inspector");
+    if (panel) return panel;
+    const hud = $("#hud");
+    if (!hud) return null;
+    panel = document.createElement("section");
+    panel.id = "cell-inspector";
+    panel.className = "glass cell-inspector";
+    panel.hidden = true;
+    panel.setAttribute("aria-label", "\u683C\u5B50\u8BE6\u60C5");
+    panel.addEventListener("pointerdown", (event) => event.stopPropagation());
+    panel.addEventListener("click", (event) => event.stopPropagation());
+    const log = $("#log");
+    if (log && log.parentNode === hud) log.after(panel);
+    else hud.append(panel);
+    return panel;
+  }
   function renderProjectedCellTip(board2, scene, battle = ui.battle) {
-    const layer = $("#cell-tip");
-    if (!layer) return;
+    const legacyLayer = $("#cell-tip");
+    if (legacyLayer?.childElementCount) {
+      legacyLayer.replaceChildren();
+      legacyLayer.dataset.sig = "";
+    }
+    const panel = ensureCellInspectorElement();
+    if (!panel) return;
     const actor = currentUnit(battle);
     const selected = canAct() ? resolveSelectedAction(actor) : null;
     const activeCell = selected ? null : ui.pendingMoveCell ?? ui.selectedMapCell;
     const info = board2 && scene && activeCell ? buildSelectedCellTerrainInfo(activeCell, battle) : null;
     if (!info) {
-      if (layer.dataset.sig) {
-        layer.replaceChildren();
-        layer.dataset.sig = "";
+      if (!panel.hidden || panel.dataset.sig) {
+        panel.hidden = true;
+        panel.replaceChildren();
+        panel.dataset.sig = "";
       }
       return;
     }
-    const expanded = Boolean(ui.cellTipExpanded);
     const sig = JSON.stringify([
       info.cell.x,
       info.cell.y,
-      expanded,
-      info.chipLabel,
-      info.entries.map((entry) => [entry.kind, entry.name, entry.tags.join(","), entry.rules])
+      info.entries.map((entry) => [entry.kind, entry.name, entry.iconUrl, entry.tags.join(","), entry.rules, entry.extraLines.join("|")])
     ]);
-    let anchor = layer.firstElementChild;
-    if (layer.dataset.sig !== sig || !anchor) {
-      layer.dataset.sig = sig;
-      anchor = document.createElement("div");
-      anchor.className = "cell-tip-anchor";
-      anchor.addEventListener("pointerdown", (event) => event.stopPropagation());
-      anchor.addEventListener("click", (event) => event.stopPropagation());
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className = "cell-tip-chip" + (info.hasDanger ? " is-danger" : "") + (expanded ? " is-open" : "");
-      chip.style.setProperty("--tip-accent", info.accentColor);
-      chip.setAttribute("aria-expanded", String(expanded));
-      chip.innerHTML = `<span class="cell-tip-dot" aria-hidden="true"></span><span class="cell-tip-lbl">${html(info.chipLabel)}</span><span class="cell-tip-chev" aria-hidden="true">${expanded ? "\u25B4" : "\u25BE"}</span>`;
-      chip.addEventListener("click", (event) => {
-        event.stopPropagation();
-        ui.cellTipExpanded = !ui.cellTipExpanded;
-        hooks.renderOverlay();
-      });
-      anchor.append(chip);
-      if (expanded) {
-        const card = document.createElement("div");
-        card.className = "cell-tip-card";
-        const head = document.createElement("div");
-        head.className = "cell-tip-head";
-        head.innerHTML = `<b>\u5730\u5F62\u4E0E\u5730\u8868</b><span>(${info.cell.x}, ${info.cell.y})</span>`;
-        const closeBtn = document.createElement("button");
-        closeBtn.type = "button";
-        closeBtn.className = "cell-tip-close";
-        closeBtn.setAttribute("aria-label", "\u6536\u8D77\u63D0\u793A");
-        closeBtn.textContent = "\xD7";
-        closeBtn.addEventListener("click", (event) => {
-          event.stopPropagation();
-          ui.cellTipExpanded = false;
-          hooks.renderOverlay();
-        });
-        head.append(closeBtn);
-        card.append(head);
-        const list = document.createElement("div");
-        list.className = "cell-tip-list";
-        for (const entry of info.entries) {
-          const item = document.createElement("div");
-          item.className = `cell-tip-item is-${entry.kind}`;
-          item.style.setProperty("--item-accent", entry.color);
-          const tagsHtml = entry.tags.length ? `<div class="cell-tip-tags">${entry.tags.map((tag) => `<span>${html(tag)}</span>`).join("")}</div>` : "";
-          const rulesHtml = entry.rules ? `<p class="cell-tip-desc">${html(entry.rules)}</p>` : "";
-          const extrasHtml = entry.extraLines.map((line) => `<p class="cell-tip-desc">${html(line)}</p>`).join("");
-          item.innerHTML = `<div class="cell-tip-item-h"><i class="cell-tip-kind">${html(entry.badge)}</i><strong>${html(entry.name)}</strong></div>${tagsHtml}${rulesHtml}${extrasHtml}`;
-          list.append(item);
-        }
-        card.append(list);
-        anchor.append(card);
-      }
-      layer.replaceChildren(anchor);
+    panel.hidden = false;
+    if (panel.dataset.sig === sig && panel.childElementCount) return;
+    panel.dataset.sig = sig;
+    panel.replaceChildren();
+    const head = document.createElement("div");
+    head.className = "cell-tip-head";
+    head.innerHTML = `<b>\u683C\u5B50\u8BE6\u60C5</b><span>(${info.cell.x}, ${info.cell.y})</span>`;
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "cell-tip-close";
+    closeBtn.setAttribute("aria-label", "\u5173\u95ED\u683C\u5B50\u8BE6\u60C5");
+    closeBtn.textContent = "\xD7";
+    closeBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      ui.selectedMapCell = null;
+      ui.pendingMoveCell = null;
+      ui.pendingMovePath = null;
+      ui.cellTipExpanded = false;
+      hooks.renderDock();
+      hooks.renderOverlay();
+    });
+    head.append(closeBtn);
+    panel.append(head);
+    const list = document.createElement("div");
+    list.className = "cell-tip-list";
+    for (const entry of info.entries) {
+      const item = document.createElement("div");
+      item.className = `cell-tip-item is-${entry.kind}`;
+      item.style.setProperty("--item-accent", entry.color);
+      const thumbHtml = entry.kind === "prop" ? `<span class="cell-prop-thumb" style="border-color:${html(entry.color)}"><span class="board-prop-fallback" aria-hidden="true">${html(entry.fallback)}</span>${entry.iconUrl ? `<img class="prop-art-img" src="${html(entry.iconUrl)}" alt="" referrerpolicy="no-referrer">` : ""}</span>` : "";
+      const tagsHtml = entry.tags.length ? `<div class="cell-tip-tags">${entry.tags.map((tag) => `<span>${html(tag)}</span>`).join("")}</div>` : "";
+      const rulesHtml = entry.rules ? `<p class="cell-tip-desc">${html(entry.rules)}</p>` : "";
+      const extrasHtml = entry.extraLines.map((line) => `<p class="cell-tip-desc">${html(line)}</p>`).join("");
+      item.innerHTML = `<div class="cell-tip-item-h">${thumbHtml}<i class="cell-tip-kind">${html(entry.badge)}</i><strong>${html(entry.name)}</strong></div>${tagsHtml}${rulesHtml}${extrasHtml}`;
+      list.append(item);
     }
-    const z = tileZ(board2, scene, info.cell.x, info.cell.y);
-    const [rawX, rawY] = scene.project(info.cell.x + 0.86, info.cell.y + 0.2, z);
-    const sx = Math.max(16, Math.min(scene.screenWidth - 16, rawX));
-    const sy = Math.max(16, Math.min(scene.screenHeight - 16, rawY));
-    anchor.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
-    anchor.classList.toggle("flip-left", sx > scene.screenWidth - 250);
-    anchor.classList.toggle("flip-down", sy < 190);
+    panel.append(list);
   }
   function tileZ(board2, scene, x, y) {
     const tile = board2.tiles[y * board2.width + x];
@@ -2778,7 +2820,7 @@
         el.addEventListener("pointerdown", (event) => event.stopPropagation());
         el.addEventListener("pointerenter", () => {
           const meta = propMetaMap.get(el);
-          if (meta) hooks.showTip(el, propTipEntry(meta.prop));
+          if (meta?.selected) hooks.showTip(el, propTipEntry(meta.prop));
         });
         el.addEventListener("pointerleave", () => hooks.hideTip());
         el.addEventListener("click", (event) => {

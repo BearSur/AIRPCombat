@@ -320,104 +320,116 @@
   display: none;
 }
 
-/* 选中格旁可折叠「地形/地表」小提示层 */
+/* 固定在战斗记录（#log）正上方的「格子详情卡」（同时展示物件与地表，点击直接展开） */
 #cell-tip {
+  display: none;
+}
+
+#hud #cell-inspector {
   position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 6;
-}
-
-.cell-tip-anchor {
-  position: absolute;
-  left: 0;
-  top: 0;
-  pointer-events: auto;
-  user-select: none;
-  z-index: 1;
-}
-
-.cell-tip-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 8px 0 6px;
-  border-radius: 99px;
-  border: 1px solid var(--tip-accent, rgba(226, 188, 121, 0.72));
-  background: rgba(18, 15, 12, 0.92);
-  color: #f4ead6;
-  font: 600 11px/1 system-ui, sans-serif;
-  white-space: nowrap;
-  cursor: pointer;
-  backdrop-filter: blur(8px);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.52);
-  transform: translate(6px, -50%);
-  transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
-}
-
-.cell-tip-anchor.flip-left .cell-tip-chip {
-  transform: translate(calc(-100% - 6px), -50%);
-}
-
-.cell-tip-chip:hover,
-.cell-tip-chip.is-open {
-  background: rgba(34, 28, 21, 0.96);
-  box-shadow: 0 0 0 1px var(--tip-accent, rgba(226, 188, 121, 0.72)), 0 6px 18px rgba(0, 0, 0, 0.62);
-}
-
-.cell-tip-chip.is-danger {
-  border-color: rgba(242, 124, 102, 0.88);
-}
-
-.cell-tip-ic {
-  width: 13px;
-  height: 13px;
-  stroke: var(--tip-accent, #e2bc79);
-  fill: none;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  flex: none;
-}
-
-.cell-tip-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--tip-accent, #e2bc79);
-  flex: none;
-}
-
-.cell-tip-chev {
-  font-size: 9px;
-  color: rgba(235, 225, 203, 0.72);
-}
-
-.cell-tip-card {
-  position: absolute;
-  left: 6px;
-  bottom: 18px;
-  width: 224px;
-  max-width: min(240px, calc(100vw - 24px));
-  padding: 9px 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(226, 188, 121, 0.48);
-  background: rgba(17, 15, 12, 0.95);
+  right: 16px;
+  bottom: 174px;
+  width: 300px;
+  max-height: min(320px, calc(100vh - 240px));
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(226, 188, 121, 0.42);
+  background: rgba(17, 15, 12, 0.94);
   color: #efe5d1;
   font: 12px/1.45 system-ui, sans-serif;
   backdrop-filter: blur(10px);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.62);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.58);
+  pointer-events: auto;
+  overflow-y: auto;
+  z-index: 22;
+  transition: bottom .25s ease, max-height .25s ease;
 }
 
-.cell-tip-anchor.flip-left .cell-tip-card {
-  left: auto;
-  right: 6px;
+#hud #cell-inspector[hidden] {
+  display: none;
 }
 
-.cell-tip-anchor.flip-down .cell-tip-card {
-  bottom: auto;
-  top: 18px;
+#hud #log.open + #cell-inspector {
+  bottom: 476px;
+  max-height: min(260px, calc(100vh - 520px));
+}
+
+@media (max-width: 1450px) {
+  #hud #cell-inspector {
+    bottom: 335px;
+    max-height: min(260px, calc(100vh - 400px));
+  }
+  #hud #log.open + #cell-inspector {
+    bottom: 637px;
+    max-height: min(200px, calc(100vh - 670px));
+  }
+}
+
+@media (max-width: 1059px) {
+  #hud #cell-inspector {
+    width: 225px;
+    bottom: 311px;
+    max-height: min(260px, calc(100vh - 370px));
+  }
+  #hud #log.open + #cell-inspector {
+    bottom: 483px;
+    max-height: min(210px, calc(100vh - 530px));
+  }
+}
+
+@media (max-width: 680px) {
+  #hud #cell-inspector {
+    bottom: 382px;
+    max-height: min(240px, calc(100vh - 440px));
+  }
+  #hud #log.open + #cell-inspector {
+    bottom: 554px;
+    max-height: min(190px, calc(100vh - 600px));
+  }
+}
+
+@media (max-width: 560px) {
+  #hud #cell-inspector {
+    right: 8px;
+    width: 205px;
+    bottom: 328px;
+    max-height: min(220px, calc(100vh - 390px));
+  }
+  #hud #log.open + #cell-inspector {
+    bottom: 546px;
+    max-height: min(170px, calc(100vh - 590px));
+  }
+}
+
+.cell-prop-thumb {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(235, 225, 203, 0.78);
+  background: radial-gradient(circle at 35% 30%, rgba(48, 41, 33, 0.96), rgba(18, 15, 12, 0.96));
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex: none;
+}
+
+.cell-prop-thumb .board-prop-fallback {
+  font-size: 11px;
+}
+
+.cell-prop-thumb:has(.prop-art-img) .board-prop-fallback {
+  display: none;
+}
+
+.cell-prop-thumb .prop-art-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
 }
 
 .cell-tip-head {
