@@ -638,8 +638,8 @@
 /* 全屏棋盘右上角悬浮菜单（与棋盘 #map-tools 硬边控制条无缝合体） */
 .airp-fs-hud {
     position: fixed;
-    top: var(--airp-fs-top, 14px);
-    right: 14px;
+    top: var(--airp-fs-top, 16px);
+    right: var(--airp-fs-right, 14px);
     z-index: 20;
     display: flex;
     flex-direction: column;
@@ -771,7 +771,7 @@
 
 @media (max-width: 560px) {
     .airp-fs-hud {
-        right: 8px;
+        right: var(--airp-fs-right, 8px);
     }
 }
 

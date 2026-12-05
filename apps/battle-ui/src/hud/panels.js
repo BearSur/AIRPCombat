@@ -284,36 +284,51 @@ export function syncMapToolsLayout() {
   const initiative = $('#initiative');
   if (!tools || !tools.children.length) {
     root.style.removeProperty('--map-tools-top');
+    root.style.removeProperty('--map-tools-right');
     root.style.removeProperty('--map-tools-clearance');
     delete root.dataset.mapToolsWrapped;
-    syncHostToolbarOffset({ wrapped: false, top: 14 });
+    delete root.dataset.mapToolsNearRight;
+    syncHostToolbarOffset({ wrapped: false, top: 16, right: 14 });
     return;
   }
   const isFullscreen = root.dataset.airpFullscreen === 'true';
   const edgeRight = window.innerWidth <= 560 ? 8 : 14;
-  const baseTop = 14;
   const hostWidth = isFullscreen ? 35 : 0;
   const toolsWidth = tools.offsetWidth || (tools.children.length * 35 + 1);
-  const toolbarLeft = window.innerWidth - edgeRight - hostWidth - toolsWidth;
+  const toolsHeight = tools.offsetHeight || 36;
+  const totalWidth = toolsWidth + hostWidth;
 
   let wrapped = false;
-  let top = baseTop;
+  let top = 16;
+  // 右上区域适度内收（约距右边 9.5%，上限 180px），既远离棋盘中央又不贴死最右边缘
+  const preferredRight = Math.round(Math.min(180, Math.max(edgeRight, window.innerWidth * 0.095)));
+  let barRight = preferredRight;
+
   const ribbon = initiative?.querySelector('.ribbon');
   const fullInitRect = initiative?.getBoundingClientRect();
   const ribbonRect = ribbon?.getBoundingClientRect();
   if (fullInitRect && fullInitRect.width > 0) {
     const initRight = Math.max(fullInitRect.right, ribbonRect?.right ?? 0);
-    if (initRight + 12 > toolbarLeft) {
+    const minGap = 12;
+    const maxRightX = window.innerWidth - edgeRight;
+
+    if (initRight + minGap + totalWidth > maxRightX) {
       wrapped = true;
       top = Math.max(108, Math.ceil(fullInitRect.bottom + 8));
+      barRight = edgeRight;
+    } else {
+      const maxAllowedRight = Math.floor(window.innerWidth - (initRight + minGap + totalWidth));
+      barRight = Math.max(edgeRight, Math.min(preferredRight, maxAllowedRight));
     }
   }
-  const toolsHeight = tools.offsetHeight || 36;
+
   const clearance = top + toolsHeight + 12;
   root.dataset.mapToolsWrapped = wrapped ? 'true' : 'false';
+  root.dataset.mapToolsNearRight = barRight < 96 ? 'true' : 'false';
   root.style.setProperty('--map-tools-top', `${top}px`);
+  root.style.setProperty('--map-tools-right', `${barRight + hostWidth}px`);
   root.style.setProperty('--map-tools-clearance', `${clearance}px`);
-  syncHostToolbarOffset({ wrapped, top });
+  syncHostToolbarOffset({ wrapped, top, right: barRight });
 }
 
 export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
