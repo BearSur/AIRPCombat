@@ -1,10 +1,11 @@
 import { SETTLE_REASON_PRESETS, buffIconKey, escapeRegExp, html, icon } from '../icons.js';
 import { onMapTextureReady } from '../board/boardStage.js';
+import { hasTerrainTintData, isTerrainLayerEnabled, toggleTerrainLayer } from '../board/pluginLayers.js';
+import { syncHostToolbarOffset } from '../transport.js';
 import {
   $,
   BATTLE_INTRO_DELAY_MS,
   BATTLE_INTRO_DURATION_MS,
-  HEIGHT_MAP_MIN_OPACITY,
   alive,
   canAct,
   currentUnit,
@@ -133,6 +134,7 @@ export function renderInitiative() {
       ${currentRoundUnits.map(unit => renderChip(unit, false)).join('')}${sepHtml}${nextRoundUnits.map(unit => renderChip(unit, true)).join('')}</div>
     <div class="turn-cap">${html(now?.name ?? battle.title)}${now ? `<small>${label}</small>` : ''}</div>`;
   bindUnitControls(element);
+  syncMapToolsLayout();
 }
 
 export function renderParty() {
@@ -275,73 +277,131 @@ export function renderSettleModal() {
   modal.querySelector('[data-settle-confirm]').onclick = confirmEarlySettle;
 }
 
-export function renderMapTools({ toggleHeightMap, setHeightMapOpacity, setHeightMapShowNearby, toggleViewMode } = {}) {
+export function syncMapToolsLayout() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  const root = document.documentElement;
+  const tools = $('#map-tools');
+  const initiative = $('#initiative');
+  if (!tools || !tools.children.length) {
+    root.style.removeProperty('--map-tools-top');
+    root.style.removeProperty('--map-tools-clearance');
+    delete root.dataset.mapToolsWrapped;
+    syncHostToolbarOffset({ wrapped: false, top: 14 });
+    return;
+  }
+  const isFullscreen = root.dataset.airpFullscreen === 'true';
+  const edgeRight = window.innerWidth <= 560 ? 8 : 14;
+  const baseTop = 14;
+  const hostWidth = isFullscreen ? 35 : 0;
+  const toolsWidth = tools.offsetWidth || (tools.children.length * 35 + 1);
+  const toolbarLeft = window.innerWidth - edgeRight - hostWidth - toolsWidth;
+
+  let wrapped = false;
+  let top = baseTop;
+  const ribbon = initiative?.querySelector('.ribbon');
+  const fullInitRect = initiative?.getBoundingClientRect();
+  const ribbonRect = ribbon?.getBoundingClientRect();
+  if (fullInitRect && fullInitRect.width > 0) {
+    const initRight = Math.max(fullInitRect.right, ribbonRect?.right ?? 0);
+    if (initRight + 12 > toolbarLeft) {
+      wrapped = true;
+      top = Math.max(108, Math.ceil(fullInitRect.bottom + 8));
+    }
+  }
+  const toolsHeight = tools.offsetHeight || 36;
+  const clearance = top + toolsHeight + 12;
+  root.dataset.mapToolsWrapped = wrapped ? 'true' : 'false';
+  root.style.setProperty('--map-tools-top', `${top}px`);
+  root.style.setProperty('--map-tools-clearance', `${clearance}px`);
+  syncHostToolbarOffset({ wrapped, top });
+}
+
+export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
   const container = $('#map-tools');
   if (!container) return;
   if (!ui.battle) {
     container.replaceChildren();
+    syncMapToolsLayout();
     return;
   }
-  const enabled = ui.heightMap.enabled;
   const is3D = ui.viewMode === 'raised';
-  const pct = Math.round(ui.heightMap.opacity * 100);
-  const sliderPct = ((pct - HEIGHT_MAP_MIN_OPACITY * 100) / (100 - HEIGHT_MAP_MIN_OPACITY * 100)) * 100;
-  // 3D 模式下不显示格子高度数字，故隐藏「显示周边高度」开关；2D 俯视下保留
-  const nearbyBtnHtml = is3D
-    ? ''
-    : `<button type="button" class="hm-nearby${ui.heightMap.showNearby ? ' on' : ''}" data-hm-nearby role="switch" aria-checked="${ui.heightMap.showNearby}">
-        <span>显示周边高度</span><i class="hm-switch" aria-hidden="true"></i>
-      </button>`;
-  const body = enabled
-    ? `<div class="hm-body">
-        <label class="hm-opacity">
-          <span class="hm-opacity-head"><span>不透明度</span><b data-hm-pct>${pct}%</b></span>
-          <input type="range" class="hm-slider" data-hm-opacity min="${Math.round(HEIGHT_MAP_MIN_OPACITY * 100)}" max="100" step="1"
-            value="${pct}" style="--pct:${sliderPct.toFixed(1)}%" aria-label="高度图不透明度">
-        </label>
-        ${nearbyBtnHtml}
-        <div class="hm-legend" aria-hidden="true">
-          <div class="hm-bar"></div>
-          <div class="hm-ticks"><span>低 (−)</span><span>0</span><span>(+) 高</span></div>
-        </div>
-      </div>`
-    : '';
+  const heightOn = ui.heightMap.enabled;
+  const hasSurface = hasTerrainTintData(ui.battle);
+  const surfaceOn = isTerrainLayerEnabled();
   const canSettle = ui.battle.phase !== 'finished' && ui.battle.phase !== 'preparing';
   const settleDisabled = ui.battle.busy || ui.loading || ui.playing;
-  const settleBtn = canSettle
-    ? `<button type="button" class="settle-trigger glass" data-settle-open${settleDisabled ? ' disabled' : ''} title="打到一半直接按当前状态进入战斗结算">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M5 5h11l-2.2 4L16 13H5"/></svg>
-        <span>提前结算</span>
-      </button>`
-    : '';
-  const viewBtn = `<button type="button" class="view3d-toggle glass${is3D ? ' on' : ''}" data-view-toggle aria-pressed="${is3D}" title="${is3D ? '切换回 90° 俯视并回到默认构图（V）' : '切换为 3D 立体视角并自动开启高度图（V）'}">
-      ${icon('cube3d')}<span class="ttl">${is3D ? '3D 立体' : '立体视角'}</span><span class="hm-dot" aria-hidden="true"></span><kbd>V</kbd>
-    </button>`;
-  container.innerHTML = `${settleBtn}${viewBtn}<div class="hm-card glass${enabled ? ' on' : ''}">
-    <button type="button" class="hm-toggle" data-hm-toggle aria-pressed="${enabled}">
-      ${icon('terrain')}<span class="ttl">高度图</span><span class="hm-dot" aria-hidden="true"></span><kbd>H</kbd>
-    </button>${body}</div>`;
-  const settleOpenBtn = container.querySelector('[data-settle-open]');
-  if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
-  const viewToggleBtn = container.querySelector('[data-view-toggle]');
-  if (viewToggleBtn) viewToggleBtn.onclick = () => (toggleViewMode ?? hooks.toggleViewMode)?.();
-  container.querySelector('[data-hm-toggle]').onclick = () => toggleHeightMap?.();
-  const nearby = container.querySelector('[data-hm-nearby]');
-  if (nearby) nearby.onclick = () => {
-    setHeightMapShowNearby?.(!ui.heightMap.showNearby);
-    hooks.renderMapTools();
-  };
-  const slider = container.querySelector('[data-hm-opacity]');
-  if (slider) {
-    const pctLabel = container.querySelector('[data-hm-pct]');
-    slider.addEventListener('input', () => {
-      const value = Number(slider.value);
-      setHeightMapOpacity?.(value / 100);
-      const fillRatio = ((value - Number(slider.min)) / (Number(slider.max) - Number(slider.min))) * 100;
-      slider.style.setProperty('--pct', `${fillRatio.toFixed(1)}%`);
-      if (pctLabel) pctLabel.textContent = `${value}%`;
+
+  const items = [
+    {
+      attr: 'data-view-toggle',
+      iconKey: 'cube3d',
+      label: '3D 立体',
+      kbd: 'V',
+      toggle: true,
+      on: is3D,
+    },
+    {
+      attr: 'data-hm-toggle',
+      iconKey: 'terrain',
+      label: '高度图',
+      kbd: 'H',
+      toggle: true,
+      on: heightOn,
+    },
+  ];
+  if (hasSurface) {
+    items.push({
+      attr: 'data-surface-toggle',
+      iconKey: 'surface',
+      label: '地表材质',
+      kbd: 'T',
+      toggle: true,
+      on: surfaceOn,
     });
   }
+  if (canSettle) {
+    items.push({
+      attr: 'data-settle-open',
+      iconKey: 'flag',
+      label: '提前结算',
+      kbd: '',
+      toggle: false,
+      disabled: settleDisabled,
+      extraCls: 'is-settle is-split',
+    });
+  }
+
+  container.setAttribute('role', 'toolbar');
+  container.setAttribute('aria-label', '战场视图与控制');
+  container.innerHTML = items.map((item, idx) => {
+    const statusText = item.toggle ? (item.on ? '开' : '关') : '';
+    const ariaLabel = item.toggle
+      ? `${item.label}（${statusText}${item.kbd ? `，快捷键 ${item.kbd}` : ''}）`
+      : item.label;
+    const statusHtml = item.toggle
+      ? `<span class="mt-st${item.on ? '' : ' off'}">${statusText}</span>`
+      : '';
+    const kbdHtml = item.kbd ? `<kbd>${item.kbd}</kbd>` : '';
+    const alignRight = idx >= items.length - 2 ? ' align-right' : '';
+    const pressedAttr = item.toggle ? ` aria-pressed="${item.on}"` : '';
+    const disabledAttr = item.disabled ? ' disabled' : '';
+    const cls = ['mt-btn', item.on ? 'on' : '', item.extraCls || ''].filter(Boolean).join(' ');
+    return `<button type="button" class="${cls}" ${item.attr}${pressedAttr}${disabledAttr} aria-label="${html(ariaLabel)}">
+      ${icon(item.iconKey)}
+      <span class="mt-pop${alignRight}" role="tooltip"><span>${html(item.label)}</span>${statusHtml}${kbdHtml}</span>
+    </button>`;
+  }).join('');
+
+  const viewToggleBtn = container.querySelector('[data-view-toggle]');
+  if (viewToggleBtn) viewToggleBtn.onclick = () => (toggleViewMode ?? hooks.toggleViewMode)?.();
+  const hmToggleBtn = container.querySelector('[data-hm-toggle]');
+  if (hmToggleBtn) hmToggleBtn.onclick = () => toggleHeightMap?.();
+  const surfaceToggleBtn = container.querySelector('[data-surface-toggle]');
+  if (surfaceToggleBtn) surfaceToggleBtn.onclick = () => toggleTerrainLayer();
+  const settleOpenBtn = container.querySelector('[data-settle-open]');
+  if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
+
+  syncMapToolsLayout();
 }
 
 function unitRefBadge(unit) {

@@ -1,7 +1,6 @@
 import { html } from '../icons.js';
 import {
   $,
-  HEIGHT_MAP_RADIUS,
   canAct,
   cellHeightAt,
   currentUnit,
@@ -317,36 +316,26 @@ export function renderProjectedHeightLabels(board, scene) {
     return;
   }
 
+  if (!inMap(hoveredCell)) {
+    heightLabels.replaceChildren();
+    return;
+  }
+
   heightLabels.setAttribute('viewBox', `0 0 ${scene.screenWidth} ${scene.screenHeight}`);
-  const radius = ui.heightMap.showNearby ? HEIGHT_MAP_RADIUS : 0;
-  const maxDistSq = radius * radius;
-  const parts = [];
-  for (let dy = -radius; dy <= radius; dy++) {
-    for (let dx = -radius; dx <= radius; dx++) {
-      const distSq = dx * dx + dy * dy;
-      if (distSq > maxDistSq) continue;
-      const x = hoveredCell.x + dx;
-      const y = hoveredCell.y + dy;
-      if (!inMap({ x, y })) continue;
-
-      const label = formatHeight(cellHeightAt(x, y));
-      const isCenter = distSq === 0;
-      const opacity = isCenter ? 1 : 0.82;
-      const [cx, cy, pxPerCell] = scene.project(x + 0.5, y + 0.5, 0);
-      const cellScale = Math.max(0.45, Math.min(1.4, pxPerCell / 60));
-      const baseFont = (isCenter ? 20 : 16) * cellScale;
-      const fontSize = label.length >= 5 ? baseFont * 0.74 : label.length >= 4 ? baseFont * 0.84 : baseFont;
-
-      parts.push(`<text class="hm-lbl${isCenter ? ' center' : ''}" x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" ` +
-        `font-size="${fontSize.toFixed(1)}" fill="#000000" opacity="${opacity}">${html(label)}</text>`);
-      if (isCenter) {
-        const surfaces = surfacesAt(x, y, battle);
-        const tags = surfaces.map(s => s.name).filter(Boolean);
-        if (tags.length) {
-          parts.push(`<text class="move-preview-warn" x="${cx.toFixed(1)}" y="${(cy + 18).toFixed(1)}" text-anchor="middle">${html(tags.join(' · '))}</text>`);
-        }
-      }
-    }
+  const { x, y } = hoveredCell;
+  const label = formatHeight(cellHeightAt(x, y));
+  const [cx, cy, pxPerCell] = scene.project(x + 0.5, y + 0.5, 0);
+  const cellScale = Math.max(0.45, Math.min(1.4, pxPerCell / 60));
+  const baseFont = 20 * cellScale;
+  const fontSize = label.length >= 5 ? baseFont * 0.74 : label.length >= 4 ? baseFont * 0.84 : baseFont;
+  const parts = [
+    `<text class="hm-lbl center" x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" ` +
+      `font-size="${fontSize.toFixed(1)}" fill="#000000" opacity="1">${html(label)}</text>`,
+  ];
+  const surfaces = surfacesAt(x, y, battle);
+  const tags = surfaces.map(s => s.name).filter(Boolean);
+  if (tags.length) {
+    parts.push(`<text class="move-preview-warn" x="${cx.toFixed(1)}" y="${(cy + 18).toFixed(1)}" text-anchor="middle">${html(tags.join(' · '))}</text>`);
   }
   heightLabels.innerHTML = parts.join('');
 }

@@ -7,11 +7,7 @@ export const DOCK_ROWS = 2;
 export const DOCK_MIN_COLS = 3;
 export const DOCK_MAX_COLS = 9;
 export const HEIGHT_MAP_K = 4;
-export const HEIGHT_MAP_RADIUS = 2;
-export const HEIGHT_MAP_DEFAULT_OPACITY = 0.65;
-export const HEIGHT_MAP_MIN_OPACITY = 0.1;
-export const HEIGHT_MAP_OPACITY_KEY = 'airpcombat.heightMap.opacity';
-export const HEIGHT_MAP_SHOW_NEARBY_KEY = 'airpcombat.heightMap.showNearby';
+export const HEIGHT_MAP_OPACITY = 0.7;
 export const AI_PILL_OPEN_KEY = 'airpcombat.aiPill.open';
 export const INTRO_LAST_BATTLE_KEY = 'airpcombat.intro.lastBattleId';
 export const BATTLE_INTRO_DELAY_MS = 500;
@@ -35,44 +31,6 @@ export function saveAiPillOpen(open) {
     globalThis.localStorage?.setItem(AI_PILL_OPEN_KEY, open ? 'true' : 'false');
   } catch {
     // 忽略存储不可用错误。
-  }
-}
-
-export function loadHeightMapOpacity() {
-  try {
-    const stored = globalThis.localStorage?.getItem(HEIGHT_MAP_OPACITY_KEY);
-    if (stored !== null && stored !== '') {
-      const raw = Number(stored);
-      if (Number.isFinite(raw)) return clamp(raw, HEIGHT_MAP_MIN_OPACITY, 1);
-    }
-  } catch {
-    // 某些嵌入式环境可能禁用本地存储。
-  }
-  return HEIGHT_MAP_DEFAULT_OPACITY;
-}
-
-export function saveHeightMapOpacity(opacity) {
-  try {
-    globalThis.localStorage?.setItem(HEIGHT_MAP_OPACITY_KEY, String(opacity));
-  } catch {
-    // 忽略存储不可用错误。
-  }
-}
-
-export function loadHeightMapShowNearby() {
-  try {
-    const stored = globalThis.localStorage?.getItem(HEIGHT_MAP_SHOW_NEARBY_KEY);
-    return stored !== 'false';
-  } catch {
-    return true;
-  }
-}
-
-export function saveHeightMapShowNearby(showNearby) {
-  try {
-    globalThis.localStorage?.setItem(HEIGHT_MAP_SHOW_NEARBY_KEY, String(showNearby));
-  } catch {
-    // 禁用本地存储时仍可在当前页面切换。
   }
 }
 
@@ -104,9 +62,7 @@ export const ui = {
   settleReason: '',
   introPlayedBattleId: null,
   heightMap: {
-    enabled: false,
-    opacity: loadHeightMapOpacity(),
-    showNearby: loadHeightMapShowNearby(),
+    enabled: true,
   },
   cam: { x: 0, y: 0, scale: 1 },
   ai: {

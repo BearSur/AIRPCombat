@@ -37,11 +37,10 @@ import {
   renderHeightMap,
   renderOverlay,
   renderTokens,
-  setHeightMapOpacity,
-  setHeightMapShowNearby,
   toggleHeightMap,
   toggleViewMode,
 } from './board/boardStage.js';
+import { hasTerrainTintData, toggleTerrainLayer } from './board/pluginLayers.js';
 import {
   clearSelectedAction,
   computeDockCols,
@@ -67,6 +66,7 @@ import {
   renderParty,
   renderSettleModal,
   stopBattleTitleIntro,
+  syncMapToolsLayout,
 } from './hud/panels.js';
 import {
   clearPillDismissTimers,
@@ -456,8 +456,6 @@ function handleRightClick() {
 function renderMapToolsPanel() {
   renderMapTools({
     toggleHeightMap,
-    setHeightMapOpacity,
-    setHeightMapShowNearby,
     toggleViewMode,
   });
 }
@@ -535,6 +533,8 @@ function boot() {
       toggleHeightMap();
     } else if ((event.key === 'v' || event.key === 'V') && !event.ctrlKey && !event.metaKey && !event.altKey) {
       toggleViewMode();
+    } else if ((event.key === 't' || event.key === 'T') && !event.ctrlKey && !event.metaKey && !event.altKey && hasTerrainTintData(ui.battle)) {
+      toggleTerrainLayer();
     } else if (event.key === '[' || event.key === ']') {
       flipPage(event.key === ']' ? 1 : -1);
     } else if (/^[1-9]$/.test(event.key) && !ui.dockInspectId && (ui.tab === 'skills' || ui.tab === 'items' || ui.tab === 'equipments') && canAct()) {
@@ -549,7 +549,15 @@ function boot() {
     if (ui.battle && computeDockCols() !== ui.dockCols) {
       renderDock();
     }
+    syncMapToolsLayout();
   });
+
+  if (typeof MutationObserver === 'function' && typeof document !== 'undefined') {
+    new MutationObserver(() => syncMapToolsLayout()).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-airp-fullscreen'],
+    });
+  }
 
   initStage();
   Promise.all([loadPortraits(), loadPropIcons()]).then(() => {

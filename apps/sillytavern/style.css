@@ -635,14 +635,15 @@
     min-height: 0;
 }
 
-/* 全屏棋盘右上角悬浮菜单 */
+/* 全屏棋盘右上角悬浮菜单（与棋盘 #map-tools 硬边控制条无缝合体） */
 .airp-fs-hud {
     position: fixed;
-    top: 14px;
+    top: var(--airp-fs-top, 14px);
     right: 14px;
     z-index: 20;
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    align-items: flex-end;
     gap: 8px;
     pointer-events: none;
 }
@@ -699,39 +700,79 @@
 }
 
 .airp-fs-toggle {
+    position: relative;
     width: 36px;
     height: 36px;
     padding: 0;
-    border-radius: 50%;
-    border: 1px solid rgb(235 225 203 / 24%);
-    background: rgb(16 14 12 / 78%);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    border-radius: 1px;
+    border: 1px solid rgb(217 181 108 / 34%);
+    background: linear-gradient(180deg, rgb(44 36 26 / 90%), rgb(18 15 12 / 94%));
+    backdrop-filter: blur(8px) saturate(1.1);
+    -webkit-backdrop-filter: blur(8px) saturate(1.1);
     box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
     color: #ebe1cb;
     display: grid;
     place-items: center;
     cursor: pointer;
-    opacity: 0.76;
-    transition: opacity 0.16s, border-color 0.16s, background 0.16s, color 0.16s;
+    transition: border-color 0.14s, background 0.14s, color 0.14s;
 }
 
 .airp-fs-toggle svg {
-    width: 17px;
-    height: 17px;
+    width: 18px;
+    height: 18px;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.8;
+    stroke-width: 1.5;
     stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .airp-fs-toggle:hover,
 .airp-fs-toggle.open,
 .airp-fs-toggle:focus-visible {
+    border-color: rgb(217 181 108 / 76%);
+    background: rgb(34 28 21 / 95%);
+    color: #e6c67e;
+}
+
+.airp-fs-pop {
+    position: absolute;
+    top: calc(100% + 7px);
+    right: 0;
+    transform: translateY(-3px);
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 30;
+    padding: 4px 8px;
+    border-radius: 2px;
+    border: 1px solid rgb(217 181 108 / 44%);
+    border-top: 2px solid #d9b56c;
+    background: rgb(14 12 10 / 94%);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 8px 22px rgb(0 0 0 / 62%);
+    color: #ebe1cb;
+    font: 12px/1.25 "PingFang SC", -apple-system, "Helvetica Neue", sans-serif;
+    opacity: 0;
+    transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .airp-fs-toggle:hover:not(.open) .airp-fs-pop {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.airp-fs-toggle:focus-visible:not(.open) .airp-fs-pop {
     opacity: 1;
-    border-color: rgb(217 181 108 / 72%);
-    background: rgb(22 19 15 / 92%);
-    color: #d9b56c;
+    transform: translateY(0);
+}
+
+@media (max-width: 560px) {
+    .airp-fs-hud {
+        right: 8px;
+    }
 }
 
 .airp-fs-menu {

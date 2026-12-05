@@ -715,11 +715,10 @@ battleDialog.innerHTML = `
             <button type="button" data-send class="menu_button interactable" hidden>确认并生成战斗描述</button>
         </div>
         <div data-fs-hud class="airp-fs-hud" hidden>
-            <span data-fs-status class="airp-fs-status" hidden></span>
-            <button type="button" data-fs-send class="airp-fs-send" hidden>✦ 生成战斗描述</button>
             <div class="airp-fs-menu-wrap">
-                <button type="button" data-fs-toggle class="airp-fs-toggle" aria-haspopup="menu" aria-expanded="false" aria-label="打开棋盘菜单" title="菜单">
+                <button type="button" data-fs-toggle class="airp-fs-toggle" aria-haspopup="menu" aria-expanded="false" aria-label="打开棋盘菜单">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+                    <span class="airp-fs-pop" role="tooltip">菜单</span>
                 </button>
                 <div data-fs-menu class="airp-fs-menu" role="menu" hidden>
                     <button type="button" role="menuitem" data-fs-window>❐ 切换窗口模式</button>
@@ -730,6 +729,8 @@ battleDialog.innerHTML = `
                     <button type="button" role="menuitem" data-fs-reset class="danger">🗑 丢弃本地战斗</button>
                 </div>
             </div>
+            <button type="button" data-fs-send class="airp-fs-send" hidden>✦ 生成战斗描述</button>
+            <span data-fs-status class="airp-fs-status" hidden></span>
         </div>
     </div>
 `;
@@ -2562,6 +2563,8 @@ function clearBattle() {
         battle.frame.remove();
     }
     battle = undefined;
+    fsHud.classList.remove('is-wrapped');
+    fsHud.style.removeProperty('--airp-fs-top');
     setStatusText('');
     renderBattleDialog();
 }
@@ -2593,6 +2596,11 @@ function mountBattle(runtime, match, controller) {
         openSetup: () => openSettings('tools'),
         isFullscreen: () => battle?.frame === frame && battle.boardMode === 'fullscreen',
         closeMenu: () => setFsMenuOpen(false),
+        setToolbarOffset({ wrapped = false, top = 14 } = {}) {
+            if (battle?.frame !== frame) return;
+            fsHud.classList.toggle('is-wrapped', Boolean(wrapped));
+            fsHud.style.setProperty('--airp-fs-top', `${Math.max(14, Math.round(top))}px`);
+        },
         subscribe(listener) {
             frameListener = listener;
             while (bufferedEvents.length > 0) listener(bufferedEvents.shift());

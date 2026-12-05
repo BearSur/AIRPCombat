@@ -342,7 +342,20 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .token .sts .more { font-size: 9px; color: var(--bone); text-shadow: 0 0 2px #000, 0 0 2px #000; align-self: center; }
 
 /* ============ 日志 ============ */
-#log { right: 16px; bottom: 16px; width: 300px; border-radius: 16px; pointer-events: auto; overflow: hidden; display: flex; flex-direction: column; font-size: 12px; color: var(--bone-2); }
+#log {
+  --log-bottom: 16px;
+  right: 16px;
+  bottom: var(--log-bottom);
+  width: 300px;
+  max-height: max(68px, calc(100dvh - var(--log-bottom) - var(--map-tools-clearance, 62px)));
+  border-radius: 16px;
+  pointer-events: auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  color: var(--bone-2);
+}
 .log-h { height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .log-h .ttl { display: flex; align-items: center; gap: 6px; font: 13px var(--serif); letter-spacing: .12em; color: var(--bone); }
 .log-h .ttl .ic { width: 14px; height: 14px; color: var(--gold); }
@@ -350,7 +363,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .log-h .tg { width: 14px; height: 14px; color: var(--bone-3); transform: rotate(-90deg); transition: transform .2s, color .15s; }
 .log-h:hover .tg { color: var(--gold); }
 #log.open .log-h .tg { transform: rotate(90deg); }
-.log-b { height: 118px; padding: 4px 8px 6px; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; overflow: hidden; transition: height .25s ease; -webkit-mask-image: linear-gradient(transparent, #000 26px); mask-image: linear-gradient(transparent, #000 26px); }
+.log-b { height: 118px; min-height: 0; flex: 0 1 auto; padding: 4px 8px 6px; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; overflow: hidden; transition: height .25s ease; -webkit-mask-image: linear-gradient(transparent, #000 26px); mask-image: linear-gradient(transparent, #000 26px); }
 #log.open .log-b { height: 420px; justify-content: flex-start; overflow-y: auto; -webkit-mask-image: none; mask-image: none; }
 #log.open .log-b > :first-child { margin-top: auto; }
 .log-b::-webkit-scrollbar { width: 4px; }
@@ -677,24 +690,120 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 #view { touch-action: none; }
 #map, #overlay, #height-labels { width: 100%; height: 100%; }
 
-/* ============ 地图覆盖层控制（高度图与提前结算） ============ */
-#map-tools { left: 16px; bottom: 16px; pointer-events: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.settle-trigger { height: 34px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border-radius: 14px; cursor: pointer; color: var(--bone-2); font: 13px var(--serif); letter-spacing: .08em; transition: color .15s, background .15s, box-shadow .15s; }
-.settle-trigger:hover:not(:disabled) { color: var(--gold); background: rgba(217, 181, 108, .12); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .35); }
-.settle-trigger:disabled { opacity: .45; cursor: not-allowed; }
-.settle-trigger .ic { width: 15px; height: 15px; }
-
-.view3d-toggle {
-  height: 36px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border-radius: 14px;
-  cursor: pointer; color: var(--bone-2); font: 13px var(--serif); letter-spacing: .08em;
-  transition: color .15s, background .15s, box-shadow .15s;
+/* ============ 右上角 CRPG 硬边控制条（3D / 高度图 / 材质 / 提前结算） ============ */
+#map-tools {
+  top: var(--map-tools-top, 14px);
+  right: 14px;
+  z-index: 26;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0;
 }
-.view3d-toggle:hover { color: var(--gold); background: rgba(217, 181, 108, .10); }
-.view3d-toggle.on { color: var(--gold); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .48), 0 8px 24px rgba(0, 0, 0, .55); }
-.view3d-toggle .ic { width: 15px; height: 15px; }
-.view3d-toggle .hm-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--bone-3); transition: background .18s, box-shadow .18s; }
-.view3d-toggle.on .hm-dot { background: var(--gold); box-shadow: 0 0 8px rgba(217, 181, 108, .9); }
-.view3d-toggle kbd { font: 600 10px var(--sans); color: var(--bone-3); padding: 1px 5px; border-radius: 5px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); }
+html[data-airp-fullscreen="true"] #map-tools {
+  right: 49px;
+}
+#map-tools .mt-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 1px;
+  border: 1px solid rgba(217, 181, 108, .28);
+  background: rgba(16, 14, 12, .84);
+  backdrop-filter: blur(8px) saturate(1.1);
+  -webkit-backdrop-filter: blur(8px) saturate(1.1);
+  color: rgba(235, 225, 203, .64);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .42);
+  cursor: pointer;
+  transition: background .14s, color .14s, border-color .14s, box-shadow .14s;
+}
+#map-tools .mt-btn + .mt-btn { margin-left: -1px; }
+#map-tools .mt-btn.is-split { margin-left: 3px; }
+#map-tools .mt-btn .ic { width: 18px; height: 18px; }
+#map-tools .mt-btn:hover:not(:disabled) {
+  z-index: 3;
+  color: var(--bone);
+  background: rgba(34, 28, 21, .94);
+  border-color: rgba(217, 181, 108, .72);
+}
+#map-tools .mt-btn:disabled { opacity: .42; cursor: not-allowed; }
+#map-tools .mt-btn.on {
+  z-index: 1;
+  color: #e6c67e;
+  background: linear-gradient(180deg, rgba(217, 181, 108, .24), rgba(22, 18, 13, .92));
+  border-color: rgba(217, 181, 108, .62);
+  box-shadow: inset 0 0 10px rgba(217, 181, 108, .14), 0 8px 24px rgba(0, 0, 0, .42);
+}
+#map-tools .mt-btn.on::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  bottom: 0;
+  height: 2px;
+  background: var(--gold);
+  box-shadow: 0 0 6px rgba(217, 181, 108, .9);
+}
+#map-tools .mt-btn.is-settle:hover:not(:disabled) {
+  color: #f4b29e;
+  border-color: rgba(224, 112, 95, .74);
+  background: rgba(54, 24, 20, .9);
+}
+.mt-pop {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-3px);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 2px;
+  border: 1px solid rgba(217, 181, 108, .44);
+  border-top: 2px solid var(--gold);
+  background: rgba(14, 12, 10, .94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .62);
+  color: var(--bone);
+  font: 12px/1.25 var(--sans);
+  opacity: 0;
+  transition: opacity .12s ease, transform .12s ease;
+}
+.mt-pop.align-right { left: auto; right: 0; transform: translateY(-3px); }
+.mt-pop .mt-st { color: var(--gold); }
+.mt-pop .mt-st.off { color: var(--bone-3); }
+.mt-pop kbd {
+  padding: 0 4px;
+  border-radius: 2px;
+  font: 600 10.5px/1.35 var(--sans);
+  border: 1px solid rgba(235, 225, 203, .22);
+  background: rgba(255, 255, 255, .05);
+  color: var(--bone-2);
+}
+@media (hover: hover) and (pointer: fine) {
+  #map-tools .mt-btn:hover .mt-pop {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  #map-tools .mt-btn:hover .mt-pop.align-right {
+    transform: translateY(0);
+  }
+}
+#map-tools .mt-btn:focus-visible .mt-pop {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+#map-tools .mt-btn:focus-visible .mt-pop.align-right {
+  transform: translateY(0);
+}
 
 /* ============ 开局大字演出（方案 B：魂系史诗横幅） ============ */
 .battle-intro {
@@ -810,52 +919,6 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .settle-btn:hover { background: rgba(255, 245, 225, .14); color: var(--bone); }
 .settle-btn.primary { background: rgba(217, 181, 108, .24); color: var(--gold); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .48); }
 .settle-btn.primary:hover { background: rgba(217, 181, 108, .36); color: var(--bone); }
-.hm-card { border-radius: 14px; overflow: hidden; transition: box-shadow .18s ease; }
-.hm-card.on { width: 222px; box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .34), 0 8px 24px rgba(0, 0, 0, .42); }
-.hm-toggle { width: 100%; height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 11px; background: transparent; cursor: pointer; color: var(--bone-2); transition: color .15s, background .15s; }
-.hm-toggle:hover { color: var(--bone); background: rgba(255, 245, 225, .05); }
-.hm-toggle .ic { width: 15px; height: 15px; color: var(--bone-2); transition: color .15s; }
-.hm-card.on .hm-toggle { color: var(--bone); }
-.hm-card.on .hm-toggle .ic { color: var(--gold); }
-.hm-toggle .ttl { font: 13px var(--serif); letter-spacing: .1em; }
-.hm-toggle .hm-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--bone-3); opacity: .45; transition: background .18s, box-shadow .18s, opacity .18s; }
-.hm-card.on .hm-toggle .hm-dot { background: var(--gold); opacity: 1; box-shadow: 0 0 8px rgba(217, 181, 108, .8); }
-.hm-toggle kbd { margin-left: auto; font: 9.5px var(--sans); padding: 1px 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line); color: var(--bone-3); letter-spacing: .04em; }
-.hm-body { padding: 8px 11px 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
-.hm-opacity { display: flex; flex-direction: column; gap: 5px; }
-.hm-opacity-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; color: var(--bone-2); }
-.hm-opacity-head b { font: 600 12px var(--num); color: var(--bone); }
-.hm-slider { -webkit-appearance: none; appearance: none; width: 100%; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--gold) var(--pct, 65%), rgba(235, 225, 203, .16) var(--pct, 65%)); outline: none; cursor: pointer; }
-.hm-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 13px; height: 13px; border-radius: 50%; background: var(--bone); border: 2px solid var(--gold); box-shadow: 0 1px 5px rgba(0, 0, 0, .65); cursor: pointer; transition: transform .12s; }
-.hm-slider::-webkit-slider-thumb:hover { transform: scale(1.14); }
-.hm-slider::-moz-range-thumb { width: 13px; height: 13px; border-radius: 50%; background: var(--bone); border: 2px solid var(--gold); box-shadow: 0 1px 5px rgba(0, 0, 0, .65); cursor: pointer; }
-.hm-slider:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
-.hm-nearby {
-  width: 100%; display: flex; align-items: center; justify-content: space-between;
-  padding: 2px 0; background: transparent; cursor: pointer; font-size: 11px; color: var(--bone-2);
-  transition: color .15s;
-}
-.hm-nearby:hover { color: var(--bone); }
-.hm-switch {
-  position: relative; width: 30px; height: 16px; border-radius: 99px; flex: none;
-  background: rgba(235, 225, 203, .16); box-shadow: inset 0 0 0 1px var(--line);
-  transition: background .18s, box-shadow .18s;
-}
-.hm-switch::after {
-  content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%;
-  background: var(--bone-2); transition: transform .18s cubic-bezier(.22, .8, .32, 1), background .18s;
-}
-.hm-nearby.on .hm-switch {
-  background: rgba(217, 181, 108, .34); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .72);
-}
-.hm-nearby.on .hm-switch::after {
-  transform: translateX(14px); background: var(--gold);
-}
-.hm-legend { display: flex; flex-direction: column; gap: 3px; }
-.hm-bar { height: 6px; border-radius: 3px; background: linear-gradient(90deg, hsl(218, 66%, 40%) 0%, hsl(205, 52%, 51%) 30%, hsl(38, 20%, 60%) 50%, hsl(32, 62%, 57%) 70%, hsl(17, 76%, 48%) 100%); box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .22); }
-.hm-ticks { display: flex; justify-content: space-between; font: 10px var(--sans); color: var(--bone-2); }
-.hm-ticks span:first-child { color: #96c6e4; }
-.hm-ticks span:last-child { color: #ebc076; }
 #hud button { border: 0; color: inherit; font-family: inherit; }
 #hud button:focus-visible, #hud [tabindex]:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 #hud :is(.cell-tip-close, .settle-close, .ai-dismiss-btn):not([hidden]) {
@@ -891,8 +954,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 #battle-status :is(button, a):hover { background: rgba(217, 181, 108, .36); }
 
 @media (max-width: 1450px) {
-  #log { bottom: 177px; }
-  #map-tools { bottom: 177px; }
+  #log { --log-bottom: 177px; }
 }
 
 @media (max-width: 1059px) {
@@ -913,9 +975,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
   .endbtn span { font-size: 10px; }
   .endbtn kbd { display: none; }
   .delaybtn { height: 20px; padding: 0 4px; font-size: 10px; }
-  #log { bottom: 153px; width: 225px; }
+  #log { --log-bottom: 153px; width: 225px; }
   #log.open .log-b { height: 290px; }
-  #map-tools { bottom: 153px; }
 }
 
 @media (max-width: 680px) {
@@ -940,8 +1001,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
   .grid-pg { width: 26px; }
   .grid { grid-template-columns: repeat(var(--grid-cols, 5), minmax(0, 1fr)); grid-auto-rows: 42px; gap: 3px; }
   .slot .nm { font-size: 9.5px; }
-  #log { bottom: 224px; }
-  #map-tools { bottom: 224px; }
+  #log { --log-bottom: 224px; }
 }
 
 @media (max-width: 560px) {
@@ -960,11 +1020,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
   .delaybtn .ic { display: none; }
   .grid { gap: 3px; grid-auto-rows: 40px; }
   .slot .nm { font-size: 9px; }
-  #log { right: 8px; width: 165px; bottom: 218px; }
+  #log { --log-bottom: 218px; right: 8px; width: 165px; }
   .log-b { height: 72px; }
-  #map-tools { left: 8px; bottom: 218px; }
-  .hm-card.on { width: 176px; }
-  .hm-toggle kbd { display: none; }
+  #map-tools { right: 8px; }
+  html[data-airp-fullscreen="true"] #map-tools { right: 43px; }
 }
 
 /* ============ AI 紧凑灵动胶囊 + 透视卡 + 棋子气泡 ============ */

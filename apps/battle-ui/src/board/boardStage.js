@@ -1,14 +1,12 @@
 import { clamp } from '../icons.js';
 import {
   $,
-  HEIGHT_MAP_MIN_OPACITY,
+  HEIGHT_MAP_OPACITY,
   cellHeightAt,
   heightCellColors,
   hooks,
   inMap,
   runtime,
-  saveHeightMapOpacity,
-  saveHeightMapShowNearby,
   ui,
 } from '../state.js';
 import {
@@ -239,8 +237,8 @@ function currentRenderOptions() {
   return {
     // 3D 下格线和内部台阶线常驻显示；2D 下仅在开启高度图时画格线
     grid: is3D || ui.heightMap.enabled,
-    // 高度图关闭时 alpha = 0（2D 显示纯底图，3D 显示素雅深灰立体块）
-    alpha: ui.heightMap.enabled ? ui.heightMap.opacity : 0,
+    // 高度图关闭时 alpha = 0（2D 显示纯底图，3D 显示素雅深灰立体块）；开启时固定 70% 不透明度
+    alpha: ui.heightMap.enabled ? HEIGHT_MAP_OPACITY : 0,
   };
 }
 
@@ -497,18 +495,6 @@ export function toggleHeightMap() {
   renderHeightMap();
   renderHeightLabels();
   hooks.renderMapTools();
-}
-
-export function setHeightMapOpacity(opacity) {
-  ui.heightMap.opacity = clamp(opacity, HEIGHT_MAP_MIN_OPACITY, 1);
-  saveHeightMapOpacity(ui.heightMap.opacity);
-  scheduleDraw(true);
-}
-
-export function setHeightMapShowNearby(showNearby) {
-  ui.heightMap.showNearby = showNearby;
-  saveHeightMapShowNearby(showNearby);
-  renderHeightLabels();
 }
 
 function tileAtClientPoint(clientX, clientY) {

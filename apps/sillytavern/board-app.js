@@ -27,6 +27,10 @@
     } catch {
     }
   }
+  function syncHostToolbarOffset(offset) {
+    const bridge = getBridge();
+    bridge?.setToolbarOffset?.(offset);
+  }
   function initHostBridge() {
     const bridge = getBridge();
     if (!bridge || typeof document === "undefined") return;
@@ -99,7 +103,9 @@
     feet: '<path d="M8 3.5c1.8 0 2.8 2 2.8 4.6S9.7 12 8 12 5.2 10.7 5.2 8.1 6.2 3.5 8 3.5z"/><path d="M6 14.5h4v1.8a2 2 0 01-4 0z"/><path d="M16 7.5c1.8 0 2.8 2 2.8 4.6S17.7 16 16 16s-2.8-1.3-2.8-3.9 1-4.6 2.8-4.6z"/><path d="M14 18.5h4v.3a2 2 0 01-4 0z"/>',
     skull: '<path d="M12 3a7.5 7.5 0 00-7.5 7.5c0 2.8 1.4 4.4 3 5.4V19h9v-3.1c1.6-1 3-2.6 3-5.4A7.5 7.5 0 0012 3z"/><circle cx="9" cy="11" r="1.6"/><circle cx="15" cy="11" r="1.6"/><path d="M10.5 19v-2M13.5 19v-2"/>',
     terrain: '<path d="M12 4L3.5 8.5 12 13l8.5-4.5z"/><path d="M3.5 12.5L12 17l8.5-4.5"/><path d="M3.5 16.5L12 21l8.5-4.5" opacity=".7"/>',
+    surface: '<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M12 4v16M4 12h16"/><path d="M4 8l4-4M4 12l8-8M8 12l4-4M12 16l4-4M12 20l8-8M16 20l4-4" opacity=".68"/>',
     cube3d: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
+    flag: '<path d="M5 4v16M5 5h11l-2.2 4L16 13H5"/>',
     exit: '<path d="M4 20V4h8.5v3.5M4 20h8.5v-3"/><circle cx="15.2" cy="6.5" r="1.4"/><path d="M11.8 11.2l3.1-1.9 2.4 2.4 2.7-.5"/><path d="M14.9 9.3l-1.4 4.5 2.5 2.5V20"/><path d="M13.5 13.8l-2.8 2.4"/>',
     // ---- D&D 拓展：武器与怪物攻击 ----
     spear: '<path d="M4 20L15.2 8.8"/><path d="M20 4l-6.8 2.8 4 4z"/><path d="M11.8 9.2l3 3" opacity=".65"/>',
@@ -181,11 +187,7 @@
   var DOCK_MIN_COLS = 3;
   var DOCK_MAX_COLS = 9;
   var HEIGHT_MAP_K = 4;
-  var HEIGHT_MAP_RADIUS = 2;
-  var HEIGHT_MAP_DEFAULT_OPACITY = 0.65;
-  var HEIGHT_MAP_MIN_OPACITY = 0.1;
-  var HEIGHT_MAP_OPACITY_KEY = "airpcombat.heightMap.opacity";
-  var HEIGHT_MAP_SHOW_NEARBY_KEY = "airpcombat.heightMap.showNearby";
+  var HEIGHT_MAP_OPACITY = 0.7;
   var AI_PILL_OPEN_KEY = "airpcombat.aiPill.open";
   var INTRO_LAST_BATTLE_KEY = "airpcombat.intro.lastBattleId";
   var BATTLE_INTRO_DELAY_MS = 500;
@@ -204,37 +206,6 @@
   function saveAiPillOpen(open) {
     try {
       globalThis.localStorage?.setItem(AI_PILL_OPEN_KEY, open ? "true" : "false");
-    } catch {
-    }
-  }
-  function loadHeightMapOpacity() {
-    try {
-      const stored = globalThis.localStorage?.getItem(HEIGHT_MAP_OPACITY_KEY);
-      if (stored !== null && stored !== "") {
-        const raw = Number(stored);
-        if (Number.isFinite(raw)) return clamp(raw, HEIGHT_MAP_MIN_OPACITY, 1);
-      }
-    } catch {
-    }
-    return HEIGHT_MAP_DEFAULT_OPACITY;
-  }
-  function saveHeightMapOpacity(opacity) {
-    try {
-      globalThis.localStorage?.setItem(HEIGHT_MAP_OPACITY_KEY, String(opacity));
-    } catch {
-    }
-  }
-  function loadHeightMapShowNearby() {
-    try {
-      const stored = globalThis.localStorage?.getItem(HEIGHT_MAP_SHOW_NEARBY_KEY);
-      return stored !== "false";
-    } catch {
-      return true;
-    }
-  }
-  function saveHeightMapShowNearby(showNearby) {
-    try {
-      globalThis.localStorage?.setItem(HEIGHT_MAP_SHOW_NEARBY_KEY, String(showNearby));
     } catch {
     }
   }
@@ -268,9 +239,7 @@
     settleReason: "",
     introPlayedBattleId: null,
     heightMap: {
-      enabled: false,
-      opacity: loadHeightMapOpacity(),
-      showNearby: loadHeightMapShowNearby()
+      enabled: true
     },
     cam: { x: 0, y: 0, scale: 1 },
     ai: {
@@ -2498,9 +2467,12 @@
   function hasTerrainTintData(battle = ui.battle) {
     return Boolean(getTerrainExtension(battle)?.surfaceEffects?.length);
   }
+  function isTerrainLayerEnabled() {
+    return terrainLayerOn;
+  }
   function toggleTerrainLayer() {
     terrainLayerOn = !terrainLayerOn;
-    syncTerrainLayerToggleButton();
+    hooks.renderMapTools();
     hooks.renderOverlay();
   }
   function surfacesAt(x, y, battle = ui.battle) {
@@ -2937,7 +2909,6 @@
   var propMetaMap = /* @__PURE__ */ new WeakMap();
   function renderProjectedProps(board2, scene, battle = ui.battle) {
     const layer = $("#props");
-    syncTerrainLayerToggleButton(battle);
     if (!layer) return;
     const ext = getTerrainExtension(battle);
     const props = ext?.props ?? [];
@@ -3049,27 +3020,6 @@
         el.remove();
       }
     }
-  }
-  function syncTerrainLayerToggleButton(battle = ui.battle) {
-    let btn = $("#terrain-layer-toggle");
-    const visible = hasTerrainTintData(battle);
-    if (!visible) {
-      if (btn) btn.hidden = true;
-      return;
-    }
-    if (!btn && typeof document !== "undefined") {
-      const hud = $("#hud");
-      if (!hud) return;
-      btn = document.createElement("button");
-      btn.id = "terrain-layer-toggle";
-      btn.type = "button";
-      btn.addEventListener("click", () => toggleTerrainLayer());
-      hud.append(btn);
-    }
-    if (!btn) return;
-    btn.hidden = false;
-    btn.classList.toggle("is-on", terrainLayerOn);
-    btn.textContent = terrainLayerOn ? "\u5730\u8868\u56FE\u5C42\uFF1A\u5F00" : "\u5730\u8868\u56FE\u5C42\uFF1A\u5173";
   }
 
   // apps/battle-ui/src/board/overlay.js
@@ -3319,33 +3269,24 @@
       heightLabels.replaceChildren();
       return;
     }
+    if (!inMap(hoveredCell)) {
+      heightLabels.replaceChildren();
+      return;
+    }
     heightLabels.setAttribute("viewBox", `0 0 ${scene.screenWidth} ${scene.screenHeight}`);
-    const radius = ui.heightMap.showNearby ? HEIGHT_MAP_RADIUS : 0;
-    const maxDistSq = radius * radius;
-    const parts = [];
-    for (let dy = -radius; dy <= radius; dy++) {
-      for (let dx = -radius; dx <= radius; dx++) {
-        const distSq = dx * dx + dy * dy;
-        if (distSq > maxDistSq) continue;
-        const x = hoveredCell.x + dx;
-        const y = hoveredCell.y + dy;
-        if (!inMap({ x, y })) continue;
-        const label = formatHeight(cellHeightAt(x, y));
-        const isCenter = distSq === 0;
-        const opacity = isCenter ? 1 : 0.82;
-        const [cx, cy, pxPerCell] = scene.project(x + 0.5, y + 0.5, 0);
-        const cellScale = Math.max(0.45, Math.min(1.4, pxPerCell / 60));
-        const baseFont = (isCenter ? 20 : 16) * cellScale;
-        const fontSize = label.length >= 5 ? baseFont * 0.74 : label.length >= 4 ? baseFont * 0.84 : baseFont;
-        parts.push(`<text class="hm-lbl${isCenter ? " center" : ""}" x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" font-size="${fontSize.toFixed(1)}" fill="#000000" opacity="${opacity}">${html(label)}</text>`);
-        if (isCenter) {
-          const surfaces = surfacesAt(x, y, battle);
-          const tags = surfaces.map((s) => s.name).filter(Boolean);
-          if (tags.length) {
-            parts.push(`<text class="move-preview-warn" x="${cx.toFixed(1)}" y="${(cy + 18).toFixed(1)}" text-anchor="middle">${html(tags.join(" \xB7 "))}</text>`);
-          }
-        }
-      }
+    const { x, y } = hoveredCell;
+    const label = formatHeight(cellHeightAt(x, y));
+    const [cx, cy, pxPerCell] = scene.project(x + 0.5, y + 0.5, 0);
+    const cellScale = Math.max(0.45, Math.min(1.4, pxPerCell / 60));
+    const baseFont = 20 * cellScale;
+    const fontSize = label.length >= 5 ? baseFont * 0.74 : label.length >= 4 ? baseFont * 0.84 : baseFont;
+    const parts = [
+      `<text class="hm-lbl center" x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" font-size="${fontSize.toFixed(1)}" fill="#000000" opacity="1">${html(label)}</text>`
+    ];
+    const surfaces = surfacesAt(x, y, battle);
+    const tags = surfaces.map((s) => s.name).filter(Boolean);
+    if (tags.length) {
+      parts.push(`<text class="move-preview-warn" x="${cx.toFixed(1)}" y="${(cy + 18).toFixed(1)}" text-anchor="middle">${html(tags.join(" \xB7 "))}</text>`);
     }
     heightLabels.innerHTML = parts.join("");
   }
@@ -3541,8 +3482,8 @@
     return {
       // 3D 下格线和内部台阶线常驻显示；2D 下仅在开启高度图时画格线
       grid: is3D || ui.heightMap.enabled,
-      // 高度图关闭时 alpha = 0（2D 显示纯底图，3D 显示素雅深灰立体块）
-      alpha: ui.heightMap.enabled ? ui.heightMap.opacity : 0
+      // 高度图关闭时 alpha = 0（2D 显示纯底图，3D 显示素雅深灰立体块）；开启时固定 70% 不透明度
+      alpha: ui.heightMap.enabled ? HEIGHT_MAP_OPACITY : 0
     };
   }
   function drawFrame(time) {
@@ -3764,16 +3705,6 @@
     renderHeightMap();
     renderHeightLabels();
     hooks.renderMapTools();
-  }
-  function setHeightMapOpacity(opacity) {
-    ui.heightMap.opacity = clamp(opacity, HEIGHT_MAP_MIN_OPACITY, 1);
-    saveHeightMapOpacity(ui.heightMap.opacity);
-    scheduleDraw(true);
-  }
-  function setHeightMapShowNearby(showNearby) {
-    ui.heightMap.showNearby = showNearby;
-    saveHeightMapShowNearby(showNearby);
-    renderHeightLabels();
   }
   function tileAtClientPoint(clientX, clientY) {
     const view = $("#view");
@@ -4108,6 +4039,7 @@
       ${currentRoundUnits.map((unit) => renderChip(unit, false)).join("")}${sepHtml}${nextRoundUnits.map((unit) => renderChip(unit, true)).join("")}</div>
     <div class="turn-cap">${html(now?.name ?? battle.title)}${now ? `<small>${label}</small>` : ""}</div>`;
     bindUnitControls(element);
+    syncMapToolsLayout();
   }
   function renderParty() {
     const element = $("#party");
@@ -4239,66 +4171,121 @@
     }
     modal.querySelector("[data-settle-confirm]").onclick = confirmEarlySettle;
   }
-  function renderMapTools({ toggleHeightMap: toggleHeightMap2, setHeightMapOpacity: setHeightMapOpacity2, setHeightMapShowNearby: setHeightMapShowNearby2, toggleViewMode: toggleViewMode2 } = {}) {
+  function syncMapToolsLayout() {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const root = document.documentElement;
+    const tools = $("#map-tools");
+    const initiative = $("#initiative");
+    if (!tools || !tools.children.length) {
+      root.style.removeProperty("--map-tools-top");
+      root.style.removeProperty("--map-tools-clearance");
+      delete root.dataset.mapToolsWrapped;
+      syncHostToolbarOffset({ wrapped: false, top: 14 });
+      return;
+    }
+    const isFullscreen = root.dataset.airpFullscreen === "true";
+    const edgeRight = window.innerWidth <= 560 ? 8 : 14;
+    const baseTop = 14;
+    const hostWidth = isFullscreen ? 35 : 0;
+    const toolsWidth = tools.offsetWidth || tools.children.length * 35 + 1;
+    const toolbarLeft = window.innerWidth - edgeRight - hostWidth - toolsWidth;
+    let wrapped = false;
+    let top = baseTop;
+    const ribbon = initiative?.querySelector(".ribbon");
+    const fullInitRect = initiative?.getBoundingClientRect();
+    const ribbonRect = ribbon?.getBoundingClientRect();
+    if (fullInitRect && fullInitRect.width > 0) {
+      const initRight = Math.max(fullInitRect.right, ribbonRect?.right ?? 0);
+      if (initRight + 12 > toolbarLeft) {
+        wrapped = true;
+        top = Math.max(108, Math.ceil(fullInitRect.bottom + 8));
+      }
+    }
+    const toolsHeight = tools.offsetHeight || 36;
+    const clearance = top + toolsHeight + 12;
+    root.dataset.mapToolsWrapped = wrapped ? "true" : "false";
+    root.style.setProperty("--map-tools-top", `${top}px`);
+    root.style.setProperty("--map-tools-clearance", `${clearance}px`);
+    syncHostToolbarOffset({ wrapped, top });
+  }
+  function renderMapTools({ toggleHeightMap: toggleHeightMap2, toggleViewMode: toggleViewMode2 } = {}) {
     const container = $("#map-tools");
     if (!container) return;
     if (!ui.battle) {
       container.replaceChildren();
+      syncMapToolsLayout();
       return;
     }
-    const enabled = ui.heightMap.enabled;
     const is3D = ui.viewMode === "raised";
-    const pct = Math.round(ui.heightMap.opacity * 100);
-    const sliderPct = (pct - HEIGHT_MAP_MIN_OPACITY * 100) / (100 - HEIGHT_MAP_MIN_OPACITY * 100) * 100;
-    const nearbyBtnHtml = is3D ? "" : `<button type="button" class="hm-nearby${ui.heightMap.showNearby ? " on" : ""}" data-hm-nearby role="switch" aria-checked="${ui.heightMap.showNearby}">
-        <span>\u663E\u793A\u5468\u8FB9\u9AD8\u5EA6</span><i class="hm-switch" aria-hidden="true"></i>
-      </button>`;
-    const body = enabled ? `<div class="hm-body">
-        <label class="hm-opacity">
-          <span class="hm-opacity-head"><span>\u4E0D\u900F\u660E\u5EA6</span><b data-hm-pct>${pct}%</b></span>
-          <input type="range" class="hm-slider" data-hm-opacity min="${Math.round(HEIGHT_MAP_MIN_OPACITY * 100)}" max="100" step="1"
-            value="${pct}" style="--pct:${sliderPct.toFixed(1)}%" aria-label="\u9AD8\u5EA6\u56FE\u4E0D\u900F\u660E\u5EA6">
-        </label>
-        ${nearbyBtnHtml}
-        <div class="hm-legend" aria-hidden="true">
-          <div class="hm-bar"></div>
-          <div class="hm-ticks"><span>\u4F4E (\u2212)</span><span>0</span><span>(+) \u9AD8</span></div>
-        </div>
-      </div>` : "";
+    const heightOn = ui.heightMap.enabled;
+    const hasSurface = hasTerrainTintData(ui.battle);
+    const surfaceOn = isTerrainLayerEnabled();
     const canSettle = ui.battle.phase !== "finished" && ui.battle.phase !== "preparing";
     const settleDisabled = ui.battle.busy || ui.loading || ui.playing;
-    const settleBtn = canSettle ? `<button type="button" class="settle-trigger glass" data-settle-open${settleDisabled ? " disabled" : ""} title="\u6253\u5230\u4E00\u534A\u76F4\u63A5\u6309\u5F53\u524D\u72B6\u6001\u8FDB\u5165\u6218\u6597\u7ED3\u7B97">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M5 5h11l-2.2 4L16 13H5"/></svg>
-        <span>\u63D0\u524D\u7ED3\u7B97</span>
-      </button>` : "";
-    const viewBtn = `<button type="button" class="view3d-toggle glass${is3D ? " on" : ""}" data-view-toggle aria-pressed="${is3D}" title="${is3D ? "\u5207\u6362\u56DE 90\xB0 \u4FEF\u89C6\u5E76\u56DE\u5230\u9ED8\u8BA4\u6784\u56FE\uFF08V\uFF09" : "\u5207\u6362\u4E3A 3D \u7ACB\u4F53\u89C6\u89D2\u5E76\u81EA\u52A8\u5F00\u542F\u9AD8\u5EA6\u56FE\uFF08V\uFF09"}">
-      ${icon("cube3d")}<span class="ttl">${is3D ? "3D \u7ACB\u4F53" : "\u7ACB\u4F53\u89C6\u89D2"}</span><span class="hm-dot" aria-hidden="true"></span><kbd>V</kbd>
-    </button>`;
-    container.innerHTML = `${settleBtn}${viewBtn}<div class="hm-card glass${enabled ? " on" : ""}">
-    <button type="button" class="hm-toggle" data-hm-toggle aria-pressed="${enabled}">
-      ${icon("terrain")}<span class="ttl">\u9AD8\u5EA6\u56FE</span><span class="hm-dot" aria-hidden="true"></span><kbd>H</kbd>
-    </button>${body}</div>`;
-    const settleOpenBtn = container.querySelector("[data-settle-open]");
-    if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
-    const viewToggleBtn = container.querySelector("[data-view-toggle]");
-    if (viewToggleBtn) viewToggleBtn.onclick = () => (toggleViewMode2 ?? hooks.toggleViewMode)?.();
-    container.querySelector("[data-hm-toggle]").onclick = () => toggleHeightMap2?.();
-    const nearby = container.querySelector("[data-hm-nearby]");
-    if (nearby) nearby.onclick = () => {
-      setHeightMapShowNearby2?.(!ui.heightMap.showNearby);
-      hooks.renderMapTools();
-    };
-    const slider = container.querySelector("[data-hm-opacity]");
-    if (slider) {
-      const pctLabel = container.querySelector("[data-hm-pct]");
-      slider.addEventListener("input", () => {
-        const value = Number(slider.value);
-        setHeightMapOpacity2?.(value / 100);
-        const fillRatio = (value - Number(slider.min)) / (Number(slider.max) - Number(slider.min)) * 100;
-        slider.style.setProperty("--pct", `${fillRatio.toFixed(1)}%`);
-        if (pctLabel) pctLabel.textContent = `${value}%`;
+    const items = [
+      {
+        attr: "data-view-toggle",
+        iconKey: "cube3d",
+        label: "3D \u7ACB\u4F53",
+        kbd: "V",
+        toggle: true,
+        on: is3D
+      },
+      {
+        attr: "data-hm-toggle",
+        iconKey: "terrain",
+        label: "\u9AD8\u5EA6\u56FE",
+        kbd: "H",
+        toggle: true,
+        on: heightOn
+      }
+    ];
+    if (hasSurface) {
+      items.push({
+        attr: "data-surface-toggle",
+        iconKey: "surface",
+        label: "\u5730\u8868\u6750\u8D28",
+        kbd: "T",
+        toggle: true,
+        on: surfaceOn
       });
     }
+    if (canSettle) {
+      items.push({
+        attr: "data-settle-open",
+        iconKey: "flag",
+        label: "\u63D0\u524D\u7ED3\u7B97",
+        kbd: "",
+        toggle: false,
+        disabled: settleDisabled,
+        extraCls: "is-settle is-split"
+      });
+    }
+    container.setAttribute("role", "toolbar");
+    container.setAttribute("aria-label", "\u6218\u573A\u89C6\u56FE\u4E0E\u63A7\u5236");
+    container.innerHTML = items.map((item, idx) => {
+      const statusText = item.toggle ? item.on ? "\u5F00" : "\u5173" : "";
+      const ariaLabel = item.toggle ? `${item.label}\uFF08${statusText}${item.kbd ? `\uFF0C\u5FEB\u6377\u952E ${item.kbd}` : ""}\uFF09` : item.label;
+      const statusHtml = item.toggle ? `<span class="mt-st${item.on ? "" : " off"}">${statusText}</span>` : "";
+      const kbdHtml = item.kbd ? `<kbd>${item.kbd}</kbd>` : "";
+      const alignRight = idx >= items.length - 2 ? " align-right" : "";
+      const pressedAttr = item.toggle ? ` aria-pressed="${item.on}"` : "";
+      const disabledAttr = item.disabled ? " disabled" : "";
+      const cls = ["mt-btn", item.on ? "on" : "", item.extraCls || ""].filter(Boolean).join(" ");
+      return `<button type="button" class="${cls}" ${item.attr}${pressedAttr}${disabledAttr} aria-label="${html(ariaLabel)}">
+      ${icon(item.iconKey)}
+      <span class="mt-pop${alignRight}" role="tooltip"><span>${html(item.label)}</span>${statusHtml}${kbdHtml}</span>
+    </button>`;
+    }).join("");
+    const viewToggleBtn = container.querySelector("[data-view-toggle]");
+    if (viewToggleBtn) viewToggleBtn.onclick = () => (toggleViewMode2 ?? hooks.toggleViewMode)?.();
+    const hmToggleBtn = container.querySelector("[data-hm-toggle]");
+    if (hmToggleBtn) hmToggleBtn.onclick = () => toggleHeightMap2?.();
+    const surfaceToggleBtn = container.querySelector("[data-surface-toggle]");
+    if (surfaceToggleBtn) surfaceToggleBtn.onclick = () => toggleTerrainLayer();
+    const settleOpenBtn = container.querySelector("[data-settle-open]");
+    if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
+    syncMapToolsLayout();
   }
   function unitRefBadge(unit) {
     const relation = unitRelation(unit);
@@ -6410,8 +6397,6 @@
   function renderMapToolsPanel() {
     renderMapTools({
       toggleHeightMap,
-      setHeightMapOpacity,
-      setHeightMapShowNearby,
       toggleViewMode
     });
   }
@@ -6481,6 +6466,8 @@
         toggleHeightMap();
       } else if ((event.key === "v" || event.key === "V") && !event.ctrlKey && !event.metaKey && !event.altKey) {
         toggleViewMode();
+      } else if ((event.key === "t" || event.key === "T") && !event.ctrlKey && !event.metaKey && !event.altKey && hasTerrainTintData(ui.battle)) {
+        toggleTerrainLayer();
       } else if (event.key === "[" || event.key === "]") {
         flipPage(event.key === "]" ? 1 : -1);
       } else if (/^[1-9]$/.test(event.key) && !ui.dockInspectId && (ui.tab === "skills" || ui.tab === "items" || ui.tab === "equipments") && canAct()) {
@@ -6494,7 +6481,14 @@
       if (ui.battle && computeDockCols() !== ui.dockCols) {
         renderDock();
       }
+      syncMapToolsLayout();
     });
+    if (typeof MutationObserver === "function" && typeof document !== "undefined") {
+      new MutationObserver(() => syncMapToolsLayout()).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-airp-fullscreen"]
+      });
+    }
     initStage();
     Promise.all([loadPortraits(), loadPropIcons()]).then(() => {
       subscribeBattleStream(handleStreamEvent);

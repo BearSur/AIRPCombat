@@ -29,6 +29,11 @@ export function subscribeBattleStream(listener) {
   }
 }
 
+export function syncHostToolbarOffset(offset) {
+  const bridge = getBridge();
+  bridge?.setToolbarOffset?.(offset);
+}
+
 export function initHostBridge() {
   const bridge = getBridge();
   if (!bridge || typeof document === 'undefined') return;

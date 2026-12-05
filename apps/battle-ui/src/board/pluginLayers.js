@@ -28,7 +28,7 @@ export function isTerrainLayerEnabled() {
 
 export function toggleTerrainLayer() {
   terrainLayerOn = !terrainLayerOn;
-  syncTerrainLayerToggleButton();
+  hooks.renderMapTools();
   hooks.renderOverlay();
 }
 
@@ -529,7 +529,6 @@ const propMetaMap = new WeakMap();
 /** 图层 4：棋盘物件立牌层（按 ID 复用 DOM 支持推挤位移动画 + 血条 + 悬停规则卡 + 点选/交互） */
 export function renderProjectedProps(board, scene, battle = ui.battle) {
   const layer = $('#props');
-  syncTerrainLayerToggleButton(battle);
   if (!layer) return;
   const ext = getTerrainExtension(battle);
   const props = ext?.props ?? [];
@@ -655,26 +654,4 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
       el.remove();
     }
   }
-}
-
-export function syncTerrainLayerToggleButton(battle = ui.battle) {
-  let btn = $('#terrain-layer-toggle');
-  const visible = hasTerrainTintData(battle);
-  if (!visible) {
-    if (btn) btn.hidden = true;
-    return;
-  }
-  if (!btn && typeof document !== 'undefined') {
-    const hud = $('#hud');
-    if (!hud) return;
-    btn = document.createElement('button');
-    btn.id = 'terrain-layer-toggle';
-    btn.type = 'button';
-    btn.addEventListener('click', () => toggleTerrainLayer());
-    hud.append(btn);
-  }
-  if (!btn) return;
-  btn.hidden = false;
-  btn.classList.toggle('is-on', terrainLayerOn);
-  btn.textContent = terrainLayerOn ? '地表图层：开' : '地表图层：关';
 }

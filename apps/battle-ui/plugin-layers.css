@@ -315,49 +315,18 @@
   text-align: center;
 }
 
-#hud #terrain-layer-toggle {
-  position: fixed;
-  top: 58px;
-  right: 16px;
-  z-index: 26;
-  pointer-events: auto;
-  padding: 6px 12px;
-  border-radius: 99px;
-  border: 1px solid rgba(226, 188, 121, 0.48);
-  background: rgba(20, 17, 13, 0.88);
-  color: #e8dcc6;
-  font: 600 12px/1.2 system-ui, sans-serif;
-  cursor: pointer;
-  backdrop-filter: blur(8px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
-}
-
-#hud #terrain-layer-toggle:hover {
-  border-color: rgba(242, 211, 146, 0.9);
-  background: rgba(42, 34, 24, 0.92);
-}
-
-#hud #terrain-layer-toggle.is-on {
-  border-color: rgba(226, 188, 121, 0.88);
-  background: rgba(189, 145, 68, 0.3);
-  color: #ffe3ab;
-}
-
-#hud #terrain-layer-toggle[hidden] {
-  display: none;
-}
-
 /* 固定在战斗记录（#log）正上方的「格子详情卡」（同时展示物件与地表，点击直接展开） */
 #cell-tip {
   display: none;
 }
 
 #hud #cell-inspector {
+  --inspector-bottom: 174px;
   position: absolute;
   right: 16px;
-  bottom: 174px;
+  bottom: var(--inspector-bottom);
   width: 300px;
-  max-height: min(320px, calc(100vh - 240px));
+  max-height: min(320px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   padding: 10px 12px;
   border-radius: 16px;
   border: 1px solid rgba(226, 188, 121, 0.42);
@@ -377,41 +346,41 @@
 }
 
 #hud #log.open + #cell-inspector {
-  bottom: 476px;
-  max-height: min(260px, calc(100vh - 520px));
+  --inspector-bottom: 476px;
+  max-height: min(260px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
 }
 
 @media (max-width: 1450px) {
   #hud #cell-inspector {
-    bottom: 335px;
-    max-height: min(260px, calc(100vh - 400px));
+    --inspector-bottom: 335px;
+    max-height: min(260px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   }
   #hud #log.open + #cell-inspector {
-    bottom: 637px;
-    max-height: min(200px, calc(100vh - 670px));
+    --inspector-bottom: 637px;
+    max-height: min(200px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   }
 }
 
 @media (max-width: 1059px) {
   #hud #cell-inspector {
     width: 225px;
-    bottom: 311px;
-    max-height: min(260px, calc(100vh - 370px));
+    --inspector-bottom: 311px;
+    max-height: min(260px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   }
   #hud #log.open + #cell-inspector {
-    bottom: 483px;
-    max-height: min(210px, calc(100vh - 530px));
+    --inspector-bottom: 483px;
+    max-height: min(210px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   }
 }
 
 @media (max-width: 680px) {
   #hud #cell-inspector {
-    bottom: 382px;
-    max-height: min(240px, calc(100vh - 440px));
+    --inspector-bottom: 382px;
+    max-height: min(240px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   }
   #hud #log.open + #cell-inspector {
-    bottom: 554px;
-    max-height: min(190px, calc(100vh - 600px));
+    --inspector-bottom: 554px;
+    max-height: min(190px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   }
 }
 
@@ -419,12 +388,12 @@
   #hud #cell-inspector {
     right: 8px;
     width: 205px;
-    bottom: 328px;
-    max-height: min(220px, calc(100vh - 390px));
+    --inspector-bottom: 328px;
+    max-height: min(220px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   }
   #hud #log.open + #cell-inspector {
-    bottom: 546px;
-    max-height: min(170px, calc(100vh - 590px));
+    --inspector-bottom: 546px;
+    max-height: min(170px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   }
 }
 
