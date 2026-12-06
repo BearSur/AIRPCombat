@@ -27,12 +27,24 @@ const FORGE_HEADER_GROUP: PromptGroup = {
 
 const REUSED_SETUP_GROUP_IDS = new Set(['character_setup', 'destiny_adapter']);
 
+const SETUP_UNIT_KEY_SENTENCE = '来源是参战角色且能确定时，为来源角色填写本次提交内唯一的 unitKey，并通过 sourceUnitKey 引用；地形或自身常驻特性可写入描述。';
+
+function adaptEntryForForge(entry: PromptGroup['content'][number]) {
+    if (entry.id !== 'initial_content') return entry;
+    return {
+        ...entry,
+        content: entry.content.replace(SETUP_UNIT_KEY_SENTENCE, '地形或自身常驻特性可写入描述（蓝图锻造不填写 unitKey / sourceUnitKey）。'),
+    };
+}
+
 export function buildForgeAgentPrompt(setupPromptPatch?: AgentPromptPatch): string {
     const reusedGroups: PromptGroup[] = setupAgentPromptGroups
         .filter(group => REUSED_SETUP_GROUP_IDS.has(group.id))
         .map(group => ({
             ...group,
-            content: group.content.filter(entry => entry.id !== 'destiny_mvu_mapping'),
+            content: group.content
+                .filter(entry => entry.id !== 'destiny_mvu_mapping')
+                .map(adaptEntryForForge),
         }))
         .filter(group => group.content.length > 0);
     return buildAgentPrompt(applyPromptPatch([FORGE_HEADER_GROUP, ...reusedGroups], setupPromptPatch));

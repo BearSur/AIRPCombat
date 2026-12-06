@@ -50,10 +50,10 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 content: `
 技能效果和特殊规则可使用任意清晰的自然语言，完整保留原意。把技能的特例写在该技能中，基础战斗规则由战斗系统提供。
 
-- 每个主动技能和战斗消耗品都应填写准确的 targeting 供前端选靶：
-  - 指向角色填 unit，空地落点（跳跃/传送）填 cell；若技能可离散指定多个目标（如多发飞弹、链式法术、双目标治疗），补充 maxTargets（正整数）与 allowDuplicate（是否允许重复指定同一目标，默认 false）。
-  - 范围技能/投掷物填 area 并写清 radius（默认圆形；支持 shape=circle/ring/line/cone/sector，其中 ring 可设 innerRadius 默认 1，line 可设 width 默认 1 且 radius 表示长度，cone 默认 60 度、sector 默认 90 度，方向型形状默认 origin=self 从自身朝方向格展开，远程落点延伸填 origin=target）。
-  - 自身施放填 self（战吼/自身光环/旋风斩可附带 radius 与 shape=circle/ring）；仅在确实支持多种目标类型时填 any，不要图省事省略。
+- 每个主动技能和战斗消耗品都应填写准确的 \`targeting\` 供前端选靶（各字段见工具 Schema），不要图省事省略或全填 \`any\`：
+  - 指向角色填 \`unit\`，空地落点填 \`cell\`（离散多目标补充 \`maxTargets\` 与 \`allowDuplicate\`）；
+  - 范围技能/投掷物填 \`area\` 并写清 \`radius\` 与 \`shape\`（方向型技能按需设 \`origin\`）；
+  - 自身施放填 \`self\`（自身范围技附带 \`radius\` 与 \`shape\`）；仅确实兼容多种目标类型时填 \`any\`。
 - 主动技能的射程写成明确格数（按 3D 1-2-1 距离判定，如「1 格」「不超过 6 格」「2～7 格」），不要只写「近距离/中距离」。
 - 若角色卡中有反击、招架、护盾术等反应类能力，写明消耗 1 REACTION 与具体触发条件。
 - 若技能有冷却轮数或每场使用次数限制（如每场限 1 次的大招或保命技），填写 cooldownRounds 或 maxUses。
@@ -75,7 +75,21 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 id: 'resources',
                 name: '初始资源与消耗',
                 enabled: true,
-                content: '为每个角色提交 mp 和 sp，并保留输入给定的数值。资源只给出上限时，初始值等于上限。缺失数值时按角色的魔力和体能补充；不会施法的角色可以有 0 MP。若角色卡明确设定每回合多动、多附赠或多反应（如每回合 2 动、3 动或 BOSS 多反应），在 stats 中填写 actionsPerTurn、bonusActionsPerTurn 或 reactionsPerRound（省略默认均为 1，不设上限）。若角色卡包含开局护盾（SHIELD）或专属资源（如怒气、剑意、弹药），填入 customResources。技能的 cost 仅写标准的动作类型与资源消耗（如「1 ACTION，2 MP」「2 ACTION」「1 BONUS_ACTION」「1 REACTION」「无」），不要混入「+ 1攻击」等非标准槽位；若有条件免消耗或自动触发等特例，写入 specialRules 而非塞进 cost。同时为每个主动技能和反应技能填写结构化 costSpec 供前端与服务端校验：{ action: "ACTION" | "BONUS_ACTION" | "REACTION" | "NONE", actionAmount?: 正整数, resources?: [{ resource: "MP"|"SP"|专属资源键, amount: 正整数 }], conditional?: true }（消耗 1 个行动时可省略 actionAmount，消耗多个行动时填写 actionAmount；存在条件免消耗或自动触发时设 conditional=true）。主动技能未写明动作消耗时默认填 1 ACTION；只有不消耗动作与资源的自由触发技才写「无」及 action="NONE"（常驻被动请放进 initialBuffs）。',
+                content: `
+**一、角色资源池**
+- 为每个角色提交 \`mp\` 和 \`sp\`（保留输入数值，只给上限时初始值等于上限；缺失时按魔力与体能补齐，不会施法可填 0 MP）。
+- 开局护盾（SHIELD）或专属资源（怒气、剑意、弹药等）填入 \`customResources\`。
+- 若角色卡明确设定每回合多动、多附赠或多反应，在 \`stats\` 填写 \`actionsPerTurn\` / \`bonusActionsPerTurn\` / \`reactionsPerRound\`（省略默认均为 1，不设上限）。
+
+**二、技能收费（文字 \`cost\` 与结构化 \`costSpec\`）**
+- \`cost\` 只写标准动作与资源消耗，严禁混入「+ 1攻击」等非标准槽位；条件免消耗或自动触发特例写入 \`specialRules\` 并设 \`costSpec.conditional=true\`。
+- 主动技未写明动作消耗时默认填 \`1 ACTION\`；常驻被动放进 \`initialBuffs\`，不要作为 0 费技能放入 \`skills\`。
+- 对照示例：
+  - \`cost: "1 ACTION，2 MP"\` ↔ \`costSpec: { action: "ACTION", resources: [{ resource: "MP", amount: 2 }] }\`
+  - \`cost: "2 ACTION"\` ↔ \`costSpec: { action: "ACTION", actionAmount: 2 }\`
+  - \`cost: "1 REACTION"\` ↔ \`costSpec: { action: "REACTION" }\`
+  - \`cost: "无"\`（自由触发技）↔ \`costSpec: { action: "NONE" }\`
+                `.trim(),
             },
             {
                 id: 'movement_speed',
@@ -136,7 +150,7 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
     {
         id: 'destiny_adapter',
         name: '命定之诗适配',
-        enabled: true,
+        enabled: false,
         content: [
             {
                 id: 'destiny_mvu_mapping',
@@ -158,7 +172,7 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 name: '命定之诗词条与数值折算',
                 enabled: true,
                 content: `
-处理命定之诗角色卡与 MVU 数据时，按下列口径统一折算（减少战斗结算心算负担，消除歧义）：
+仅当输入属于《命定之诗》角色卡或包含 MVU 参战资料时适用本条规则（普通奇幻/跑团遭遇一律忽略，切勿将普通遭遇的「范围:3」误判为多目标数）：
 
 - **五维属性与缺失项**：原卡属性为力量/敏捷/体质/智力/精神五维，其中「精神」映射至 wisdom；原卡未提供「魅力」时，charisma 固定填默认值 10，不必现编。
 - **AC 与千级防御极简折档**：

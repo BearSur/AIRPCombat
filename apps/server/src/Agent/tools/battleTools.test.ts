@@ -346,6 +346,29 @@ test('顺位工具只接受现有名单的排列，跨下标重排保留当前�
     await assert.rejects(call('set_turn_order', { turnOrder }), /战斗进行中/);
 });
 
+test('顺位工具支持新轮首位 turn_start 使用 resetToFirst 重置至新顺位首位', async () => {
+    const { world, call } = fixture();
+    await call('start_battle', { turnOrder: ['unit_1', 'unit_2'] });
+    const reset = await call('set_turn_order', { turnOrder: ['unit_2', 'unit_1'], resetToFirst: true });
+    assert.equal(reset.turnIndex, 0);
+    assert.equal(reset.currentUnitId, 'unit_2');
+    assert.equal(reset.phase, 'turn_start');
+    assert.deepEqual(world.battleState.turnOrder, ['unit_2', 'unit_1']);
+
+    await call('advance_phase', { toPhase: 'acting' });
+    await assert.rejects(
+        call('set_turn_order', { turnOrder: ['unit_1', 'unit_2'], resetToFirst: true }),
+        /新一轮首位单位的 turn_start/,
+    );
+    await call('advance_phase', { toPhase: 'turn_end' });
+    await call('advance_phase', { toPhase: 'turn_start' });
+    // 现在是 turnIndex=1（unit_1 的 turn_start），不是新轮首位，不允许 resetToFirst
+    await assert.rejects(
+        call('set_turn_order', { turnOrder: ['unit_1', 'unit_2'], resetToFirst: true }),
+        /新一轮首位单位的 turn_start/,
+    );
+});
+
 test('延迟工具返回位置和下一位，允许缺少核心资源的单位，并拒绝额外字段和重复延迟', async () => {
     const { world, call } = fixture();
     await call('start_battle', { turnOrder: ['unit_1', 'unit_2'] });

@@ -1,6 +1,13 @@
 import { assistantSystemPromptGroups, buildAssistantRulesPrompt, buildAssistantSystemPrompt } from './assistantSystemPrompt.js';
 import { buildBattleStepPrompt } from './battleStepPrompt.js';
-import { getDefaultPromptTemplates, isPromptAgentRole, compactPromptPresetOverrides, previewSystemPrompt } from './promptCustomization.js';
+import {
+    getBuiltinPromptPresets,
+    getDefaultPromptTemplates,
+    isPromptAgentRole,
+    compactPromptPresetOverrides,
+    previewSystemPrompt,
+} from './promptCustomization.js';
+import { buildForgeAgentPrompt } from './forgeAgentPrompt.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTestEncounter } from '../../test/fixtures/createTestEncounter.js';
@@ -131,14 +138,23 @@ test('Setup 与 Battle 系统规则构造器均支持差量补丁', () => {
         ],
     });
     assert.ok(setupPrompt.includes('全部角色默认 3 级。'));
-    assert.ok(setupPrompt.includes('命定之诗'));
+    assert.ok(!setupPrompt.includes('<destiny_adapter>'));
     assert.ok(setupPrompt.includes('category="passive"'));
     assert.ok(setupPrompt.includes('食品与消耗品'));
 
-    const setupWithoutDestiny = buildSetupAgentRulesPrompt({
-        groupOverrides: { destiny_adapter: { enabled: false } },
-    });
-    assert.ok(!setupWithoutDestiny.includes('<destiny_adapter>'));
+    const presets = getBuiltinPromptPresets();
+    const destinyPreset = presets.find(preset => preset.id === 'builtin_destiny');
+    assert.ok(destinyPreset);
+    const setupWithDestiny = buildSetupAgentRulesPrompt(destinyPreset.overrides.setup);
+    assert.ok(setupWithDestiny.includes('<destiny_adapter>'));
+    assert.ok(setupWithDestiny.includes('命定之诗'));
+
+    const defaultForgePrompt = buildForgeAgentPrompt();
+    assert.ok(!defaultForgePrompt.includes('<destiny_adapter>'));
+    assert.ok(!defaultForgePrompt.includes('填写本次提交内唯一的 unitKey'));
+    const destinyForgePrompt = buildForgeAgentPrompt(destinyPreset.overrides.setup);
+    assert.ok(destinyForgePrompt.includes('<destiny_adapter>'));
+    assert.ok(!destinyForgePrompt.includes('destiny_mvu_mapping'));
 
     const defaultBattlePrompt = buildBattleRulesPrompt();
     assert.ok(defaultBattlePrompt.includes('擦伤'));
@@ -152,11 +168,10 @@ test('Setup 与 Battle 系统规则构造器均支持差量补丁', () => {
     assert.ok(defaultBattlePrompt.includes('toPhase'));
     assert.ok(!defaultBattlePrompt.includes('definitionId=defending'));
 
-    const destinyBattlePrompt = buildBattleRulesPrompt({
-        groupOverrides: { destiny_combat_compat: { enabled: true } },
-    });
+    const destinyBattlePrompt = buildBattleRulesPrompt(destinyPreset.overrides.battle);
     assert.ok(destinyBattlePrompt.includes('命定之诗战斗兼容层'));
     assert.ok(destinyBattlePrompt.includes('7 档命中评级'));
+    assert.ok(destinyBattlePrompt.includes('超暴击(2.0)'));
 
     const rerollInitiativePrompt = buildBattleRulesPrompt({
         entryOverrides: {

@@ -181,14 +181,25 @@ function sanitizePromptPatch(raw) {
 function createDefaultPromptPreset(overrides = {}) {
     return {
         id: overrides.id ?? makePromptPresetId(),
-        name: overrides.name ?? '官方默认',
+        name: overrides.name ?? '官方默认（通用战棋）',
         author: overrides.author ?? 'AIRPCombat',
-        description: overrides.description ?? '内置默认开局、裁判、独立决策与玩家助手提示词，未改动条目会随插件升级自动同步。',
+        description: overrides.description ?? '内置通用战棋开局、裁判、独立决策与玩家助手提示词，未改动条目随插件升级自动同步。',
         setup: sanitizePromptPatch(overrides.setup),
         battle: sanitizePromptPatch(overrides.battle),
         decision_ai: sanitizePromptPatch(overrides.decision_ai),
         assistant: sanitizePromptPatch(overrides.assistant),
     };
+}
+
+function createDestinyPromptPreset() {
+    return createDefaultPromptPreset({
+        id: 'builtin_destiny',
+        name: '命定之诗',
+        author: 'AIRPCombat',
+        description: '同步开启开局/锻造的「命定之诗适配」与裁判的「命定之诗战斗兼容层」，适配 MVU 参战资料、生命层级与 7 档命中评级。',
+        setup: { groupOverrides: { destiny_adapter: { enabled: true } } },
+        battle: { groupOverrides: { destiny_combat_compat: { enabled: true } } },
+    });
 }
 
 function createDefaultPreset(overrides = {}) {
@@ -214,6 +225,7 @@ function ensureSettings() {
     if (!stored || typeof stored !== 'object' || !Array.isArray(stored.presets) || stored.presets.length === 0) {
         const initial = createDefaultPreset();
         const initialPrompt = createDefaultPromptPreset();
+        const destinyPrompt = createDestinyPromptPreset();
         stored = {
             version: 2,
             presets: [initial],
@@ -223,8 +235,9 @@ function ensureSettings() {
             decisionAiMode: 'off',
             decisionAiPresetId: '',
             assistantPresetId: '',
-            promptPresets: [initialPrompt],
+            promptPresets: [initialPrompt, destinyPrompt],
             activePromptPresetId: initialPrompt.id,
+            seededBuiltinPresets: ['builtin_destiny'],
         };
         ctx.extensionSettings[SETTINGS_KEY] = stored;
     }
@@ -257,8 +270,10 @@ function ensureSettings() {
 
     if (!Array.isArray(stored.promptPresets) || stored.promptPresets.length === 0) {
         const initialPrompt = createDefaultPromptPreset();
-        stored.promptPresets = [initialPrompt];
+        const destinyPrompt = createDestinyPromptPreset();
+        stored.promptPresets = [initialPrompt, destinyPrompt];
         stored.activePromptPresetId = initialPrompt.id;
+        stored.seededBuiltinPresets = ['builtin_destiny'];
     } else {
         stored.promptPresets = stored.promptPresets.map((raw, index) => createDefaultPromptPreset({
             id: typeof raw?.id === 'string' && raw.id ? raw.id : makePromptPresetId(),
@@ -270,6 +285,11 @@ function ensureSettings() {
             decision_ai: raw?.decision_ai,
             assistant: raw?.assistant,
         }));
+        const seeded = Array.isArray(stored.seededBuiltinPresets) ? stored.seededBuiltinPresets : [];
+        if (!seeded.includes('builtin_destiny') && !stored.promptPresets.some(p => p.id === 'builtin_destiny')) {
+            stored.promptPresets.push(createDestinyPromptPreset());
+        }
+        stored.seededBuiltinPresets = [...new Set([...seeded, 'builtin_destiny'])];
     }
     const validPromptIds = new Set(stored.promptPresets.map(p => p.id));
     if (!validPromptIds.has(stored.activePromptPresetId)) {
@@ -2856,6 +2876,15 @@ async function launchBattle(setupDescription, messageId) {
             userName: context().name1,
         }, controller.signal);
         const activePromptPreset = getActivePromptPreset();
+        const effectiveSetupPatch = prepared?.participants && activePromptPreset.setup?.groupOverrides?.destiny_adapter === undefined
+            ? {
+                ...activePromptPreset.setup,
+                groupOverrides: {
+                    ...activePromptPreset.setup?.groupOverrides,
+                    destiny_adapter: { enabled: true },
+                },
+            }
+            : activePromptPreset.setup;
         const match = await runtime.createBattle(
             prepared?.description ?? setupDescription,
             {
@@ -2895,7 +2924,7 @@ async function launchBattle(setupDescription, messageId) {
             controller.signal,
             tracker.onActivity,
             {
-                setup: activePromptPreset.setup,
+                setup: effectiveSetupPatch,
                 battle: activePromptPreset.battle,
                 decision_ai: activePromptPreset.decision_ai,
                 assistant: activePromptPreset.assistant,

@@ -13,6 +13,19 @@ const turnOrderParameters = {
     },
 };
 
+const setTurnOrderParameters = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['turnOrder'],
+    properties: {
+        turnOrder: { type: 'array', minItems: 1, uniqueItems: true, items: stringParameter },
+        resetToFirst: {
+            type: 'boolean',
+            description: '可选，默认 false（保留当前行动单位）。仅在每轮重骰先攻且处于新轮首位 turn_start 时传 true，将行动指针置为新顺位首位；若改变当前行动单位须放在 operation 末尾。',
+        },
+    },
+};
+
 class StartBattleTool implements AgentTool {
     public name: string;
     public label: string;
@@ -139,11 +152,16 @@ export function createBattleFlowTools(world: World): AgentTool[] {
         {
             name: 'set_turn_order',
             label: '调整行动顺序',
-            description: '重排进行中战斗的行动顺序，须传入完整且不重复的现有单位 ID 列表，保留当前行动单位和阶段。',
-            parameters: turnOrderParameters,
+            description: '重排进行中战斗的行动顺序，须传入完整且不重复的现有单位 ID 列表。默认保留当前行动单位和阶段；新轮重骰先攻时可传 resetToFirst=true 切换至新顺位首位。',
+            parameters: setTurnOrderParameters,
             async execute(_id, params) {
-                const input = readObject(params, ['turnOrder']);
-                flow.setTurnOrder(readStrings(input.turnOrder, 'turnOrder'));
+                const input = readObject(params, ['turnOrder', 'resetToFirst']);
+                if (input.resetToFirst !== undefined && typeof input.resetToFirst !== 'boolean') {
+                    throw new Error('resetToFirst 必须是布尔值');
+                }
+                flow.setTurnOrder(readStrings(input.turnOrder, 'turnOrder'), {
+                    resetToFirst: input.resetToFirst === true,
+                });
                 return jsonResult(battleSummary(world));
             },
         },

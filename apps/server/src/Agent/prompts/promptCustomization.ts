@@ -218,6 +218,44 @@ const DECISION_ADVANCED_GROUPS = new Set(['observation', 'referee_protocol']);
 
 const DECISION_TAIL = '本场场景与该决策 AI 的专属人设/关系/常用语档案';
 
+export interface BuiltinPromptPreset {
+    id: string;
+    name: string;
+    author: string;
+    description: string;
+    overrides: PromptPresetOverrides;
+}
+
+export function getBuiltinPromptPresets(): BuiltinPromptPreset[] {
+    return [
+        {
+            id: 'builtin_default',
+            name: '官方默认（通用战棋）',
+            author: 'AIRPCombat',
+            description: '内置通用战棋开局、裁判、独立决策与玩家助手提示词，未改动条目随插件升级自动同步。',
+            overrides: {},
+        },
+        {
+            id: 'builtin_destiny',
+            name: '命定之诗',
+            author: 'AIRPCombat',
+            description: '同步开启开局/锻造的「命定之诗适配」与裁判的「命定之诗战斗兼容层」，适配 MVU 参战资料、生命层级与 7 档命中评级。',
+            overrides: {
+                setup: {
+                    groupOverrides: {
+                        destiny_adapter: { enabled: true },
+                    },
+                },
+                battle: {
+                    groupOverrides: {
+                        destiny_combat_compat: { enabled: true },
+                    },
+                },
+            },
+        },
+    ];
+}
+
 export function getDefaultPromptTemplates(): Record<PromptAgentRole, PromptAgentTemplate> {
     return {
         assistant: {
@@ -239,7 +277,7 @@ export function getDefaultPromptTemplates(): Record<PromptAgentRole, PromptAgent
         setup: {
             role: 'setup',
             label: '开局组装 AI（Setup Agent）',
-            dynamicTailHint: '开战时由程序自动附加：可用地图、头像素材与物品/装备/状态目录 JSON',
+            dynamicTailHint: '开战时由程序自动附加：可用地图、头像素材与物品/装备目录 JSON',
             groups: setupAgentPromptGroups.map(group => ({
                 ...group,
                 content: group.content.map(entry => ({ ...entry })),

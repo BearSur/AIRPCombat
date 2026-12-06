@@ -10,7 +10,7 @@ export const battleStepPromptGroups: readonly PromptGroup[] = [
                 id: 'step_rules',
                 name: '结算要求',
                 enabled: true,
-                content: `按回合顺序处理本步及后续自动结算，直到需要玩家决策或战斗结束。需掷骰时先批量投出可预知的骰组；阶段切换放各自 operation 末尾；本步所有操作一次提交即可结束时在 execute_operations 传 done: true。仅输出战斗日志，不与玩家对话、不汇总状态、不给建议。`,
+                content: `按回合顺序处理本步及后续自动结算，直到需要外部输入（手动玩家或独立决策 AI）或战斗结束。需掷骰时先批量投出可预知的骰组；阶段切换放各自 operation 末尾；本步所有操作一次提交即可结束时在 execute_operations 传 done: true。仅输出战斗日志，不与玩家对话、不汇总状态、不给建议。`,
             },
             {
                 id: 'player_input',
@@ -22,13 +22,13 @@ export const battleStepPromptGroups: readonly PromptGroup[] = [
                 id: 'preparing',
                 name: '开始战斗',
                 enabled: true,
-                content: `若尚未获取战场详情，先调用一次 get_world_state；随后按场景顺序开始战斗，并自动推进至首个需要玩家决策的回合或战斗结束。`,
+                content: `若尚未获取战场详情，先调用一次 get_world_state；随后按场景顺序开始战斗，并自动推进至首个需要外部输入（手动玩家或独立决策 AI）的回合或战斗结束。`,
             },
             {
                 id: 'turn_start',
                 name: '回合开始',
                 enabled: true,
-                content: `若尚未获取战场详情，先调用一次 get_world_state。先结算当前角色回合开始效果，再推进到 acting；NPC 继续完成回合，存活玩家停在 acting，倒下角色跳过。`,
+                content: `若尚未获取战场详情，先调用一次 get_world_state。先结算当前角色回合开始效果，再推进到 acting；需要外部输入的角色（手动玩家或独立决策 AI）停在 acting 等待指令，无需外部输入的角色（普通 NPC 或开启 AI 托管的角色）继续完成回合，倒下或受强控角色在 acting 不行动并推进至 turn_end。`,
             },
             {
                 id: 'acting',

@@ -12,6 +12,7 @@ import { createAgentActivityForwarder } from '../web/battleActivity.js';
 import type { ActivityListener } from '../web/battleActivity.js';
 import { createDeepSeekAgent } from './createDeepSeekAgent.js';
 import type { AgentPromptPatch } from './prompts/promptCustomization.js';
+import { buildForgeAgentPrompt } from './prompts/forgeAgentPrompt.js';
 import { buildSetupAgentPrompt } from './prompts/setupAgentPrompt.js';
 import { AiCallLog } from './telemetry/aiCallLog.js';
 import { getAgentStats, setAgentLog, trackAgentMetrics } from './telemetry/aiMetrics.js';
@@ -54,7 +55,13 @@ export async function prepareEncounterWithPatch(description: string, {
     forgeAgentFactory = createAgent,
     forgeSystemPrompt,
     portraitResolver,
-    plugins = resolvedMods ? createBuiltinPlugins(resolvedMods.enabledPluginIds, resolvedMods, { forgeAgentFactory, forgeSystemPrompt, portraitResolver }) : [],
+    plugins = resolvedMods
+        ? createBuiltinPlugins(resolvedMods.enabledPluginIds, resolvedMods, {
+            forgeAgentFactory,
+            forgeSystemPrompt: forgeSystemPrompt ?? buildForgeAgentPrompt(setupPromptPatch),
+            portraitResolver,
+        })
+        : [],
     timeoutMs = 120_000,
 }: SetupOptions = {}): Promise<Encounter> {
     if (!description.trim()) throw new Error('战斗描述不能为空');

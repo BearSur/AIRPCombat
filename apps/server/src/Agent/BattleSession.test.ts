@@ -493,7 +493,7 @@ test('上帝指令在敌方决策点修改资源，单次请求后停在原回�
     let prompts = 0;
     const agent = scriptedAgent(encounter, async (call, input) => {
         assert.equal(++prompts, 1);
-        assert.match(input, /上帝模式改局指令（最高优先级，无条件落实且改完即停）：扣去战士 3 HP$/);
+        assert.match(input, /上帝模式改局指令：扣去战士 3 HP$/);
         assert.doesNotMatch(input, /按回合顺序处理本步及后续自动结算/);
         assert.equal(await call('apply_changes', { reason: '改局', resourceChanges: [
             { unitId: 'unit_1', resource: 'HP', delta: -3 },

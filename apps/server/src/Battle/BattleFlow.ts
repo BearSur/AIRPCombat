@@ -85,12 +85,16 @@ export class BattleFlow {
         return { removedIndex: index, wasCurrentUnit: current === index };
     }
 
-    // 重排行动顺序，同时保留当前行动单位及其阶段。
-    setTurnOrder(turnOrder: readonly string[]): void {
+    // 重排行动顺序；默认保留当前行动单位及其阶段，resetToFirst 仅在新轮首位 turn_start 重骰先攻时重置至新顺位首位。
+    setTurnOrder(turnOrder: readonly string[], options?: { resetToFirst?: boolean }): void {
         const state = this.world.battleState;
         const currentUnitId = this.currentUnitId;
         if (currentUnitId === null) {
             throw new Error('只有战斗进行中且存在当前行动单位时才能调整行动顺序');
+        }
+        const resetToFirst = options?.resetToFirst === true;
+        if (resetToFirst && (state.phase !== 'turn_start' || state.turnIndex !== 0)) {
+            throw new Error('resetToFirst 仅可在新一轮首位单位的 turn_start 阶段使用');
         }
         if (turnOrder.length !== state.turnOrder.length) {
             throw new Error('新行动顺序的单位数量必须与当前行动顺序相同');
@@ -104,7 +108,7 @@ export class BattleFlow {
             throw new Error('新行动顺序必须包含与当前行动顺序完全相同的单位');
         }
         state.turnOrder = [...turnOrder];
-        state.turnIndex = state.turnOrder.indexOf(currentUnitId);
+        state.turnIndex = resetToFirst ? 0 : state.turnOrder.indexOf(currentUnitId);
     }
 
     // 校验当前角色能否延迟，供执行工具和网页提交动作前共用。

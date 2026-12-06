@@ -359,9 +359,9 @@ export async function testModelConnection(
     };
 }
 
-export { getDefaultPromptTemplates, compactPromptPresetOverrides, previewSystemPrompt }
+export { getBuiltinPromptPresets, getDefaultPromptTemplates, compactPromptPresetOverrides, previewSystemPrompt }
     from '../server/src/Agent/prompts/promptCustomization.js';
-export type { PromptAgentTemplate } from '../server/src/Agent/prompts/promptCustomization.js';
+export type { BuiltinPromptPreset, PromptAgentTemplate } from '../server/src/Agent/prompts/promptCustomization.js';
 
 export async function prepareBattle(description: string, options: Parameters<typeof prepareEncounter>[1] = {}, pluginConfig?: PluginRuntimeConfig) {
     if (!pluginConfig) return prepareEncounter(description, options);

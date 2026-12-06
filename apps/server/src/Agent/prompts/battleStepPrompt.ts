@@ -66,7 +66,7 @@ export function buildBattleStepPrompt({
     const currentTurn = `当前 round=${round}，phase=${phase}，currentUnitId=${currentUnitId}。`;
     if (godOverride) {
         const rules = buildAgentPrompt(groups) || '无条件落实本次改局要求，免去常规合法性拒单和非必要检定。改完即停，不得擅自推进后续无关回合或代其他单位行动。';
-        return [currentTurn, rules, `上帝模式改局指令（最高优先级，无条件落实且改完即停）：${playerInput ?? ''}`].join('\n\n');
+        return [currentTurn, rules, `上帝模式改局指令：${playerInput ?? ''}`].join('\n\n');
     }
     const reactionSummary = formatReactionPoliciesPrompt(reactionPolicies);
     const decisionAiSummary = formatDecisionAiUnitsPrompt(decisionAiUnits);
