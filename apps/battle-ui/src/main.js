@@ -96,6 +96,15 @@ import {
   toggleDecisionAiSpoilerFree,
 } from './hud/decisionAi.js';
 import {
+  closeBearGearMenu,
+  handleAssistantStreamEvent,
+  renderAssistantBear,
+  resetAssistantTransient,
+  syncBearGeometry,
+  toggleBearPanel,
+  triggerBearMood,
+} from './hud/assistantBear.js';
+import {
   closeTimeline,
   formatRollbackToast,
   handleTimelineKeydown,
@@ -216,6 +225,7 @@ function applyBattle(battle) {
   if (isNewBattle) {
     document.title = battle.title;
     clearDecisionAiTransient(battle);
+    resetAssistantTransient(true);
     resetTransientPlaybackState(runtime, ui, {
       clearTrail: clearMoveTrail,
       resetAsk: resetAskState,
@@ -230,6 +240,8 @@ function applyBattle(battle) {
     resetSelectedAction();
     clearMapIntents();
     clearDecisionAiTransient(battle);
+    resetAssistantTransient(true);
+    triggerBearMood('notice', 3200);
     resetTransientPlaybackState(runtime, ui, {
       clearTrail: clearMoveTrail,
       resetAsk: resetAskState,
@@ -290,6 +302,71 @@ function sendAction(action) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ battleId, revision, action }),
   });
+}
+
+async function sendAssistantAction(action) {
+  if (!ui.battle) return;
+  const { battleId, revision } = ui.battle;
+  const isChat = action.kind === 'assistantChat';
+  if (isChat) {
+    ui.assistant.sending = true;
+    ui.assistant.lastError = '';
+    ui.assistant.statusText = '小熊思考中…';
+    renderAssistantBear();
+  }
+  try {
+    const response = await apiFetch('/api/battle/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ battleId, revision, action }),
+    });
+    const result = await response.json();
+    if (Object.hasOwn(result, 'battle') && result.battle) {
+      const sameBattle = ui.battle && result.battle.battleId === ui.battle.battleId;
+      if (sameBattle && (ui.playing || runtime.playbackQueue.length > 0)) {
+        runtime.pendingFinalBattle = result.battle;
+        ui.battle = {
+          ...ui.battle,
+          assistantEnabled: result.battle.assistantEnabled,
+          assistantBusy: result.battle.assistantBusy,
+          assistantMessages: result.battle.assistantMessages,
+        };
+      } else {
+        applyBattle(result.battle);
+      }
+    }
+    if (!response.ok) {
+      ui.assistant.lastError = result.error ?? '助手请求失败';
+      triggerBearMood('sorry', 3200);
+    } else if (action.kind === 'assistantAbort') {
+      resetAssistantTransient(true);
+      triggerBearMood('sorry', 2200);
+    } else if (action.kind === 'assistantClear') {
+      resetAssistantTransient(true);
+    }
+  } catch {
+    ui.assistant.lastError = '无法连接战斗服务，请稍后重试。';
+    triggerBearMood('sorry', 3200);
+  } finally {
+    if (isChat) {
+      ui.assistant.sending = false;
+    }
+    renderBattle();
+  }
+}
+
+function sendAssistantChat(text) {
+  const trimmed = String(text ?? '').trim();
+  if (!trimmed) return Promise.resolve();
+  return sendAssistantAction({ kind: 'assistantChat', text: trimmed });
+}
+
+function abortAssistant() {
+  return sendAssistantAction({ kind: 'assistantAbort' });
+}
+
+function clearAssistant() {
+  return sendAssistantAction({ kind: 'assistantClear' });
 }
 
 async function toggleUnitAutoControl(unitId, enabled) {
@@ -633,6 +710,7 @@ async function toggleCheckpointPin(checkpointId) {
 
 function handleStreamEvent(event) {
   if (!event || typeof event !== 'object') return;
+  if (event.scope === 'assistant' && handleAssistantStreamEvent(event)) return;
   if (event.type === 'unit_spoke') {
     if (ui.battle && event.battleId !== ui.battle.battleId) return;
     handleDecisionAiStreamEvent(event);
@@ -844,10 +922,14 @@ function handleStreamEvent(event) {
             ? { ...u, reactions: incomingReactions.get(u.id) }
             : u));
         }
+        nextBattle.assistantEnabled = incoming.assistantEnabled;
+        nextBattle.assistantBusy = incoming.assistantBusy;
+        nextBattle.assistantMessages = incoming.assistantMessages;
         ui.battle = nextBattle;
         renderParty();
         renderDock();
         renderInitiative();
+        renderAssistantBear();
       }
     } else {
       runtime.pendingQuestion = null;
@@ -893,6 +975,7 @@ function renderBattle() {
   renderDecisionAiOverlays();
   renderDecisionAiMenu();
   renderDecisionAiDossier();
+  renderAssistantBear();
 }
 
 Object.assign(hooks, {
@@ -913,6 +996,10 @@ Object.assign(hooks, {
   renderDecisionAiOverlays,
   renderDecisionAiMenu,
   renderDecisionAiDossier,
+  sendAssistantChat,
+  abortAssistant,
+  clearAssistant,
+  renderAssistantBear,
   clickCell,
   handleRightClick,
   onStageFrame: (scene, board) => {
@@ -955,6 +1042,7 @@ function boot() {
 
   addEventListener('click', () => {
     if (ui.decisionAi.menuOpen) closeDecisionAiMenu();
+    if (ui.assistant.gearMenuOpen) closeBearGearMenu();
   });
 
   addEventListener('error', event => {
@@ -974,6 +1062,8 @@ function boot() {
       if (introLayer && !introLayer.hidden) stopBattleTitleIntro();
       else if (ui.decisionAi.dossierAgentId) closeDecisionAiDossier();
       else if (ui.decisionAi.menuOpen) closeDecisionAiMenu();
+      else if (ui.assistant.gearMenuOpen) closeBearGearMenu();
+      else if (ui.assistant.open) toggleBearPanel(false);
       else if (ui.decisionAi.popoverOpen) {
         ui.decisionAi.popoverOpen = false;
         renderDecisionAiOverlays();
@@ -984,7 +1074,10 @@ function boot() {
     }
     if (event.target.closest?.('button, input, textarea, [contenteditable]')) return;
     if (!ui.battle) return;
-    if ((event.key === 'h' || event.key === 'H') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if ((event.key === '/' || event.key === '?') && !event.ctrlKey && !event.metaKey && !event.altKey && ui.battle?.assistantEnabled) {
+      event.preventDefault();
+      toggleBearPanel(true);
+    } else if ((event.key === 'h' || event.key === 'H') && !event.ctrlKey && !event.metaKey && !event.altKey) {
       toggleHeightMap();
     } else if ((event.key === 'v' || event.key === 'V') && !event.ctrlKey && !event.metaKey && !event.altKey) {
       toggleViewMode();
@@ -1005,6 +1098,7 @@ function boot() {
       renderDock();
     }
     syncMapToolsLayout();
+    syncBearGeometry();
   });
 
   if (typeof MutationObserver === 'function' && typeof document !== 'undefined') {

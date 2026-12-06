@@ -200,6 +200,8 @@
   var HEIGHT_MAP_OPACITY = 0.7;
   var AI_PILL_OPEN_KEY = "airpcombat.aiPill.open";
   var DECISION_AI_SPOILER_FREE_KEY = "airpcombat.decisionAi.spoilerFree";
+  var ASSISTANT_TIPS_MUTED_KEY = "airpcombat.assistant.tipsMuted";
+  var ASSISTANT_POS_KEY = "airpcombat.assistant.pos";
   var INTRO_LAST_BATTLE_KEY = "airpcombat.intro.lastBattleId";
   var BATTLE_INTRO_DELAY_MS = 500;
   var BATTLE_INTRO_DURATION_MS = 2550;
@@ -231,6 +233,39 @@
   function saveDecisionAiSpoilerFree(enabled) {
     try {
       globalThis.localStorage?.setItem(DECISION_AI_SPOILER_FREE_KEY, enabled ? "true" : "false");
+    } catch {
+    }
+  }
+  function loadAssistantTipsMuted() {
+    try {
+      return globalThis.localStorage?.getItem(ASSISTANT_TIPS_MUTED_KEY) === "true";
+    } catch {
+      return false;
+    }
+  }
+  function saveAssistantTipsMuted(muted) {
+    try {
+      globalThis.localStorage?.setItem(ASSISTANT_TIPS_MUTED_KEY, muted ? "true" : "false");
+    } catch {
+    }
+  }
+  function loadAssistantPos() {
+    try {
+      const raw = globalThis.localStorage?.getItem(ASSISTANT_POS_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (typeof parsed?.x === "number" && Number.isFinite(parsed.x) && typeof parsed?.y === "number" && Number.isFinite(parsed.y)) {
+        return { x: parsed.x, y: parsed.y };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  function saveAssistantPos(pos) {
+    try {
+      if (!pos) globalThis.localStorage?.removeItem(ASSISTANT_POS_KEY);
+      else globalThis.localStorage?.setItem(ASSISTANT_POS_KEY, JSON.stringify({ x: Math.round(pos.x), y: Math.round(pos.y) }));
     } catch {
     }
   }
@@ -318,6 +353,25 @@
       },
       bubbles: [],
       seenSpeechIds: /* @__PURE__ */ new Set()
+    },
+    assistant: {
+      open: false,
+      gearMenuOpen: false,
+      pos: loadAssistantPos(),
+      tipsMuted: loadAssistantTipsMuted(),
+      tipBag: [],
+      activeTip: "",
+      draftText: "",
+      sending: false,
+      streaming: false,
+      activeWriteTool: false,
+      statusText: "",
+      streamText: "",
+      streamTools: [],
+      lastError: "",
+      moodOverride: null,
+      moodOverrideUntil: 0,
+      lastInteractAt: Date.now()
     }
   };
   var runtime = {
@@ -366,6 +420,11 @@
     renderDecisionAiMenu: () => {
     },
     renderDecisionAiDossier: () => {
+    },
+    sendAssistantChat: () => Promise.resolve(),
+    abortAssistant: () => Promise.resolve(),
+    clearAssistant: () => Promise.resolve(),
+    renderAssistantBear: () => {
     },
     clickCell: () => {
     },
@@ -6765,6 +6824,635 @@
     }
   }
 
+  // apps/battle-ui/assets/assistant/bear-tips.js
+  var BEAR_TIPS = [
+    "\u6309 H \u53EF\u4EE5\u5207\u6362\u5730\u5F62\u9AD8\u5EA6\u56FE\uFF0C\u7AD9\u9AD8\u5730\u6253\u4F4E\u5904\u4F1A\u66F4\u987A\u624B\u54E6\u3002",
+    "\u62FF\u4E0D\u51C6\u8D70\u4F4D\u6216\u5C04\u7A0B\uFF1F\u70B9\u6211\u4E00\u4E0B\uFF0C\u6211\u5E2E\u4F60\u6838\u5BF9\u8DEF\u7EBF\u548C\u4F24\u5BB3\u3002",
+    "\u4F60\u53EF\u4EE5\u76F4\u63A5\u8BA9\u6211\u6309\u987A\u5E8F\u5B89\u6392\u591A\u4E2A\u5DF1\u65B9\u89D2\u8272\u884C\u52A8\uFF0C\u9047\u5230\u53D8\u6545\u6211\u4F1A\u7ACB\u523B\u505C\u624B\u53EB\u4F60\u3002",
+    "\u70B9\u51FB\u68CB\u5B50\u53EF\u5728\u5E95\u680F\u67E5\u770B\u8BE6\u7EC6\u6280\u80FD\u3001\u72B6\u6001\u4E0E\u53CD\u5E94\u7B56\u7565\u3002",
+    "\u89C9\u5F97\u8FD9\u4E00\u6B65\u6253\u504F\u4E86\uFF1F\u53F3\u4E0A\u89D2\u65F6\u6EAF\u6309\u94AE\u968F\u65F6\u53EF\u4EE5\u56DE\u5230\u4E4B\u524D\u7684\u8282\u70B9\u91CD\u6253\u3002",
+    "\u53F3\u952E\u70B9\u6211\u53EF\u4EE5\u9759\u97F3\u5C0F\u8D34\u58EB\uFF0C\u4E5F\u53EF\u4EE5\u5728\u5BF9\u8BDD\u6846\u5DE6\u4E0B\u89D2\u9F7F\u8F6E\u91CC\u968F\u65F6\u5207\u6362\u3002",
+    "\u628A\u6211\u62D6\u5230\u5C4F\u5E55\u4EFB\u610F\u89D2\u843D\u90FD\u884C\uFF0C\u5BF9\u8BDD\u6846\u4F1A\u81EA\u52A8\u8DDF\u7740\u6211\u9632\u51FA\u754C\u54E6\u3002",
+    "\u60F3\u628A\u961F\u53CB\u5207\u7ED9 AI \u6258\u7BA1\u6216\u6539\u501F\u673A\u653B\u51FB\u7B56\u7565\uFF1F\u76F4\u63A5\u8DDF\u6211\u8BF4\u4E00\u58F0\u5C31\u884C\u3002"
+  ];
+  globalThis.AIRPCombatBearTips = BEAR_TIPS;
+
+  // apps/battle-ui/src/hud/assistantBear.js
+  var BEAR_SHEET_COLS = 16;
+  var BEAR_MOBILE_BREAKPOINT = 680;
+  var BEAR_DESKTOP_SIZE = 148;
+  var BEAR_MOBILE_SIZE = 88;
+  var BEAR_SLEEP_IDLE_MS = 9e4;
+  var BEAR_TIP_MIN_MS = 45e3;
+  var BEAR_TIP_MAX_MS = 6e4;
+  var BEAR_TIP_SHOW_MS = 5200;
+  var BEAR_FRAMES = {
+    idle: { start: 0, end: 2, fps: 2, loop: true },
+    tip: { start: 3, end: 4, fps: 3, loop: true },
+    think: { start: 5, end: 6, fps: 2, loop: true },
+    act: { start: 7, end: 8, fps: 4, loop: true },
+    notice: { start: 9, end: 10, fps: 3, loop: false },
+    happy: { start: 11, end: 12, fps: 3, loop: true },
+    sleep: { start: 13, end: 14, fps: 1, loop: true },
+    sorry: { start: 15, end: 15, fps: 1, loop: false }
+  };
+  var WRITE_TOOL_NAMES = /* @__PURE__ */ new Set([
+    "issue_player_command",
+    "issue_god_command",
+    "set_unit_control",
+    "set_reaction_policy"
+  ]);
+  var GEAR_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true">
+  <circle cx="12" cy="12" r="3"/>
+  <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h.01a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/>
+</svg>`;
+  var tipHideTimer = null;
+  var tipLoopTimer = null;
+  var moodTimer = null;
+  var spriteTimer = null;
+  var sleepCheckTimer = null;
+  var currentSpriteMood = null;
+  var currentFrameOffset = 0;
+  var dragState = null;
+  function getBearSize(viewportWidth = globalThis.innerWidth || 1280) {
+    return viewportWidth <= BEAR_MOBILE_BREAKPOINT ? BEAR_MOBILE_SIZE : BEAR_DESKTOP_SIZE;
+  }
+  function getDefaultBearPos(viewportWidth = globalThis.innerWidth || 1280, viewportHeight = globalThis.innerHeight || 800) {
+    const size = getBearSize(viewportWidth);
+    const margin = viewportWidth <= BEAR_MOBILE_BREAKPOINT ? 10 : 16;
+    return {
+      x: margin,
+      y: Math.max(margin, viewportHeight - size - margin)
+    };
+  }
+  function clampBearPos(x, y, viewportWidth = globalThis.innerWidth || 1280, viewportHeight = globalThis.innerHeight || 800) {
+    const size = getBearSize(viewportWidth);
+    const pad = 8;
+    return {
+      x: Math.max(pad, Math.min(Math.max(pad, viewportWidth - size - pad), Math.round(x))),
+      y: Math.max(pad, Math.min(Math.max(pad, viewportHeight - size - pad), Math.round(y)))
+    };
+  }
+  function computeFloatPanelGeometry(bearPos, viewportWidth = globalThis.innerWidth || 1280, viewportHeight = globalThis.innerHeight || 800) {
+    const mobile = viewportWidth <= BEAR_MOBILE_BREAKPOINT;
+    const size = getBearSize(viewportWidth);
+    const panelW = mobile ? Math.min(340, Math.max(240, viewportWidth - 24)) : 340;
+    const panelH = mobile ? Math.min(340, Math.max(220, Math.round(viewportHeight * 0.46))) : Math.min(380, Math.max(240, viewportHeight - 220));
+    const px = Math.max(12, Math.min(Math.max(12, viewportWidth - panelW - 12), bearPos.x));
+    const preferTop = bearPos.y - panelH - 8;
+    const flippedBelow = preferTop < 12;
+    const py = flippedBelow ? Math.min(Math.max(12, viewportHeight - panelH - 12), bearPos.y + size + 8) : preferTop;
+    return { left: Math.round(px), top: Math.round(Math.max(12, py)), width: Math.round(panelW), height: Math.round(panelH), flippedBelow };
+  }
+  function createTipBag(tips = BEAR_TIPS, rng = Math.random) {
+    const bag = [...tips].filter((item) => typeof item === "string" && item.trim().length > 0);
+    for (let i = bag.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(rng() * (i + 1));
+      [bag[i], bag[j]] = [bag[j], bag[i]];
+    }
+    return bag;
+  }
+  function drawNextRandomTip(state = ui.assistant, tips = BEAR_TIPS, rng = Math.random) {
+    if (!Array.isArray(tips) || tips.length === 0) return "";
+    if (!Array.isArray(state.tipBag) || state.tipBag.length === 0) {
+      state.tipBag = createTipBag(tips, rng);
+    }
+    return state.tipBag.pop() ?? "";
+  }
+  function hasCriticalAlly(battle) {
+    if (!battle?.units?.length) return false;
+    return battle.units.some((unit) => {
+      if (!isPlayer(unit, battle) || !alive(unit)) return false;
+      const hp = resource(unit, "HP");
+      return hp.max > 0 && hp.current / hp.max <= 0.3;
+    });
+  }
+  function isVictoryBattle(battle) {
+    if (!battle || battle.phase !== "finished") return false;
+    const playersAlive = (battle.units ?? []).some((u) => isPlayer(u, battle) && alive(u));
+    return playersAlive;
+  }
+  function resolveBearMood(assistant = ui.assistant, battle = ui.battle, now = Date.now()) {
+    const busy = Boolean(assistant.streaming || battle?.assistantBusy || assistant.sending);
+    if (assistant.activeWriteTool) return "act";
+    if (busy) return "think";
+    const overrideActive = assistant.moodOverride && assistant.moodOverrideUntil > now ? assistant.moodOverride : null;
+    if (battle?.pendingQuestion || overrideActive === "notice" || hasCriticalAlly(battle)) return "notice";
+    if (overrideActive === "sorry" || Boolean(assistant.lastError)) return "sorry";
+    if (overrideActive === "happy" || isVictoryBattle(battle)) return "happy";
+    if (assistant.activeTip && !assistant.open) return "tip";
+    if (assistant.tipsMuted || now - (assistant.lastInteractAt || now) >= BEAR_SLEEP_IDLE_MS && !assistant.open) {
+      return "sleep";
+    }
+    return "idle";
+  }
+  function triggerBearMood(mood, durationMs = 3e3) {
+    ui.assistant.moodOverride = mood;
+    ui.assistant.moodOverrideUntil = Date.now() + durationMs;
+    clearTimeout(moodTimer);
+    moodTimer = setTimeout(() => {
+      if (ui.assistant.moodOverride === mood && Date.now() >= ui.assistant.moodOverrideUntil) {
+        ui.assistant.moodOverride = null;
+        ui.assistant.moodOverrideUntil = 0;
+        syncBearSpriteMood();
+      }
+    }, durationMs + 40);
+    syncBearSpriteMood();
+  }
+  function touchBearInteraction() {
+    ui.assistant.lastInteractAt = Date.now();
+    if (ui.assistant.moodOverride === "sorry") {
+      ui.assistant.moodOverride = null;
+      ui.assistant.moodOverrideUntil = 0;
+    }
+  }
+  function applySpriteFrame(spriteEl, frameIndex) {
+    if (!spriteEl) return;
+    const pct = BEAR_SHEET_COLS > 1 ? frameIndex / (BEAR_SHEET_COLS - 1) * 100 : 0;
+    spriteEl.style.backgroundPosition = `${pct}% 0%`;
+    spriteEl.dataset.frame = String(frameIndex);
+  }
+  function syncBearSpriteMood() {
+    const dock = $("#bear-dock");
+    const sprite = dock?.querySelector(".bear-sprite");
+    const mood = resolveBearMood(ui.assistant, ui.battle);
+    if (dock) dock.dataset.mood = mood;
+    if (!sprite) return;
+    if (mood === currentSpriteMood && spriteTimer) return;
+    clearInterval(spriteTimer);
+    spriteTimer = null;
+    currentSpriteMood = mood;
+    currentFrameOffset = 0;
+    const spec = BEAR_FRAMES[mood] ?? BEAR_FRAMES.idle;
+    const total = Math.max(1, spec.end - spec.start + 1);
+    applySpriteFrame(sprite, spec.start);
+    if (total <= 1) return;
+    const intervalMs = Math.max(120, Math.round(1e3 / (spec.fps || 2)));
+    spriteTimer = setInterval(() => {
+      const el = $("#bear-dock .bear-sprite");
+      if (!el || currentSpriteMood !== mood) {
+        clearInterval(spriteTimer);
+        spriteTimer = null;
+        return;
+      }
+      currentFrameOffset += 1;
+      if (currentFrameOffset >= total) {
+        if (!spec.loop) {
+          currentFrameOffset = total - 1;
+          clearInterval(spriteTimer);
+          spriteTimer = null;
+          return;
+        }
+        currentFrameOffset = 0;
+      }
+      applySpriteFrame(el, spec.start + currentFrameOffset);
+    }, intervalMs);
+  }
+  function clearBearTip(rerender = true) {
+    clearTimeout(tipHideTimer);
+    tipHideTimer = null;
+    if (ui.assistant.activeTip) {
+      ui.assistant.activeTip = "";
+      if (rerender) renderBearDock();
+    }
+  }
+  function showBearTip(customText) {
+    if (ui.assistant.tipsMuted && !customText) return false;
+    if (ui.assistant.open || !ui.battle?.assistantEnabled) return false;
+    const text = customText || drawNextRandomTip(ui.assistant);
+    if (!text) return false;
+    clearTimeout(tipHideTimer);
+    ui.assistant.activeTip = text;
+    renderBearDock();
+    tipHideTimer = setTimeout(() => clearBearTip(true), BEAR_TIP_SHOW_MS);
+    return true;
+  }
+  function scheduleNextBearTip() {
+    clearTimeout(tipLoopTimer);
+    tipLoopTimer = null;
+    if (typeof globalThis.setTimeout !== "function") return;
+    const delay = BEAR_TIP_MIN_MS + Math.floor(Math.random() * (BEAR_TIP_MAX_MS - BEAR_TIP_MIN_MS));
+    tipLoopTimer = setTimeout(() => {
+      const busy = Boolean(ui.assistant.streaming || ui.battle?.assistantBusy || ui.assistant.sending);
+      if (ui.battle?.assistantEnabled && !ui.assistant.open && !ui.assistant.tipsMuted && !busy && !ui.battle?.pendingQuestion) {
+        showBearTip();
+      }
+      scheduleNextBearTip();
+    }, delay);
+  }
+  function ensureBearTimers() {
+    if (!tipLoopTimer) scheduleNextBearTip();
+    if (!sleepCheckTimer && typeof globalThis.setInterval === "function") {
+      sleepCheckTimer = setInterval(() => {
+        if (ui.battle?.assistantEnabled) syncBearSpriteMood();
+      }, 15e3);
+    }
+  }
+  function resetAssistantTransient(clearError = true) {
+    ui.assistant.streaming = false;
+    ui.assistant.sending = false;
+    ui.assistant.activeWriteTool = false;
+    ui.assistant.statusText = "";
+    ui.assistant.streamText = "";
+    ui.assistant.streamTools = [];
+    if (clearError) ui.assistant.lastError = "";
+  }
+  function handleAssistantStreamEvent(event) {
+    if (!event || event.scope !== "assistant") return false;
+    const assistant = ui.assistant;
+    touchBearInteraction();
+    if (event.type === "activity_start") {
+      assistant.streaming = true;
+      assistant.lastError = "";
+      assistant.activeWriteTool = false;
+      assistant.streamText = "";
+      assistant.streamTools = [];
+      assistant.statusText = event.label || "\u5C0F\u718A\u601D\u8003\u4E2D\u2026";
+      clearBearTip(false);
+      renderAssistantBear();
+      return true;
+    }
+    if (event.type === "thinking_delta") {
+      assistant.streaming = true;
+      if (!assistant.activeWriteTool) assistant.statusText = "\u5C0F\u718A\u5206\u6790\u6218\u5C40\u4E2D\u2026";
+      renderBearDock();
+      return true;
+    }
+    if (event.type === "text_delta") {
+      if (!event.delta) return true;
+      assistant.streaming = true;
+      assistant.streamText += event.delta;
+      assistant.statusText = "\u5C0F\u718A\u56DE\u590D\u4E2D\u2026";
+      renderAssistantBear();
+      return true;
+    }
+    if (event.type === "tool_plan" || event.type === "tool_start") {
+      assistant.streaming = true;
+      const isWrite = WRITE_TOOL_NAMES.has(event.toolName);
+      if (isWrite) assistant.activeWriteTool = true;
+      const label = event.label || event.toolName || "\u6267\u884C\u64CD\u4F5C";
+      assistant.statusText = isWrite ? `\u6267\u884C \xB7 ${label}` : `\u67E5\u56FE \xB7 ${label}`;
+      let entry = assistant.streamTools.find((item) => item.toolCallId === event.toolCallId);
+      if (!entry) {
+        entry = {
+          toolCallId: event.toolCallId,
+          toolName: event.toolName,
+          label,
+          status: "running"
+        };
+        assistant.streamTools.push(entry);
+      } else {
+        entry.label = label;
+        entry.status = "running";
+      }
+      renderAssistantBear();
+      return true;
+    }
+    if (event.type === "tool_end") {
+      const entry = assistant.streamTools.find((item) => item.toolCallId === event.toolCallId);
+      if (entry) {
+        entry.status = event.isError ? "aborted" : "done";
+        if (event.summary) entry.summary = event.summary;
+      }
+      if (WRITE_TOOL_NAMES.has(event.toolName)) {
+        assistant.activeWriteTool = assistant.streamTools.some(
+          (item) => item.status === "running" && WRITE_TOOL_NAMES.has(item.toolName)
+        );
+      }
+      if (event.isError) triggerBearMood("sorry", 2800);
+      renderAssistantBear();
+      return true;
+    }
+    if (event.type === "activity_end") {
+      assistant.streaming = false;
+      assistant.sending = false;
+      assistant.activeWriteTool = false;
+      assistant.statusText = "";
+      if (event.error) {
+        assistant.lastError = event.error;
+        triggerBearMood("sorry", 3200);
+      } else {
+        assistant.streamText = "";
+        assistant.streamTools = [];
+        triggerBearMood("happy", 2400);
+      }
+      renderAssistantBear();
+      return true;
+    }
+    return false;
+  }
+  function syncBearGeometry() {
+    const dock = $("#bear-dock");
+    if (!dock || dock.hidden) return;
+    const fallback = getDefaultBearPos();
+    const raw = ui.assistant.pos ?? fallback;
+    const pos = clampBearPos(raw.x, raw.y);
+    ui.assistant.pos = pos;
+    dock.style.left = `${pos.x}px`;
+    dock.style.top = `${pos.y}px`;
+    const tipEl = dock.querySelector("#bear-tip");
+    if (tipEl) tipEl.classList.toggle("below", pos.y < 110);
+    const floatEl = $("#bear-panel-float");
+    if (floatEl && !floatEl.hidden) {
+      const geom = computeFloatPanelGeometry(pos);
+      floatEl.style.left = `${geom.left}px`;
+      floatEl.style.top = `${geom.top}px`;
+      floatEl.style.width = `${geom.width}px`;
+      floatEl.style.height = `${geom.height}px`;
+    }
+  }
+  function resetBearPosition() {
+    ui.assistant.pos = getDefaultBearPos();
+    saveAssistantPos(ui.assistant.pos);
+    ui.assistant.gearMenuOpen = false;
+    touchBearInteraction();
+    renderAssistantBear();
+  }
+  function toggleBearTipsMuted() {
+    ui.assistant.tipsMuted = !ui.assistant.tipsMuted;
+    saveAssistantTipsMuted(ui.assistant.tipsMuted);
+    if (ui.assistant.tipsMuted) clearBearTip(false);
+    ui.assistant.gearMenuOpen = false;
+    touchBearInteraction();
+    renderAssistantBear();
+  }
+  function toggleBearPanel(forceOpen) {
+    if (!ui.battle?.assistantEnabled) return;
+    const next = typeof forceOpen === "boolean" ? forceOpen : !ui.assistant.open;
+    ui.assistant.open = next;
+    ui.assistant.gearMenuOpen = false;
+    if (next) clearBearTip(false);
+    touchBearInteraction();
+    renderAssistantBear();
+    if (next) {
+      const input = $("#bear-panel-float [data-chat-input]");
+      input?.focus();
+    }
+  }
+  function closeBearGearMenu() {
+    if (!ui.assistant.gearMenuOpen) return;
+    ui.assistant.gearMenuOpen = false;
+    renderBearPanel();
+  }
+  function bindBearDrag(dock, btn) {
+    if (!btn || btn.dataset.dragBound === "1") return;
+    btn.dataset.dragBound = "1";
+    let lastTapAt = 0;
+    btn.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      const raw = ui.assistant.pos ?? getDefaultBearPos();
+      dragState = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        originX: raw.x,
+        originY: raw.y,
+        moved: false
+      };
+      btn.setPointerCapture?.(event.pointerId);
+    });
+    btn.addEventListener("pointermove", (event) => {
+      if (!dragState || event.pointerId !== dragState.pointerId) return;
+      const dx = event.clientX - dragState.startX;
+      const dy = event.clientY - dragState.startY;
+      if (!dragState.moved && Math.hypot(dx, dy) >= 6) {
+        dragState.moved = true;
+        dock.classList.add("dragging");
+        clearBearTip(false);
+      }
+      if (!dragState.moved) return;
+      ui.assistant.pos = clampBearPos(dragState.originX + dx, dragState.originY + dy);
+      syncBearGeometry();
+    });
+    const finishDrag = (event) => {
+      if (!dragState || event.pointerId !== dragState.pointerId) return;
+      const wasMoved = dragState.moved;
+      dragState = null;
+      dock.classList.remove("dragging");
+      btn.releasePointerCapture?.(event.pointerId);
+      if (wasMoved) {
+        saveAssistantPos(ui.assistant.pos);
+        touchBearInteraction();
+        return;
+      }
+      const now = Date.now();
+      if (now - lastTapAt < 340) {
+        triggerBearMood("happy", 1800);
+      }
+      lastTapAt = now;
+      toggleBearPanel();
+    };
+    btn.addEventListener("pointerup", finishDrag);
+    btn.addEventListener("pointercancel", finishDrag);
+    btn.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      toggleBearTipsMuted();
+    });
+  }
+  function renderBearDock() {
+    const dock = $("#bear-dock");
+    if (!dock) return;
+    const enabled = Boolean(ui.battle?.assistantEnabled);
+    dock.hidden = !enabled;
+    if (!enabled) {
+      clearInterval(spriteTimer);
+      spriteTimer = null;
+      currentSpriteMood = null;
+      return;
+    }
+    ensureBearTimers();
+    if (!dock.querySelector("#bear-btn")) {
+      dock.innerHTML = `
+      <div class="bear-tip-bubble" id="bear-tip" hidden></div>
+      <button type="button" class="bear-btn" id="bear-btn" title="\u5355\u51FB\u6253\u5F00/\u6536\u8D77\u5C0F\u718A\u52A9\u624B \xB7 \u62D6\u52A8\u81EA\u7531\u79FB\u52A8 \xB7 \u53F3\u952E\u9759\u97F3\u5C0F\u8D34\u58EB">
+        <span class="bear-status-pill" id="bear-status" hidden><i class="dot"></i><span id="bear-status-txt"></span></span>
+        <span class="bear-sprite" aria-label="\u5C0F\u718A\u6218\u672F\u526F\u5B98"></span>
+        <span class="bear-mute-tag" id="bear-mute-tag" hidden>\u5DF2\u9759\u97F3</span>
+      </button>`;
+      bindBearDrag(dock, dock.querySelector("#bear-btn"));
+    }
+    const btn = dock.querySelector("#bear-btn");
+    const muteTag = dock.querySelector("#bear-mute-tag");
+    const statusEl = dock.querySelector("#bear-status");
+    const statusTxt = dock.querySelector("#bear-status-txt");
+    const tipEl = dock.querySelector("#bear-tip");
+    const busy = Boolean(ui.assistant.streaming || ui.battle?.assistantBusy || ui.assistant.sending);
+    btn.classList.toggle("muted", ui.assistant.tipsMuted);
+    if (muteTag) muteTag.hidden = !ui.assistant.tipsMuted;
+    const showStatus = busy && !ui.assistant.open;
+    if (statusEl) statusEl.hidden = !showStatus;
+    if (showStatus && statusTxt) {
+      statusTxt.textContent = ui.assistant.statusText || "\u5C0F\u718A\u601D\u8003\u4E2D\u2026";
+    }
+    const showTip2 = Boolean(ui.assistant.activeTip) && !ui.assistant.open && !busy;
+    if (tipEl) {
+      tipEl.hidden = !showTip2;
+      if (showTip2) {
+        tipEl.textContent = ui.assistant.activeTip;
+        tipEl.onclick = () => clearBearTip(true);
+      }
+    }
+    syncBearGeometry();
+    syncBearSpriteMood();
+  }
+  function buildRenderedMessages() {
+    const serverMessages = Array.isArray(ui.battle?.assistantMessages) ? ui.battle.assistantMessages : [];
+    const items = serverMessages.length > 0 ? serverMessages : [{
+      id: "bear_welcome",
+      role: "assistant",
+      text: "\u6211\u5728\u5DE6\u4E0B\u89D2\u5B88\u7740\u5462\uFF5E\u95EE\u6211\u5C04\u7A0B\u3001\u8DEF\u7EBF\uFF0C\u6216\u8005\u76F4\u63A5\u544A\u8BC9\u6211\u600E\u4E48\u6279\u91CF\u51FA\u62DB\u90FD\u53EF\u4EE5\uFF0C\u6709\u53D8\u6545\u6211\u4F1A\u7ACB\u523B\u505C\u624B\u53EB\u4F60\u3002"
+    }];
+    const list = [...items];
+    const busy = Boolean(ui.assistant.streaming || ui.battle?.assistantBusy || ui.assistant.sending);
+    if (busy && (ui.assistant.streamText || ui.assistant.streamTools.length > 0)) {
+      list.push({
+        id: "bear_streaming",
+        role: "assistant",
+        text: ui.assistant.streamText || (ui.assistant.statusText || "\u5C0F\u718A\u601D\u8003\u4E2D\u2026"),
+        steps: ui.assistant.streamTools,
+        streaming: true
+      });
+    } else if (busy) {
+      list.push({
+        id: "bear_streaming",
+        role: "assistant",
+        text: ui.assistant.statusText || "\u5C0F\u718A\u601D\u8003\u4E2D\u2026",
+        streaming: true
+      });
+    }
+    if (!busy && ui.assistant.lastError) {
+      list.push({
+        id: "bear_error",
+        role: "system_notice",
+        text: `\u51FA\u9519\u4E86\uFF1A${ui.assistant.lastError}`
+      });
+    }
+    return list;
+  }
+  function renderMessagesHtml(list) {
+    return list.map((m) => {
+      if (m.role === "system_notice") {
+        return `<div class="bm-notice">${html(m.text)}</div>`;
+      }
+      const stepsHtml = m.steps?.length ? `<div class="bm-tools">${m.steps.map((s) => `<div class="bm-step ${html(s.status || "done")}"><i class="st-dot"></i><span>${html(s.label)}</span></div>`).join("")}</div>` : "";
+      const godHtml = m.usedGodMode ? `<div class="bm-god-badge">\u2726 \u5DF2\u6309\u4F60\u7684\u8981\u6C42\u76F4\u63A5\u4FEE\u6539\u6218\u5C40</div>` : "";
+      return `<div class="bm-msg ${html(m.role)}${m.streaming ? " is-streaming" : ""}">
+      <div class="bm-bubble">${stepsHtml}${html(m.text)}${godHtml}</div>
+    </div>`;
+    }).join("");
+  }
+  function gearMenuHtml() {
+    return `<div class="bp-gear-menu"${ui.assistant.gearMenuOpen ? "" : " hidden"}>
+    <button type="button" class="bp-menu-item" data-gear-tips>
+      <span>\u81EA\u52A8\u5C0F\u8D34\u58EB</span>
+      <small class="${ui.assistant.tipsMuted ? "off" : ""}">${ui.assistant.tipsMuted ? "\u5173" : "\u5F00"}</small>
+    </button>
+    <button type="button" class="bp-menu-item" data-gear-clear><span>\u6E05\u7A7A\u5BF9\u8BDD\u8BB0\u5FC6</span></button>
+    <button type="button" class="bp-menu-item" data-gear-home><span>\u5C0F\u718A\u56DE\u5230\u5DE6\u4E0B\u89D2</span></button>
+  </div>`;
+  }
+  function renderBearPanel() {
+    const floatEl = $("#bear-panel-float");
+    if (!floatEl) return;
+    const show = Boolean(ui.battle?.assistantEnabled && ui.assistant.open);
+    floatEl.hidden = !show;
+    if (!show) return;
+    const prevInput = floatEl.querySelector("[data-chat-input]");
+    const wasFocused = typeof document !== "undefined" && document.activeElement === prevInput;
+    const selStart = prevInput?.selectionStart ?? null;
+    const selEnd = prevInput?.selectionEnd ?? null;
+    const busy = Boolean(ui.assistant.streaming || ui.battle?.assistantBusy || ui.assistant.sending);
+    const actionBtnHtml = busy ? `<button type="button" class="bp-abort-btn" data-abort>\u23F9 \u505C\u624B</button>` : `<button type="button" class="bp-send" data-chat-send>\u53D1\u9001</button>`;
+    const gearBtnHtml = `<button type="button" class="bp-gear-btn${ui.assistant.gearMenuOpen ? " on" : ""}" data-gear-toggle title="\u5C0F\u718A\u8BBE\u7F6E" aria-expanded="${ui.assistant.gearMenuOpen}">${GEAR_SVG}</button>`;
+    floatEl.innerHTML = `
+    <div class="bp-messages" data-msg-scroll>${renderMessagesHtml(buildRenderedMessages())}</div>
+    <div class="bp-input-wrap">
+      ${gearMenuHtml()}
+      <div class="bp-input-row">
+        ${gearBtnHtml}
+        <input type="text" class="bp-input" data-chat-input placeholder="\u95EE\u6218\u5C40\u6001\u52BF\uFF0C\u6216\u8BA9\u6211\u5E2E\u4F60\u6279\u91CF\u51FA\u62DB\u2026" value="${html(ui.assistant.draftText)}">
+        ${actionBtnHtml}
+      </div>
+    </div>`;
+    const sc = floatEl.querySelector("[data-msg-scroll]");
+    if (sc) sc.scrollTop = sc.scrollHeight;
+    const input = floatEl.querySelector("[data-chat-input]");
+    const submit = () => {
+      const val = (input?.value ?? "").trim();
+      if (!val || busy) return;
+      ui.assistant.draftText = "";
+      ui.assistant.gearMenuOpen = false;
+      touchBearInteraction();
+      void hooks.sendAssistantChat(val);
+    };
+    if (input) {
+      input.oninput = () => {
+        ui.assistant.draftText = input.value;
+      };
+      input.onkeydown = (event) => {
+        if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          submit();
+        }
+      };
+      if (wasFocused) {
+        input.focus();
+        if (selStart !== null && selEnd !== null) {
+          try {
+            input.setSelectionRange(selStart, selEnd);
+          } catch {
+          }
+        }
+      }
+    }
+    const sendBtn = floatEl.querySelector("[data-chat-send]");
+    if (sendBtn) sendBtn.onclick = submit;
+    const abortBtn = floatEl.querySelector("[data-abort]");
+    if (abortBtn) {
+      abortBtn.onclick = () => {
+        ui.assistant.gearMenuOpen = false;
+        touchBearInteraction();
+        void hooks.abortAssistant();
+      };
+    }
+    const gearBtn = floatEl.querySelector("[data-gear-toggle]");
+    if (gearBtn) {
+      gearBtn.onclick = (event) => {
+        event.stopPropagation();
+        ui.assistant.gearMenuOpen = !ui.assistant.gearMenuOpen;
+        renderBearPanel();
+      };
+    }
+    const tipsBtn = floatEl.querySelector("[data-gear-tips]");
+    if (tipsBtn) {
+      tipsBtn.onclick = (event) => {
+        event.stopPropagation();
+        toggleBearTipsMuted();
+      };
+    }
+    const clearBtn = floatEl.querySelector("[data-gear-clear]");
+    if (clearBtn) {
+      clearBtn.onclick = (event) => {
+        event.stopPropagation();
+        ui.assistant.gearMenuOpen = false;
+        touchBearInteraction();
+        void hooks.clearAssistant();
+      };
+    }
+    const homeBtn = floatEl.querySelector("[data-gear-home]");
+    if (homeBtn) {
+      homeBtn.onclick = (event) => {
+        event.stopPropagation();
+        resetBearPosition();
+      };
+    }
+    syncBearGeometry();
+  }
+  function renderAssistantBear() {
+    renderBearDock();
+    renderBearPanel();
+  }
+
   // apps/battle-ui/src/playback.js
   var activeTrailDrawer = null;
   function setActiveTrail(drawer) {
@@ -7725,6 +8413,7 @@
     if (isNewBattle) {
       document.title = battle.title;
       clearDecisionAiTransient(battle);
+      resetAssistantTransient(true);
       resetTransientPlaybackState(runtime, ui, {
         clearTrail: clearMoveTrail,
         resetAsk: resetAskState,
@@ -7739,6 +8428,8 @@
       resetSelectedAction();
       clearMapIntents();
       clearDecisionAiTransient(battle);
+      resetAssistantTransient(true);
+      triggerBearMood("notice", 3200);
       resetTransientPlaybackState(runtime, ui, {
         clearTrail: clearMoveTrail,
         resetAsk: resetAskState,
@@ -7797,6 +8488,67 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ battleId, revision, action })
     });
+  }
+  async function sendAssistantAction(action) {
+    if (!ui.battle) return;
+    const { battleId, revision } = ui.battle;
+    const isChat = action.kind === "assistantChat";
+    if (isChat) {
+      ui.assistant.sending = true;
+      ui.assistant.lastError = "";
+      ui.assistant.statusText = "\u5C0F\u718A\u601D\u8003\u4E2D\u2026";
+      renderAssistantBear();
+    }
+    try {
+      const response = await apiFetch("/api/battle/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ battleId, revision, action })
+      });
+      const result = await response.json();
+      if (Object.hasOwn(result, "battle") && result.battle) {
+        const sameBattle = ui.battle && result.battle.battleId === ui.battle.battleId;
+        if (sameBattle && (ui.playing || runtime.playbackQueue.length > 0)) {
+          runtime.pendingFinalBattle = result.battle;
+          ui.battle = {
+            ...ui.battle,
+            assistantEnabled: result.battle.assistantEnabled,
+            assistantBusy: result.battle.assistantBusy,
+            assistantMessages: result.battle.assistantMessages
+          };
+        } else {
+          applyBattle(result.battle);
+        }
+      }
+      if (!response.ok) {
+        ui.assistant.lastError = result.error ?? "\u52A9\u624B\u8BF7\u6C42\u5931\u8D25";
+        triggerBearMood("sorry", 3200);
+      } else if (action.kind === "assistantAbort") {
+        resetAssistantTransient(true);
+        triggerBearMood("sorry", 2200);
+      } else if (action.kind === "assistantClear") {
+        resetAssistantTransient(true);
+      }
+    } catch {
+      ui.assistant.lastError = "\u65E0\u6CD5\u8FDE\u63A5\u6218\u6597\u670D\u52A1\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002";
+      triggerBearMood("sorry", 3200);
+    } finally {
+      if (isChat) {
+        ui.assistant.sending = false;
+      }
+      renderBattle();
+    }
+  }
+  function sendAssistantChat(text) {
+    const trimmed = String(text ?? "").trim();
+    if (!trimmed) return Promise.resolve();
+    return sendAssistantAction({ kind: "assistantChat", text: trimmed });
+  }
+  function abortAssistant() {
+    return sendAssistantAction({ kind: "assistantAbort" });
+  }
+  function clearAssistant() {
+    return sendAssistantAction({ kind: "assistantClear" });
   }
   async function toggleUnitAutoControl(unitId, enabled) {
     if (!ui.battle || !unitId) return;
@@ -8122,6 +8874,7 @@
   }
   function handleStreamEvent(event) {
     if (!event || typeof event !== "object") return;
+    if (event.scope === "assistant" && handleAssistantStreamEvent(event)) return;
     if (event.type === "unit_spoke") {
       if (ui.battle && event.battleId !== ui.battle.battleId) return;
       handleDecisionAiStreamEvent(event);
@@ -8327,10 +9080,14 @@
             const incomingReactions = new Map((incoming.units ?? []).map((u) => [u.id, u.reactions]));
             nextBattle.units = nextBattle.units.map((u) => incomingReactions.has(u.id) ? { ...u, reactions: incomingReactions.get(u.id) } : u);
           }
+          nextBattle.assistantEnabled = incoming.assistantEnabled;
+          nextBattle.assistantBusy = incoming.assistantBusy;
+          nextBattle.assistantMessages = incoming.assistantMessages;
           ui.battle = nextBattle;
           renderParty();
           renderDock();
           renderInitiative();
+          renderAssistantBear();
         }
       } else {
         runtime.pendingQuestion = null;
@@ -8373,6 +9130,7 @@
     renderDecisionAiOverlays();
     renderDecisionAiMenu();
     renderDecisionAiDossier();
+    renderAssistantBear();
   }
   Object.assign(hooks, {
     renderBattle,
@@ -8392,6 +9150,10 @@
     renderDecisionAiOverlays,
     renderDecisionAiMenu,
     renderDecisionAiDossier,
+    sendAssistantChat,
+    abortAssistant,
+    clearAssistant,
+    renderAssistantBear,
     clickCell,
     handleRightClick,
     onStageFrame: (scene, board2) => {
@@ -8432,6 +9194,7 @@
     initHostBridge();
     addEventListener("click", () => {
       if (ui.decisionAi.menuOpen) closeDecisionAiMenu();
+      if (ui.assistant.gearMenuOpen) closeBearGearMenu();
     });
     addEventListener("error", (event) => {
       if (event.target instanceof HTMLImageElement && (event.target.classList.contains("remote-portrait") || event.target.classList.contains("prop-art-img"))) {
@@ -8446,6 +9209,8 @@
         if (introLayer && !introLayer.hidden) stopBattleTitleIntro();
         else if (ui.decisionAi.dossierAgentId) closeDecisionAiDossier();
         else if (ui.decisionAi.menuOpen) closeDecisionAiMenu();
+        else if (ui.assistant.gearMenuOpen) closeBearGearMenu();
+        else if (ui.assistant.open) toggleBearPanel(false);
         else if (ui.decisionAi.popoverOpen) {
           ui.decisionAi.popoverOpen = false;
           renderDecisionAiOverlays();
@@ -8455,7 +9220,10 @@
       }
       if (event.target.closest?.("button, input, textarea, [contenteditable]")) return;
       if (!ui.battle) return;
-      if ((event.key === "h" || event.key === "H") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if ((event.key === "/" || event.key === "?") && !event.ctrlKey && !event.metaKey && !event.altKey && ui.battle?.assistantEnabled) {
+        event.preventDefault();
+        toggleBearPanel(true);
+      } else if ((event.key === "h" || event.key === "H") && !event.ctrlKey && !event.metaKey && !event.altKey) {
         toggleHeightMap();
       } else if ((event.key === "v" || event.key === "V") && !event.ctrlKey && !event.metaKey && !event.altKey) {
         toggleViewMode();
@@ -8475,6 +9243,7 @@
         renderDock();
       }
       syncMapToolsLayout();
+      syncBearGeometry();
     });
     if (typeof MutationObserver === "function" && typeof document !== "undefined") {
       new MutationObserver(() => syncMapToolsLayout()).observe(document.documentElement, {

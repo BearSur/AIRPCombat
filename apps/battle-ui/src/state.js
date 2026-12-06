@@ -10,6 +10,8 @@ export const HEIGHT_MAP_K = 4;
 export const HEIGHT_MAP_OPACITY = 0.7;
 export const AI_PILL_OPEN_KEY = 'airpcombat.aiPill.open';
 export const DECISION_AI_SPOILER_FREE_KEY = 'airpcombat.decisionAi.spoilerFree';
+export const ASSISTANT_TIPS_MUTED_KEY = 'airpcombat.assistant.tipsMuted';
+export const ASSISTANT_POS_KEY = 'airpcombat.assistant.pos';
 export const INTRO_LAST_BATTLE_KEY = 'airpcombat.intro.lastBattleId';
 export const BATTLE_INTRO_DELAY_MS = 500;
 export const BATTLE_INTRO_DURATION_MS = 2550;
@@ -47,6 +49,45 @@ export function loadDecisionAiSpoilerFree() {
 export function saveDecisionAiSpoilerFree(enabled) {
   try {
     globalThis.localStorage?.setItem(DECISION_AI_SPOILER_FREE_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // 忽略存储不可用错误。
+  }
+}
+
+export function loadAssistantTipsMuted() {
+  try {
+    return globalThis.localStorage?.getItem(ASSISTANT_TIPS_MUTED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveAssistantTipsMuted(muted) {
+  try {
+    globalThis.localStorage?.setItem(ASSISTANT_TIPS_MUTED_KEY, muted ? 'true' : 'false');
+  } catch {
+    // 忽略存储不可用错误。
+  }
+}
+
+export function loadAssistantPos() {
+  try {
+    const raw = globalThis.localStorage?.getItem(ASSISTANT_POS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (typeof parsed?.x === 'number' && Number.isFinite(parsed.x) && typeof parsed?.y === 'number' && Number.isFinite(parsed.y)) {
+      return { x: parsed.x, y: parsed.y };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAssistantPos(pos) {
+  try {
+    if (!pos) globalThis.localStorage?.removeItem(ASSISTANT_POS_KEY);
+    else globalThis.localStorage?.setItem(ASSISTANT_POS_KEY, JSON.stringify({ x: Math.round(pos.x), y: Math.round(pos.y) }));
   } catch {
     // 忽略存储不可用错误。
   }
@@ -135,6 +176,25 @@ export const ui = {
     bubbles: [],
     seenSpeechIds: new Set(),
   },
+  assistant: {
+    open: false,
+    gearMenuOpen: false,
+    pos: loadAssistantPos(),
+    tipsMuted: loadAssistantTipsMuted(),
+    tipBag: [],
+    activeTip: '',
+    draftText: '',
+    sending: false,
+    streaming: false,
+    activeWriteTool: false,
+    statusText: '',
+    streamText: '',
+    streamTools: [],
+    lastError: '',
+    moodOverride: null,
+    moodOverrideUntil: 0,
+    lastInteractAt: Date.now(),
+  },
 };
 
 export const runtime = {
@@ -175,6 +235,10 @@ export const hooks = {
   renderDecisionAiOverlays: () => {},
   renderDecisionAiMenu: () => {},
   renderDecisionAiDossier: () => {},
+  sendAssistantChat: () => Promise.resolve(),
+  abortAssistant: () => Promise.resolve(),
+  clearAssistant: () => Promise.resolve(),
+  renderAssistantBear: () => {},
   clickCell: () => {},
   handleRightClick: () => {},
   onStageFrame: null,
