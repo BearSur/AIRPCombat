@@ -1,53 +1,54 @@
-# 地形高度标注工具（人工笔刷 + AI 辅助 CLI）
+# 战斗地图浏览器与 AI CLI
 
-本目录提供两套互补的地图高度编辑方式，均直接读写项目清单 `apps/battle-ui/assets/maps/maps.json` 并自动同步酒馆产物：
+双击同目录的 `打开地形刷.command`，或在项目根目录运行 `node tools/terrain-brush/server.mjs`，打开 http://127.0.0.1:4177 。服务只读。选图后可独立开关网格、高度、地表与物件，拖动平移、滚轮缩放、点击适配窗口。原点在左上，悬停查看坐标，点击或使用方向键选格。详情显示该格的初始高度和所有地表、物件配置。
 
-1. **可视化地形刷（适合人工微调）**：双击 `打开地形刷.command` 或运行 `node tools/terrain-brush/server.mjs`，在浏览器 `http://127.0.0.1:4177` 涂刷保存。
-2. **AI 地形标注 CLI（适合 AI 读图批量适配新地图）**：使用 `ai-terrain.mjs`，三步完成「生成坐标网格 → 编写字符矩阵 → 视觉核对并写入」。
+## CLI 查询
 
----
-
-## AI 快速适配一张新地图的标准流程
-
-### 1. 查看现有地图或生成带坐标的读图网格
+以下命令从项目根目录运行，需要项目依赖与 Node 22.19 或更高版本。生成 PNG 还需要 macOS 和 Swift。
 
 ```sh
-# 列出当前所有地图与高度统计
-node tools/terrain-brush/ai-terrain.mjs list
-
-# 为已登记地图生成带坐标编号的网格图（行数 >= 30 自动切分上下半张）
-node tools/terrain-brush/ai-terrain.mjs grid valley
-
-# 尚未登记的新图也可直接生成网格图
-node tools/terrain-brush/ai-terrain.mjs grid ruins --image path/to/ruins.webp --width 24 --height 32
+cli=tools/terrain-brush/ai-terrain.mjs
+node "$cli" list
+node "$cli" inspect sandbox_lab          # 整张地图的 JSON
+node "$cli" inspect sandbox_lab 4 5      # 单格高度、覆盖地表、物件
+node "$cli" validate                     # 校验所有地图
+node "$cli" grid valley                  # 编号网格 PNG
+node "$cli" dump valley --out /tmp/valley.grid
 ```
 
-输出 PNG 默认放在 `/tmp/airpcombat-terrain/<mapId>/`，AI 直接读取切片图片即可逐格识别道路、坡道、高台与悬崖。
+## 制作地图
 
-### 2. 用 ASCII 矩阵编写高度草稿并生成视觉核对图
+1. 为新图生成坐标底稿。例如 `node "$cli" grid ruins --image /tmp/ruins.png --width 24 --height 32`。高度矩阵每行对应一个 y，每列对应一个 x。紧凑模式允许 `.` 或 `0` 表示平地，`1–9` 为正高度，`a–i` 为 −1 到 −9。空格分隔模式支持小数及负数，两个模式都支持空行与行尾 `#` 注释。
+2. 编写 JSON 图层草稿，例如将下面的内容保存为 `/tmp/ruins.layers.json`。同一格可有多个地表与物件。`surfaces` 和 `props` 分别整体替换对应数组。省略一个字段会保留已有图层，显式传入空数组会清空该图层。编辑已有地图时，可先用 `inspect` 导出原配置。
+3. 预览后执行 `apply`。PNG 上的 S1、P1 等标记对应终端图例。红边表示相邻格高差大于 1，黄边表示非零且不大于 1。地图通行还受地表、物件及实际战局影响。
 
-创建文本文件（例如 `/tmp/valley.grid`），空行与 `#` 注释自动忽略：
-- **紧凑字符模式**（每格 1 字符，无需空格）：
-  - `.` 或 `0` = 高度 `0`（谷底/平地）
-  - `1` ~ `9` = 高度 `+1` ~ `+9`
-  - `a` ~ `i` = 高度 `-1` ~ `-9`（`a = -1`，`b = -2` …）
-- **数值模式**（若行内含空格，则按空格拆分任意整数或小数，如 `. -1.5 0 2.5`）。
+```json
+{
+  "surfaces": [{
+    "name": "浅水", "description": "涉水行进", "visual": {"color": "#4295ce", "opacity": 0.45},
+    "cells": [{"x": 2, "y": 3}, {"x": 3, "y": 3}], "extraMoveCost": 1
+  }],
+  "props": [{
+    "name": "木箱", "gridPosition": {"x": 2, "y": 3}, "visual": {"iconKey": "crate"},
+    "blocksMovement": true, "pushable": true, "hp": {"current": 5, "max": 5}
+  }]
+}
+```
 
 ```sh
-# 也可以先导出已有地图的高度矩阵作为底稿修改
-node tools/terrain-brush/ai-terrain.mjs dump valley --out /tmp/valley.grid
-
-# 把草稿高度叠加回原画，输出带崖线高亮的核对图（红边 = 不可通行陡崖 |dz|>1，黄边 = 可攀爬缓阶 |dz|=1）
-node tools/terrain-brush/ai-terrain.mjs preview valley --grid /tmp/valley.grid
+node "$cli" preview ruins --image /tmp/ruins.png --width 24 --height 32 \
+  --grid /tmp/ruins.grid --layers /tmp/ruins.layers.json
+node "$cli" apply ruins /tmp/ruins.grid --layers /tmp/ruins.layers.json \
+  --create --image /tmp/ruins.png --width 24 --height 32 --title 古代遗迹
 ```
 
-### 3. 核对无误后写入 `maps.json` 并自动重编酒馆包
+已有地图可单独改高度或图层。下面每条命令均可独立运行。
 
 ```sh
-# 更新已有地图高度（可选更新 --title / --description）
-node tools/terrain-brush/ai-terrain.mjs apply valley /tmp/valley.grid
-
-# 或直接登记一张新地图（自动复制图片到 apps/battle-ui/assets/maps/ 并探测宽高比）
-node tools/terrain-brush/ai-terrain.mjs apply ruins /tmp/ruins.grid \
-  --create --image path/to/ruins.webp --width 24 --height 32 --title "古代遗迹" --description "带断壁残垣的高低差废墟。"
+node "$cli" validate ruins --layers /tmp/ruins.layers.json
+node "$cli" preview ruins --layers /tmp/ruins.layers.json
+node "$cli" apply ruins --layers /tmp/ruins.layers.json
+node "$cli" apply ruins /tmp/ruins.grid
 ```
+
+`grid` 和 `preview` 的 PNG 默认在 `/tmp/airpcombat-terrain/<mapId>/`，可加 `--out <目录>`、`--slices <份数>`。写入前使用战斗引擎的地图字段校验，检查坐标边界、耐久上限及重复地图 ID。每次成功保存后默认重建酒馆产物，加 `--no-rebuild` 可跳过。CLI 写入时独占 `maps.json.lock`；若进程被强制终止，确认没有写入进程后可移除遗留锁。重建失败时地图已保存，可重新运行 `node apps/sillytavern/build.mjs`。

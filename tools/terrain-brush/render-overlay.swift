@@ -7,6 +7,11 @@ struct ElevationCell: Decodable {
     let height: Double
 }
 
+struct Position: Decodable { let x: Int; let y: Int }
+struct SurfaceVisual: Decodable { let color: String?; let opacity: Double? }
+struct Surface: Decodable { let cells: [Position]; let visual: SurfaceVisual }
+struct Prop: Decodable { let gridPosition: Position }
+
 struct RenderConfig: Decodable {
     let mode: String // "grid" | "preview"
     let imagePath: String
@@ -16,6 +21,8 @@ struct RenderConfig: Decodable {
     let rows: Int
     let slices: Int
     let elevations: [ElevationCell]?
+    let surfaces: [Surface]?
+    let props: [Prop]?
 }
 
 guard CommandLine.arguments.count >= 2 else {
@@ -85,9 +92,17 @@ func fillColorForHeight(_ val: Double) -> NSColor {
 
 func formatHeight(_ val: Double) -> String {
     if val.rounded() == val {
-        return String(Int(val))
+        return String(format: "%.0f", val)
     }
-    return String(format: "%.1f", val)
+    return String(val)
+}
+
+func drawText(_ text: NSString, at point: CGPoint, attrs: [NSAttributedString.Key: Any]) {
+    cg.saveGState()
+    cg.translateBy(x: point.x, y: point.y + text.size(withAttributes: attrs).height)
+    cg.scaleBy(x: 1, y: -1)
+    text.draw(at: .zero, withAttributes: attrs)
+    cg.restoreGState()
 }
 
 func drawBadge(_ text: String, at pt: CGPoint, attrs: [NSAttributedString.Key: Any]) {
@@ -95,7 +110,7 @@ func drawBadge(_ text: String, at pt: CGPoint, attrs: [NSAttributedString.Key: A
     let sz = ns.size(withAttributes: attrs)
     cg.setFillColor(NSColor(white: 0, alpha: 0.68).cgColor)
     cg.fill(CGRect(x: pt.x - 1, y: pt.y - 1, width: sz.width + 3, height: sz.height + 1))
-    ns.draw(at: pt, withAttributes: attrs)
+    drawText(ns, at: pt, attrs: attrs)
 }
 
 if config.mode == "preview" {
@@ -138,9 +153,9 @@ if config.mode == "preview" {
                 cg.fill(rect)
                 let label = formatHeight(v) as NSString
                 let sz = label.size(withAttributes: numAttrs)
-                label.draw(
+                drawText(label,
                     at: CGPoint(x: rect.midX - sz.width / 2, y: rect.midY - sz.height / 2),
-                    withAttributes: numAttrs
+                    attrs: numAttrs
                 )
             }
             let edges = [
@@ -149,11 +164,11 @@ if config.mode == "preview" {
             ]
             for (nx, ny, p1, p2) in edges where nx < cols && ny < rows {
                 let diff = abs(v - grid[ny][nx])
-                if diff > 1.0001 {
+                if diff > 1 {
                     cg.setStrokeColor(NSColor(red: 1.0, green: 0.16, blue: 0.16, alpha: 0.96).cgColor)
                     cg.setLineWidth(max(2.2, cellMin * 0.085))
                     cg.move(to: p1); cg.addLine(to: p2); cg.strokePath()
-                } else if diff > 0.0001 {
+                } else if diff > 0 {
                     cg.setStrokeColor(NSColor(red: 1.0, green: 0.95, blue: 0.45, alpha: 0.88).cgColor)
                     cg.setLineWidth(max(1.2, cellMin * 0.042))
                     cg.move(to: p1); cg.addLine(to: p2); cg.strokePath()
@@ -161,6 +176,36 @@ if config.mode == "preview" {
             }
         }
     }
+    let markerAttrs: [NSAttributedString.Key: Any] = [
+        .font: NSFont.boldSystemFont(ofSize: max(8, min(16, cellMin * 0.28))),
+        .foregroundColor: NSColor.white,
+    ]
+    var surfaceLabels: [Int: [String]] = [:]
+    var propLabels: [Int: [String]] = [:]
+    for (index, surface) in (config.surfaces ?? []).enumerated() {
+        let hex = surface.visual.color?.trimmingCharacters(in: CharacterSet(charactersIn: "#")) ?? ""
+        let rgb = hex.count == 6 ? UInt32(hex, radix: 16) ?? 0xe08b3b : 0xe08b3b
+        let color = NSColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                            blue: CGFloat(rgb & 255) / 255, alpha: surface.visual.opacity ?? 0.45)
+        cg.setFillColor(color.cgColor)
+        for cell in surface.cells {
+            cg.fill(CGRect(x: CGFloat(cell.x)*cw, y: CGFloat(cell.y)*ch, width: cw, height: ch))
+            surfaceLabels[cell.y * cols + cell.x, default: []].append("S\(index+1)")
+        }
+    }
+    for (index, prop) in (config.props ?? []).enumerated() {
+        let cell = prop.gridPosition
+        propLabels[cell.y * cols + cell.x, default: []].append("P\(index+1)")
+    }
+    func drawMarkers(_ markers: [Int: [String]], offset: CGFloat) {
+        for (key, labels) in markers {
+            let point = CGPoint(x: CGFloat(key % cols) * cw + 2, y: (CGFloat(key / cols) + offset) * ch)
+            drawBadge(labels.joined(separator: "/"), at: point, attrs: markerAttrs)
+        }
+    }
+    drawMarkers(surfaceLabels, offset: 0.12)
+    drawMarkers(propLabels, offset: 0.54)
+
 } else {
     for x in 0...cols {
         let px = CGFloat(x) * cw

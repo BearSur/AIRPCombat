@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 import { execFile } from 'node:child_process';
-import { access, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { inspectCell } from './cell.mjs';
+import { validateMapCatalog } from '../../apps/server/src/Battle/World/mapCatalogSchema.ts';
+import { access, copyFile, open, rename, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +25,10 @@ function printHelp() {
   console.log(`AIRPCombat AI 地形标注 CLI
 
 用法:
+  inspect <mapId> [x y]     查询整图或单格 JSON
+  validate [mapId]          校验清单或指定地图；可用 --grid / --layers 校验草稿
+  --layers draft.json       按字段替换 surfaces / props；未提供的图层保留
+
   node tools/terrain-brush/ai-terrain.mjs list
       列出 maps.json 中全部地图、尺寸与非零高度统计。
 
@@ -32,7 +39,7 @@ function printHelp() {
   node tools/terrain-brush/ai-terrain.mjs dump <mapId> [--format ascii|tokens] [--out <file>]
       将现有地图高度导出为可读的字符矩阵（. = 0, 1~9 = +1~+9, a~i = -1~-9）。
 
-  node tools/terrain-brush/ai-terrain.mjs apply <mapId> <gridFile> [选项]
+  node tools/terrain-brush/ai-terrain.mjs apply <mapId> [gridFile] [--layers draft.json] [选项]
       解析 ASCII / 空格分隔数值矩阵，校验尺寸后写入 maps.json 并自动重编酒馆产物。
       选项:
         --title <标题>           更新或设置地图标题
@@ -44,10 +51,10 @@ function printHelp() {
         --aspect <宽高比>        可选；省略时在 macOS 上自动读取图片宽高比
         --no-rebuild             只写 maps.json，不触发酒馆 runtime.bundle.js 重编
 
-  node tools/terrain-brush/ai-terrain.mjs preview <mapId> [--grid <gridFile>] [--out <dir>] [--slices <n>]
+  node tools/terrain-brush/ai-terrain.mjs preview <mapId> [--layers draft.json] [--grid <gridFile>] [--out <dir>] [--slices <n>]
       把当前 maps.json 或草稿 <gridFile> 的高度图叠加到原画上输出 PNG：
       - 暖金→赤红表示正高度，雾青→靛蓝表示负高度；
-      - 红边表示不可通行陡崖 (|dz| > 1)，黄边表示可攀爬缓阶 (|dz| = 1)。
+      - 红边表示不可通行陡崖 (|dz| > 1)，黄边表示可攀爬缓阶 (0 < |dz| ≤ 1)。
 `);
 }
 
@@ -59,9 +66,14 @@ function parseCliArgs(argv) {
     if (arg.startsWith('--')) {
       const key = arg.slice(2);
       const next = argv[i + 1];
-      if (!next || next.startsWith('--')) {
+      if (['create', 'no-rebuild', 'help'].includes(key)) {
         flags[key] = true;
+      } else if (next === undefined || next.startsWith('--')) {
+        throw new Error(`--${key} 缺少参数值`);
       } else {
+        if (!['image','width','height','title','description','aspect','layers','grid','slices','out','format'].includes(key)) {
+          throw new Error(`未知选项：--${key}`);
+        }
         flags[key] = next;
         i += 1;
       }
@@ -88,40 +100,6 @@ async function readMapsManifest() {
   return parsed;
 }
 
-function formatMapsJsonCompact(entries) {
-  const blocks = entries.map(entry => {
-    const lines = [
-      '  {',
-      `    "id": ${JSON.stringify(entry.id)},`,
-      `    "title": ${JSON.stringify(entry.title)},`,
-      `    "description": ${JSON.stringify(entry.description ?? '')},`,
-      `    "width": ${entry.width},`,
-      `    "height": ${entry.height},`,
-      `    "image": ${JSON.stringify(entry.image)},`,
-      `    "imageAspectRatio": ${entry.imageAspectRatio}${entry.elevations?.length ? ',' : ''}`,
-    ];
-    if (entry.elevations?.length) {
-      lines.push('    "elevations": [');
-      const byRow = new Map();
-      for (const cell of entry.elevations) {
-        if (!byRow.has(cell.y)) byRow.set(cell.y, []);
-        byRow.get(cell.y).push(cell);
-      }
-      const rowKeys = [...byRow.keys()].sort((a, b) => a - b);
-      rowKeys.forEach((y, rowIdx) => {
-        const sortedRow = byRow.get(y).sort((a, b) => a.x - b.x);
-        const items = sortedRow.map(c => `{"x": ${c.x}, "y": ${c.y}, "height": ${c.height}}`).join(', ');
-        const comma = rowIdx < rowKeys.length - 1 ? ',' : '';
-        lines.push(`      ${items}${comma}`);
-      });
-      lines.push('    ]');
-    }
-    lines.push('  }');
-    return lines.join('\n');
-  });
-  return `[\n${blocks.join(',\n')}\n]\n`;
-}
-
 function decodeAsciiChar(ch, rowIndex, colIndex) {
   if (ch === '.' || ch === '0') return 0;
   if (ch >= '1' && ch <= '9') return Number(ch);
@@ -146,7 +124,7 @@ function parseGridText(rawText, expectedWidth, expectedHeight) {
   for (let y = 0; y < expectedHeight; y++) {
     const line = dataLines[y];
     const rowValues = [];
-    if (/\s/.test(line)) {
+    if (/\s/.test(line) || (expectedWidth === 1 && line.length > 1)) {
       const tokens = line.split(/\s+/);
       if (tokens.length !== expectedWidth) {
         throw new Error(`第 ${y} 行列数不匹配：期望 ${expectedWidth} 列，实际 ${tokens.length} 列`);
@@ -157,9 +135,8 @@ function parseGridText(rawText, expectedWidth, expectedHeight) {
         if (!Number.isFinite(value)) {
           throw new Error(`第 ${y} 行第 ${x} 列不是有效数值：「${token}」`);
         }
-        const rounded = Math.round(value * 100) / 100;
-        rowValues.push(rounded);
-        if (rounded !== 0) elevations.push({ x, y, height: rounded });
+        rowValues.push(value);
+        if (value !== 0) elevations.push({ x, y, height: value });
       }
     } else {
       if (line.length !== expectedWidth) {
@@ -199,13 +176,13 @@ function analyzeTerrainStats(matrix) {
       distribution.set(h, (distribution.get(h) ?? 0) + 1);
       if (x + 1 < width) {
         const diff = Math.abs(h - matrix[y][x + 1]);
-        if (diff > 1.0001) cliffEdges += 1;
-        else if (diff > 0.0001) stepEdges += 1;
+        if (diff > 1) cliffEdges += 1;
+        else if (diff > 0) stepEdges += 1;
       }
       if (y + 1 < height) {
         const diff = Math.abs(h - matrix[y + 1][x]);
-        if (diff > 1.0001) cliffEdges += 1;
-        else if (diff > 0.0001) stepEdges += 1;
+        if (diff > 1) cliffEdges += 1;
+        else if (diff > 0) stepEdges += 1;
       }
     }
   }
@@ -253,10 +230,12 @@ async function detectImageAspectRatio(imagePath) {
   throw new Error('无法自动探测图片宽高比，请通过 --aspect <数字> 指定（例如 0.75）');
 }
 
-async function renderOverlayImages({ mode, imagePath, outDir, prefix, cols, rows, slices, elevations }) {
+async function renderOverlayImages({ mode, imagePath, outDir, prefix, cols, rows, slices, elevations, surfaces, props }) {
   if (process.platform !== 'darwin') {
     throw new Error('当前内置图像渲染器依赖 macOS Swift CoreGraphics；非 macOS 环境请使用 list / dump / apply');
   }
+  if (![cols, rows].every(n => Number.isInteger(n) && n >= 1 && n <= 200)) throw new Error('地图尺寸须为 1–200');
+  if (!Number.isInteger(slices) || slices < 1 || slices > rows) throw new Error('切片数须为 1 到地图行数的整数');
   const cacheDir = '/tmp/swift-cache';
   await mkdir(cacheDir, { recursive: true });
   await mkdir(outDir, { recursive: true });
@@ -271,7 +250,7 @@ async function renderOverlayImages({ mode, imagePath, outDir, prefix, cols, rows
       cols,
       rows,
       slices,
-      elevations: elevations ?? [],
+      elevations: elevations ?? [], surfaces, props,
     }), 'utf8');
     const { stdout } = await execFileAsync(
       'swift',
@@ -309,12 +288,141 @@ async function resolveMapTarget(mapId, flags) {
   };
 }
 
+async function prepareDraft(entry, gridFile, layerFile) {
+  const draft = { ...entry };
+  if (![entry.width, entry.height].every(n => Number.isInteger(n) && n >= 1 && n <= 200)) {
+    throw new Error('地图尺寸须为 1–200 的整数');
+  }
+  if (gridFile) {
+    const text = await readFile(gridFile, 'utf8');
+    const { elevations } = parseGridText(text, draft.width, draft.height);
+    if (elevations.length) draft.elevations = elevations;
+    else delete draft.elevations;
+  }
+  if (layerFile) {
+    const layers = JSON.parse(await readFile(layerFile, 'utf8'));
+    if (!layers || typeof layers !== 'object' || !Object.keys(layers).length ||
+        Object.keys(layers).some(key => key !== 'surfaces' && key !== 'props')) {
+      throw new Error('图层草稿必须包含 surfaces 或 props 数组');
+    }
+    Object.assign(draft, layers);
+  }
+  validateMapCatalog([draft]);
+  return draft;
+}
+
+// Keep the original text of every other entry, including compact elevation rows.
+function replaceManifestEntry(source, index, draft) {
+  const block = JSON.stringify(draft, null, 2).replaceAll('\n', '\n  ');
+  if (index < 0) {
+    const end = source.lastIndexOf(']');
+    const prefix = source.slice(0, end).trimEnd();
+    return prefix + (prefix.endsWith('[') ? '' : ',') + '\n  ' + block + '\n' + source.slice(end);
+  }
+  let depth = 0, current = -1, start = 0;
+  // Match JSON strings as a whole so braces inside descriptions stay literal.
+  for (const token of source.matchAll(/"(?:[^"\\]|\\.)*"|[{}]/g)) {
+    if (token[0] === '{') {
+      if (depth === 0) { start = token.index; current++; }
+      depth++;
+    } else if (token[0] === '}') {
+      depth--;
+      if (depth === 0 && current === index) return source.slice(0, start) + block + source.slice(token.index + 1);
+    }
+  }
+  throw new Error('无法定位地图条目');
+}
+
+async function applyDraft(mapId, gridFile, flags) {
+  const original = await readFile(mapsManifestPath, 'utf8');
+  const maps = JSON.parse(original);
+  if (!Array.isArray(maps)) throw new Error('maps.json 必须是数组');
+  const index = maps.findIndex(entry => entry.id === mapId);
+  let entry = { ...maps[index] };
+  let source, destination;
+  if (index < 0) {
+    if (!flags.create || !flags.image || !flags.width || !flags.height || !flags.title) {
+      throw new Error('新建地图需要 --create --image --width --height --title');
+    }
+    source = resolve(projectRoot, flags.image);
+    if (!/\.(png|webp|jpe?g|avif)$/i.test(source)) throw new Error('地图图片须为 PNG、JPEG、WebP 或 AVIF');
+    destination = resolve(mapsDir, basename(source));
+    await access(source);
+    entry = { id: mapId, description: '', image: 'assets/maps/' + basename(source),
+      imageAspectRatio: flags.aspect ? Number(flags.aspect) : await detectImageAspectRatio(source) };
+  }
+  if (flags.width !== undefined) entry.width = Number(flags.width);
+  if (flags.height !== undefined) entry.height = Number(flags.height);
+  if (flags.title !== undefined) entry.title = flags.title;
+  if (flags.description !== undefined) entry.description = flags.description;
+  const draft = await prepareDraft(entry, gridFile, flags.layers);
+  if (index < 0) maps.push(draft);
+  else maps[index] = draft;
+  validateMapCatalog(maps);
+  const temp = await mkdtemp(resolve(mapsDir, '.terrain-'));
+  let copied = false;
+  try {
+    const next = resolve(temp, 'maps.json');
+    await writeFile(next, replaceManifestEntry(original, index, draft));
+    if (source && source !== destination) {
+      try {
+        await copyFile(source, destination, constants.COPYFILE_EXCL);
+        copied = true;
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        if (!(await readFile(source)).equals(await readFile(destination))) {
+          throw new Error(`已有不同内容的同名图片：${destination}`);
+        }
+      }
+    }
+    await rename(next, mapsManifestPath);
+  } catch (error) {
+    if (copied) await rm(destination);
+    throw error;
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+  console.log(`已保存 ${mapId} · 地表 ${draft.surfaces?.length ?? 0} · 物件 ${draft.props?.length ?? 0}`);
+  if (!flags['no-rebuild']) {
+    await execFileAsync(process.execPath, [sillyTavernBuildScript], { cwd: projectRoot });
+    console.log('已重建酒馆产物');
+  }
+}
+
 async function main() {
   const { positionals, flags } = parseCliArgs(process.argv.slice(2));
-  const command = positionals[0];
+  const [command, mapId] = positionals;
+  if (mapId && !/^[a-zA-Z0-9_-]+$/.test(mapId)) throw new Error('无效地图 ID');
 
   if (!command || command === 'help' || flags.help) {
     printHelp();
+    return;
+  }
+
+  if (command === 'inspect' || command === 'validate') {
+    const maps = await readMapsManifest();
+    if (command === 'validate' && !mapId) {
+      if (flags.grid || flags.layers) throw new Error('校验草稿需要指定地图 ID');
+      validateMapCatalog(maps);
+      console.log(`通过校验：${maps.length} 张地图`);
+      return;
+    }
+    let entry = maps.find(m => m.id === mapId);
+    if (!entry && command === 'validate' && mapId && flags.image) {
+      const target = await resolveMapTarget(mapId, flags);
+      await access(target.imagePath);
+      entry = { id: mapId, title: flags.title ?? mapId, description: '', width: target.width, height: target.height,
+        image: target.imagePath, imageAspectRatio: flags.aspect ? Number(flags.aspect) : await detectImageAspectRatio(target.imagePath) };
+    }
+    if (!entry) throw new Error(`找不到地图：${mapId}`);
+    if (command === 'inspect') {
+      if (![2,4].includes(positionals.length)) throw new Error('用法：inspect <mapId> [x y]');
+      const result = positionals.length === 2 ? entry : inspectCell(entry, Number(positionals[2]), Number(positionals[3]));
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      await prepareDraft(entry, flags.grid, flags.layers);
+      console.log(`通过校验：${mapId}`);
+    }
     return;
   }
 
@@ -329,7 +437,7 @@ async function main() {
       console.log(
         `${entry.id.padEnd(14)} ${entry.title.padEnd(10)} ${String(entry.width).padStart(2)}x${String(entry.height).padEnd(3)} `
         + `非零:${String(stats.nonZeroCells).padStart(4)} 高度:[${minH}..${maxH}] `
-        + `陡崖边:${String(stats.cliffEdges).padStart(3)} 缓阶边:${String(stats.stepEdges).padStart(3)}  ${entry.image}`,
+        + `陡崖边:${String(stats.cliffEdges).padStart(3)} 缓阶边:${String(stats.stepEdges).padStart(3)} 地表:${entry.surfaces?.length ?? 0} 物件:${entry.props?.length ?? 0}  ${entry.image}`,
       );
     }
     return;
@@ -381,16 +489,16 @@ async function main() {
 
   if (command === 'preview') {
     const mapId = positionals[1];
-    if (!mapId) throw new Error('用法: ai-terrain.mjs preview <mapId> [--grid <gridFile>] [--out <dir>] [--slices <n>]');
+    if (!mapId) throw new Error('用法: ai-terrain.mjs preview <mapId> [--layers draft.json] [--grid <gridFile>] [--out <dir>] [--slices <n>]');
     const target = await resolveMapTarget(mapId, flags);
     if (!(await fileExists(target.imagePath))) {
       throw new Error(`地图图片不存在：${target.imagePath}`);
     }
-    let elevations = target.entry?.elevations ?? [];
-    if (flags.grid) {
-      const gridText = await readFile(resolve(process.cwd(), String(flags.grid)), 'utf8');
-      elevations = parseGridText(gridText, target.width, target.height).elevations;
-    }
+    const draft = await prepareDraft({
+      id: mapId, title: mapId, description: '', image: target.imagePath, imageAspectRatio: 1,
+      ...target.entry, width: target.width, height: target.height,
+    }, flags.grid, flags.layers);
+    const { elevations = [], surfaces = [], props = [] } = draft;
     const matrix = buildMatrixFromElevations(target.width, target.height, elevations);
     const stats = analyzeTerrainStats(matrix);
     const slices = flags.slices ? Number(flags.slices) : (target.height >= 30 ? 2 : 1);
@@ -405,84 +513,27 @@ async function main() {
       cols: target.width,
       rows: target.height,
       slices,
-      elevations,
+      elevations, surfaces, props,
     });
-    console.log(`已生成 ${target.id} (${target.width}x${target.height}) 高度核对图（红边=陡崖 |dz|>1，黄边=缓阶 |dz|=1）：`);
+    console.log(`已生成 ${target.id} (${target.width}x${target.height}) 高度核对图（红边=陡崖 |dz|>1，黄边=缓阶 0<|dz|≤1）：`);
     console.log(`  统计：非零 ${stats.nonZeroCells}/${stats.totalCells} 格，陡崖边 ${stats.cliffEdges}，缓阶边 ${stats.stepEdges}，分布 ${JSON.stringify(stats.distribution)}`);
+    for (const [i, surface] of surfaces.entries()) console.log(`S${i+1} ${surface.name}`);
+    for (const [i, prop] of props.entries()) console.log(`P${i+1} ${prop.name} (${prop.gridPosition.x}, ${prop.gridPosition.y})`);
     for (const file of outputs) console.log('  ' + file);
     return;
   }
 
   if (command === 'apply') {
-    const mapId = positionals[1];
-    const gridFile = positionals[2];
-    if (!mapId || !gridFile) {
-      throw new Error('用法: ai-terrain.mjs apply <mapId> <gridFile> [--title <标题>] [--description <描述>] [--no-rebuild]');
-    }
-    if (!/^[a-zA-Z0-9_-]+$/.test(mapId)) {
-      throw new Error('地图 ID 只能包含英文字母、数字、下划线或连字符');
-    }
-    const maps = await readMapsManifest();
-    let entryIndex = maps.findIndex(m => m.id === mapId);
-    let entry;
-
-    if (entryIndex < 0) {
-      if (!flags.create) {
-        throw new Error(`maps.json 中不存在「${mapId}」；如需新建地图条目请加 --create --image <路径> --width <列> --height <行> --title <标题>`);
-      }
-      if (!flags.image || !flags.width || !flags.height || !flags.title) {
-        throw new Error('新建地图条目需同时提供 --image、--width、--height 与 --title');
-      }
-      const sourcePath = isAbsolute(String(flags.image))
-        ? String(flags.image)
-        : resolve(projectRoot, String(flags.image));
-      if (!(await fileExists(sourcePath))) {
-        throw new Error(`图片文件不存在：${sourcePath}`);
-      }
-      const fileName = basename(sourcePath);
-      const targetImagePath = resolve(mapsDir, fileName);
-      if (sourcePath !== targetImagePath) {
-        await mkdir(mapsDir, { recursive: true });
-        await copyFile(sourcePath, targetImagePath);
-      }
-      const aspect = flags.aspect ? Number(flags.aspect) : await detectImageAspectRatio(targetImagePath);
-      entry = {
-        id: mapId,
-        title: String(flags.title).trim(),
-        description: String(flags.description ?? '').trim(),
-        width: Number(flags.width),
-        height: Number(flags.height),
-        image: `assets/maps/${fileName}`,
-        imageAspectRatio: aspect,
-      };
-      maps.push(entry);
-      entryIndex = maps.length - 1;
-    } else {
-      entry = { ...maps[entryIndex] };
-      if (flags.title) entry.title = String(flags.title).trim();
-      if (flags.description !== undefined) entry.description = String(flags.description).trim();
-      if (flags.width) entry.width = Number(flags.width);
-      if (flags.height) entry.height = Number(flags.height);
-    }
-
-    const gridText = await readFile(resolve(process.cwd(), gridFile), 'utf8');
-    const { matrix, elevations } = parseGridText(gridText, entry.width, entry.height);
-    if (elevations.length > 0) {
-      entry.elevations = elevations;
-    } else {
-      delete entry.elevations;
-    }
-    maps[entryIndex] = entry;
-    await writeFile(mapsManifestPath, formatMapsJsonCompact(maps), 'utf8');
-
-    const stats = analyzeTerrainStats(matrix);
-    console.log(`已写入 maps.json -> ${entry.id} (${entry.title}, ${entry.width}x${entry.height})`);
-    console.log(`  非零高度：${stats.nonZeroCells}/${stats.totalCells} 格 | 分布：${JSON.stringify(stats.distribution)}`);
-    console.log(`  地形边界：不可通行陡崖边 ${stats.cliffEdges} | 可攀爬缓阶边 ${stats.stepEdges}`);
-
-    if (!flags['no-rebuild']) {
-      await execFileAsync(process.execPath, [sillyTavernBuildScript], { cwd: projectRoot });
-      console.log('已自动重建 apps/sillytavern/runtime.bundle.js 与棋盘产物。');
+    if (flags.grid && positionals[2]) throw new Error('高度草稿只能指定一次');
+    const gridFile = flags.grid ?? positionals[2];
+    if (!mapId || (!gridFile && !flags.layers)) throw new Error('用法：apply <mapId> [gridFile] [--layers draft.json]');
+    const lockPath = mapsManifestPath + '.lock';
+    const lock = await open(lockPath, 'wx');
+    try {
+      await applyDraft(mapId, gridFile, flags);
+    } finally {
+      await lock.close();
+      await rm(lockPath);
     }
     return;
   }
