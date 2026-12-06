@@ -165,37 +165,52 @@ test('自定义开局补齐基础动作并按 kind 统一规则，保留角色�
   const actions = [
     {
       kind: 'dash', name: '疾跑', iconKey: 'boots', target: '自身', range: '自身',
-      cost: '1 ACTION，0 MP，0 SP', actionCost: 'ACTION', targeting: { mode: 'self' }, effect: /移动额度翻倍/,
+      cost: '1 ACTION，0 MP，0 SP', actionCost: 'ACTION', targeting: { mode: 'self' }, effect: /移动力翻倍/,
     },
     {
       kind: 'defend', name: '防御', iconKey: 'shield', target: '自身', range: '自身',
       cost: '1 ACTION，0 MP，0 SP', actionCost: 'ACTION', targeting: { mode: 'self' },
-      effect: /防御姿态.*turn_start.*劣势.*2d20/,
+      effect: /攻击检定处于劣势/,
     },
     {
       kind: 'disengage', name: '脱离', iconKey: 'back', target: '自身', range: '自身',
       cost: '1 ACTION，0 MP，0 SP', actionCost: 'ACTION', targeting: { mode: 'self' },
-      effect: /自主移动与跳跃不触发敌方借机攻击/,
+      effect: /移动与跳跃不触发借机攻击/,
     },
     {
-      kind: 'help', name: '协助', iconKey: 'heal', target: '一名相邻友军', range: '1 格',
+      kind: 'help', name: '协助', iconKey: 'heal', target: '自身或相邻友军', range: '自身或 1 格',
       cost: '1 ACTION，0 MP，0 SP', actionCost: 'ACTION', targeting: { mode: 'unit' },
-      effect: /唤醒睡眠.*不可解除石化/,
+      effect: /摆脱倒地.*浅层异常/,
     },
     {
-      kind: 'jump', name: '跳跃', iconKey: 'jump', target: '一处空地', range: '受本回合剩余 MOVE 限制',
-      cost: '1 BONUS_ACTION，消耗 MOVE = 平面距离 + max(0, 上升高度)，0 MP，0 SP', actionCost: 'BONUS_ACTION',
-      targeting: { mode: 'cell' }, effect: /平面 1-2-1 距离.*1d3.*借机攻击/,
+      kind: 'jump', name: '跳跃', iconKey: 'jump', target: '一处空地', range: '受剩余 MOVE 限制',
+      cost: '1 BONUS_ACTION + MOVE', actionCost: 'BONUS_ACTION',
+      targeting: { mode: 'cell' }, effect: /跃向空地.*坠落伤害.*借机/,
     },
     {
-      kind: 'shove', name: '推挤', iconKey: 'hand', target: '相邻 1 格内的存活角色或可推动场景物件', range: '1 格',
+      kind: 'shove', name: '推挤', iconKey: 'hand', target: '相邻角色或可推物件', range: '1 格',
       cost: '1 BONUS_ACTION，0 MP，0 SP', actionCost: 'BONUS_ACTION', targeting: { mode: 'unit' },
-      effect: /力量调整值.*floor\(力量调整值 \/ 2\).*碰撞与坠落/,
+      effect: /推开相邻角色或可推物件/,
     },
     {
-      kind: 'interact', name: '交互', iconKey: 'gloves', target: '相邻 1 格内的一处场景物件', range: '1 格',
+      kind: 'interact', name: '交互', iconKey: 'gloves', target: '相邻场景物件', range: '1 格',
       cost: '1 BONUS_ACTION，0 MP，0 SP', actionCost: 'BONUS_ACTION', targeting: { mode: 'unit' },
-      effect: /相邻 1 格内的一处场景物件.*BONUS_ACTION/,
+      effect: /操作相邻场景物件/,
+    },
+    {
+      kind: 'grab', name: '拾取', iconKey: 'hand', target: '相邻物件或角色', range: '1 格',
+      cost: '1 BONUS_ACTION，0 MP，0 SP', actionCost: 'BONUS_ACTION', targeting: { mode: 'unit' },
+      effect: /搬起相邻物件.*抓举相邻敌人/,
+    },
+    {
+      kind: 'throw', name: '投掷', iconKey: 'target', target: '角色、物件或空地', range: '按力量与重量裁定',
+      cost: '1 ACTION，0 MP，0 SP', actionCost: 'ACTION', targeting: { mode: 'any' },
+      effect: /扔出已举起的物件或敌人/,
+    },
+    {
+      kind: 'improvise', name: '见机行事', iconKey: 'spark', target: '任意目标', range: '视想法与场景而定',
+      cost: '动态裁定', actionCost: 'NONE', targeting: { mode: 'any' },
+      effect: /裁判询问并灵活裁决/,
     },
   ] as const;
   const costSpec = { action: 'NONE', conditional: true } as const;
@@ -224,7 +239,7 @@ test('自定义开局补齐基础动作并按 kind 统一规则，保留角色�
   for (const unit of [player, enemy]) {
     assert.deepEqual(unit.skills.find(({ kind }) => kind === 'basicAttack')?.costSpec, { action: 'ACTION' });
   }
-  assert.match(enemy.skills.find(({ kind }) => kind === 'basicAttack')?.effect.get('效果') ?? '', /主手武器.*属性调整值/);
+  assert.match(enemy.skills.find(({ kind }) => kind === 'basicAttack')?.effect.get('效果') ?? '', /主手武器.*力量调整值/);
 
   for (const { kind, name, iconKey, target, range, cost, actionCost, targeting, effect } of actions) {
     assert.equal(encounterOptions.iconKeys.filter(key => key === iconKey).length, 1);
@@ -236,7 +251,7 @@ test('自定义开局补齐基础动作并按 kind 统一规则，保留角色�
       assert.equal(skill.target, target);
       assert.equal(skill.range, range);
       assert.equal(skill.cost, cost);
-      assert.deepEqual(skill.costSpec, { action: actionCost });
+      assert.deepEqual(skill.costSpec, kind === 'improvise' ? { action: actionCost, conditional: true } : { action: actionCost });
       assert.deepEqual(skill.targeting, targeting);
       assert.match(skill.effect.get('效果') ?? '', effect);
     }

@@ -78,10 +78,16 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 content: '为每个角色提交 mp 和 sp，并保留输入给定的数值。资源只给出上限时，初始值等于上限。缺失数值时按角色的魔力和体能补充；不会施法的角色可以有 0 MP。若角色卡明确设定每回合多动、多附赠或多反应（如每回合 2 动、3 动或 BOSS 多反应），在 stats 中填写 actionsPerTurn、bonusActionsPerTurn 或 reactionsPerRound（省略默认均为 1，不设上限）。若角色卡包含开局护盾（SHIELD）或专属资源（如怒气、剑意、弹药），填入 customResources。技能的 cost 仅写标准的动作类型与资源消耗（如「1 ACTION，2 MP」「2 ACTION」「1 BONUS_ACTION」「1 REACTION」「无」），不要混入「+ 1攻击」等非标准槽位；若有条件免消耗或自动触发等特例，写入 specialRules 而非塞进 cost。同时为每个主动技能和反应技能填写结构化 costSpec 供前端与服务端校验：{ action: "ACTION" | "BONUS_ACTION" | "REACTION" | "NONE", actionAmount?: 正整数, resources?: [{ resource: "MP"|"SP"|专属资源键, amount: 正整数 }], conditional?: true }（消耗 1 个行动时可省略 actionAmount，消耗多个行动时填写 actionAmount；存在条件免消耗或自动触发时设 conditional=true）。主动技能未写明动作消耗时默认填 1 ACTION；只有不消耗动作与资源的自由触发技才写「无」及 action="NONE"（常驻被动请放进 initialBuffs）。',
             },
             {
+                id: 'movement_speed',
+                name: '移动力计算（speedCells）',
+                enabled: true,
+                content: '若原文未明确指定移动格数，每个单位的 `stats.speedCells` 必须按公式 `基础值 + floor((dexterity - 10) / 2)` 计算（结果最低为 2）：常规单位基础 5、重甲/笨重 4、轻装/刺客/野兽 6、骑乘/飞行 8。务必真正做完加减法，不要只填基础值（示例：DEX 8 重甲 = 4 + (-1) = 3；DEX 18 轻装 = 6 + 4 = 10；DEX 16 轻装 = 6 + 3 = 9；DEX 14 常规 = 5 + 2 = 7）。',
+            },
+            {
                 id: 'basic_skills',
                 name: '基础技能',
                 enabled: true,
-                content: '为每个角色确定一个基础普攻并标记 kind=basicAttack：若角色已有不消耗 MP/SP 的常规武器或徒手攻击，直接将其标记为 kind=basicAttack，不要再额外重复生成新的普攻；仅在完全缺少常规攻击时，按其当前穿戴主手武器（射程、伤害骰与对应属性调整值）或徒手方式补一个。普攻消耗 1 ACTION、0 MP、0 SP，必须写明目标、射程格数、命中检定、伤害（伤害骰或按角色卡的固定数值）和 targeting。标准的疾跑（dash）、防御（defend）、脱离（disengage）、协助（help）、跳跃（jump）、推挤（shove）与交互（interact）均由系统自动补齐，无需重复提交（仅在角色卡明确定义了专属名称时标记对应 kind）。其他技能省略 kind。',
+                content: '为每个角色确定一个基础普攻并标记 kind=basicAttack：若角色已有不消耗 MP/SP 的常规武器或徒手攻击，直接将其标记为 kind=basicAttack，不要再额外重复生成新的普攻；仅在完全缺少常规攻击时，按其当前穿戴主手武器（射程、伤害骰与对应属性调整值）或徒手方式补一个。普攻消耗 1 ACTION、0 MP、0 SP，必须写明目标、射程格数、命中检定、伤害（伤害骰或按角色卡的固定数值）和 targeting。标准的疾跑（dash）、防御（defend）、脱离（disengage）、协助（help）、跳跃（jump）、推挤（shove）、交互（interact）、拾取/举起（grab）、投掷（throw）与见机行事（improvise）均由系统自动补齐，无需重复提交（仅在角色卡明确定义了专属名称时标记对应 kind）。其他技能省略 kind。',
             },
         ],
     },
@@ -120,7 +126,7 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
   - 若场内存在性格或立场迥异的第二强敌、第三方势力头目、或有独立戏份的 AI 友军，可单独拆分决策 AI 以实现视角隔离与角色碰撞。
   - 无名杂兵、普通野兽或纯数值炮灰一律不单开决策 AI，留在裁判托管即可。
 - **定向档案分拣与隔离**：
-  - 将目标角色的性格与战斗风格填入 persona，本场战斗意图填入 battleGoal，与场内特定人物的恩怨/偏袒/忌惮精炼填入 relationships，常用语/口癖与称呼习惯填入 catchphrases。
+  - 将目标角色的性格倾向（可结合懦弱/贪婪/自负/无序/狂热/勇敢/诙谐/守序等鲜明原型）与战斗风格填入 persona，本场战斗意图填入 battleGoal，与场内特定人物的恩怨/偏袒/忌惮精炼填入 relationships，常用语/口癖与称呼习惯填入 catchphrases。
   - 严禁把人类玩家单位放进 decisionAgents.unitKeys，也不得让同一单位重复归属多个决策 AI。
   - 不要把大段角色口癖与私人恩怨重复塞进 scene 或技能描述中，保持裁判 AI 上下文清爽专注算账。
                 `.trim(),

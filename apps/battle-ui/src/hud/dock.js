@@ -270,7 +270,9 @@ export function slotTip(entry, { canToggleEquip = false, canToggleReaction = fal
       : entry.remainingRounds === null ? '持续时间依效果决定' : `剩余 ${entry.remainingRounds} 回合`,
     own(BUFF_CATEGORIES, entry.category), own(BUFF_SOURCES, entry.sourceType), stackLabel,
   ].filter(Boolean);
-  const rules = [...Object.values(entry.effect ?? {}), ...Object.values(entry.specialRules ?? {})];
+  const desc = typeof entry.description === 'string' ? entry.description.trim() : '';
+  const rules = [...Object.values(entry.effect ?? {}), ...Object.values(entry.specialRules ?? {})]
+    .filter(rule => typeof rule === 'string' && rule.trim() && rule.trim() !== desc);
   const unavailableHint = unavailableReason
     ? `<p class="tt-d" style="color:#ff9a85">不可用：${html(unavailableReason)}</p>`
     : '';
@@ -291,35 +293,16 @@ export function renderSelectedHint(selected) {
   const name = html(selected.entry.name);
   if (selected.kind === 'equipment') {
     const verb = selected.entry.isEquipped ? '卸下' : '穿戴';
-    return `<span><b>${name}</b></span><button type="button" class="hint-cast-btn" data-cast-self>${verb}</button>`;
+    return `<button type="button" class="hint-cast-btn" data-cast-self>${verb} ${name}</button>`;
   }
-  const { targeting } = selected;
-  const { mode } = targeting;
-  if (selected.kind === 'skill' && selected.entry.kind === 'jump') {
-    if (ui.pendingJumpCell) {
-      const preview = resolveJumpPreview(currentUnit(), ui.pendingJumpCell, ui.battle);
-      if (preview.canConfirm) {
-        const clipTag = preview.clipped ? `（已截断至 (${preview.destCell.x}, ${preview.destCell.y})）` : '';
-        return `<span>再次点击确认跳跃 · 耗 <b>${preview.moveCost} MOVE</b>${clipTag}</span>`;
-      }
-      return `<span>${html(preview.blockedReason || '目标不可跃达')} · 点击其他格重选</span>`;
-    }
-    return `<span>点击目标格预览跳跃（再次点击确认） · <b>${name}</b></span>`;
-  }
-  if (selected.kind === 'skill' && selected.entry.kind === 'interact') {
-    return `<span>选择相邻 1 格内的场景物件 · <b>${name}</b></span>`;
-  }
-  if (mode === 'unit') return `<span>选择目标角色 · <b>${name}</b></span>`;
-  if (mode === 'cell') return `<span>选择空地落点 · <b>${name}</b></span>`;
-  if (mode === 'area') {
-    const instruction = isDirectionalTargeting(targeting) ? '选择方向格' : '选择范围中心';
-    return `<span>${instruction} · ${html(targetingLabel(targeting))} · <b>${name}</b></span>`;
-  }
+  const { mode } = selected.targeting;
   if (mode === 'self') {
-    const label = targeting.radius === undefined ? '对自身施放' : targetingLabel(targeting);
-    return `<span>${html(label)} · <b>${name}</b></span><button type="button" class="hint-cast-btn" data-cast-self>确认施放</button>`;
+    return `<button type="button" class="hint-cast-btn" data-cast-self>确认施放</button>`;
   }
-  return `<span>选择目标（角色或空地）· <b>${name}</b></span><button type="button" class="hint-cast-btn" data-cast-self>对自己使用</button>`;
+  if (mode === 'any') {
+    return `<button type="button" class="hint-cast-btn" data-cast-self>对自己使用</button>`;
+  }
+  return '';
 }
 
 export function renderMultiTargetHint(selected) {
@@ -520,17 +503,9 @@ export function renderDock(dockElement = $('#dock')) {
     : hasPendingJump && actor && unit.id === actor.id && canAct()
       ? resolveJumpPreview(actor, ui.pendingJumpCell, ui.battle)
       : null;
-  const hintHtml = ui.tab === 'reactions' && isPlayer(unit)
-    ? (canToggleReactionPolicy(unit)
-      ? '<span>点击反应格子循环切换：<b>自动</b> / <b>每次询问</b> / <b>关闭</b></span>'
-      : '<span>结算期间暂不可调整反应策略，结算完成后可切换</span>')
-    : isInspecting
-      ? '<span>只读查看 · 悬停看详情 · <b>再点头像 / 右键</b> 收起</span>'
-      : isAutoControlled(unit)
-        ? '<span><b>AI 托管中</b> · 点击名称旁开关可随时恢复手动</span>'
-        : multi ? '' : selected
-          ? renderSelectedHint(selected)
-          : '';
+  const hintHtml = (!isInspecting && !isAutoControlled(unit) && !multi && selected)
+    ? renderSelectedHint(selected)
+    : '';
   const delayReason = isInspecting ? '' : delayTurnUnavailableReason();
   const endHtml = isInspecting
     ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="返回当前行动角色（ESC / 右键）">
