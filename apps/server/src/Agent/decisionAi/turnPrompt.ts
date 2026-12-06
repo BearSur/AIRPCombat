@@ -38,3 +38,27 @@ export function buildDecisionTurnPrompt(input: {
         '公开台词', ...input.recentSpeeches.slice(-12).map(s => `第${s.round}轮 ${s.unitName}（${s.unitId}，${s.tone}）：${s.text}`),
     ].join('\n');
 }
+
+export function buildDecisionReactionPrompt(input: {
+    round: number;
+    targetUnits: readonly Pick<Unit, 'id' | 'name' | 'gridPosition' | 'resources' | 'buffInstance'>[];
+    event: string;
+    recentNarrations: readonly string[];
+    recentSpeeches: readonly BattleSpeech[];
+    isFirstContact: boolean;
+}): string {
+    const unitLines = input.targetUnits.map(unit => {
+        const hp = unit.resources.HP;
+        const hpText = hp ? `HP ${hp.current}/${hp.max}` : '';
+        const buffs = unit.buffInstance.filter(buff => buff.remainingRounds !== 0).map(buff => buff.name).join('、') || '无';
+        return `- ${unit.name}（${unit.id}）：位置 (${unit.gridPosition.x}, ${unit.gridPosition.y}) ${hpText} 状态：${buffs}`;
+    });
+    return [
+        `第 ${input.round} 轮【回合外即时回话/表态】${input.isFirstContact ? '（首次露面）' : ''}：当前并非你的行动回合，不可移动或出招，仅作临场语言/态度反应。`,
+        `触发事件：${input.event}`,
+        '本组被波及单位', ...unitLines,
+        ...(input.recentNarrations.length ? ['新增战报', ...input.recentNarrations.slice(-12)] : []),
+        ...(input.recentSpeeches.length ? ['公开台词', ...input.recentSpeeches.slice(-8).map(s => `第${s.round}轮 ${s.unitName}（${s.unitId}，${s.tone}）：${s.text}`)] : []),
+        '若要开口回话，直接调用 speak 说 1 句符合人设的短台词（可顺带填写 attitude 标明态度）；若选择沉默不语，则不要调用 speak，只回复一句极短的态度说明。',
+    ].join('\n');
+}

@@ -417,7 +417,6 @@ test('协助校验 ACTION、友军阵营与相邻距离，并在指令中写明�
     const farAlly = world.units.find(unit => unit.name === '远友')!;
 
     await assert.rejects(act('help', { kind: 'cell', x: 1, y: 2 }), badRequest('协助必须指定一名相邻存活友军'));
-    await assert.rejects(act('help', { kind: 'unit', unitId: player.id }), badRequest('协助不能以自身为目标'));
     await assert.rejects(act('help', { kind: 'unit', unitId: enemy.id }), badRequest('协助只能对友军使用'));
     await assert.rejects(act('help', { kind: 'unit', unitId: farAlly.id }), badRequest('协助只能对相邻 1 格内的友军使用'));
 
@@ -428,6 +427,9 @@ test('协助校验 ACTION、友军阵营与相邻距离，并在指令中写明�
     player.resources.ACTION!.current = 1;
     await act('help', { kind: 'unit', unitId: nearAlly.id });
     assert.match(prompts[0] ?? '', new RegExp(`${nearAlly.id}.*kind=help.*扣除 1 ACTION.*唤醒睡眠.*不可解除石化.*保持当前回合`));
+
+    await act('help', { kind: 'unit', unitId: player.id });
+    assert.match(prompts[1] ?? '', /对自身使用.*kind=help.*自救.*扣除 1 ACTION.*保持当前回合/);
 });
 
 test('跳跃校验附赠动作、平面加爬升移动力、地形阻挡，并计算主动跳落 1d3 伤害', async () => {
@@ -1625,3 +1627,117 @@ for (const action of ['assistantAbort', 'assistantClear', 'rollback', 'settle', 
         await session.close();
     });
 }
+
+test('BattlePageSession 支持裁判主动唤醒决策 AI 回话并在回档后还原台词与记忆', async () => {
+    const encounter = createEncounter();
+    const [player, enemy] = encounter.world.units;
+    assert.ok(player && enemy);
+    encounter.decisionAgents = [{ id: 'boss', name: '头目', unitIds: [enemy.id] }];
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle([player.id, enemy.id]);
+    flow.advancePhase('acting');
+
+    let reactionResult: unknown;
+    const session = new BattlePageSession(encounter, {
+        agent: {
+            state: { tools: [] },
+            toolExecution: 'sequential',
+            abort() {},
+            async prompt() {
+                const reactTool = this.state.tools!.find(t => t.name === 'trigger_decision_ai_reaction');
+                assert.ok(reactTool);
+                reactionResult = (await reactTool.execute('react_1', {
+                    unitIds: [enemy.id],
+                    event: '旅人公开喊话劝降',
+                })).details;
+            },
+        },
+        decisionAi: {
+            defaultMode: 'auto',
+            agentFactory(_prompt, tools) {
+                const messages: unknown[] = [];
+                return {
+                    state: { tools, messages },
+                    toolExecution: 'sequential',
+                    abort() {},
+                    async prompt() {
+                        const speak = this.state.tools?.find(t => t.name === 'speak');
+                        assert.ok(speak);
+                        await speak.execute('sp_1', { text: '休想，放马过来！', tone: 'taunt', attitude: '强硬拒绝' });
+                        messages.push('反应完成');
+                    },
+                };
+            },
+        },
+    });
+    const spoken: string[] = [];
+    session.subscribe(event => {
+        if (event.type === 'unit_spoke') spoken.push(event.speech.text);
+    });
+    await session.start();
+    const anchorId = session.view.checkpoints[0]!.id;
+
+    // 借由助手发常规指令（模拟玩家让角色喊话）触发裁判主动唤醒决策 AI
+    await session.act(session.view.revision, { kind: 'skill', skillId: player.skills[0]!.id, target: { kind: 'unit', unitId: enemy.id } });
+    assert.deepEqual(spoken, ['休想，放马过来！']);
+    assert.equal(session.view.speeches.length, 1);
+    assert.equal((reactionResult as { reactions: { attitude?: string }[] }).reactions[0]?.attitude, '强硬拒绝');
+
+    // 回档到开局锚点后，台词也应随之还原
+    await session.act(session.view.revision, { kind: 'rollback', checkpointId: anchorId });
+    assert.deepEqual(session.view.speeches, []);
+    await session.close();
+});
+
+test('已提交无 narration 的静默操作（如普通走位）时，不将多余的 finalReply 塞入战斗日志', async () => {
+    const encounter = createEncounter();
+    const [player] = encounter.world.units;
+    assert.ok(player);
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('acting');
+    let emit: (event: AgentEvent) => void;
+    const session = new BattlePageSession(encounter, {
+        agent: {
+            state: {},
+            toolExecution: 'sequential',
+            subscribe(listener) { emit = listener; return () => {}; },
+            async prompt() {
+                emit({
+                    type: 'tool_execution_update',
+                    toolCallId: 'op_move',
+                    toolName: 'execute_operations',
+                    args: {},
+                    partialResult: {
+                        content: [],
+                        details: { operationEvent: 'operation_start', operationIndex: 1, name: '移动' },
+                    },
+                });
+                emit({
+                    type: 'tool_execution_update',
+                    toolCallId: 'op_move',
+                    toolName: 'execute_operations',
+                    args: {},
+                    partialResult: {
+                        content: [],
+                        details: { operationEvent: 'operation_committed', operationIndex: 1, name: '移动', movements: [] },
+                    },
+                });
+                emit({
+                    type: 'message_end',
+                    message: {
+                        role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'offline', timestamp: 0,
+                        stopReason: 'stop', content: [{ type: 'text', text: '**当前状态：** 还要移动吗？' }],
+                        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+                            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+                    },
+                });
+            },
+            abort() {},
+        },
+    });
+    await session.start();
+    await session.act(session.view.revision, { kind: 'move', x: 1, y: 2 });
+    assert.deepEqual(session.view.narrations, []);
+    await session.close();
+});

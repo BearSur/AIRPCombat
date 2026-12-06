@@ -1,7 +1,13 @@
 import type { DecisionAgentSpec } from '../../Battle/encounters/Encounter.js';
 import { findUnit } from '../tools/toolHelpers.js';
 import { DecisionAgentInstance } from './DecisionAgentInstance.js';
-import type { DecisionAgentManagerOptions, DecisionAgentManagerSnapshot, DecisionTurnParams } from './types.js';
+import type {
+    DecisionAgentManagerOptions,
+    DecisionAgentManagerSnapshot,
+    DecisionReactionBatchParams,
+    DecisionReactionBatchResult,
+    DecisionTurnParams,
+} from './types.js';
 
 export class DecisionAgentManager {
     private readonly instances = new Map<string, DecisionAgentInstance>();
@@ -47,6 +53,47 @@ export class DecisionAgentManager {
         const instance = this.unitToAgent.get(params.unitId);
         if (!instance) throw new Error('单位未编组：' + params.unitId);
         return instance.playTurn(params);
+    }
+
+    async reactUnits(params: DecisionReactionBatchParams): Promise<DecisionReactionBatchResult> {
+        const active = new Set(params.activeUnitIds);
+        const skipped: { unitId: string; reason: string }[] = [];
+        const grouped = new Map<DecisionAgentInstance, string[]>();
+        for (const unitId of [...new Set(params.unitIds)]) {
+            if (!active.has(unitId)) {
+                skipped.push({ unitId, reason: '该单位当前未启用独立决策 AI' });
+                continue;
+            }
+            const unit = this.options.encounter.world.units.find(candidate => candidate.id === unitId);
+            if (!unit || (unit.resources.HP?.current ?? 0) <= 0) {
+                skipped.push({ unitId, reason: '该单位不存在或已倒下' });
+                continue;
+            }
+            const instance = this.unitToAgent.get(unitId);
+            if (!instance) {
+                skipped.push({ unitId, reason: '该单位未编组到独立决策 AI' });
+                continue;
+            }
+            if (instance.busy) {
+                skipped.push({ unitId, reason: '该角色当前正在行动，无需回合外唤醒' });
+                continue;
+            }
+            const list = grouped.get(instance);
+            if (list) list.push(unitId);
+            else grouped.set(instance, [unitId]);
+        }
+        const snapshotNarrations = params.allNarrations.slice();
+        const snapshotSpeeches = params.allSpeeches.slice();
+        const reactions = await Promise.all(Array.from(grouped.entries(), ([instance, targetUnitIds]) =>
+            instance.react({
+                targetUnitIds,
+                event: params.event,
+                allNarrations: snapshotNarrations,
+                allSpeeches: snapshotSpeeches,
+                signal: params.signal,
+            }),
+        ));
+        return { reactions, ...(skipped.length ? { skipped } : {}) };
     }
 
     captureState(): DecisionAgentManagerSnapshot {

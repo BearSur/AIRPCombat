@@ -192,6 +192,26 @@ function resolveThinkingSquad(agentId, actorId) {
   return { spec, unitId, squadUnitIds };
 }
 
+function sameIdList(a, b) {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function isSameActiveThinking(a, b) {
+  return Boolean(a && b)
+    && a.active === b.active
+    && a.agentId === b.agentId
+    && a.agentName === b.agentName
+    && a.unitId === b.unitId
+    && a.label === b.label
+    && a.settling === b.settling
+    && sameIdList(a.squadUnitIds, b.squadUnitIds);
+}
+
 export function handleDecisionAiStreamEvent(event) {
   if (!event || typeof event !== 'object') return;
   if (event.type === 'unit_spoke') {
@@ -206,35 +226,49 @@ export function handleDecisionAiStreamEvent(event) {
   }
   if (event.scope === 'decision_ai') {
     const { spec, unitId, squadUnitIds } = resolveThinkingSquad(event.agentId, event.actorId);
+    const prev = ui.decisionAi.activeThinking;
     const isCommand = (event.type === 'tool_plan' || event.type === 'tool_start') && event.toolName === 'issue_command';
     const isCommandDone = event.type === 'tool_end' && event.toolName === 'issue_command';
-    const settling = isCommand ? true : isCommandDone ? false : ui.decisionAi.activeThinking.settling;
+    const settling = isCommand ? true : isCommandDone ? false : prev.settling;
     const label = settling
       ? '⚖ 结算中'
       : squadUnitIds.length > 0
         ? '统筹行动'
         : '谋划中';
-    ui.decisionAi.activeThinking = {
+    const nextThinking = {
       active: true,
-      agentId: event.agentId ?? spec?.id ?? ui.decisionAi.activeThinking.agentId,
-      agentName: event.agentName ?? spec?.name ?? ui.decisionAi.activeThinking.agentName ?? '独立决策 AI',
+      agentId: event.agentId ?? spec?.id ?? prev.agentId,
+      agentName: event.agentName ?? spec?.name ?? prev.agentName ?? '独立决策 AI',
       unitId,
       label,
       settling,
       squadUnitIds,
     };
-    renderDecisionAiOverlays();
-    hooks.renderTokens?.();
+    const changed = !isSameActiveThinking(prev, nextThinking);
+    if (changed) {
+      ui.decisionAi.activeThinking = nextThinking;
+      renderDecisionAiOverlays();
+      hooks.renderTokens?.();
+    } else if (ui.decisionAi.popoverOpen) {
+      renderDecisionAiOverlays();
+    }
     return;
   }
   // 嵌套裁判活动（如 roll_dice / execute_operations）在决策 AI 活跃期间切换微标为「⚖ 结算中」
   if (event.scope === 'battle' && ui.decisionAi.activeThinking.active) {
     if (event.type === 'tool_plan' || event.type === 'tool_start') {
-      ui.decisionAi.activeThinking = {
-        ...ui.decisionAi.activeThinking,
-        settling: true,
-        label: '⚖ 结算中',
-      };
+      const prev = ui.decisionAi.activeThinking;
+      if (!prev.settling || prev.label !== '⚖ 结算中') {
+        ui.decisionAi.activeThinking = {
+          ...prev,
+          settling: true,
+          label: '⚖ 结算中',
+        };
+        renderDecisionAiOverlays();
+      } else if (ui.decisionAi.popoverOpen) {
+        renderDecisionAiOverlays();
+      }
+    } else if (event.type === 'tool_end' && ui.decisionAi.popoverOpen) {
       renderDecisionAiOverlays();
     }
   }
@@ -324,7 +358,7 @@ function renderNestedPopoverEntries() {
   return `<div class="nest-group">${blocks.join('')}</div>`;
 }
 
-export function renderDecisionAiOverlays() {
+export function renderDecisionAiOverlays(projectUnit = getUnitScreenProjection) {
   const layer = $('#token-overlays');
   if (!layer) return;
   if (!ui.battle) {
@@ -335,81 +369,149 @@ export function renderDecisionAiOverlays() {
   const activeBubbles = ui.decisionAi.bubbles;
   const projectedBubbles = [];
   for (const bubble of activeBubbles) {
-    const proj = getUnitScreenProjection(bubble.unitId);
+    const proj = projectUnit(bubble.unitId);
     if (!proj) continue;
     projectedBubbles.push({ bubble, x: proj.faceX, y: proj.faceY, id: bubble.id });
   }
   const shifts = computeBubbleAvoidance(projectedBubbles);
   const nonLeaving = projectedBubbles.filter(item => !item.bubble.leaving);
   const latestBubbleId = nonLeaving.at(-1)?.id ?? null;
-  const bubbleUnitIds = new Set(nonLeaving.map(item => item.bubble.unitId));
+  // 包含淡出中的气泡，避免发言刚进入 leaving 时思考微标立刻顶上来叠层闪烁
+  const bubbleUnitIds = new Set(projectedBubbles.map(item => item.bubble.unitId));
 
-  const fragment = document.createDocumentFragment();
-
-  // 1. 无框柔影头顶发言气泡
-  for (const { bubble, x, y } of projectedBubbles) {
-    const el = document.createElement('div');
-    const isSecondary = !bubble.leaving && latestBubbleId && bubble.id !== latestBubbleId;
-    el.className = `bark-bubble${isSecondary ? ' is-secondary' : ''}${bubble.leaving ? ' leaving' : ''}`;
-    el.dataset.bubbleId = bubble.id;
-    el.dataset.unitId = bubble.unitId;
-    const shiftX = shifts.get(bubble.id) ?? 0;
-    el.style.left = `${x.toFixed(1)}px`;
-    el.style.top = `${y.toFixed(1)}px`;
-    el.style.setProperty('--shift-x', `${shiftX}px`);
-    el.innerHTML = `<span class="bark-text">${html(bubble.text)}</span><i class="bark-pause-dot" aria-hidden="true"></i>`;
-    el.title = '悬停暂停消失 · 点击立即收起';
-    el.onmouseenter = () => pauseSpeechBubble(bubble.id);
-    el.onmouseleave = () => resumeSpeechBubble(bubble.id);
-    el.onclick = event => {
-      event.stopPropagation();
-      dismissSpeechBubble(bubble.id);
-    };
-    fragment.appendChild(el);
+  // 收集现有 DOM 节点进行增量复用，避免高频流式事件 / 帧刷新重建节点导致入场动画反复重播
+  const existingBubbles = new Map();
+  let existingBadge = null;
+  let existingPopover = null;
+  for (const child of Array.from(layer.children)) {
+    const bubbleId = child.dataset?.bubbleId;
+    if (bubbleId) {
+      existingBubbles.set(bubbleId, child);
+      continue;
+    }
+    const role = child.dataset?.daiRole;
+    if (role === 'micro-badge') existingBadge = child;
+    else if (role === 'mini-popover') existingPopover = child;
+    else child.remove();
   }
 
-  // 2. 头顶无框柔影思考微标（同单位出气泡时平滑让位，绝不叠层）
+  // 1. 无框柔影头顶发言气泡（按 bubble.id 复用 DOM）
+  for (const { bubble, x, y } of projectedBubbles) {
+    let el = existingBubbles.get(bubble.id);
+    if (el) {
+      existingBubbles.delete(bubble.id);
+    } else {
+      el = document.createElement('div');
+      el.className = 'bark-bubble';
+      el.dataset.bubbleId = bubble.id;
+      el.dataset.unitId = bubble.unitId;
+      el.innerHTML = `<span class="bark-text">${html(bubble.text)}</span><i class="bark-pause-dot" aria-hidden="true"></i>`;
+      el.title = '悬停暂停消失 · 点击立即收起';
+      el.onmouseenter = () => pauseSpeechBubble(bubble.id);
+      el.onmouseleave = () => resumeSpeechBubble(bubble.id);
+      el.onclick = event => {
+        event.stopPropagation();
+        dismissSpeechBubble(bubble.id);
+      };
+      layer.appendChild(el);
+    }
+    const isSecondary = !bubble.leaving && Boolean(latestBubbleId && bubble.id !== latestBubbleId);
+    el.classList.toggle('is-secondary', isSecondary);
+    el.classList.toggle('leaving', Boolean(bubble.leaving));
+    const shiftX = shifts.get(bubble.id) ?? 0;
+    const nextLeft = `${x.toFixed(1)}px`;
+    const nextTop = `${y.toFixed(1)}px`;
+    const nextShift = `${shiftX}px`;
+    if (el.style.left !== nextLeft) el.style.left = nextLeft;
+    if (el.style.top !== nextTop) el.style.top = nextTop;
+    if (el.style.getPropertyValue('--shift-x') !== nextShift) {
+      el.style.setProperty('--shift-x', nextShift);
+    }
+  }
+  for (const stale of existingBubbles.values()) stale.remove();
+
+  // 2. 头顶无框柔影思考微标（同单位出气泡时让位；同单位状态变化时原地复用，绝不闪现）
   const thinking = ui.decisionAi.activeThinking;
-  if (thinking.active && thinking.unitId && !bubbleUnitIds.has(thinking.unitId)) {
-    const proj = getUnitScreenProjection(thinking.unitId);
-    if (proj) {
-      const badge = document.createElement('button');
+  const proj = thinking.active && thinking.unitId && !bubbleUnitIds.has(thinking.unitId)
+    ? projectUnit(thinking.unitId)
+    : null;
+
+  if (proj) {
+    const nextLeft = `${proj.faceX.toFixed(1)}px`;
+    const nextTop = `${proj.faceY.toFixed(1)}px`;
+    const nextLabel = thinking.label || '谋划中';
+    let badge = existingBadge;
+    if (badge && badge.dataset.unitId !== thinking.unitId) {
+      badge.remove();
+      badge = null;
+    }
+    if (!badge) {
+      badge = document.createElement('button');
       badge.type = 'button';
       badge.className = 'token-micro-badge';
-      badge.style.left = `${proj.faceX.toFixed(1)}px`;
-      badge.style.top = `${proj.faceY.toFixed(1)}px`;
+      badge.dataset.daiRole = 'micro-badge';
+      badge.dataset.unitId = thinking.unitId;
       badge.title = '点击查看独立决策 AI 推演透视卡';
-      badge.innerHTML = `<i class="mb-dot" aria-hidden="true"></i><span>${html(thinking.label || '谋划中')}</span>`;
+      badge.innerHTML = `<i class="mb-dot" aria-hidden="true"></i><span class="mb-label"></span>`;
       badge.onclick = event => {
         event.stopPropagation();
         ui.decisionAi.popoverOpen = !ui.decisionAi.popoverOpen;
         renderDecisionAiOverlays();
       };
-      fragment.appendChild(badge);
+      layer.appendChild(badge);
+    }
+    if (badge.style.left !== nextLeft) badge.style.left = nextLeft;
+    if (badge.style.top !== nextTop) badge.style.top = nextTop;
+    const labelEl = badge.querySelector('.mb-label');
+    if (labelEl && labelEl.textContent !== nextLabel) {
+      labelEl.textContent = nextLabel;
+    }
 
-      if (ui.decisionAi.popoverOpen) {
-        const pop = document.createElement('div');
+    if (ui.decisionAi.popoverOpen) {
+      let pop = existingPopover;
+      if (pop && pop.dataset.unitId !== thinking.unitId) {
+        pop.remove();
+        pop = null;
+      }
+      if (!pop) {
+        pop = document.createElement('div');
         pop.className = 'token-mini-popover';
-        pop.style.left = `${proj.faceX.toFixed(1)}px`;
-        pop.style.top = `${proj.faceY.toFixed(1)}px`;
+        pop.dataset.daiRole = 'mini-popover';
+        pop.dataset.unitId = thinking.unitId;
         pop.innerHTML = `<div class="tmp-head">
-          <b>${html(thinking.agentName || '独立决策 AI')}</b>
+          <b class="tmp-title"></b>
           <button type="button" class="tmp-close" data-close-pop aria-label="关闭透视卡">✕</button>
-        </div>${renderNestedPopoverEntries()}`;
+        </div><div class="tmp-body"></div>`;
         pop.onclick = event => event.stopPropagation();
         pop.querySelector('[data-close-pop]').onclick = () => {
           ui.decisionAi.popoverOpen = false;
           renderDecisionAiOverlays();
         };
-        for (const btn of pop.querySelectorAll('[data-peek-think]')) {
+        layer.appendChild(pop);
+      }
+      if (pop.style.left !== nextLeft) pop.style.left = nextLeft;
+      if (pop.style.top !== nextTop) pop.style.top = nextTop;
+      const titleEl = pop.querySelector('.tmp-title');
+      const nextTitle = thinking.agentName || '独立决策 AI';
+      if (titleEl && titleEl.textContent !== nextTitle) {
+        titleEl.textContent = nextTitle;
+      }
+      const bodyEl = pop.querySelector('.tmp-body');
+      const nextBodyHtml = renderNestedPopoverEntries();
+      if (bodyEl && bodyEl.dataset.renderedHtml !== nextBodyHtml) {
+        bodyEl.dataset.renderedHtml = nextBodyHtml;
+        bodyEl.innerHTML = nextBodyHtml;
+        for (const btn of bodyEl.querySelectorAll('[data-peek-think]')) {
           btn.onclick = () => revealDecisionThink(btn.dataset.peekThink);
         }
-        fragment.appendChild(pop);
       }
+    } else if (existingPopover) {
+      existingPopover.remove();
     }
+  } else {
+    if (existingBadge) existingBadge.remove();
+    if (existingPopover) existingPopover.remove();
   }
-
-  layer.replaceChildren(fragment);
 }
 
 /**

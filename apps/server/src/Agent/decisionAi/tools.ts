@@ -85,3 +85,63 @@ export function createDecisionAgentTools(world: World, spec: DecisionAgentSpec, 
         },
     }];
 }
+
+export interface DecisionReactionToolHooks {
+    signal: AbortSignal;
+    targetUnitIds: readonly string[];
+    maxSpeeches: number;
+    onSpeech?: (speech: BattleSpeech, attitude?: string) => void;
+}
+
+export function createDecisionReactionTools(world: World, spec: DecisionAgentSpec, hooks: DecisionReactionToolHooks): AgentTool[] {
+    let speeches = 0;
+    return [{
+        name: 'speak',
+        label: '回合外即时回话',
+        description: '以本组管辖的存活角色身份公开发言回应当前事件（不执行行动）。可附带简短 attitude 供裁判知晓角色态度（如“激怒拒和”“动摇想撤”“愿意停手”）。',
+        parameters: {
+            type: 'object',
+            properties: {
+                text: stringParameter,
+                unitId: stringParameter,
+                tone: { type: 'string', enum: tones },
+                targetUnitId: stringParameter,
+                attitude: stringParameter,
+            },
+            required: ['text'],
+            additionalProperties: false,
+        },
+        async execute(_, params) {
+            hooks.signal.throwIfAborted();
+            const input = readObject(params, ['text', 'unitId', 'tone', 'targetUnitId', 'attitude']);
+            const text = readString(input.text, 'text').trim();
+            if (Array.from(text).length > 240) throw new Error('发言最多 240 字');
+            const defaultUnitId = hooks.targetUnitIds.find(id => (findUnit(world, id).resources.HP?.current ?? 0) > 0)
+                ?? spec.unitIds.find(id => (findUnit(world, id).resources.HP?.current ?? 0) > 0);
+            const unitId = input.unitId === undefined ? defaultUnitId : readString(input.unitId, 'unitId');
+            if (!unitId) throw new Error('决策 AI 没有存活单位');
+            const unit = findUnit(world, unitId);
+            if (!spec.unitIds.includes(unitId) || (unit.resources.HP?.current ?? 0) <= 0) throw new Error('只能以管辖的存活单位发言');
+            const tone = tones.find(value => value === (input.tone === undefined ? 'react' : input.tone));
+            if (!tone) throw new Error('无效的发言语气');
+            const targetUnitId = input.targetUnitId === undefined ? undefined : readString(input.targetUnitId, 'targetUnitId');
+            const attitude = input.attitude === undefined ? undefined : readString(input.attitude, 'attitude').trim();
+            if (speeches >= hooks.maxSpeeches) throw new Error('已达本次回话发言上限');
+            speeches++;
+            const speech: BattleSpeech = {
+                id: crypto.randomUUID(),
+                agentId: spec.id,
+                unitId,
+                unitName: unit.name,
+                text,
+                tone,
+                targetUnitId,
+                round: world.battleState.round,
+            };
+            hooks.onSpeech?.(speech, attitude);
+            const result = jsonResult({ spoken: true, speech, ...(attitude ? { attitude } : {}) });
+            if (speeches >= hooks.maxSpeeches) result.terminate = true;
+            return result;
+        },
+    }];
+}

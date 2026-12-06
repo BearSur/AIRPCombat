@@ -4,7 +4,7 @@ import test from 'node:test';
 const stateModule: any = await import(new URL('../../../battle-ui/src/state.js', import.meta.url).href);
 const decisionAiModule: any = await import(new URL('../../../battle-ui/src/hud/decisionAi.js', import.meta.url).href);
 
-const { ui } = stateModule;
+const { hooks, ui } = stateModule;
 const {
     MAX_VISIBLE_BUBBLES,
     clearDecisionAiTransient,
@@ -14,6 +14,7 @@ const {
     enqueueSpeechBubble,
     handleDecisionAiStreamEvent,
     pauseSpeechBubble,
+    renderDecisionAiOverlays,
     resumeSpeechBubble,
 } = decisionAiModule;
 
@@ -126,4 +127,131 @@ test('方案 B 思考微标状态流转与 #dock 零占地开关归属过滤', (
     assert.doesNotMatch(mobHtml, /data-dai-dossier/);
 
     clearDecisionAiTransient(ui.battle);
+});
+
+test('高频流式推理事件去重、覆盖层 DOM 原地复用且气泡淡出期间不与思考微标叠层', () => {
+    ui.battle = makeSampleBattle();
+    clearDecisionAiTransient(ui.battle);
+
+    const prevRenderTokens = hooks.renderTokens;
+    let renderTokensCalls = 0;
+    hooks.renderTokens = () => { renderTokensCalls += 1; };
+
+    const createMockEl = (tag: string) => {
+        const classes = new Set<string>();
+        const props = new Map<string, string>();
+        const labelSpan = { textContent: '' };
+        const el: any = {
+            tagName: tag.toUpperCase(),
+            dataset: {} as Record<string, string>,
+            children: [] as any[],
+            style: {
+                left: '',
+                top: '',
+                setProperty: (k: string, v: string) => props.set(k, v),
+                getPropertyValue: (k: string) => props.get(k) ?? '',
+            },
+            classList: {
+                toggle: (name: string, force?: boolean) => {
+                    if (force === undefined) {
+                        if (classes.has(name)) classes.delete(name);
+                        else classes.add(name);
+                    } else if (force) {
+                        classes.add(name);
+                    } else {
+                        classes.delete(name);
+                    }
+                },
+                contains: (name: string) => classes.has(name),
+            },
+            set className(v: string) {
+                classes.clear();
+                for (const token of String(v).split(/\s+/).filter(Boolean)) classes.add(token);
+            },
+            get className() {
+                return Array.from(classes).join(' ');
+            },
+            innerHTML: '',
+            appendChild(child: any) {
+                child.parentNode = this;
+                this.children.push(child);
+                return child;
+            },
+            remove() {
+                if (!this.parentNode) return;
+                const idx = this.parentNode.children.indexOf(this);
+                if (idx >= 0) this.parentNode.children.splice(idx, 1);
+                this.parentNode = null;
+            },
+            replaceChildren(...nodes: any[]) {
+                for (const c of this.children) c.parentNode = null;
+                this.children = [];
+                for (const n of nodes) this.appendChild(n);
+            },
+            querySelector(sel: string) {
+                if (sel === '.mb-label') return labelSpan;
+                return null;
+            },
+        };
+        return el;
+    };
+
+    const overlayLayer = createMockEl('div');
+    const prevDocument = (globalThis as any).document;
+    (globalThis as any).document = {
+        querySelector: (sel: string) => (sel === '#token-overlays' ? overlayLayer : null),
+        createElement: (tag: string) => createMockEl(tag),
+    };
+    const project = (unitId: string) => (unitId === 'u_boss' ? { faceX: 320, faceY: 180 } : null);
+
+    try {
+        // 1. 连续多条相同状态的 thinking_delta 只触发一次 renderTokens
+        handleDecisionAiStreamEvent({ type: 'thinking_delta', scope: 'decision_ai', agentId: 'da_1', actorId: 'u_boss', delta: '第1字' });
+        handleDecisionAiStreamEvent({ type: 'thinking_delta', scope: 'decision_ai', agentId: 'da_1', actorId: 'u_boss', delta: '第2字' });
+        handleDecisionAiStreamEvent({ type: 'thinking_delta', scope: 'decision_ai', agentId: 'da_1', actorId: 'u_boss', delta: '第3字' });
+        assert.equal(renderTokensCalls, 1);
+
+        // 2. 渲染微标后，切换为「⚖ 结算中」并反复重绘时复用同一个 DOM 节点
+        renderDecisionAiOverlays(project);
+        assert.equal(overlayLayer.children.length, 1);
+        const badgeEl = overlayLayer.children[0];
+        assert.equal(badgeEl.dataset.daiRole, 'micro-badge');
+        assert.equal(badgeEl.querySelector('.mb-label').textContent, '统筹行动');
+
+        ui.decisionAi.activeThinking = { ...ui.decisionAi.activeThinking, settling: true, label: '⚖ 结算中' };
+        renderDecisionAiOverlays(project);
+        renderDecisionAiOverlays(project);
+        assert.equal(overlayLayer.children.length, 1);
+        assert.equal(overlayLayer.children[0], badgeEl);
+        assert.equal(badgeEl.querySelector('.mb-label').textContent, '⚖ 结算中');
+
+        // 3. 发言气泡弹出时微标让位，且多次重绘复用同一个气泡 DOM
+        const b = enqueueSpeechBubble({ id: 'sp_reuse', unitId: 'u_boss', text: '受死吧！' });
+        assert.ok(b);
+        renderDecisionAiOverlays(project);
+        assert.equal(overlayLayer.children.length, 1);
+        const bubbleEl = overlayLayer.children[0];
+        assert.equal(bubbleEl.dataset.bubbleId, 'sp_reuse');
+
+        renderDecisionAiOverlays(project);
+        assert.equal(overlayLayer.children[0], bubbleEl);
+
+        // 4. 气泡进入 leaving 淡出期间，思考微标不得抢位叠层，且仍复用同一个气泡 DOM
+        b.leaving = true;
+        renderDecisionAiOverlays(project);
+        assert.equal(overlayLayer.children.length, 1);
+        assert.equal(overlayLayer.children[0], bubbleEl);
+        assert.equal(bubbleEl.classList.contains('leaving'), true);
+
+        // 5. 气泡彻底移除后，微标再恢复显示
+        dismissSpeechBubble('sp_reuse', true);
+        renderDecisionAiOverlays(project);
+        assert.equal(overlayLayer.children.length, 1);
+        assert.equal(overlayLayer.children[0].dataset.daiRole, 'micro-badge');
+    } finally {
+        clearDecisionAiTransient(ui.battle);
+        hooks.renderTokens = prevRenderTokens;
+        if (prevDocument === undefined) delete (globalThis as any).document;
+        else (globalThis as any).document = prevDocument;
+    }
 });

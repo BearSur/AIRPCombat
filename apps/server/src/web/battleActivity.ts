@@ -177,6 +177,7 @@ export function formatToolLabel(toolName: string, args?: unknown, toolLabelResol
         case 'preview_move_path': return '预查移动路径';
         case 'speak': return '角色发言';
         case 'issue_command': return '下达战术指令';
+        case 'trigger_decision_ai_reaction': return '唤醒决策 AI 回话';
         case 'roll_dice': return '掷骰判定';
         case 'get_world_state': return '读取战场状态';
         case 'get_map_region': return '查询地图地形';

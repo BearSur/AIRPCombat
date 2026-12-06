@@ -27,6 +27,7 @@ import {
 } from '../Agent/reactionPolicies.js';
 import type { ReactionPolicy } from '../Agent/reactionPolicies.js';
 import type { AskPlayerAnswer, AskPlayerRequest } from '../Agent/tools/AskPlayerTool.js';
+import type { DecisionAiReactionRequest, DecisionAiReactionResponse } from '../Agent/tools/TriggerDecisionAiReactionTool.js';
 import type { MovementRecord } from '../Agent/tools/MoveUnitTool.js';
 import {
     createAgentActivityForwarder,
@@ -462,7 +463,7 @@ function formatAreaCoverage(
         sections.push('范围内场景物件：' + props.join('、'));
     }
     if (coveredSurfaces.length) sections.push('范围内地表：' + coveredSurfaces.map(
-        s => `${s.name}（${s.id}，覆盖 ${s.overlapCount} 格，${s.rules}）`).join('、'));
+        s => `${s.name}（${[s.id, `覆盖 ${s.overlapCount} 格`, s.blocksLineOfSight && '阻挡视线', s.rules].filter(Boolean).join('，')}）`).join('、'));
     const { radius, shape = 'circle' } = targeting;
     if (targeting.mode === 'area' && isDirectionalTargeting(targeting)) {
         const start = targeting.origin === 'target' ? targetPos : actorPos;
@@ -666,6 +667,7 @@ export class BattlePageSession {
     private unsubscribeAssistant?: () => void;
     private detachAssistantCommand?: () => void;
     private decisionTurn?: AbortController;
+    private reactionTurn?: AbortController;
     private commandNarrations?: string[];
     private rollbackSeq = 0;
     private runGeneration = 0;
@@ -682,6 +684,7 @@ export class BattlePageSession {
     private activeQuestion: ActivePlayerQuestion | undefined;
     private activeRunPromise: Promise<void> | undefined;
     private stepCommittedNarrationCount = 0;
+    private stepCommittedOperationCount = 0;
     private finalReply: string | undefined;
     private operationFailure: string | undefined;
     private operationBaseline: OperationBaseline | undefined;
@@ -692,6 +695,9 @@ export class BattlePageSession {
         private readonly hooks: BattleCheckpointHooks = {}) {
         this.session = new BattleSession(encounter, runtime.agent, {
             onAskPlayer: (request, signal) => this.askPlayer(request, signal),
+            ...(runtime.decisionAi && {
+                onDecisionAiReaction: (request, signal) => this.triggerDecisionAiReaction(request, signal),
+            }),
         });
         this.flow = new BattleFlow(encounter.world);
         const decisionAi = runtime.decisionAi;
@@ -752,6 +758,7 @@ export class BattlePageSession {
                         }
                         : undefined;
                     this.operationStartRound = undefined;
+                    this.stepCommittedOperationCount += 1;
                     if (narration) {
                         this.pushNarration(narration);
                         this.stepCommittedNarrationCount += 1;
@@ -976,7 +983,7 @@ export class BattlePageSession {
             return { accepted: false };
         }
         if (action.kind === 'settle') {
-            if (this.busy && !this.activeQuestion && !this.decisionTurn && !this.detachAssistantCommand) {
+            if (this.busy && !this.activeQuestion && !this.decisionTurn && !this.reactionTurn && !this.detachAssistantCommand) {
                 throw new WebBattleError(409, '战斗正在结算，请等待当前操作完成');
             }
             if (revision !== this.revision) throw new WebBattleError(409, '战斗状态已更新，请按最新状态操作');
@@ -1266,6 +1273,7 @@ export class BattlePageSession {
     private async stopRun(reason: string): Promise<void> {
         this.runGeneration++;
         this.decisionTurn?.abort();
+        this.reactionTurn?.abort();
         this.cancelActiveQuestion(reason);
         try {
             await Promise.all([this.session.abortAndWaitIdle(), this.decisionManager?.abortAllAndWaitIdle(), this.hooks.abortAndWaitIdle?.()]);
@@ -1460,11 +1468,11 @@ export class BattlePageSession {
                         throw new WebBattleError(400, name + '只能对自身使用');
                     }
                 }
-                if ((kind === 'basicAttack' || kind === 'dash' || kind === 'defend' || kind === 'disengage' || kind === 'help')
+                if ((kind === 'basicAttack' || kind === 'dash' || kind === 'defend' || kind === 'disengage' || kind === 'help' || kind === 'throw')
                     && (currentUnit.resources.ACTION?.current ?? 0) < 1) {
                     throw new WebBattleError(400, '本回合没有可用的动作');
                 }
-                if ((kind === 'jump' || kind === 'shove' || kind === 'interact') && (currentUnit.resources.BONUS_ACTION?.current ?? 0) < 1) {
+                if ((kind === 'jump' || kind === 'shove' || kind === 'interact' || kind === 'grab') && (currentUnit.resources.BONUS_ACTION?.current ?? 0) < 1) {
                     throw new WebBattleError(400, '本回合没有可用的附赠动作');
                 }
                 if (skill.costSpec && !skill.costSpec.conditional) {
@@ -1536,6 +1544,13 @@ export class BattlePageSession {
                         return instruction + "扣除 1 ACTION，用 add_buff 添加「脱离」（category: 'buff'，remainingRounds: 1），"
                             + '本回合自主移动与跳跃不触发敌方借机攻击，保持当前回合。' + stateReminder;
                     case 'help': {
+                        const isSelfHelp = action.target.kind === 'self'
+                            || (action.target.kind === 'unit' && action.target.unitId === currentUnit.id);
+                        if (isSelfHelp) {
+                            return `${actor}对自身使用「${skill.name}」（${skill.id}，kind=help）进行自救。`
+                                + '扣除 1 ACTION，仅可按协助白名单解除自身浅层物理负面状态（扶起倒地/失衡/踉跄、拍灭普通着火、挣脱普通物理束缚/网缚/纠缠）；'
+                                + '不可解除石化、冻结、麻痹、眩晕、变形、中毒、流血、诅咒、沉默、致盲及 HP 归 0 的倒下状态。保持当前回合。' + stateReminder;
+                        }
                         const targetUnit = assertAdjacentLivingTarget(skill.name, true);
                         return `${actor}对相邻友军${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=help）。`
                             + '扣除 1 ACTION，仅可按协助白名单解除浅层物理负面状态（唤醒睡眠或轻度恍惚、扶起倒地/失衡/踉跄、拍灭普通着火、协助挣脱普通物理束缚/网缚/纠缠）；'
@@ -1618,6 +1633,39 @@ export class BattlePageSession {
                         }
                         return `${actor}对相邻场景物件${describeProp(prop)}使用「${skill.name}」（${skill.id}，kind=interact）。`
                             + '默认扣除 1 BONUS_ACTION（若物件自身规则另有说明则从其规则），按物件描述与当前战局结算交互结果，保持当前回合。' + stateReminder;
+                    }
+                    case 'grab': {
+                        if (action.target.kind === 'prop') {
+                            const { propId } = action.target;
+                            const prop = terrainState(world)?.props.find(entry => entry.id === propId);
+                            if (!prop || isEvacuationPoint(prop)) {
+                                throw new WebBattleError(400, '目标物件不存在或不可拾取');
+                            }
+                            const { x, y } = prop.gridPosition;
+                            const height = getCellHeight(world.battleMap, x, y);
+                            if (gridDistance3D121(actorCoord, { x, y, height }) > 1) {
+                                throw new WebBattleError(400, '只能拾取相邻 1 格内的物件');
+                            }
+                            return `${actor}对相邻场景物件${describeProp(prop)}使用「${skill.name}」（${skill.id}，kind=grab）。`
+                                + '扣除 1 BONUS_ACTION，按力量与物件重量裁定拾取或搬起（必要时进行力量检定），记录携带状态以便后续移动或【投掷】，保持当前回合。' + stateReminder;
+                        }
+                        const targetUnit = assertAdjacentLivingTarget(skill.name, false);
+                        return `${actor}对相邻角色${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=grab）。`
+                            + '扣除 1 BONUS_ACTION；对敌方进行力量/敏捷对抗（对友军或受强控目标免检定），成功后将其抓举/擒制（仍占相邻格，不重叠同格）并附加「被擒制/举起」状态（无法移动与常规攻击，受困者可在其回合过力量/敏捷对抗挣脱；举着敌人移动时自身 MOVE 消耗翻倍），保持当前回合。' + stateReminder;
+                    }
+                    case 'throw': {
+                        const { targetPhrase, radiusClause } = resolveActionTargetDescription(
+                            world, currentUnit, skill.targeting, action.target,
+                        );
+                        return `${actor}${targetPhrase}使用「${skill.name}」（${skill.id}，kind=throw）。${radiusClause}`
+                            + '扣除 1 ACTION；若已通过【拾取】举起物件或敌人则将其砸向目标并按相对刻度结算撞击、坠落、元素引爆或双撞效果且解除「被擒制/举起」；未举起目标时按投掷武器/道具或场景顺手小物件裁定，保持当前回合。' + stateReminder;
+                    }
+                    case 'improvise': {
+                        const { targetPhrase, radiusClause } = resolveActionTargetDescription(
+                            world, currentUnit, skill.targeting, action.target,
+                        );
+                        return `${actor}${targetPhrase}使用「${skill.name}」（${skill.id}，kind=improvise）。${radiusClause}`
+                            + '请调用 ask_player 以沉浸式 DM 口吻询问玩家打算对该目标做什么（可顺手给出 2～3 个贴合目标与场景的灵感选项并保留自由输入槽 allowCustom=true），收到回复后动态裁定合理代价、检定与爽快回报，保持当前回合。' + stateReminder;
                     }
                 }
                 const { targetPhrase, radiusClause } = resolveActionTargetDescription(
@@ -1714,6 +1762,51 @@ export class BattlePageSession {
         this.emit({ type: 'activity_end', scope: 'battle', battleId: this.id, error: this.error });
     }
 
+    private async triggerDecisionAiReaction(
+        request: DecisionAiReactionRequest,
+        signal?: AbortSignal,
+    ): Promise<DecisionAiReactionResponse> {
+        if (this.closePromise || this.interrupting) {
+            throw new Error('战斗会话已关闭，无法唤醒决策 AI');
+        }
+        const manager = this.decisionManager;
+        if (!manager) {
+            return {
+                reactions: [],
+                skipped: request.unitIds.map(unitId => ({ unitId, reason: '当前战斗未启用独立决策 AI' })),
+            };
+        }
+        const controller = new AbortController();
+        this.reactionTurn = controller;
+        const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+        try {
+            const batch = await manager.reactUnits({
+                unitIds: request.unitIds,
+                activeUnitIds: this.session.getDecisionAiUnitIds(),
+                event: request.event,
+                allNarrations: this.narrations.map(entry => entry.text),
+                allSpeeches: this.speeches,
+                signal: combined,
+            });
+            return {
+                reactions: batch.reactions.map(item => ({
+                    agentId: item.agentId,
+                    agentName: item.agentName,
+                    unitIds: item.unitIds,
+                    speeches: item.speeches.map(({ unitId, unitName, text, tone, targetUnitId }) => ({
+                        unitId, unitName, text, tone, ...(targetUnitId ? { targetUnitId } : {}),
+                    })),
+                    ...(item.attitude ? { attitude: item.attitude } : {}),
+                    ...(item.timedOut ? { timedOut: true } : {}),
+                    ...(item.error ? { error: item.error } : {}),
+                })),
+                ...(batch.skipped ? { skipped: batch.skipped } : {}),
+            };
+        } finally {
+            if (this.reactionTurn === controller) this.reactionTurn = undefined;
+        }
+    }
+
     private async playDecisionTurn(manager: DecisionAgentManager, unitId: string) {
         const controller = new AbortController();
         this.decisionTurn = controller;
@@ -1766,6 +1859,7 @@ export class BattlePageSession {
 
     private async captureStep<T>(run: () => Promise<T>): Promise<T> {
         this.stepCommittedNarrationCount = 0;
+        this.stepCommittedOperationCount = 0;
         this.finalReply = undefined;
         this.operationFailure = undefined;
         try {
@@ -1773,7 +1867,7 @@ export class BattlePageSession {
             if (this.operationFailure) throw new Error(this.operationFailure);
             return changed;
         } finally {
-            if (this.stepCommittedNarrationCount === 0 && this.finalReply) {
+            if (this.stepCommittedOperationCount === 0 && this.stepCommittedNarrationCount === 0 && this.finalReply) {
                 this.pushNarration({
                     text: this.finalReply,
                     actorId: this.flow.currentUnitId ?? undefined,

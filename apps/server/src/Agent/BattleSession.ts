@@ -4,7 +4,7 @@ import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createPlayerActionPlanTool, PlayerActionPlan } from './PlayerActionPlan.js';
 import { buildBattleStepPrompt } from './prompts/battleStepPrompt.js';
-import type { UnitReactionPolicySummary } from './prompts/battleStepPrompt.js';
+import type { DecisionAiUnitSummary, UnitReactionPolicySummary } from './prompts/battleStepPrompt.js';
 import {
     collectUnitReactions,
     DEFAULT_REACTION_POLICY,
@@ -13,6 +13,8 @@ import {
 import type { ReactionPolicy } from './reactionPolicies.js';
 import { AskPlayerTool } from './tools/AskPlayerTool.js';
 import type { AskPlayerHandler } from './tools/AskPlayerTool.js';
+import { TriggerDecisionAiReactionTool } from './tools/TriggerDecisionAiReactionTool.js';
+import type { DecisionAiReactionHandler } from './tools/TriggerDecisionAiReactionTool.js';
 
 export interface BattleAgent {
     state: {
@@ -54,6 +56,7 @@ export interface BattleSessionOptions {
     decisionAiUnitIds?: readonly string[];
     timeoutMs?: number;
     onAskPlayer?: AskPlayerHandler;
+    onDecisionAiReaction?: DecisionAiReactionHandler;
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 600_000;
@@ -61,6 +64,7 @@ const MIN_REQUEST_TOOL_CALL_LIMIT = 80;
 const MAX_REQUEST_TOOL_CALL_LIMIT = 160;
 const TOOL_CALLS_PER_UNIT = 20;
 const MAX_ASK_PLAYER_CALLS_PER_REQUEST = 5;
+const MAX_DECISION_REACTIONS_PER_REQUEST = 2;
 export const BATTLE_INPUT_BOUNDARY_REASON = '已到玩家输入点或战斗结束，请停止并等待玩家';
 
 function resolveToolCallLimit(unitCount: number): number {
@@ -80,8 +84,10 @@ export class BattleSession {
     private readonly agent: BattleAgent;
     private readonly timeoutMs: number;
     private readonly onAskPlayer: AskPlayerHandler | undefined;
+    private readonly onDecisionAiReaction: DecisionAiReactionHandler | undefined;
     private activePlayerPlan?: PlayerActionPlan;
     private activeAskHandler?: AskPlayerHandler;
+    private activeReactionHandler?: DecisionAiReactionHandler;
     private requestActive = false;
     private readonly decisionAiUnitIds = new Set<string>();
     private readonly aiControlledPlayerUnitIds = new Set<string>();
@@ -93,9 +99,11 @@ export class BattleSession {
         if (typeof timeoutMsOrOptions === 'number') {
             this.timeoutMs = timeoutMsOrOptions;
             this.onAskPlayer = undefined;
+            this.onDecisionAiReaction = undefined;
         } else {
             this.timeoutMs = timeoutMsOrOptions.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
             this.onAskPlayer = timeoutMsOrOptions.onAskPlayer;
+            this.onDecisionAiReaction = timeoutMsOrOptions.onDecisionAiReaction;
             for (const id of timeoutMsOrOptions.decisionAiUnitIds ?? []) {
                 if (this.canUseDecisionAi(id)) this.decisionAiUnitIds.add(id);
             }
@@ -107,6 +115,12 @@ export class BattleSession {
                 sessionTools.push(new AskPlayerTool((request, signal) => {
                     if (!this.activeAskHandler) throw new Error('当前没有可处理 ask_player 的请求');
                     return this.activeAskHandler(request, signal);
+                }));
+            }
+            if (this.onDecisionAiReaction) {
+                sessionTools.push(new TriggerDecisionAiReactionTool((request, signal) => {
+                    if (!this.activeReactionHandler) throw new Error('当前没有可处理 trigger_decision_ai_reaction 的请求');
+                    return this.activeReactionHandler(request, signal);
                 }));
             }
             const names = new Set(sessionTools.map(tool => tool.name));
@@ -238,6 +252,14 @@ export class BattleSession {
             }));
     }
 
+    private collectActiveDecisionAiUnitSummaries(): DecisionAiUnitSummary[] {
+        if (!this.onDecisionAiReaction || this.decisionAiUnitIds.size === 0) return [];
+        const activeIds = new Set(this.getDecisionAiUnitIds());
+        return this.encounter.world.units
+            .filter(unit => activeIds.has(unit.id) && (unit.resources.HP?.current ?? 0) > 0)
+            .map(unit => ({ unitId: unit.id, unitName: unit.name }));
+    }
+
     // 当前 acting 角色是否需要玩家输入，托管和倒下角色交给 Agent。
     get needsPlayerInput(): boolean {
         const currentUnitId = new BattleFlow(this.encounter.world).currentUnitId;
@@ -271,7 +293,8 @@ export class BattleSession {
         const { round, phase } = world.battleState;
         const currentUnitId = new BattleFlow(world).currentUnitId;
         const reactionPolicies = this.collectManualPlayerReactionSummaries();
-        const prompt = buildBattleStepPrompt({ round, phase, currentUnitId, playerInput, reactionPolicies });
+        const decisionAiUnits = this.collectActiveDecisionAiUnitSummaries();
+        const prompt = buildBattleStepPrompt({ round, phase, currentUnitId, playerInput, reactionPolicies, decisionAiUnits });
         const stepStartPhaseKey = turnPhaseKey(this.encounter);
         await this.runAgentRequest(prompt, playerInput === undefined ? undefined : { source: 'player', text: playerInput });
         return turnPhaseKey(this.encounter) !== stepStartPhaseKey;
@@ -287,8 +310,12 @@ export class BattleSession {
         const allowed = new Set(this.getDecisionAiUnitIds().filter(id => requested.has(id)));
         if (!allowed.has(currentUnitId)) throw new Error('当前单位不在本次独立决策 AI 指令的放行范围内');
         const { round, phase } = world.battleState;
-        const prompt = buildBattleStepPrompt({ round, phase, currentUnitId, playerInput: commandText,
-            inputSource: 'decision_ai', reactionPolicies: this.collectManualPlayerReactionSummaries() });
+        const prompt = buildBattleStepPrompt({
+            round, phase, currentUnitId, playerInput: commandText,
+            inputSource: 'decision_ai',
+            reactionPolicies: this.collectManualPlayerReactionSummaries(),
+            decisionAiUnits: this.collectActiveDecisionAiUnitSummaries(),
+        });
         const start = turnPhaseKey(this.encounter);
         await this.runAgentRequest(prompt, { source: 'decision_ai', allowed });
         return { phaseChanged: start !== turnPhaseKey(this.encounter), round: world.battleState.round,
@@ -325,6 +352,7 @@ export class BattleSession {
         const toolCallLimit = resolveToolCallLimit(this.encounter.world.units.length);
         let toolCallsUsed = 0;
         let askCallsUsed = 0;
+        let reactionCallsUsed = 0;
         let stoppedReason: string | undefined;
         let timer: ReturnType<typeof setTimeout> | undefined;
         let remainingTimeoutMs = this.timeoutMs;
@@ -379,6 +407,20 @@ export class BattleSession {
                     }
                 };
             }
+            const onDecisionAiReaction = this.onDecisionAiReaction;
+            if (onDecisionAiReaction) {
+                this.activeReactionHandler = async (request, signal) => {
+                    if (++reactionCallsUsed > MAX_DECISION_REACTIONS_PER_REQUEST) {
+                        throw new Error(`单次结算最多调用 ${MAX_DECISION_REACTIONS_PER_REQUEST} 次 trigger_decision_ai_reaction，请直接完成结算`);
+                    }
+                    pauseTimeout();
+                    try {
+                        return await onDecisionAiReaction(request, signal);
+                    } finally {
+                        resumeTimeout();
+                    }
+                };
+            }
             agent.beforeToolCall = async (context, signal) => {
                 if (stoppedReason) return { block: true, terminate: true, reason: stoppedReason };
                 if ('operationBoundary' in context && context.operationBoundary === 'operation_start') {
@@ -406,9 +448,14 @@ export class BattleSession {
                 }
                 return previousBeforeToolCall?.(context, signal);
             };
-            // 工具结果已保留在历史中；到达边界后不再额外请求模型生成收尾文本。
+            // 工具结果已保留在历史中；到达边界或本次指令已带 done=true 全部提交后，不再额外请求模型生成收尾文本。
             agent.finishTurn = async (turn, signal) => {
-                if (stoppedReason || reachedInputBoundary()) return { action: 'end' };
+                const lastTool = turn.toolResults.at(-1);
+                const completedWithDone = turn.toolResults.length > 0
+                    && turn.toolResults.every(result => !result.isError)
+                    && lastTool?.toolName === 'execute_operations'
+                    && (lastTool.details as { done?: unknown } | undefined)?.done === true;
+                if (stoppedReason || reachedInputBoundary() || completedWithDone) return { action: 'end' };
                 const decision = await previousFinishTurn?.(turn, signal);
                 return decision || undefined;
             };
@@ -423,6 +470,7 @@ export class BattleSession {
             agent.beforeToolCall = previousBeforeToolCall;
             agent.finishTurn = previousFinishTurn;
             this.activeAskHandler = undefined;
+            this.activeReactionHandler = undefined;
             this.activePlayerPlan = undefined;
             this.requestActive = false;
         }

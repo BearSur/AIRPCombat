@@ -45,9 +45,42 @@ export interface DecisionAgentManagerOptions {
     maxCommandsPerTurn?: number;
     maxSpeechesPerTurn?: number;
     turnTimeoutMs?: number;
+    reactionTimeoutMs?: number;
     maxConsecutiveCommandErrors?: number;
     onSpeech?: (speech: BattleSpeech) => void;
     onAgentCreated?: (agent: DecisionPlayerAgent, spec: DecisionAgentSpec) => void;
+}
+
+export interface DecisionReactionParams {
+    targetUnitIds: readonly string[];
+    event: string;
+    allNarrations: readonly string[];
+    allSpeeches: readonly BattleSpeech[];
+    signal?: AbortSignal;
+}
+
+export interface DecisionReactionOutcome {
+    agentId: string;
+    agentName: string;
+    unitIds: string[];
+    speeches: BattleSpeech[];
+    attitude?: string;
+    timedOut: boolean;
+    error?: string;
+}
+
+export interface DecisionReactionBatchParams {
+    unitIds: readonly string[];
+    activeUnitIds: readonly string[];
+    event: string;
+    allNarrations: readonly string[];
+    allSpeeches: readonly BattleSpeech[];
+    signal?: AbortSignal;
+}
+
+export interface DecisionReactionBatchResult {
+    reactions: DecisionReactionOutcome[];
+    skipped?: { unitId: string; reason: string }[];
 }
 
 export interface DecisionTurnParams {

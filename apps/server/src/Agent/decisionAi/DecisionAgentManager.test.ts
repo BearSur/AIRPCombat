@@ -306,3 +306,57 @@ test('滚动列表保留 100 条时，先取各自未读部分，再限制到最
     };
     assert.equal((await f.play()).error, undefined);
 });
+
+test('reactUnits 支持多编组并行回合外回话、沉默表态、跳过忙碌/未启用单位并兼容 SL 回档', async () => {
+    const f = fixture();
+    const before = f.manager.captureState();
+    // 把行动权切到玩家回合，验证回合外也能唤醒决策 AI 回话
+    f.state.turnIndex = 0;
+    f.state.phase = 'acting';
+    f.narrations.push('旅人公开喊话劝和');
+
+    const started: string[] = [];
+    f.behavior.act = async (agent, prompt) => {
+        assert.match(prompt, /回合外即时回话/);
+        assert.match(prompt, /旅人公开喊话劝和/);
+        assert.equal(agent.state.tools.some(t => t.name === 'issue_command'), false);
+        assert.equal(agent.state.tools.some(t => t.name === 'speak'), true);
+        if (prompt.includes(`- ${f.boss.name}（${f.boss.id}）`)) {
+            started.push(f.boss.id);
+            const res = await agent.call('speak', { text: '想得美，先问过我的刀！', tone: 'taunt', attitude: '激怒拒和' });
+            assert.equal(res.terminate, true);
+        } else {
+            started.push(f.scout.id);
+            // 刺客选择沉默不调用 speak，仅以文本返回简短态度
+            (agent.state.messages as unknown[]).push({
+                role: 'assistant',
+                stopReason: 'stop',
+                content: [{ type: 'text', text: '眼神躲闪，暗自准备开溜' }],
+            });
+        }
+    };
+
+    const batch = await f.manager.reactUnits({
+        unitIds: [f.boss.id, f.scout.id, f.player.id],
+        activeUnitIds: [f.boss.id, f.scout.id],
+        event: '旅人喊话：放下武器立刻收手',
+        allNarrations: f.narrations,
+        allSpeeches: f.speeches,
+    });
+    assert.deepEqual(started.sort(), [f.boss.id, f.scout.id].sort());
+    assert.equal(batch.reactions.length, 2);
+    const bossReaction = batch.reactions.find(r => r.unitIds.includes(f.boss.id));
+    const scoutReaction = batch.reactions.find(r => r.unitIds.includes(f.scout.id));
+    assert.equal(bossReaction?.speeches.length, 1);
+    assert.equal(bossReaction?.speeches[0]?.text, '想得美，先问过我的刀！');
+    assert.equal(bossReaction?.attitude, '激怒拒和');
+    assert.equal(scoutReaction?.speeches.length, 0);
+    assert.equal(scoutReaction?.attitude, '眼神躲闪，暗自准备开溜');
+    assert.equal(batch.skipped?.length, 1);
+    assert.equal(batch.skipped?.[0]?.unitId, f.player.id);
+    assert.equal(f.speeches.length, 1);
+
+    // 验证 SL 回档可完整还原回合外反应前的记忆
+    f.manager.restoreState(before);
+    assert.deepEqual(f.manager.captureState(), before);
+});

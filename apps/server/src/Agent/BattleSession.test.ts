@@ -567,3 +567,83 @@ test('abortAndWaitIdle 中止执行中的上帝指令并恢复会话', async () 
     agent.prompt = async () => {};
     await session.stepGodCommand('重新核对战局');
 });
+
+test('execute_operations 携带 done=true 且无错误时，finishTurn 直接结束玩家非结束回合步，避免多余模型调用', async () => {
+    const encounter = createTestEncounter();
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('acting');
+    let llmTurns = 0;
+    const agent: BattleAgent = {
+        state: { tools: [] },
+        toolExecution: 'sequential',
+        abort() {},
+        async prompt() {
+            llmTurns += 1;
+            const decision = await this.finishTurn?.({
+                message: {} as never,
+                toolResults: [{
+                    role: 'toolResult',
+                    toolCallId: 'op_1',
+                    toolName: 'execute_operations',
+                    content: [{ type: 'text', text: '{"status":"committed","done":true}' }],
+                    details: { status: 'committed', done: true },
+                    isError: false,
+                    timestamp: 0,
+                }],
+                context: {} as never,
+                newMessages: [],
+            });
+            assert.deepEqual(decision, { action: 'end' });
+        },
+    };
+    const session = new BattleSession(encounter, agent);
+    await session.step('战士移动到 (4, 4)');
+    assert.equal(llmTurns, 1);
+    assert.equal(session.needsPlayerInput, true);
+});
+
+test('BattleSession 注入独立决策 AI 名单并支持 trigger_decision_ai_reaction 暂停计时与次数护栏', async () => {
+    const encounter = createTestEncounter();
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('acting');
+    let seenPrompt = '';
+    const calls: Array<{ unitIds: string[]; event: string }> = [];
+    const agent: BattleAgent = {
+        state: { tools: [] },
+        toolExecution: 'sequential',
+        abort() {},
+        async prompt(input) {
+            seenPrompt = input;
+            const tool = this.state.tools?.find(t => t.name === 'trigger_decision_ai_reaction');
+            assert.ok(tool);
+            await tool.execute('r1', { unitIds: ['unit_3'], event: '战士公开喊话劝降' });
+            await tool.execute('r2', { unitIds: ['unit_4'], event: '二次喊话' });
+            await assert.rejects(
+                tool.execute('r3', { unitIds: ['unit_3'], event: '超限调用' }),
+                /最多调用 2 次/,
+            );
+        },
+    };
+    const session = new BattleSession(encounter, agent, {
+        timeoutMs: 40,
+        decisionAiUnitIds: ['unit_3', 'unit_4'],
+        onDecisionAiReaction: async request => {
+            calls.push(request);
+            await new Promise(resolve => setTimeout(resolve, 55));
+            return {
+                reactions: [{
+                    agentId: 'da_1',
+                    agentName: '哥布林打手',
+                    unitIds: request.unitIds,
+                    speeches: [],
+                    attitude: '冷哼不屑',
+                }],
+            };
+        },
+    });
+    await session.step('战士喊话劝降');
+    assert.match(seenPrompt, /当前由独立决策 AI 管辖的存活单位：.*unit_3.*unit_4/);
+    assert.equal(calls.length, 2);
+});
