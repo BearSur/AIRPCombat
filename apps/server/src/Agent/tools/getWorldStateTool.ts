@@ -3,14 +3,23 @@ import type { World } from '../../Battle/World/World.js';
 import { buildCompactWorldState } from './mapHeightView.js';
 import { isOpposingUnit, publicUnitView } from './observerVisibility.js';
 
+function stripHiddenRules(entries: unknown) {
+    if (!Array.isArray(entries)) return entries;
+    return entries.map(entry => {
+        if (!entry || typeof entry !== 'object' || !('hiddenRules' in entry)) return entry;
+        const { hiddenRules: _hidden, ...publicEntry } = entry as Record<string, unknown>;
+        return publicEntry;
+    });
+}
+
 function observedWorldState(world: World, viewerTeamId?: string) {
     const state = buildCompactWorldState(world);
     if (viewerTeamId === undefined) return state;
-    // 插件可附加含完整实体蓝图的字段；阵营视图仅保留公共地形扩展。
+    // 插件可附加含完整实体蓝图或隐藏规则的字段；阵营视图仅保留公共地形扩展。
     return {
         battleState: state.battleState, battleMap: state.battleMap,
-        ...('props' in state && { props: state.props }),
-        ...('surfaceEffects' in state && { surfaceEffects: state.surfaceEffects }),
+        ...('props' in state && { props: stripHiddenRules(state.props) }),
+        ...('surfaceEffects' in state && { surfaceEffects: stripHiddenRules(state.surfaceEffects) }),
         units: state.units.map(unit => isOpposingUnit(unit, viewerTeamId) ? publicUnitView(unit) : unit),
     };
 }

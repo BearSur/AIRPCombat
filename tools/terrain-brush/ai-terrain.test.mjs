@@ -35,7 +35,7 @@ test('CLI isolates height and layer edits and rejects invalid drafts before writ
 
   const writeLayers = layers => writeFile(join(dir, 'layers.json'), JSON.stringify(layers));
   const applyLayers = () => run('apply', 'sandbox_lab', '--layers', 'layers.json', '--no-rebuild');
-  const prop = { name: '箱 { "A" }', gridPosition: sandbox.surfaces[0].cells[0] };
+  const prop = { name: '箱 { "A" }', gridPosition: sandbox.surfaces[0].cells[0], hiddenRules: { 真相: '暗藏机关' } };
   await writeLayers({ props: [prop, prop] });
   applyLayers();
   const changed = JSON.parse(run('inspect', 'sandbox_lab'));

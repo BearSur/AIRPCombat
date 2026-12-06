@@ -18,21 +18,25 @@ export function checkedCells(world: World, cells: GridCoord2D[]) {
 }
 
 export function createSurface(world: World, seed: Pick<SurfaceSeed, 'name' | 'cells'> & Partial<SurfaceSeed>): SurfaceEffect {
-    const { cells, visual, effect, specialRules, ...fields } = seed;
+    const { cells, visual, effect, specialRules, hiddenRules, ...fields } = seed;
     const positions = checkedCells(world, cells);
     return {
         description: '', remainingRounds: null, ...fields, cells: positions, id: world.idGenerator.next('surface'),
         visual: { color: '#e08b3b', opacity: 0.45, ...visual },
-        effect: new Map(Object.entries(effect ?? {})), specialRules: new Map(Object.entries(specialRules ?? {})),
+        effect: new Map(Object.entries(effect ?? {})),
+        specialRules: new Map(Object.entries(specialRules ?? {})),
+        hiddenRules: new Map(Object.entries(hiddenRules ?? {})),
     };
 }
 
 export function spawnProp(world: World, state: TerrainPropsState, seed: MapPropSeed): MapProp {
-    const { gridPosition, effect, specialRules, ...fields } = seed;
+    const { gridPosition, effect, specialRules, hiddenRules, ...fields } = seed;
     const prop = {
         category: 'obstacle', pushable: false, blocksMovement: false, description: '', remainingRounds: null,
         visual: {}, ...structuredClone(fields), gridPosition: checkedCells(world, [gridPosition])[0]!,
-        effect: new Map(Object.entries(effect ?? {})), specialRules: new Map(Object.entries(specialRules ?? {})),
+        effect: new Map(Object.entries(effect ?? {})),
+        specialRules: new Map(Object.entries(specialRules ?? {})),
+        hiddenRules: new Map(Object.entries(hiddenRules ?? {})),
     };
     checkHp(prop.hp);
     const instance = { ...prop, id: world.idGenerator.next('prop') };
@@ -82,7 +86,13 @@ function captureArray<T>(array: T[], capture?: (value: T) => () => void) {
 }
 
 function captureEntity(entity: MapProp | SurfaceEffect) {
-    const restores = [captureFields(entity), captureMap(entity.effect), captureMap(entity.specialRules), captureFields(entity.visual)];
+    const restores = [
+        captureFields(entity),
+        captureMap(entity.effect),
+        captureMap(entity.specialRules),
+        captureMap(entity.hiddenRules),
+        captureFields(entity.visual),
+    ];
     if ('cells' in entity) restores.push(captureArray(entity.cells, captureFields));
     else {
         restores.push(captureFields(entity.gridPosition));
@@ -108,7 +118,8 @@ export function tickDuration(state: TerrainPropsState, matches: (source?: string
             if (--entry.remainingRounds === 0) {
                 const { id, name, description } = entry;
                 const location = 'cells' in entry ? { cells: structuredClone(entry.cells) } : { gridPosition: { ...entry.gridPosition } };
-                expired.push({ id, name, description, ...location });
+                const hidden = entry.hiddenRules.size > 0 ? { hiddenRules: Object.fromEntries(entry.hiddenRules) } : {};
+                expired.push({ id, name, description, ...location, ...hidden });
                 entries.splice(i, 1);
             }
         }

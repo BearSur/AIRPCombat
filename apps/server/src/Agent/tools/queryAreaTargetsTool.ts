@@ -118,7 +118,7 @@ function queryCandidate(world: World, units: SpatialWorld['units'], actor: Unit,
     }
 
     const coveredCells = getAreaCoveredCells(world.battleMap, origin, target, targeting);
-    const { coveredProps, coveredSurfaces } = collectAreaTerrainFacts(world, coveredCells);
+    const { coveredProps, coveredSurfaces } = collectAreaTerrainFacts(world, coveredCells, viewerTeamId === undefined);
     let allyCount = 0;
     let enemyCount = 0;
     const coveredUnits = [];

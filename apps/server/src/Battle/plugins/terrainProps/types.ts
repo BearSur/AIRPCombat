@@ -14,6 +14,7 @@ interface MapEntity {
     remainingRounds: number | null;
     effect: Map<string, string>;
     specialRules: Map<string, string>;
+    hiddenRules: Map<string, string>;
 }
 
 export interface SurfaceEffect extends MapEntity {

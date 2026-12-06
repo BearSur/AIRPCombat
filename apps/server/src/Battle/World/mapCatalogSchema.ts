@@ -12,7 +12,7 @@ const propFeatures = {
 const entityFields = {
     name: opt(text), description: opt(str()),
     sourceId: opt(text), teamId: opt(text), remainingRounds: opt(nullable(int({ minimum: 1 }))),
-    effect: opt(map(str())), specialRules: opt(map(str())),
+    effect: opt(map(str())), specialRules: opt(map(str())), hiddenRules: opt(map(str())),
 };
 export const surfaceFields = {
     ...entityFields, badge: opt(text), visual: opt(surfaceVisual), passable: opt(bool()), blocksLineOfSight: opt(bool()), extraMoveCost: opt(int({ minimum: 0 })), hazardLabel: opt(text),

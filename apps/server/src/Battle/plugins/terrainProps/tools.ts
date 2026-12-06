@@ -38,12 +38,12 @@ export function operationTools(world: World) {
     const surface = tool('set_surface_effect', '新增地表，或按 surfaceId 更新覆盖格和属性', obj({
         ...surfaceFields, surfaceId: opt(text), cells,
     }), args => {
-        const { surfaceId, cells, effect, specialRules, ...fields } = args;
+        const { surfaceId, cells, effect, specialRules, hiddenRules, ...fields } = args;
         const previous = state.surfaceEffects.find(entry => entry.id === surfaceId);
         if (surfaceId && !previous) throw new Error('地表不存在：' + surfaceId);
         if (!previous) {
             if (!fields.name) throw new Error('新增地表需要 name');
-            const created = createSurface(world, { ...fields, name: fields.name, cells, effect, specialRules });
+            const created = createSurface(world, { ...fields, name: fields.name, cells, effect, specialRules, hiddenRules });
             state.surfaceEffects.push(created);
             return serializeEntity(created);
         }
@@ -54,6 +54,7 @@ export function operationTools(world: World) {
         if (visual) previous.visual = { ...previous.visual, ...structuredClone(visual) };
         if (effect) previous.effect = new Map(Object.entries(effect));
         if (specialRules) previous.specialRules = new Map(Object.entries(specialRules));
+        if (hiddenRules) previous.hiddenRules = new Map(Object.entries(hiddenRules));
         return serializeEntity(previous);
     });
 
@@ -83,7 +84,7 @@ export function operationTools(world: World) {
 
     const update = tool('update_prop', '修改物件位置、耐久、持续时间、阻挡或规则', obj({
         ...propFields, propId: text, gridPosition: opt(cellSchema),
-    }), ({ propId, gridPosition, visual, effect, specialRules, ...fields }) => {
+    }), ({ propId, gridPosition, visual, effect, specialRules, hiddenRules, ...fields }) => {
         const prop = state.props.find(entry => entry.id === propId);
         if (!prop) throw new Error('物件不存在：' + propId);
         checkHp(fields.hp);
@@ -92,6 +93,7 @@ export function operationTools(world: World) {
         Object.assign(prop, structuredClone(fields));
         if (effect) prop.effect = new Map(Object.entries(effect));
         if (specialRules) prop.specialRules = new Map(Object.entries(specialRules));
+        if (hiddenRules) prop.hiddenRules = new Map(Object.entries(hiddenRules));
         return serializeEntity(prop);
     });
 

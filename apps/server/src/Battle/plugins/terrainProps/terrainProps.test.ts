@@ -381,3 +381,69 @@ test('地表 blocksLineOfSight 支持地图种子、工具写入、跳跃阻挡�
     assert.equal(fog.blocksLineOfSight, true);
     assert.equal(terrainState(world)?.surfaceEffects.find(s => s.id === fog.id)?.blocksLineOfSight, true);
 });
+
+test('hiddenRules 仅对裁判视角和到期摘要可见，对前端与阵营观测者完全隔离且支持快照回滚', async () => {
+    const { world, actor, run } = fixture(true, new BattleMap(6, 1));
+    const flow = new BattleFlow(world);
+    flow.startBattle([actor.id]);
+
+    const secretProp = { 真相: '稻草人魔像伪装；任意单位靠近 2 格内时移除物件并召唤稻草人魔像。' };
+    const secretSurface = { 触发: '首次踏入投 1d6，5~6 触发暗流拖拽。' };
+
+    loadMapSeeds(world, {
+        surfaces: [{
+            name: '浑浊浅滩', description: '涉水行进，移动 +1', visual: {}, cells: [b],
+            hiddenRules: secretSurface,
+        }],
+        props: [{
+            name: '麦田稻草人', description: '旧麻袋绑成的稻草人，易燃。', gridPosition: b,
+            blocksMovement: true, hiddenRules: secretProp, remainingRounds: 1,
+        }],
+    });
+
+    const state = terrainState(world)!;
+    const prop = state.props[0]!;
+    const surface = state.surfaceEffects[0]!;
+    assert.equal(prop.hiddenRules.get('真相'), secretProp.真相);
+
+    // 1. 裁判视角可见 hiddenRules
+    const gmRead = await createGetWorldStateTool(world).execute('gm', {});
+    const gmView = JSON.parse((gmRead.content[0] as { text: string }).text);
+    assert.deepEqual(gmView.props[0].hiddenRules, secretProp);
+    assert.deepEqual(gmView.surfaceEffects[0].hiddenRules, secretSurface);
+
+    // 2. 阵营观测视角（玩家助手 / 独立敌人 AI）不可见 hiddenRules
+    const teamRead = await createGetWorldStateTool(world, actor.teamId).execute('team', {});
+    const teamView = JSON.parse((teamRead.content[0] as { text: string }).text);
+    assert.equal('hiddenRules' in teamView.props[0], false);
+    assert.equal('hiddenRules' in teamView.surfaceEffects[0], false);
+
+    // 3. 前端客户端状态不可见 hiddenRules
+    const clientState = JSON.parse(JSON.stringify(world.pluginHost.serializeClientState(world)))[pluginId];
+    assert.equal('hiddenRules' in clientState.props[0], false);
+    assert.equal('hiddenRules' in clientState.surfaceEffects[0], false);
+
+    // 4. 范围查询按视角隔离
+    const publicArea = collectAreaTerrainFacts(world, [b], false);
+    const gmArea = collectAreaTerrainFacts(world, [b], true);
+    assert.equal('hiddenRules' in publicArea.coveredProps[0]!, false);
+    assert.equal('hiddenRules' in publicArea.coveredSurfaces[0]!, false);
+    assert.deepEqual(gmArea.coveredProps[0]?.hiddenRules, secretProp);
+    assert.deepEqual(gmArea.coveredSurfaces[0]?.hiddenRules, secretSurface);
+
+    // 5. 快照回滚完整恢复 hiddenRules
+    const snapshot = new WorldSnapshot(world);
+    await run('update_prop', { propId: prop.id, hiddenRules: { 真相: '已揭穿' } });
+    assert.equal(prop.hiddenRules.get('真相'), '已揭穿');
+    snapshot.restore();
+    assert.equal(prop.hiddenRules.get('真相'), secretProp.真相);
+
+    // 6. 到期摘要向裁判带出 hiddenRules
+    const roundExtras: Record<string, unknown> = {};
+    flow.advancePhase('acting');
+    flow.advancePhase('turn_end');
+    flow.advancePhase('turn_start', roundExtras);
+    const expired = roundExtras.expiredProps as Array<Record<string, unknown>>;
+    assert.deepEqual(expired?.[0]?.hiddenRules, secretProp);
+    assert.equal(surface.hiddenRules.get('触发'), secretSurface.触发);
+});
