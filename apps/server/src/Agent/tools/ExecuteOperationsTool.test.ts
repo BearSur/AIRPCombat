@@ -260,10 +260,11 @@ test('普攻与疾跑补齐；已走过的移动在疾跑后保留，失败回�
     assert.ok(unit && enemy);
     assert.deepEqual(unit.skills.map(skill => [skill.kind, skill.name]), [
         ['basicAttack', '剑斩'], ['dash', '疾跑'], ['defend', '防御'], ['disengage', '脱离'], ['help', '协助'], ['jump', '跳跃'], ['shove', '推挤'], ['interact', '交互'],
+        ['grab', '拾取'], ['throw', '投掷'], ['improvise', '见机行事'],
     ]);
     assert.equal(unit.skills[0]?.cost, '1 ACTION，0 MP，0 SP');
     assert.equal(unit.skills[0]?.effect.get('效果'), attack.effect);
-    assert.deepEqual(enemy.skills.map(skill => skill.kind), ['basicAttack', 'dash', 'defend', 'disengage', 'help', 'jump', 'shove', 'interact']);
+    assert.deepEqual(enemy.skills.map(skill => skill.kind), ['basicAttack', 'dash', 'defend', 'disengage', 'help', 'jump', 'shove', 'interact', 'grab', 'throw', 'improvise']);
     assert.equal(enemy.resources.MP?.current, 0);
     assert.equal(enemy.resources.SP?.current, 0);
     assert.equal(unit.resources.MP?.current, 3);
@@ -342,4 +343,23 @@ test('同一 operation 内按调用顺序标记 move_unit 是否发生在技能�
     assert.equal(committed.at(-1)?.movements?.length, 2);
     assert.equal(committed.at(-1)?.movements?.[0]?.afterAction, undefined);
     assert.equal(committed.at(-1)?.movements?.[1]?.afterAction, true);
+});
+
+test('execute_operations 传 done=true 且全部提交成功时返回 terminate=true，回滚报错时忽略 done', async () => {
+    const { tool } = fixture();
+    const ok = await tool.execute('done-ok', {
+        done: true,
+        operations: [{ name: '扣血并结束', calls: [change('HP', -2)] }],
+    });
+    assert.notEqual(ok.isError, true);
+    assert.equal(ok.terminate, true);
+    assert.equal((ok.details as { done?: boolean }).done, true);
+
+    const failed = await tool.execute('done-fail', {
+        done: true,
+        operations: [{ name: '越界移动回滚', calls: [call('move_unit', { unitId: 'unit_1', x: 99, y: 99 })] }],
+    });
+    assert.equal(failed.isError, true);
+    assert.notEqual(failed.terminate, true);
+    assert.equal((failed.details as { done?: boolean }).done, undefined);
 });

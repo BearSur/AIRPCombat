@@ -73,6 +73,10 @@ export class ExecuteOperationsTool implements AgentTool {
             additionalProperties: false,
             required: ['operations'],
             properties: {
+                done: {
+                    type: 'boolean',
+                    description: '可选。若本次收到的指令已通过本批 operations 全部结算完毕，无需再掷骰、提问或唤醒决策 AI，设为 true；全部提交成功后直接结束本次结算请求，不再额外生成收尾文本。若任一 operation 回滚报错则忽略此标记。',
+                },
                 operations: {
                     type: 'array',
                     minItems: 1,
@@ -118,7 +122,11 @@ export class ExecuteOperationsTool implements AgentTool {
 
         try {
             signal?.throwIfAborted();
-            const batchInput = readObject(params, ['operations']);
+            const batchInput = readObject(params, ['operations', 'done']);
+            if (batchInput.done !== undefined && typeof batchInput.done !== 'boolean') {
+                throw new Error('done 必须是布尔值');
+            }
+            const done = batchInput.done === true;
             if (!Array.isArray(batchInput.operations) || batchInput.operations.length === 0) {
                 throw new Error('operations 必须是非空数组');
             }
@@ -214,7 +222,13 @@ export class ExecuteOperationsTool implements AgentTool {
                 }));
             }
 
-            return jsonResult({ status: 'committed', operations: committedOperations });
+            const result = jsonResult({
+                status: 'committed',
+                ...(done ? { done: true } : {}),
+                operations: committedOperations,
+            });
+            if (done) result.terminate = true;
+            return result;
         } catch (error) {
             activeOperationSnapshot?.restore();
             const errorMessage = error instanceof Error ? error.message : String(error);
