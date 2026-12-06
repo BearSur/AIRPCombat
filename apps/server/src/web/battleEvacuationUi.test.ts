@@ -11,11 +11,16 @@ test('撤离点绘制绿色逃生区，角色站上撤离点且双动作充足�
         actionUnavailableReason: (unit: unknown, kind: string, entry: unknown, battle?: unknown) => string;
     };
     const layers = await import(new URL('../../../battle-ui/src/board/pluginLayers.js', import.meta.url).href) as {
+        EVACUATION_SIGN_SVG: string;
         buildPluginOverlayShapes: (
             board: { width: number; height: number; tiles: Array<{ renderLevel: number }> },
             scene: { heightScale: number; project: (x: number, y: number, z: number) => [number, number, number] },
             battle: unknown,
         ) => string[];
+        buildSelectedCellTerrainInfo: (cell: { x: number; y: number } | null, battle: unknown) => {
+            entries: Array<{ kind: string; name: string; iconUrl: string; isEvacSign?: boolean }>;
+        } | null;
+        propIconMarkup: (prop: unknown, iconUrl: string) => string;
     };
     const dock = await import(new URL('../../../battle-ui/src/hud/dock.js', import.meta.url).href) as {
         slotHTML: (entry: unknown, index: number, unit: unknown, isInspecting?: boolean) => string;
@@ -82,4 +87,18 @@ test('撤离点绘制绿色逃生区，角色站上撤离点且双动作充足�
     const scene = { heightScale: 0.5, project: (x: number, y: number): [number, number, number] => [x * 50, y * 50, 50] };
     const shapes = layers.buildPluginOverlayShapes(board, scene, battle);
     assert.ok(shapes.some(shape => shape.includes('evac-zone-poly')));
+
+    // 默认撤离点（无自定义贴图）渲染逃生通道 SVG 标志而非单字回退；指定了自定义贴图的撤离点保留贴图
+    const exitMarkup = layers.propIconMarkup(evacProp, '');
+    assert.equal(exitMarkup, layers.EVACUATION_SIGN_SVG);
+    assert.ok(exitMarkup.includes('evac-sign-svg'));
+    assert.ok(!exitMarkup.includes('board-prop-fallback'));
+
+    const portalEvacProp = { ...evacProp, id: 'prop_portal', name: '术阵', visual: { iconKey: 'portal', color: '#3ec97d' } };
+    const portalMarkup = layers.propIconMarkup(portalEvacProp, 'assets/props/portal.png');
+    assert.ok(portalMarkup.includes('assets/props/portal.png'));
+    assert.ok(!portalMarkup.includes('evac-sign-svg'));
+
+    const cellInfo = layers.buildSelectedCellTerrainInfo({ x: 4, y: 1 }, battle);
+    assert.equal(cellInfo?.entries[0]?.isEvacSign, true);
 });

@@ -23,6 +23,8 @@ createServer(async (req, res) => {
     let file;
     if (['/', '/index.html', '/app.js', '/cell.mjs', '/style.css'].includes(pathname)) {
       file = new URL(pathname === '/' ? 'index.html' : pathname.slice(1), import.meta.url);
+    } else if (pathname === '/evacuation-sign.js') {
+      file = new URL('../../apps/battle-ui/src/board/evacuationSign.js', import.meta.url);
     } else if (/^\/assets\/(maps|props)\/[^/]+$/.test(pathname)) {
       const relative = decodeURIComponent(pathname.slice('/assets/'.length));
       if (/^(maps|props)\/[^/\\]+\.(png|jpe?g|webp|avif)$/i.test(relative) || relative === 'props/props.json') {

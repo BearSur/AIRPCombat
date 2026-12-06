@@ -2623,6 +2623,9 @@
     return targeting?.allowDuplicate ? `\xD7${marker.count}` : String(marker.index);
   }
 
+  // apps/battle-ui/src/board/evacuationSign.js
+  var EVACUATION_SIGN_SVG = '<svg class="evac-sign-svg" viewBox="0 0 36 26" aria-hidden="true"><path fill="currentColor" d="M3 4.6C3 3.7 3.7 3 4.6 3H14.2V5.2H5.3V20.8H14.2V23H4.6C3.7 23 3 22.3 3 21.4V4.6Z"/><circle fill="currentColor" cx="18.6" cy="6.7" r="2"/><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M16.8 10.3L15 14.9"/><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M11.3 12.1L13.7 9.8L16.8 10.3L19.7 12.1L22.3 10.8"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9.8 18.5L13.1 17.5L15 14.9L19 16.5L20.6 21.4"/><path fill="currentColor" d="M25 11.4H29V8.8L33.2 13L29 17.2V14.6H25Z"/></svg>';
+
   // apps/battle-ui/src/board/pluginLayers.js
   var TERRAIN_PLUGIN_ID = "builtin.terrain-props";
   var terrainLayerOn = true;
@@ -2663,6 +2666,8 @@
     let accentColor = "";
     for (const prop of props) {
       const isEvac = isEvacuationProp(prop);
+      const iconUrl = resolvePropIconUrl(prop, battle);
+      const isEvacSign = isEvac && !iconUrl;
       const color = prop.visual?.color || (isEvac ? "#3ec97d" : "#e2bc79");
       const tags = [];
       if (prop.hp) tags.push(`\u8010\u4E45 ${prop.hp.current}/${prop.hp.max}`);
@@ -2686,7 +2691,8 @@
         badge: "\u7269\u4EF6",
         name: prop.name || "\u573A\u666F\u7269\u4EF6",
         color,
-        iconUrl: resolvePropIconUrl(prop, battle),
+        iconUrl,
+        isEvacSign,
         fallback: (prop.name || prop.category || "\u7269").slice(0, 1),
         tags,
         rules: prop.description || "",
@@ -2774,7 +2780,7 @@
     const sig = JSON.stringify([
       info.cell.x,
       info.cell.y,
-      info.entries.map((entry) => [entry.kind, entry.name, entry.iconUrl, entry.tags.join(","), entry.rules, entry.extraLines.join("|")])
+      info.entries.map((entry) => [entry.kind, entry.name, entry.iconUrl, Boolean(entry.isEvacSign), entry.tags.join(","), entry.rules, entry.extraLines.join("|")])
     ]);
     panel.hidden = false;
     if (panel.dataset.sig === sig && panel.childElementCount) return;
@@ -2805,7 +2811,7 @@
       const item = document.createElement("div");
       item.className = `cell-tip-item is-${entry.kind}`;
       item.style.setProperty("--item-accent", entry.color);
-      const thumbHtml = entry.kind === "prop" ? `<span class="cell-prop-thumb" style="border-color:${html(entry.color)}"><span class="board-prop-fallback" aria-hidden="true">${html(entry.fallback)}</span>${entry.iconUrl ? `<img class="prop-art-img" src="${html(entry.iconUrl)}" alt="" referrerpolicy="no-referrer">` : ""}</span>` : "";
+      const thumbHtml = entry.kind === "prop" ? entry.isEvacSign ? `<span class="cell-prop-thumb is-evac-sign">${EVACUATION_SIGN_SVG}</span>` : `<span class="cell-prop-thumb" style="border-color:${html(entry.color)}"><span class="board-prop-fallback" aria-hidden="true">${html(entry.fallback)}</span>${entry.iconUrl ? `<img class="prop-art-img" src="${html(entry.iconUrl)}" alt="" referrerpolicy="no-referrer">` : ""}</span>` : "";
       const tagsHtml = entry.tags.length ? `<div class="cell-tip-tags">${entry.tags.map((tag) => `<span>${html(tag)}</span>`).join("")}</div>` : "";
       const rulesHtml = entry.rules ? `<p class="cell-tip-desc">${html(entry.rules)}</p>` : "";
       const extrasHtml = entry.extraLines.map((line) => `<p class="cell-tip-desc">${html(line)}</p>`).join("");
@@ -3028,6 +3034,9 @@
     return file ? `assets/props/${encodeURIComponent(file)}` : "";
   }
   function propIconMarkup(prop, iconUrl) {
+    if (isEvacuationProp(prop) && !iconUrl) {
+      return EVACUATION_SIGN_SVG;
+    }
     const fallback = (prop.name || prop.category || "\u7269").slice(0, 1);
     const fallbackSpan = `<span class="board-prop-fallback" aria-hidden="true">${html(fallback)}</span>`;
     if (iconUrl) {
@@ -3107,6 +3116,7 @@
       const targetable = isPropTargetableByAction(prop, selected, actor, battle);
       const gridPosKey = `${x},${y}`;
       const iconUrl = resolvePropIconUrl(prop, battle);
+      const isEvacSign = isEvac && !iconUrl;
       let el = existingById.get(prop.id);
       const isNew = !el;
       if (!el) {
@@ -3145,6 +3155,7 @@
       el.classList.add("board-prop");
       el.classList.toggle("is-ground", !prop.blocksMovement);
       el.classList.toggle("is-evacuation", isEvac);
+      el.classList.toggle("is-evac-sign", isEvacSign);
       el.classList.toggle("is-targetable", targetable);
       el.classList.toggle("is-pushable", isShoveSelected && targetable);
       el.classList.toggle("is-interactable", isInteractSelected && targetable);
@@ -3153,6 +3164,7 @@
         prop.name,
         prop.category,
         iconUrl,
+        isEvacSign,
         prop.visual?.color ?? "",
         prop.remainingRounds ?? null,
         prop.hp ? [prop.hp.current, prop.hp.max] : null

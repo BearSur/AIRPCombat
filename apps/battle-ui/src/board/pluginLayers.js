@@ -3,8 +3,9 @@ import { $, alive, canAct, cellHeightAt, currentUnit, hooks, runtime, ui } from 
 import { gridDistance3D121, isEvacuationProp, isUnitOnEvacuationPoint, resolveSelectedAction } from '../targeting.js';
 import { quad, toRenderLevel } from './camera.js';
 import { computeTokenScale } from './tokens.js';
+import { EVACUATION_SIGN_SVG } from './evacuationSign.js';
 
-export { isEvacuationProp, isUnitOnEvacuationPoint };
+export { EVACUATION_SIGN_SVG, isEvacuationProp, isUnitOnEvacuationPoint };
 
 export const TERRAIN_PLUGIN_ID = 'builtin.terrain-props';
 
@@ -60,6 +61,8 @@ export function buildSelectedCellTerrainInfo(cell, battle = ui.battle) {
 
   for (const prop of props) {
     const isEvac = isEvacuationProp(prop);
+    const iconUrl = resolvePropIconUrl(prop, battle);
+    const isEvacSign = isEvac && !iconUrl;
     const color = prop.visual?.color || (isEvac ? '#3ec97d' : '#e2bc79');
     const tags = [];
     if (prop.hp) tags.push(`耐久 ${prop.hp.current}/${prop.hp.max}`);
@@ -83,7 +86,8 @@ export function buildSelectedCellTerrainInfo(cell, battle = ui.battle) {
       badge: '物件',
       name: prop.name || '场景物件',
       color,
-      iconUrl: resolvePropIconUrl(prop, battle),
+      iconUrl,
+      isEvacSign,
       fallback: (prop.name || prop.category || '物').slice(0, 1),
       tags,
       rules: prop.description || '',
@@ -180,7 +184,7 @@ export function renderProjectedCellTip(board, scene, battle = ui.battle) {
   const sig = JSON.stringify([
     info.cell.x,
     info.cell.y,
-    info.entries.map(entry => [entry.kind, entry.name, entry.iconUrl, entry.tags.join(','), entry.rules, entry.extraLines.join('|')]),
+    info.entries.map(entry => [entry.kind, entry.name, entry.iconUrl, Boolean(entry.isEvacSign), entry.tags.join(','), entry.rules, entry.extraLines.join('|')]),
   ]);
 
   panel.hidden = false;
@@ -215,7 +219,9 @@ export function renderProjectedCellTip(board, scene, battle = ui.battle) {
     item.className = `cell-tip-item is-${entry.kind}`;
     item.style.setProperty('--item-accent', entry.color);
     const thumbHtml = entry.kind === 'prop'
-      ? `<span class="cell-prop-thumb" style="border-color:${html(entry.color)}"><span class="board-prop-fallback" aria-hidden="true">${html(entry.fallback)}</span>${entry.iconUrl ? `<img class="prop-art-img" src="${html(entry.iconUrl)}" alt="" referrerpolicy="no-referrer">` : ''}</span>`
+      ? (entry.isEvacSign
+        ? `<span class="cell-prop-thumb is-evac-sign">${EVACUATION_SIGN_SVG}</span>`
+        : `<span class="cell-prop-thumb" style="border-color:${html(entry.color)}"><span class="board-prop-fallback" aria-hidden="true">${html(entry.fallback)}</span>${entry.iconUrl ? `<img class="prop-art-img" src="${html(entry.iconUrl)}" alt="" referrerpolicy="no-referrer">` : ''}</span>`)
       : '';
     const tagsHtml = entry.tags.length
       ? `<div class="cell-tip-tags">${entry.tags.map(tag => `<span>${html(tag)}</span>`).join('')}</div>`
@@ -472,7 +478,10 @@ export function resolvePropIconUrl(prop, battle = ui.battle) {
   return file ? `assets/props/${encodeURIComponent(file)}` : '';
 }
 
-function propIconMarkup(prop, iconUrl) {
+export function propIconMarkup(prop, iconUrl) {
+  if (isEvacuationProp(prop) && !iconUrl) {
+    return EVACUATION_SIGN_SVG;
+  }
   const fallback = (prop.name || prop.category || '物').slice(0, 1);
   const fallbackSpan = `<span class="board-prop-fallback" aria-hidden="true">${html(fallback)}</span>`;
   if (iconUrl) {
@@ -563,6 +572,7 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
     const targetable = isPropTargetableByAction(prop, selected, actor, battle);
     const gridPosKey = `${x},${y}`;
     const iconUrl = resolvePropIconUrl(prop, battle);
+    const isEvacSign = isEvac && !iconUrl;
 
     let el = existingById.get(prop.id);
     const isNew = !el;
@@ -606,6 +616,7 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
     el.classList.add('board-prop');
     el.classList.toggle('is-ground', !prop.blocksMovement);
     el.classList.toggle('is-evacuation', isEvac);
+    el.classList.toggle('is-evac-sign', isEvacSign);
     el.classList.toggle('is-targetable', targetable);
     el.classList.toggle('is-pushable', isShoveSelected && targetable);
     el.classList.toggle('is-interactable', isInteractSelected && targetable);
@@ -615,6 +626,7 @@ export function renderProjectedProps(board, scene, battle = ui.battle) {
       prop.name,
       prop.category,
       iconUrl,
+      isEvacSign,
       prop.visual?.color ?? '',
       prop.remainingRounds ?? null,
       prop.hp ? [prop.hp.current, prop.hp.max] : null,

@@ -1,4 +1,5 @@
 import { inspectCell } from './cell.mjs';
+import { EVACUATION_SIGN_SVG } from '/evacuation-sign.js';
 
 const get = id => document.getElementById(id);
 const viewport = get('viewport');
@@ -6,6 +7,14 @@ const canvas = get('overlay');
 const ctx = canvas.getContext('2d');
 const layers = () => new Set([...document.querySelectorAll('input:checked')].map(input => input.value));
 const icons = new Map();
+const iconFiles = new Map();
+const evacuationSign = new Image();
+let paintPending = false;
+evacuationSign.onload = queuePaint;
+const evacuationSvg = EVACUATION_SIGN_SVG
+  .replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="26" ')
+  .replaceAll('currentColor', '#fff');
+evacuationSign.src = 'data:image/svg+xml,' + encodeURIComponent(evacuationSvg);
 let maps, map, selected, drag;
 let scale = 1, left = 0, top = 0;
 
@@ -27,6 +36,35 @@ function zoom(factor, x = viewport.clientWidth / 2, y = viewport.clientHeight / 
   top = y - (y - top) * next / scale;
   scale = next;
   setCamera();
+}
+
+const isEvacuation = prop => prop.category === 'evacuation' || prop.visual?.iconKey === 'exit';
+
+function queuePaint() {
+  if (paintPending) return;
+  paintPending = true;
+  requestAnimationFrame(() => {
+    paintPending = false;
+    paint();
+  });
+}
+
+function loadVisibleIcons(props) {
+  const needed = new Set(props.filter(prop => !isEvacuation(prop)).map(prop => prop.visual?.iconKey));
+  for (const [key, image] of icons) {
+    if (!needed.has(key)) {
+      image.onload = null;
+      icons.delete(key);
+    }
+  }
+  for (const key of needed) {
+    const file = iconFiles.get(key);
+    if (!file || icons.has(key)) continue;
+    const image = new Image();
+    icons.set(key, image);
+    image.onload = queuePaint;
+    image.src = '/assets/props/' + encodeURIComponent(file);
+  }
 }
 
 function paint() {
@@ -62,18 +100,29 @@ function paint() {
     for (let y = 0; y <= map.height; y++) { ctx.moveTo(0, y*h); ctx.lineTo(canvas.width, y*h); }
     ctx.stroke();
   }
-  if (visible.has('props')) {
-    for (const prop of map.props ?? []) {
-      const { x, y } = prop.gridPosition;
-      const icon = icons.get(prop.visual?.iconKey);
-      const size = Math.min(w,h)*.9;
-      if (icon?.naturalWidth) ctx.drawImage(icon, (x+.5)*w-size/2, (y+.5)*h-size/2, size, size);
-      else {
-        ctx.fillStyle = '#243737';
-        ctx.fillRect((x+.1)*w, (y+.15)*h, w*.8, h*.7);
-        ctx.fillStyle = 'white';
-        ctx.fillText(prop.name.slice(0, 2), (x+.5)*w, (y+.5)*h, w*.8);
+  const props = visible.has('props') ? map.props ?? [] : [];
+  loadVisibleIcons(props);
+  for (const prop of props) {
+    const { x, y } = prop.gridPosition;
+    const centerX = (x + .5) * w, centerY = (y + .5) * h;
+    const size = Math.min(w, h) * .9;
+    if (isEvacuation(prop)) {
+      const badgeHeight = size * .72;
+      ctx.fillStyle = '#148648';
+      ctx.fillRect(centerX - size / 2, centerY - badgeHeight / 2, size, badgeHeight);
+      if (evacuationSign.naturalWidth) {
+        const signWidth = size * .86, signHeight = signWidth * 26 / 36;
+        ctx.drawImage(evacuationSign, centerX - signWidth / 2, centerY - signHeight / 2, signWidth, signHeight);
       }
+      continue;
+    }
+    const icon = icons.get(prop.visual?.iconKey);
+    if (icon?.naturalWidth) ctx.drawImage(icon, centerX - size / 2, centerY - size / 2, size, size);
+    else {
+      ctx.fillStyle = '#243737';
+      ctx.fillRect((x+.1)*w, (y+.15)*h, w*.8, h*.7);
+      ctx.fillStyle = 'white';
+      ctx.fillText(prop.name.slice(0, 2), centerX, centerY, w*.8);
     }
   }
   if (selected) {
@@ -197,13 +246,16 @@ try {
   ({maps} = await response.json());
   for (const m of maps) get('maps').add(new Option(m.title, m.id));
   openMap();
-  const catalog = await (await fetch('/assets/props/props.json')).json();
-  for (const item of catalog) {
-    const image = new Image();
-    icons.set(item.id, image);
-    image.onload = paint;
-    image.src = '/assets/props/' + encodeURIComponent(item.file);
-  }
 } catch (error) {
   get('details').textContent = '载入失败：' + error.message;
+}
+
+try {
+  const response = await fetch('/assets/props/props.json');
+  if (response.ok) {
+    for (const { id, file } of await response.json()) iconFiles.set(id, file);
+    queuePaint();
+  }
+} catch {
+  // Map interaction still works with the text markers.
 }
