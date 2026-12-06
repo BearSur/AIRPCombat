@@ -1077,3 +1077,203 @@ test('BattlePageSession 支持 ask_player 挂起问答、单选/多选/自定义
     assert.equal(session.view.phase, 'finished');
     assert.equal(readPendingQuestion(), null);
 });
+
+test('检查点钉住、日志、会话历史和扩展数据随回溯走出新分支', async () => {
+    const encounter = createEncounter();
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('acting');
+    const [actor] = encounter.world.units;
+    assert.ok(actor);
+    const hp = actor.resources.HP!;
+    const logs: string[] = [];
+    const messages: string[] = [];
+    let extras = { decisions: ['开局'] };
+    const notifications: string[] = [];
+    let closed = 0;
+    let finish = false;
+    const session = new BattlePageSession(encounter, {
+        agent: {
+            state: { messages }, toolExecution: 'sequential', abort() {},
+            async prompt() {
+                hp.current--;
+                logs.push('结算');
+                messages.push('模型回复');
+                extras.decisions.push('行动');
+                if (finish) flow.finishBattle('胜利');
+            },
+        },
+        captureLogCursor: () => logs.length,
+        restoreLogCursor(cursor) { logs.length = Math.min(logs.length, cursor); },
+        async close() { closed++; },
+    }, {
+        captureExtras: () => extras,
+        restoreExtras(saved) { extras = saved as typeof extras; },
+        onRollback(target) { notifications.push(target.id); },
+    });
+    await session.start();
+    const [anchor] = session.view.checkpoints;
+    assert.ok(anchor);
+    assert.deepEqual(anchor, {
+        id: anchor.id, seq: 0, round: 1, actorId: null, actorName: '', title: '战斗开始',
+        actionLabel: '战斗开始', narration: '', isAnchor: true, pinned: false, hasHazardSurface: false,
+        units: encounter.world.units.map(unit => ({
+            id: unit.id, name: unit.name, teamId: unit.teamId, hp: 10, maxHp: 10,
+        })),
+    });
+    assert.equal(session.view.rollbackSeq, 0);
+    const endTurn = () => session.act(session.view.revision, { kind: 'endTurn' });
+    await endTurn();
+    await endTurn();
+    const target = session.view.checkpoints[2]!;
+    assert.equal(target.actionLabel, '旅人 · 结束回合');
+    assert.equal(target.units[0]?.hp, 9);
+    assert.equal(target.actorId, actor.id);
+    await session.startAction(0, parseBattleAction({ kind: 'toggleCheckpointPin', checkpointId: target.id }));
+    assert.equal(session.view.checkpoints[2]?.pinned, true);
+
+    await session.act(session.view.revision, { kind: 'settle' });
+    assert.equal(session.view.phase, 'finished');
+    const discarded = session.view.checkpoints.at(-1)!;
+    const rollback = () => session.startAction(0, parseBattleAction({ kind: 'rollback', checkpointId: target.id }));
+    await rollback();
+    assert.equal(session.view.checkpoints.length, 3);
+    assert.equal(session.view.checkpoints.at(-1)?.id, target.id);
+    assert.equal(session.view.checkpoints.at(-1)?.pinned, true);
+    assert.equal(session.view.endReason, null);
+    assert.equal(session.view.narrations.length, 0);
+    assert.equal(hp.current, 9);
+    assert.deepEqual(messages, ['模型回复']);
+    assert.deepEqual(logs, ['结算']);
+    assert.deepEqual(extras.decisions, ['开局', '行动']);
+    finish = true;
+    await endTurn();
+    assert.equal(session.view.phase, 'finished');
+    assert.notEqual(session.view.checkpoints.at(-1)?.id, discarded.id);
+    await assert.rejects(session.startAction(0, { kind: 'rollback', checkpointId: discarded.id }), /检查点不存在/);
+    await rollback();
+    assert.equal(session.view.rollbackSeq, 2);
+    assert.deepEqual(notifications, [target.id, target.id]);
+    assert.deepEqual(extras.decisions, ['开局', '行动']);
+    finish = false;
+    await session.act(session.view.revision, { kind: 'endTurn' });
+    assert.equal(closed, 0);
+    await session.close();
+    assert.equal(closed, 1);
+    assert.deepEqual(session.view.checkpoints, []);
+});
+
+test('超过三十步仍可回到锚点', async () => {
+    const { session } = createActionFixture();
+    await session.start();
+    for (let index = 0; index < 35; index++) await session.act(session.view.revision, { kind: 'endTurn' });
+    const checkpoints = session.view.checkpoints;
+    assert.equal(checkpoints.length, 36);
+    await session.startAction(0, { kind: 'rollback', checkpointId: checkpoints[0]!.id });
+    assert.deepEqual(session.view.checkpoints, [checkpoints[0]]);
+});
+
+test('提问中回溯等待旧请求的清理写入，且旧结算不会推进敌方回合或广播', { timeout: 3000 }, async () => {
+    const encounter = createEncounter();
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('acting');
+    function deferred() {
+        let resolve!: () => void;
+        const promise = new Promise<void>(complete => { resolve = complete; });
+        return { promise, resolve };
+    }
+    const idle = deferred();
+    const unwind = deferred();
+    const asked = deferred();
+    let prompts = 0;
+    let aborted = false;
+    const session = new BattlePageSession(encounter, {
+        agent: {
+            state: { tools: [] }, toolExecution: 'sequential',
+            async prompt() {
+                prompts++;
+                assert.equal(prompts, 1);
+                try {
+                    await this.state.tools!.find(tool => tool.name === 'ask_player')!.execute('question', {
+                        question: '触发反应？', options: ['是', '否'],
+                    });
+                } finally {
+                    await unwind.promise;
+                    flow.advancePhase('turn_end');
+                }
+            },
+            abort() { aborted = true; },
+            waitForIdle() { return idle.promise; },
+        },
+    });
+    await session.start();
+    const events: string[] = [];
+    session.subscribe(event => {
+        events.push(event.type);
+        if (event.type === 'question_asked') asked.resolve();
+    });
+    await session.startAction(session.view.revision, { kind: 'endTurn' });
+    await asked.promise;
+    const target = session.view.checkpoints[0]!;
+    await session.startAction(0, { kind: 'toggleCheckpointPin', checkpointId: target.id });
+    assert.equal(session.view.checkpoints[0]?.pinned, true);
+    assert.ok(session.view.pendingQuestion);
+    const revision = session.view.revision;
+    events.length = 0;
+    const restored = session.startAction(0, { kind: 'rollback', checkpointId: target.id });
+    assert.ok(aborted);
+    idle.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(session.view.rollbackSeq, 0);
+    unwind.resolve();
+    await restored;
+    assert.deepEqual(events, ['battle_sync']);
+    assert.equal(session.view.revision, revision + 1);
+    assert.equal(session.view.rollbackSeq, 1);
+    assert.equal(session.view.busy, false);
+    assert.equal(session.view.pendingQuestion, null);
+    assert.equal(session.view.error, undefined);
+    assert.equal(session.view.phase, 'acting');
+    assert.equal(prompts, 1);
+});
+
+test('开局自动推进报错后可回到准备就绪的锚点重试', async () => {
+    const encounter = createEncounter();
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    let attempts = 0;
+    const session = new BattlePageSession(encounter, {
+        agent: {
+            state: {}, toolExecution: 'sequential', abort() {},
+            async prompt() {
+                if (++attempts === 1) throw new Error('开局推进失败');
+                flow.advancePhase('acting');
+            },
+        },
+    });
+    await session.start();
+    assert.equal(session.view.error, '开局推进失败');
+    const anchor = session.view.checkpoints[0]!;
+    await session.startAction(undefined, { kind: 'rollback', checkpointId: anchor.id });
+    assert.equal(session.view.error, undefined);
+    assert.equal(session.view.phase, 'turn_start');
+    await session.act(session.view.revision, { kind: 'continue' });
+    assert.equal(session.view.needsPlayerInput, true);
+    assert.deepEqual(session.view.checkpoints, [anchor]);
+});
+
+test('检查点摘要保留当时的特殊地表，回溯后恢复普通格', async () => {
+    const { world, session } = createActionFixture({}, [], ['builtin.terrain-props']);
+    await session.start();
+    const anchor = session.view.checkpoints[0]!;
+    assert.equal(anchor.hasHazardSurface, false);
+    loadMapSeeds(world, { surfaces: [{
+        name: '深水', description: '无法步行通过', passable: false, visual: {}, cells: [{ x: 1, y: 3 }],
+    }] });
+    await session.act(session.view.revision, { kind: 'endTurn' });
+    assert.equal(session.view.checkpoints[1]?.hasHazardSurface, true);
+    await session.startAction(0, { kind: 'rollback', checkpointId: anchor.id });
+    await session.act(session.view.revision, { kind: 'endTurn' });
+    assert.equal(session.view.checkpoints[1]?.hasHazardSurface, false);
+});

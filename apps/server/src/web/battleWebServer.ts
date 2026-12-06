@@ -205,7 +205,9 @@ export function createBattleWebServer({
         if (pathname === '/api/battle/action') {
             if (request.method !== 'POST') throw new WebBattleError(405, '此接口支持 POST');
             const { battleId, revision, action } = parseCommand(await readJson(request), battle?.pluginHost);
-            if (startingBattle) throw new WebBattleError(409, '正在准备新战斗，请等待开局完成');
+            if (startingBattle && action.kind !== 'rollback' && action.kind !== 'toggleCheckpointPin') {
+                throw new WebBattleError(409, '正在准备新战斗，请等待开局完成');
+            }
             const activeBattle = battle;
             if (!activeBattle || activeBattle.id !== battleId) throw new WebBattleError(409, '当前战斗已更换，请查看最新战斗');
             const { accepted } = await activeBattle.startAction(revision, action);
@@ -335,10 +337,13 @@ function isId(value: unknown): value is string {
     return typeof value === 'string' && value.trim().length > 0;
 }
 
-function parseCommand(value: unknown, host?: PluginHost): { battleId: string; revision: number; action: BattleAction } {
-    if (!isRecord(value) || !isId(value.battleId) || !isInteger(value.revision) || value.revision < 0 || !isRecord(value.action)) {
+function parseCommand(value: unknown, host?: PluginHost): { battleId: string; revision: number | undefined; action: BattleAction } {
+    if (!isRecord(value) || !isId(value.battleId) || !isRecord(value.action)) {
         throw new WebBattleError(400, '战斗操作需要 battleId、revision 和 action');
     }
     const { battleId, revision, action } = value;
-    return { battleId, revision, action: parseBattleAction(action, host) };
+    const parsed = parseBattleAction(action, host);
+    if (parsed.kind === 'rollback') return { battleId, revision: undefined, action: parsed };
+    if (!isInteger(revision) || revision < 0) throw new WebBattleError(400, '战斗操作需要有效的 revision');
+    return { battleId, revision, action: parsed };
 }

@@ -2802,7 +2802,7 @@ sendButton.addEventListener('click', async () => {
     const match = battle;
     if (job || !match || match.session.view.phase !== 'finished' || match.handoff === 'done' || chatKey() !== owner) return;
     const generating = await isHostGenerating();
-    if (job || battle !== match || match.handoff === 'done' || chatKey() !== owner) return;
+    if (job || battle !== match || match.session.view.phase !== 'finished' || match.handoff === 'done' || chatKey() !== owner) return;
     const input = document.querySelector('#send_textarea');
     if (!input) {
         setStatusText('找不到酒馆聊天输入框');
@@ -2845,6 +2845,7 @@ sendButton.addEventListener('click', async () => {
         if (posted) {
             match.handoff = 'posted';
             match.postedMessage = posted;
+            void match.session.close();
         }
         if (match.handoff === 'posted' && appended.some(entry => !entry.is_user && !entry.is_system && entry.mes?.trim())) {
             match.handoff = 'done';

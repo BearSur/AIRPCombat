@@ -38,6 +38,8 @@ import type {
     PendingPlayerQuestion,
     ResourceDeltaRecord,
 } from './battleActivity.js';
+import { WorldSnapshot } from '../Battle/World/WorldSnapshot.js';
+import { BattleCheckpointStore, type CheckpointSummary } from './battleCheckpoints.js';
 import { finalReplyText } from './finalReplyText.js';
 
 const actionCostLabels = {
@@ -55,6 +57,8 @@ export type ActionTarget =
     | { kind: 'self' };
 
 export type BattleAction =
+    | { kind: 'rollback'; checkpointId: string }
+    | { kind: 'toggleCheckpointPin'; checkpointId: string }
     | PluginPlayerAction
     | { kind: 'move'; x: number; y: number }
     | { kind: 'skill'; skillId: string; target: ActionTarget }
@@ -123,6 +127,10 @@ export function parseBattleAction(rawAction: unknown, host?: PluginHost): Battle
         throw new WebBattleError(400, '无法识别战斗操作');
     }
     switch (rawAction.kind) {
+        case 'rollback':
+        case 'toggleCheckpointPin':
+            if (isNonEmptyId(rawAction.checkpointId)) return { kind: rawAction.kind, checkpointId: rawAction.checkpointId };
+            break;
         case 'pluginAction': {
             const { pluginId, action, payload } = rawAction;
             if (!isNonEmptyId(pluginId) || !isNonEmptyId(action)) break;
@@ -214,6 +222,8 @@ export interface WebBattleAgent extends BattleAgent {
 
 export interface WebBattleRuntime {
     agent: WebBattleAgent;
+    captureLogCursor?(): number;
+    restoreLogCursor?(cursor: number): void;
     recordPlayerInput?(text: string): void;
     close?(): Promise<void>;
 }
@@ -598,7 +608,18 @@ interface ActivePlayerQuestion {
 
 export type BattleViewSnapshot = ReturnType<BattlePageSession['snapshot']>;
 
+export interface BattleCheckpointHooks {
+    captureExtras?(): Record<string, unknown>;
+    restoreExtras?(extras: Record<string, unknown> | undefined): void;
+    abortAndWaitIdle?(): Promise<void>;
+    onRollback?(target: CheckpointSummary): void;
+}
+
 export class BattlePageSession {
+    private readonly checkpoints = new BattleCheckpointStore();
+    private rollbackSeq = 0;
+    private runGeneration = 0;
+    private interrupting = false;
     readonly id = randomUUID();
     private readonly session: BattleSession;
     private readonly flow: BattleFlow;
@@ -617,7 +638,8 @@ export class BattlePageSession {
     private operationStartRound: number | undefined;
     private closePromise: Promise<void> | undefined;
 
-    constructor(private readonly encounter: Encounter, private readonly runtime: WebBattleRuntime) {
+    constructor(private readonly encounter: Encounter, private readonly runtime: WebBattleRuntime,
+        private readonly hooks: BattleCheckpointHooks = {}) {
         this.session = new BattleSession(encounter, runtime.agent, {
             onAskPlayer: (request, signal) => this.askPlayer(request, signal),
         });
@@ -627,6 +649,7 @@ export class BattlePageSession {
             (name, args) => encounter.world.pluginHost.findToolActivityLabel(encounter.world, name, args),
         );
         this.unsubscribe = runtime.agent.subscribe?.(event => {
+            if (this.interrupting) return;
             if (event.type === 'tool_execution_update' && event.toolName === 'execute_operations') {
                 const details = event.partialResult?.details;
                 if (details?.operationEvent === 'operation_start') {
@@ -726,7 +749,10 @@ export class BattlePageSession {
     }
 
     async start(): Promise<void> {
-        await this.launchRun();
+        if (this.closePromise || this.busy || !this.checkpoints.empty) return;
+        // prepareEncounter 已进入战斗态。先留锚点，首个自动回合阻塞或团灭也能回档。
+        if (this.encounter.world.battleState.phase !== 'preparing') this.recordCheckpoint('战斗开始', undefined, true);
+        this.launchRun();
         await this.activeRunPromise;
     }
 
@@ -738,7 +764,21 @@ export class BattlePageSession {
     }
 
     // 校验后立即受理并后台启动结算（方案 3：异步触发，进度/提问/结果统一走事件流）。
-    async startAction(revision: number, action: BattleAction): Promise<{ accepted: boolean }> {
+    async startAction(revision: number | undefined, action: BattleAction): Promise<{ accepted: boolean }> {
+        if (this.closePromise || this.interrupting) throw new WebBattleError(409, '战斗会话已关闭或正在中止结算');
+        if (action.kind === 'rollback') {
+            await this.rollback(action.checkpointId);
+            return { accepted: false };
+        }
+        if (action.kind === 'toggleCheckpointPin') {
+            if (!this.checkpoints.togglePin(action.checkpointId)) throw new WebBattleError(404, '检查点不存在');
+            this.revision++;
+            if (this.pendingView) {
+                this.pendingView = { ...this.pendingView, revision: this.revision, checkpoints: this.checkpoints.listSummaries() };
+            }
+            this.emit({ type: 'battle_sync', battle: this.view });
+            return { accepted: false };
+        }
         if (action.kind === 'setAutoControl') {
             return { accepted: this.setAutoControl(action.unitId, action.enabled) };
         }
@@ -754,9 +794,14 @@ export class BattlePageSession {
         }
         if (action.kind === 'settle' && this.busy && this.activeQuestion) {
             if (revision !== this.revision) throw new WebBattleError(409, '战斗状态已更新，请按最新状态操作');
-            this.cancelActiveQuestion('战斗已提前结算');
-            this.runtime.agent.abort();
-            this.settleEarly(action.reason);
+            this.interrupting = true;
+            try {
+                await this.stopRun('战斗已提前结算');
+                if (this.closePromise) throw new WebBattleError(409, '战斗会话已关闭');
+                this.settleEarly(action.reason);
+            } finally {
+                this.interrupting = false;
+            }
             return { accepted: false };
         }
         if (this.busy) throw new WebBattleError(409, '战斗正在结算，请等待当前操作完成');
@@ -766,13 +811,14 @@ export class BattlePageSession {
             return { accepted: false };
         }
         const playerInput = this.playerInstruction(action);
+        if (action.kind !== 'continue') this.recordActionCheckpoint(action);
         this.runtime.recordPlayerInput?.(playerInput ?? '/continue');
         this.launchRun(playerInput);
         return { accepted: true };
     }
 
     private askPlayer(request: AskPlayerRequest, signal?: AbortSignal): Promise<AskPlayerAnswer> {
-        if (this.closePromise) {
+        if (this.closePromise || this.interrupting) {
             return Promise.reject(new Error('战斗会话已关闭，无法向玩家提问'));
         }
         if (signal?.aborted) {
@@ -921,6 +967,7 @@ export class BattlePageSession {
         const phase = this.encounter.world.battleState.phase;
         if (phase === 'finished') throw new WebBattleError(409, '战斗已结束');
         if (phase === 'preparing') throw new WebBattleError(409, '战斗尚未开始');
+        this.recordCheckpoint('提前结算', this.encounter.world.units.find(unit => unit.id === this.flow.currentUnitId));
         const reason = rawReason?.trim() || '战斗中途终止';
         this.error = undefined;
         this.pendingView = undefined;
@@ -933,7 +980,98 @@ export class BattlePageSession {
         });
         this.revision += 1;
         this.emit({ type: 'battle_sync', battle: this.view });
-        void this.close();
+    }
+
+    private recordActionCheckpoint(action: Extract<BattleAction, {
+        kind: 'move' | 'skill' | 'item' | 'equipment' | 'endTurn' | 'delayTurn' | 'pluginAction';
+    }>): void {
+        const { world } = this.encounter;
+        // playerInstruction 已校验当前角色、技能和物品。
+        const actor = world.units.find(unit => unit.id === this.flow.currentUnitId)!;
+        let title: string;
+        switch (action.kind) {
+            case 'move': title = `移至 (${action.x}, ${action.y})`; break;
+            case 'skill': {
+                const skill = availableSkills(actor, world).find(skill => skill.id === action.skillId)!;
+                title = `施放「${skill.name}」`;
+                break;
+            }
+            case 'item': {
+                const item = actor.items.find(item => item.id === action.itemId)!;
+                title = `使用「${item.name}」`;
+                break;
+            }
+            case 'equipment': {
+                const equipment = actor.equipments.find(equipment => equipment.id === action.equipmentId)!;
+                title = `${action.isEquipped ? '穿戴' : '卸下'}「${equipment.name}」`;
+                break;
+            }
+            case 'endTurn': title = '结束回合'; break;
+            case 'delayTurn': title = '延迟行动'; break;
+            case 'pluginAction': title = `执行「${action.action}」`; break;
+        }
+        this.recordCheckpoint(title, actor);
+    }
+
+    private recordCheckpoint(title: string, actor?: Unit, isAnchor = false): void {
+        if (!isAnchor && this.checkpoints.empty) this.recordCheckpoint('战斗开始', undefined, true);
+        const { world } = this.encounter;
+        this.checkpoints.record({
+            title, isAnchor, round: world.battleState.round,
+            actorId: actor?.id ?? null, actorName: actor?.name ?? '',
+            actionLabel: actor ? `${actor.name} · ${title}` : title,
+            narration: this.narrations.at(-1)?.text ?? '',
+            // 普通格只存于 battleMap；特殊静态地形和动态地表都在 surfaceEffects 中。
+            hasHazardSurface: !!terrainState(world)?.surfaceEffects.some(surface => surface.cells.length > 0),
+            units: world.units.map(({ id, name, teamId, resources }) => ({
+                id, name, teamId, hp: resources.HP?.current ?? 0, maxHp: resources.HP?.max ?? 0,
+            })),
+        }, {
+            world: new WorldSnapshot(world), session: this.session.captureSessionState(),
+            narrations: this.narrations.slice(), extras: structuredClone(this.hooks.captureExtras?.()),
+            logCursor: this.runtime.captureLogCursor?.(),
+        });
+    }
+
+    private async stopRun(reason: string): Promise<void> {
+        this.runGeneration++;
+        this.cancelActiveQuestion(reason);
+        try {
+            await Promise.all([this.session.abortAndWaitIdle(), this.hooks.abortAndWaitIdle?.()]);
+        } finally {
+            // 即便提问订阅者在 prompt() 返回前立即回档，也要等该次应用层结算退出。
+            await this.activeRunPromise;
+        }
+    }
+
+    private async rollback(checkpointId: string): Promise<void> {
+        if (!this.checkpoints.get(checkpointId)) throw new WebBattleError(404, '检查点不存在');
+        this.interrupting = true;
+        try {
+            await this.stopRun('战斗已回溯');
+            if (this.closePromise) throw new WebBattleError(409, '战斗会话已关闭');
+            const target = this.checkpoints.rollbackTo(checkpointId)!;
+            this.session.restoreSessionState(target.session);
+            this.narrations.splice(0, this.narrations.length, ...target.narrations);
+            this.hooks.restoreExtras?.(structuredClone(target.extras));
+            if (target.logCursor !== undefined) this.runtime.restoreLogCursor?.(target.logCursor);
+            try {
+                this.hooks.onRollback?.(structuredClone(target.summary));
+            } catch (error) {
+                console.error('通知回溯完成失败', error);
+            }
+            this.error = undefined;
+            this.operationFailure = undefined;
+            this.operationBaseline = undefined;
+            this.operationStartRound = undefined;
+            this.finalReply = undefined;
+            this.rollbackSeq++;
+            this.revision++;
+        } finally {
+            this.pendingView = undefined;
+            this.interrupting = false;
+        }
+        this.emit({ type: 'battle_sync', battle: this.view });
     }
 
     close(): Promise<void> {
@@ -942,10 +1080,16 @@ export class BattlePageSession {
 
     private async dispose(): Promise<void> {
         try {
+            this.runGeneration++;
             this.cancelActiveQuestion('战斗会话已关闭');
             this.unsubscribe?.();
             this.listeners.clear();
-            if (this.busy) this.runtime.agent.abort();
+            if (this.activeRunPromise) {
+                this.runtime.agent.abort();
+                await this.activeRunPromise;
+            }
+            this.pendingView = undefined;
+            this.checkpoints.clear();
             await this.runtime.close?.();
         } catch (error) {
             console.error('关闭战斗会话失败', error);
@@ -967,6 +1111,8 @@ export class BattlePageSession {
             ...(Object.keys(extensions).length ? { extensions } : {}),
             battleId: this.id,
             revision: this.revision,
+            rollbackSeq: this.rollbackSeq,
+            checkpoints: this.checkpoints.listSummaries(),
             title,
             map,
             width: battleMap.width,
@@ -992,7 +1138,7 @@ export class BattlePageSession {
     }
 
     private playerInstruction(
-        action: Exclude<BattleAction, { kind: 'setAutoControl' | 'setReactionPolicy' | 'answerQuestion' }>,
+        action: Exclude<BattleAction, { kind: 'setAutoControl' | 'setReactionPolicy' | 'answerQuestion' | 'rollback' | 'toggleCheckpointPin' }>,
     ): string | undefined {
         const { world } = this.encounter;
         const invalidActionStatus = action.kind === 'delayTurn' ? 400 : 409;
@@ -1257,47 +1403,47 @@ export class BattlePageSession {
     private launchRun(playerInput?: string): void {
         this.error = undefined;
         this.pendingView = this.snapshot(true);
+        const generation = this.runGeneration;
         this.emit({
             type: 'activity_start',
             scope: 'battle',
             battleId: this.id,
             actorId: this.flow.currentUnitId,
         });
-        const runPromise = this.runPrepared(playerInput).finally(() => {
-            if (this.activeRunPromise === runPromise) {
-                this.activeRunPromise = undefined;
-            }
+        if (generation !== this.runGeneration) return;
+        const runPromise = this.runPrepared(generation, playerInput).finally(() => {
+            if (this.activeRunPromise === runPromise) this.activeRunPromise = undefined;
         });
         this.activeRunPromise = runPromise;
     }
 
-    private async runPrepared(playerInput?: string): Promise<void> {
+    private async runPrepared(generation: number, playerInput?: string): Promise<void> {
         try {
             if (playerInput !== undefined) await this.step(playerInput);
             const maxAutomaticSteps = this.encounter.turnOrder.length * 3 + 1;
-            for (let automaticSteps = 0; !this.session.needsPlayerInput && this.encounter.world.battleState.phase !== 'finished'; automaticSteps++) {
+            for (let automaticSteps = 0; generation === this.runGeneration && !this.session.needsPlayerInput && this.encounter.world.battleState.phase !== 'finished'; automaticSteps++) {
                 if (automaticSteps === maxAutomaticSteps || (!await this.step() && !this.session.needsPlayerInput)) {
                     throw new Error('自动结算已暂停，可查看当前状态后继续');
                 }
             }
         } catch (error) {
-            if (this.encounter.world.battleState.phase !== 'finished') {
+            if (generation === this.runGeneration && this.encounter.world.battleState.phase !== 'finished') {
                 this.error = error instanceof Error ? error.message : '本次战斗结算失败';
             }
-        } finally {
-            this.cancelActiveQuestion('本次结算已结束');
-            this.revision += 1;
-            this.pendingView = undefined;
-            const settledView = this.view;
-            this.emit({
-                type: 'activity_end',
-                scope: 'battle',
-                battleId: this.id,
-                error: this.error,
-            });
-            this.emit({ type: 'battle_sync', battle: settledView });
-            if (this.encounter.world.battleState.phase === 'finished') void this.close();
         }
+        if (generation !== this.runGeneration) return;
+        if (this.checkpoints.empty && this.session.needsPlayerInput) this.recordCheckpoint('战斗开始', undefined, true);
+        this.cancelActiveQuestion('本次结算已结束');
+        this.revision += 1;
+        this.pendingView = undefined;
+        const settledView = this.view;
+        this.emit({
+            type: 'activity_end',
+            scope: 'battle',
+            battleId: this.id,
+            error: this.error,
+        });
+        this.emit({ type: 'battle_sync', battle: settledView });
     }
 
     private async step(playerInput?: string): Promise<boolean> {

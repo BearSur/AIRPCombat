@@ -254,9 +254,16 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
     assert.equal((await submit(partiallyCommitted, { kind: 'endTurn' })).status, 202);
     const finished = await waitForSettledBattle(endpoint);
     assert.equal(finished.phase, 'finished');
-    const end = (await readEvents()).at(-1);
-    assert.equal(end?.type, 'session_end');
-    assert.equal(end?.battle.phase, 'finished');
+    assert.equal((await readEvents()).some(event => event.type === 'session_end'), false);
+    const target = finished.checkpoints.at(-1)!;
+    const rollback = await submit(initial, { kind: 'rollback', checkpointId: target.id });
+    assert.equal(rollback.status, 200);
+    const { battle: restored }: { battle: BattleView } = await rollback.json();
+    assert.equal(restored.rollbackSeq, 1);
+    assert.equal(restored.phase, 'acting');
+    assert.equal(restored.endReason, null);
+    assert.equal(restored.error, undefined);
+    assert.equal(restored.revision, finished.revision + 1);
 });
 
 test('SSE 实时流接口同时推送开局准备进度、战斗思考与操作演出包', { timeout: 5000 }, async context => {

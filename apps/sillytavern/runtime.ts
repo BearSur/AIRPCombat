@@ -492,6 +492,8 @@ export async function createBattleRuntime(
     });
     const session = new BattlePageSession(encounter, {
         agent,
+        captureLogCursor: () => battleLogs.length,
+        restoreLogCursor(cursor) { battleLogs.length = Math.min(battleLogs.length, cursor); },
         recordPlayerInput: text => log.write('player_input', { text }),
         async close() {
             unsubscribe();
@@ -539,11 +541,14 @@ export async function boardRequest(session: BattlePageSession | undefined, path:
     try {
         const command: unknown = typeof options.body === 'string' ? JSON.parse(options.body) : null;
         if (!session || typeof command !== 'object' || command === null || !('battleId' in command)
-            || command.battleId !== session.id || !('revision' in command) || typeof command.revision !== 'number'
+            || command.battleId !== session.id
             || !('action' in command)) {
             throw new WebBattleError(409, '战斗状态已更换，请查看当前棋盘');
         }
-        const { accepted } = await session.startAction(command.revision, parseBattleAction(command.action, session.pluginHost));
+        const action = parseBattleAction(command.action, session.pluginHost);
+        const revision = 'revision' in command && typeof command.revision === 'number' ? command.revision : undefined;
+        if (action.kind !== 'rollback' && revision === undefined) throw new WebBattleError(409, '战斗操作需要有效的 revision');
+        const { accepted } = await session.startAction(revision, action);
         return Response.json(
             { battle: session.view, ...(accepted ? { accepted: true } : {}) },
             { status: accepted ? 202 : 200 },
