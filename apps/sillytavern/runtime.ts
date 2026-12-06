@@ -384,6 +384,7 @@ export interface PromptAgentTemplate {
 
 const SETUP_ADVANCED_GROUPS = new Set(['encounter_setup']);
 const BATTLE_ADVANCED_GROUPS = new Set(['execution', 'operation']);
+const DECISION_ADVANCED_GROUPS = new Set(['observation', 'referee_protocol']);
 
 const DECISION_TAIL = '本场场景与该决策 AI 的专属人设/关系/常用语档案';
 
@@ -396,7 +397,7 @@ export function getDefaultPromptTemplates(): Record<PromptAgentRole, PromptAgent
             groups: decisionAgentSystemPromptGroups.map(group => ({
                 ...group,
                 content: group.content.map(entry => ({ ...entry })),
-                tier: 'standard',
+                tier: DECISION_ADVANCED_GROUPS.has(group.id) ? 'advanced' : 'standard',
             })),
         },
         setup: {

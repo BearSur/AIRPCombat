@@ -1,6 +1,7 @@
 import { LocalModStore, parsePluginConfig } from './localModStore.js';
 import { resolveModBundle, availableBuiltinIds, composePromptPatches } from '../Battle/mods/index.js';
 import { sanitizeAgentPromptPatch, type AgentPromptPatch } from '../Agent/prompts/promptCustomization.js';
+import { buildDecisionAgentSystemPrompt } from '../Agent/prompts/decisionAgentSystemPrompt.js';
 import type { PluginHost } from '../Battle/plugins/index.js';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -47,6 +48,7 @@ export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, lo
     const subscriptions = new Map([[agent, setAgentLog(agent, log)]]);
     const decisionAi: WebBattleDecisionAiRuntime | undefined = decisionAiMode === undefined ? undefined : {
         defaultMode: decisionAiMode,
+        buildSystemPrompt: (battle, spec) => buildDecisionAgentSystemPrompt(battle, spec),
         agentFactory: (prompt, tools) => trackAgentMetrics(createDeepSeekAgent(prompt, tools, process.env.DECISION_AI_MODEL)),
         onAgentCreated(decisionAgent) {
             if (decisionAgent instanceof Agent) subscriptions.set(decisionAgent, setAgentLog(decisionAgent, log));

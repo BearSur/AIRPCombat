@@ -14,9 +14,9 @@ export const battleStepPromptGroups: readonly PromptGroup[] = [
             },
             {
                 id: 'player_input',
-                name: '玩家输入',
+                name: '玩家与决策 AI 输入',
                 enabled: true,
-                content: `以下是玩家的战棋操作指令。按指令执行，未要求结束回合时不擅自结束；若按规则无法执行，直接说明失败原因并停止。`,
+                content: `以下是玩家的战棋操作指令（或独立决策 AI 提交的操作指令）。严格按指令执行，未要求结束回合时不擅自结束，也不越权替其改主意；若按规则无法执行，直接说明失败原因并停止。`,
             },
             {
                 id: 'preparing',
@@ -34,7 +34,7 @@ export const battleStepPromptGroups: readonly PromptGroup[] = [
                 id: 'acting',
                 name: '自主行动',
                 enabled: true,
-                content: `当前角色无需玩家输入（NPC 或已开启 AI 托管的角色）；倒下则跳过，否则按阵营立场自主完成本回合行动并继续后续自动结算。`,
+                content: `当前角色无需外部输入（未被独立决策 AI 接管的普通 NPC 或已开启 AI 托管的玩家角色）；倒下则跳过，否则按阵营立场自主完成本回合行动并继续后续自动结算。`,
             },
             {
                 id: 'turn_end',

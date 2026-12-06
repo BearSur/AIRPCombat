@@ -108,6 +108,23 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 enabled: true,
                 content: '根据头像的名称、外观描述和标签，为角色挑选头像。角色卡指定头像标签时，先按标签筛选，再根据角色描述挑选。把选中的头像 id 填入 portraitKey。从可用 iconKeys 中为技能、自定义物品、自定义装备以及初始状态/被动挑选语义贴合的图标填入 iconKey。角色属性和技能效果按输入创建，素材键只负责外观。',
             },
+            {
+                id: 'decision_ai_assignment',
+                name: '独立决策 AI 编组分拣',
+                enabled: true,
+                content: `
+阅读输入中的 <battle_setup> 与角色扮演简述，仅为有鲜明人设、独立诉求或重要剧情戏份的非玩家角色配置 submit_encounter.decisionAgents（未提供核心角色扮演信息或全为普通杂兵时可省略）：
+
+- **严格控量（每场最多 3 个决策 AI）**：
+  - 敌方头目或主要宿敌可单开 1 个决策 AI；若其率领 1～2 名贴身护卫/随从，可归入同一决策 AI 统一指挥，或将普通杂兵留给裁判托管。
+  - 若场内存在性格或立场迥异的第二强敌、第三方势力头目、或有独立戏份的 AI 友军，可单独拆分决策 AI 以实现视角隔离与角色碰撞。
+  - 无名杂兵、普通野兽或纯数值炮灰一律不单开决策 AI，留在裁判托管即可。
+- **定向档案分拣与隔离**：
+  - 将目标角色的性格与战斗风格填入 persona，本场战斗意图填入 battleGoal，与场内特定人物的恩怨/偏袒/忌惮精炼填入 relationships，常用语/口癖与称呼习惯填入 catchphrases。
+  - 严禁把人类玩家单位放进 decisionAgents.unitKeys，也不得让同一单位重复归属多个决策 AI。
+  - 不要把大段角色口癖与私人恩怨重复塞进 scene 或技能描述中，保持裁判 AI 上下文清爽专注算账。
+                `.trim(),
+            },
         ],
     },
     {

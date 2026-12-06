@@ -1,15 +1,10 @@
 import type { DecisionAgentSpec, Encounter } from '../../Battle/encounters/Encounter.js';
 import { formatDecisionAgentProfileBlock } from '../decisionAi/turnPrompt.js';
 import { buildAgentPrompt, type PromptGroup } from './buildAgentPrompt.js';
-import { decisionAgentFallbackPrompt } from './decisionAgentFallbackPrompt.js';
+import { decisionAgentPromptGroups } from './definitions/decisionAgentPromptGroups.js';
 import { applyPromptPatch, type AgentPromptPatch } from './promptCustomization.js';
 
-export const decisionAgentSystemPromptGroups: readonly PromptGroup[] = [{
-    id: 'decision_rules',
-    name: '决策规则',
-    enabled: true,
-    content: [{ id: 'role', name: '角色职责', enabled: true, content: decisionAgentFallbackPrompt }],
-}];
+export const decisionAgentSystemPromptGroups: readonly PromptGroup[] = decisionAgentPromptGroups;
 
 export function buildDecisionAgentRulesPrompt(patch?: AgentPromptPatch): string {
     return buildAgentPrompt(applyPromptPatch(decisionAgentSystemPromptGroups, patch));
