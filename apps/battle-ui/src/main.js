@@ -83,6 +83,19 @@ import {
   stopAiTypewriter,
 } from './hud/aiPill.js';
 import { handleAskKeydown, renderAskPlayer, resetAskState } from './hud/askPlayer.js';
+import {
+  closeTimeline,
+  formatRollbackToast,
+  handleTimelineKeydown,
+  isSameBattleRollback,
+  openTimeline,
+  renderTimeline,
+  resetTimelineState,
+  resetTransientPlaybackState,
+  resolveQuickUndoTarget,
+  showSlToast,
+  toggleTimeline,
+} from './hud/timeline.js';
 import { clearMoveTrail, drainPlaybackQueue, redrawActiveTrail, skipPlayback } from './playback.js';
 
 function clickCell(cell, hitUnit = null) {
@@ -172,35 +185,55 @@ function clickCell(cell, hitUnit = null) {
 }
 
 function applyBattle(battle) {
-  const isNewBattle = battle && ui.battle?.battleId !== battle.battleId;
-  const switchedBattle = Boolean(battle && ui.battle?.battleId && ui.battle.battleId !== battle.battleId);
-  const changedTurn = ui.battle?.currentUnitId !== battle?.currentUnitId || ui.battle?.round !== battle?.round;
+  const prevBattle = ui.battle;
+  const isNewBattle = battle && prevBattle?.battleId !== battle.battleId;
+  const switchedBattle = Boolean(battle && prevBattle?.battleId && prevBattle.battleId !== battle.battleId);
+  const isRollback = isSameBattleRollback(prevBattle, battle);
+  const changedTurn = prevBattle?.currentUnitId !== battle?.currentUnitId || prevBattle?.round !== battle?.round;
   ui.battle = battle;
-  if (switchedBattle) resetAiHistory();
+  if (switchedBattle) {
+    resetAiHistory();
+    resetTimelineState();
+  }
+  if (!isRollback && battle && prevBattle && (battle.checkpoints?.length ?? 0) !== (prevBattle.checkpoints?.length ?? 0)) {
+    ui.timeline.lastRolledBackId = null;
+  }
   if (battle) {
     applyBattleMap(battle);
   }
   if (isNewBattle) {
     document.title = battle.title;
-    runtime.playbackToken += 1;
-    runtime.playbackQueue = [];
-    runtime.pendingFinalBattle = null;
-    runtime.pendingQuestion = null;
-    clearMoveTrail();
-    runtime.animatingUnitIds.clear();
-    runtime.animatedPoses.clear();
-    ui.playing = false;
-    resetAskState();
-    dismissAiPill();
+    resetTransientPlaybackState(runtime, ui, {
+      clearTrail: clearMoveTrail,
+      resetAsk: resetAskState,
+      dismissPill: dismissAiPill,
+    });
     if (battle.phase !== 'finished' && !hasPlayedBattleIntro(battle.battleId)) {
       markBattleIntroPlayed(battle.battleId);
       playBattleTitleIntro(battle);
     }
+  } else if (isRollback) {
+    ui.error = '';
+    resetSelectedAction();
+    clearMapIntents();
+    resetTransientPlaybackState(runtime, ui, {
+      clearTrail: clearMoveTrail,
+      resetAsk: resetAskState,
+      dismissPill: dismissAiPill,
+    });
+    resetAiHistory();
+    const lastCp = battle.checkpoints?.[battle.checkpoints.length - 1] ?? null;
+    ui.timeline.lastRolledBackId = lastCp?.id ?? null;
+    if (!ui.timeline.shattering) {
+      ui.timeline.open = false;
+      ui.timeline.selectedId = null;
+      showSlToast(formatRollbackToast(lastCp));
+    }
   }
-  syncSelectionOnTurnChange(battle, { isNewBattle, changedTurn });
-  if (isNewBattle || changedTurn) {
+  syncSelectionOnTurnChange(battle, { isNewBattle: isNewBattle || isRollback, changedTurn: changedTurn || isRollback });
+  if (isNewBattle || changedTurn || isRollback) {
     const unit = currentUnit() ?? battle?.units[0];
-    if (unit && !isNewBattle) lookAt(unit.position, true);
+    if (unit && (!isNewBattle || isRollback)) lookAt(unit.position, true);
   }
 }
 
@@ -214,7 +247,8 @@ async function requestBattle(path = '/api/battle', options) {
     const response = await apiFetch(path, options);
     const result = await response.json();
     if (Object.hasOwn(result, 'battle')) {
-      if (ui.playing || runtime.playbackQueue.length > 0) {
+      const rollbackSync = isSameBattleRollback(ui.battle, result.battle);
+      if (!rollbackSync && (ui.playing || runtime.playbackQueue.length > 0)) {
         runtime.pendingFinalBattle = result.battle;
       } else {
         applyBattle(result.battle);
@@ -403,6 +437,112 @@ async function setReactionPolicy(unitId, reactionId, policy) {
   renderBattle();
 }
 
+async function rollbackToCheckpoint(checkpointId, { target = null, deferClose = false } = {}) {
+  if (!ui.battle || !checkpointId) return false;
+  clearTimeout(runtime.busyRefresh);
+  const { battleId } = ui.battle;
+  ui.error = '';
+  try {
+    const response = await apiFetch('/api/battle/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        battleId,
+        action: { kind: 'rollback', checkpointId },
+      }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      ui.error = result.error ?? '时溯回档失败';
+      renderBattle();
+      return false;
+    }
+    if (Object.hasOwn(result, 'battle') && result.battle) {
+      applyBattle(result.battle);
+      if (!deferClose) {
+        renderBattle();
+        if (target && !ui.timeline.shattering) showSlToast(formatRollbackToast(target));
+      } else {
+        renderHeightMap();
+        renderTokens();
+        renderInitiative();
+        renderParty();
+        renderDock();
+        renderOverlay();
+        renderHeightLabels();
+        renderLog();
+        renderBattleStatus();
+      }
+    }
+    return true;
+  } catch {
+    ui.error = '无法连接战斗服务，时溯回档失败。';
+    renderBattle();
+    return false;
+  }
+}
+
+async function quickUndo() {
+  if (!ui.battle || ui.timeline.committing || ui.timeline.shattering) return false;
+  const target = resolveQuickUndoTarget(ui.battle, ui.timeline.lastRolledBackId);
+  if (!target) return false;
+  ui.timeline.committing = true;
+  renderMapToolsPanel();
+  try {
+    return await rollbackToCheckpoint(target.id, { target });
+  } finally {
+    ui.timeline.committing = false;
+    renderMapToolsPanel();
+  }
+}
+
+async function toggleCheckpointPin(checkpointId) {
+  if (!ui.battle || !checkpointId) return false;
+  const { battleId, revision } = ui.battle;
+  const prevCheckpoints = ui.battle.checkpoints;
+  ui.battle = {
+    ...ui.battle,
+    checkpoints: (prevCheckpoints ?? []).map(cp => (cp.id === checkpointId ? { ...cp, pinned: !cp.pinned } : cp)),
+  };
+  renderTimeline();
+  try {
+    const response = await apiFetch('/api/battle/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        battleId,
+        revision,
+        action: { kind: 'toggleCheckpointPin', checkpointId },
+      }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      if (ui.battle?.battleId === battleId) ui.battle = { ...ui.battle, checkpoints: prevCheckpoints };
+      ui.error = result.error ?? '更新存档钉住状态失败';
+      renderBattle();
+      return false;
+    }
+    if (Object.hasOwn(result, 'battle') && result.battle) {
+      if (ui.playing || runtime.playbackQueue.length > 0) {
+        runtime.pendingFinalBattle = result.battle;
+        if (ui.battle?.battleId === result.battle.battleId) {
+          ui.battle = { ...ui.battle, checkpoints: result.battle.checkpoints, revision: result.battle.revision };
+        }
+      } else {
+        applyBattle(result.battle);
+      }
+    }
+    renderTimeline();
+    renderMapToolsPanel();
+    return true;
+  } catch {
+    if (ui.battle?.battleId === battleId) ui.battle = { ...ui.battle, checkpoints: prevCheckpoints };
+    ui.error = '无法连接战斗服务，更新存档钉住状态失败。';
+    renderBattle();
+    return false;
+  }
+}
+
 function handleStreamEvent(event) {
   if (!event || typeof event !== 'object') return;
   if (event.type === 'activity_start') {
@@ -570,7 +710,8 @@ function handleStreamEvent(event) {
         units: incoming.units.map(u => (reactionMap.has(u.id) ? { ...u, reactions: reactionMap.get(u.id) } : u)),
       };
     }
-    if (ui.playing || runtime.playbackQueue.length > 0) {
+    const rollbackSync = isSameBattleRollback(ui.battle, incoming);
+    if (!rollbackSync && (ui.playing || runtime.playbackQueue.length > 0)) {
       runtime.pendingFinalBattle = incoming;
       if (incoming.pendingQuestion) runtime.pendingQuestion = incoming.pendingQuestion;
       if (ui.battle && incoming.battleId === ui.battle.battleId) {
@@ -629,6 +770,7 @@ function renderBattle() {
   renderAskPlayer();
   renderBattleStatus();
   renderSettleModal();
+  renderTimeline();
 }
 
 Object.assign(hooks, {
@@ -658,6 +800,13 @@ Object.assign(hooks, {
   openSettleModal,
   closeSettleModal,
   confirmEarlySettle,
+  openTimeline,
+  closeTimeline,
+  toggleTimeline,
+  quickUndo,
+  rollbackToCheckpoint,
+  toggleCheckpointPin,
+  renderTimeline,
   inspectUnitInDock,
   exitDockInspect,
   clearSelectedAction,
@@ -679,6 +828,7 @@ function boot() {
   }, true);
 
   addEventListener('keydown', event => {
+    if (handleTimelineKeydown(event)) return;
     if (handleAskKeydown(event)) return;
     if (event.key === 'Escape') {
       const introLayer = $('#battle-intro');

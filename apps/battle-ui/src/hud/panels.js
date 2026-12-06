@@ -2,6 +2,7 @@ import { SETTLE_REASON_PRESETS, buffIconKey, escapeRegExp, html, icon } from '..
 import { onMapTextureReady } from '../board/boardStage.js';
 import { hasTerrainTintData, isTerrainLayerEnabled, toggleTerrainLayer } from '../board/pluginLayers.js';
 import { syncHostToolbarOffset } from '../transport.js';
+import { resolveQuickUndoTarget } from './timeline.js';
 import {
   $,
   BATTLE_INTRO_DELAY_MS,
@@ -345,6 +346,9 @@ export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
   const surfaceOn = isTerrainLayerEnabled();
   const canSettle = ui.battle.phase !== 'finished' && ui.battle.phase !== 'preparing';
   const settleDisabled = ui.battle.busy || ui.loading || ui.playing;
+  const checkpoints = Array.isArray(ui.battle.checkpoints) ? ui.battle.checkpoints : [];
+  const quickUndoTarget = resolveQuickUndoTarget(ui.battle, ui.timeline.lastRolledBackId);
+  const canTimeline = checkpoints.length > 0 && ui.battle.phase !== 'preparing';
 
   const items = [
     {
@@ -374,6 +378,29 @@ export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
       on: surfaceOn,
     });
   }
+  if (canTimeline) {
+    items.push({
+      attr: 'data-quick-undo',
+      iconKey: 'undo',
+      label: '撤回上一步',
+      kbd: '',
+      toggle: false,
+      disabled: !quickUndoTarget || ui.timeline.committing || ui.timeline.shattering,
+      extraCls: 'is-split',
+    });
+    items.push({
+      attr: 'data-timeline-open',
+      iconKey: 'rewind',
+      label: '时溯时间轴',
+      text: '时溯',
+      badge: checkpoints.length > 0 ? checkpoints.length : 0,
+      kbd: '',
+      toggle: false,
+      on: ui.timeline.open,
+      disabled: ui.timeline.shattering,
+      extraCls: 'sl-trigger',
+    });
+  }
   if (canSettle) {
     items.push({
       attr: 'data-settle-open',
@@ -401,8 +428,10 @@ export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
     const pressedAttr = item.toggle ? ` aria-pressed="${item.on}"` : '';
     const disabledAttr = item.disabled ? ' disabled' : '';
     const cls = ['mt-btn', item.on ? 'on' : '', item.extraCls || ''].filter(Boolean).join(' ');
+    const textHtml = item.text ? `<span class="mt-lbl">${html(item.text)}</span>` : '';
+    const badgeHtml = item.badge ? `<span class="mt-badge">${html(item.badge)}</span>` : '';
     return `<button type="button" class="${cls}" ${item.attr}${pressedAttr}${disabledAttr} aria-label="${html(ariaLabel)}">
-      ${icon(item.iconKey)}
+      ${icon(item.iconKey)}${textHtml}${badgeHtml}
       <span class="mt-pop${alignRight}" role="tooltip"><span>${html(item.label)}</span>${statusHtml}${kbdHtml}</span>
     </button>`;
   }).join('');
@@ -413,6 +442,10 @@ export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
   if (hmToggleBtn) hmToggleBtn.onclick = () => toggleHeightMap?.();
   const surfaceToggleBtn = container.querySelector('[data-surface-toggle]');
   if (surfaceToggleBtn) surfaceToggleBtn.onclick = () => toggleTerrainLayer();
+  const quickUndoBtn = container.querySelector('[data-quick-undo]');
+  if (quickUndoBtn) quickUndoBtn.onclick = () => hooks.quickUndo();
+  const timelineOpenBtn = container.querySelector('[data-timeline-open]');
+  if (timelineOpenBtn) timelineOpenBtn.onclick = () => hooks.toggleTimeline();
   const settleOpenBtn = container.querySelector('[data-settle-open]');
   if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
 
@@ -513,14 +546,23 @@ export function renderBattleStatus() {
   const title = finished ? '战斗结束' : '';
   const message = error || (waitingInitial ? '正在读取战斗…'
     : finished ? battle.endReason : paused ? '战斗已暂停。' : '');
+  const canRewind = Boolean(battle?.checkpoints?.length) && !waitingInitial;
+  const rewindBtn = canRewind
+    ? '<button type="button" class="status-rewind" data-open-timeline>时溯回档</button>'
+    : '';
   const button = waitingInitial ? '' : ui.error
     ? '<button type="button" data-refresh-battle>刷新状态</button>'
     : !battle || finished
       ? '<a href="/battle-setup.html">开始战斗</a>'
       : paused ? '<button type="button" data-continue-battle>继续结算</button>' : '';
-  panel.innerHTML = `${title ? `<h1>${title}</h1>` : ''}<p role="status">${html(message)}</p>${button}`;
+  const actionsHtml = (button || rewindBtn)
+    ? `<div class="status-actions">${rewindBtn}${button}</div>`
+    : '';
+  panel.innerHTML = `${title ? `<h1>${title}</h1>` : ''}<p role="status">${html(message)}</p>${actionsHtml}`;
   const refresh = panel.querySelector('[data-refresh-battle]');
   const resume = panel.querySelector('[data-continue-battle]');
+  const rewind = panel.querySelector('[data-open-timeline]');
   if (refresh) refresh.onclick = () => hooks.requestBattle();
   if (resume) resume.onclick = () => hooks.sendAction({ kind: 'continue' });
+  if (rewind) rewind.onclick = () => hooks.openTimeline();
 }

@@ -140,7 +140,9 @@
     hood: '<path d="M12 3.5c-3.8 1.5-5.8 4.8-6 9.5l-2.5 6.5c2.8 1 5.6 1 8.5 1s5.7 0 8.5-1L18 13c-.2-4.7-2.2-8-6-9.5z"/><path d="M8.2 10.2L12 12l3.8-1.8"/><path d="M8.5 10.5c0 3 1.5 5 3.5 5s3.5-2 3.5-5" opacity=".65"/>',
     delay: '<path d="M19.5 12.5a7.5 7.5 0 11-2.5-5.8"/><path d="M17.5 3.8v3.5H14"/><path d="M12 8.5v4l2.8 1.8"/>',
     bag: '<path d="M9 7.5L7.5 4.5h9L15 7.5"/><path d="M8.5 7.5h7"/><path d="M8.5 7.5C6 10 5 13 5 16a4.5 4.5 0 004.5 4.5h5A4.5 4.5 0 0019 16c0-3-1-6-3.5-8.5"/><path d="M12 7.5v2.5" opacity=".55"/>',
-    paw: '<path d="M12 12.5c-2.8 0-4.8 2.2-4.8 4.4 0 1.4 1.1 2.4 2.6 2.1 1.4-.3 3-.3 4.4 0 1.5.3 2.6-.7 2.6-2.1 0-2.2-2-4.4-4.8-4.4z"/><circle cx="6.2" cy="10.2" r="1.5"/><circle cx="9.8" cy="7.2" r="1.6"/><circle cx="14.2" cy="7.2" r="1.6"/><circle cx="17.8" cy="10.2" r="1.5"/>'
+    paw: '<path d="M12 12.5c-2.8 0-4.8 2.2-4.8 4.4 0 1.4 1.1 2.4 2.6 2.1 1.4-.3 3-.3 4.4 0 1.5.3 2.6-.7 2.6-2.1 0-2.2-2-4.4-4.8-4.4z"/><circle cx="6.2" cy="10.2" r="1.5"/><circle cx="9.8" cy="7.2" r="1.6"/><circle cx="14.2" cy="7.2" r="1.6"/><circle cx="17.8" cy="10.2" r="1.5"/>',
+    undo: '<path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>',
+    rewind: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'
   };
   globalThis.AIRPCombatIcons = ICONS;
 
@@ -244,6 +246,14 @@
     pillOpen: loadAiPillOpen(),
     settleOpen: false,
     settleReason: "",
+    timeline: {
+      open: false,
+      selectedId: null,
+      filterPinned: false,
+      shattering: false,
+      committing: false,
+      lastRolledBackId: null
+    },
     ask: {
       questionId: null,
       selected: /* @__PURE__ */ new Set(),
@@ -340,6 +350,18 @@
     closeSettleModal: () => {
     },
     confirmEarlySettle: () => {
+    },
+    openTimeline: () => {
+    },
+    closeTimeline: () => {
+    },
+    toggleTimeline: () => {
+    },
+    quickUndo: () => {
+    },
+    rollbackToCheckpoint: () => Promise.resolve(false),
+    toggleCheckpointPin: () => Promise.resolve(false),
+    renderTimeline: () => {
     },
     inspectUnitInDock: () => {
     },
@@ -3954,6 +3976,632 @@
     addEventListener("resize", () => scheduleDraw(true));
   }
 
+  // apps/battle-ui/src/hud/timeline.js
+  var CURRENT_NODE_ID = "__current__";
+  var ALLY_NAME_CLASSES = ["rt-ally-erin", "rt-ally-reyn", "rt-ally-sera", "rt-ally"];
+  var SHARD_SHAPES = [
+    "polygon(50% 0%, 100% 62%, 34% 100%, 0% 38%)",
+    "polygon(18% 0%, 100% 24%, 72% 100%, 0% 70%)",
+    "polygon(50% 0%, 92% 45%, 54% 100%, 8% 58%)",
+    "polygon(0% 18%, 84% 0%, 100% 76%, 24% 100%)",
+    "polygon(50% 0%, 100% 100%, 12% 82%)",
+    "polygon(8% 0%, 100% 42%, 44% 100%)"
+  ];
+  var trackScrollRaf = 0;
+  var renderedSignature = "";
+  var skipActiveShatter = null;
+  var toastTimer = null;
+  function showSlToast(text) {
+    const el = $("#sl-toast");
+    if (!el || !text) return;
+    el.textContent = text;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
+  }
+  function formatRollbackToast(target) {
+    if (!target) return "\u5DF2\u56DE\u6EAF";
+    const roundPart = Number.isInteger(target.round) && target.round > 0 ? `\u7B2C ${target.round} \u8F6E \xB7 ` : "";
+    return `\u5DF2\u56DE\u6EAF \xB7 ${roundPart}${target.title || "\u6307\u5B9A\u65F6\u523B"}`;
+  }
+  function isSameBattleRollback(prevBattle, nextBattle) {
+    if (!prevBattle || !nextBattle) return false;
+    if (prevBattle.battleId !== nextBattle.battleId) return false;
+    return (nextBattle.rollbackSeq ?? 0) !== (prevBattle.rollbackSeq ?? 0);
+  }
+  function resetTransientPlaybackState(rt, state, { clearTrail, resetAsk, dismissPill } = {}) {
+    rt.playbackToken += 1;
+    rt.playbackQueue = [];
+    rt.pendingFinalBattle = null;
+    rt.pendingQuestion = null;
+    clearTrail?.();
+    rt.animatingUnitIds.clear();
+    rt.animatedPoses.clear();
+    state.playing = false;
+    state.settleOpen = false;
+    resetAsk?.();
+    dismissPill?.();
+  }
+  function resolveQuickUndoTarget(battle, lastRolledBackId = null) {
+    const checkpoints = Array.isArray(battle?.checkpoints) ? battle.checkpoints : [];
+    if (!checkpoints.length) return null;
+    const last = checkpoints[checkpoints.length - 1];
+    if (lastRolledBackId && last.id === lastRolledBackId) {
+      return checkpoints.length >= 2 ? checkpoints[checkpoints.length - 2] : null;
+    }
+    if (checkpoints.length === 1 && !battle.busy && battle.phase !== "finished" && !battle.error) {
+      return null;
+    }
+    return last;
+  }
+  function buildCurrentLiveEntry(battle) {
+    const now = currentUnit(battle);
+    const actorName = now?.name ?? battle.title ?? "\u5F53\u524D";
+    const lastNarrationRaw = battle.narrations?.[battle.narrations.length - 1];
+    const narration = typeof lastNarrationRaw === "string" ? lastNarrationRaw : lastNarrationRaw?.text ?? "\u5F53\u524D\u6218\u573A\u72B6\u6001";
+    const units = (battle.units ?? []).map((unit) => {
+      const hp = resource(unit, "HP");
+      return {
+        id: unit.id,
+        name: unit.name,
+        teamId: unit.teamId ?? "",
+        hp: hp.current,
+        maxHp: hp.max
+      };
+    });
+    const hasHazardSurface = Boolean(battle.checkpoints?.[battle.checkpoints.length - 1]?.hasHazardSurface);
+    return {
+      id: CURRENT_NODE_ID,
+      seq: battle.checkpoints?.length ?? 0,
+      round: battle.round ?? 1,
+      actorId: now?.id ?? null,
+      actorName,
+      title: "\u6B64\u523B",
+      actionLabel: `${actorName} \xB7 \u6B64\u523B`,
+      narration,
+      isAnchor: false,
+      pinned: false,
+      hasHazardSurface,
+      units,
+      isCurrent: true
+    };
+  }
+  function buildTimelineEntries(battle, { filterPinned = false } = {}) {
+    const checkpoints = Array.isArray(battle?.checkpoints) ? battle.checkpoints : [];
+    if (!checkpoints.length) return [];
+    const all = checkpoints.map((cp) => ({ ...cp, isCurrent: false }));
+    all.push(buildCurrentLiveEntry(battle));
+    return all.filter((entry) => !filterPinned || entry.isAnchor || entry.pinned || entry.isCurrent);
+  }
+  function actorNameClass(actorId, battle = ui.battle) {
+    if (!actorId || !battle) return "rt-ally";
+    const unit = findUnit(actorId, battle);
+    if (!unit) return "rt-ally";
+    if (unitRelation(unit, battle) === "foe") return "rt-foe";
+    const friendlyIds = (battle.units ?? []).filter((u) => isFriendly(u, battle)).map((u) => u.id);
+    const idx = friendlyIds.indexOf(actorId);
+    return idx >= 0 ? ALLY_NAME_CLASSES[idx % ALLY_NAME_CLASSES.length] : "rt-ally";
+  }
+  function renderRichText(rawText, battle = ui.battle) {
+    let out = html(rawText ?? "");
+    if (!out) return "";
+    out = out.replace(/【([^】]+)】/g, '<span class="rt-skill">\u3010$1\u3011</span>');
+    out = out.replace(/「([^」]+)」/g, '<span class="rt-skill">\u300C$1\u300D</span>');
+    out = out.replace(/\(\s*\d+\s*,\s*\d+\s*\)/g, '<span class="rt-coord">$&</span>');
+    out = out.replace(/(\d+\s*点[\u4e00-\u9fa5A-Za-z]{0,4}伤害|\d+\s*HP)/g, '<span class="rt-dmg">$1</span>');
+    out = out.replace(/(灼烧|燃烧|火焰|火球)/g, '<span class="rt-fire">$1</span>');
+    out = out.replace(/(阵亡|倒地|倒下|暴击)/g, '<span class="rt-dmg">$1</span>');
+    const units = battle?.units ?? [];
+    if (units.length) {
+      const sorted = [...units].sort((a, b) => (b.name?.length ?? 0) - (a.name?.length ?? 0));
+      for (const unit of sorted) {
+        if (!unit.name) continue;
+        const cls = actorNameClass(unit.id, battle);
+        const escapedName = html(unit.name);
+        const pattern = new RegExp(`(?<!["'>])${escapeRegExp(escapedName)}`, "g");
+        out = out.replace(pattern, `<span class="${cls}">${escapedName}</span>`);
+      }
+    }
+    return out;
+  }
+  function diffInlineHtml(targetEntry, battle = ui.battle) {
+    const targetUnits = Array.isArray(targetEntry?.units) ? targetEntry.units : [];
+    if (!targetUnits.length) return "";
+    const liveById = new Map((battle?.units ?? []).map((u) => [u.id, resource(u, "HP")]));
+    return targetUnits.map((u, idx) => {
+      const liveHp = liveById.get(u.id)?.current ?? u.hp;
+      const diff = u.hp - liveHp;
+      let hpHtml = `<span class="muted">${u.hp}/${u.maxHp}</span>`;
+      if (diff > 0) hpHtml = `<span>${u.hp}/${u.maxHp}</span> <span class="delta-up">+${diff}</span>`;
+      else if (diff < 0) hpHtml = `<span>${u.hp}/${u.maxHp}</span> <span class="delta-down">${diff}</span>`;
+      const sep = idx > 0 ? '<span class="sl-diff-sep">\xB7</span>' : "";
+      const cls = actorNameClass(u.id, battle);
+      return `${sep}<span class="sl-diff-item"><span class="${cls}">${html(u.name)}</span>${hpHtml}</span>`;
+    }).join("");
+  }
+  function animateTrackScroll(track, targetLeft, duration = 440) {
+    if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(trackScrollRaf);
+    const maxScroll = Math.max(0, (track.scrollWidth ?? 0) - (track.clientWidth ?? 0));
+    const to = Math.max(0, Math.min(maxScroll, targetLeft));
+    const from = track.scrollLeft ?? 0;
+    if (Math.abs(to - from) < 1 || typeof requestAnimationFrame !== "function") {
+      track.scrollLeft = to;
+      return;
+    }
+    const start = performance.now();
+    const easeOutQuart = (t) => 1 - Math.pow(1 - t, 4);
+    function step(now) {
+      const p = Math.min(1, (now - start) / duration);
+      track.scrollLeft = from + (to - from) * easeOutQuart(p);
+      if (p < 1) trackScrollRaf = requestAnimationFrame(step);
+    }
+    trackScrollRaf = requestAnimationFrame(step);
+  }
+  function syncBackdropState(active) {
+    const view = $("#view");
+    if (view) view.classList.toggle("sl-blurred", active);
+    const hud = $("#hud");
+    if (hud) hud.classList.toggle("hud-dim-a", active);
+  }
+  function syncFocus(instant = false) {
+    const el = $("#sl-timeline");
+    const track = $("#sl-a-track");
+    const inner = el?.querySelector(".sl-a-track-inner");
+    const cursor = el?.querySelector(".sl-a-cursor");
+    if (!track || !inner || !cursor) return;
+    const selectedId = ui.timeline.selectedId;
+    const hasSel = selectedId !== null;
+    inner.classList.toggle("has-selection", hasSel);
+    for (const node of inner.querySelectorAll("[data-cp-id]")) {
+      node.classList.toggle("selected", node.dataset.cpId === selectedId);
+    }
+    const selNode = hasSel ? [...inner.querySelectorAll("[data-cp-id]")].find((n) => n.dataset.cpId === selectedId) ?? null : null;
+    if (selNode) {
+      const centerX = (selNode.offsetLeft ?? 0) + (selNode.offsetWidth ?? 0) / 2;
+      const wasVisible = cursor.classList.contains("visible");
+      if (instant || !wasVisible) {
+        cursor.style.transition = "none";
+        cursor.style.transform = `translate3d(${centerX}px, 0, 0)`;
+        void cursor.offsetWidth;
+        cursor.style.transition = "";
+        cursor.classList.add("visible");
+      } else {
+        cursor.style.transform = `translate3d(${centerX}px, 0, 0)`;
+        cursor.classList.add("visible");
+      }
+      const targetLeft = centerX - (track.clientWidth ?? 0) / 2;
+      if (instant) {
+        if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(trackScrollRaf);
+        track.scrollLeft = Math.max(0, targetLeft);
+      } else {
+        animateTrackScroll(track, targetLeft, 480);
+      }
+    } else {
+      cursor.classList.remove("visible");
+    }
+  }
+  function updateDetail(entries) {
+    const el = $("#sl-timeline");
+    const wrap = el?.querySelector(".sl-a-detail-wrap");
+    const detailHost = el?.querySelector(".sl-a-detail-clip");
+    if (!wrap || !detailHost) return;
+    const selectedId = ui.timeline.selectedId;
+    const sel = selectedId === null ? null : entries.find((entry) => entry.id === selectedId) ?? null;
+    if (!sel) {
+      wrap.classList.remove("open");
+      return;
+    }
+    const wasOpen = wrap.classList.contains("open");
+    const showPin = !sel.isAnchor && !sel.isCurrent;
+    const showCommit = !sel.isCurrent;
+    detailHost.innerHTML = `<div class="sl-a-detail${wasOpen ? " swap" : ""}">
+    <div class="sl-a-detail-grid">
+      <div class="sl-a-detail-l">
+        <div class="sl-a-detail-head">
+          <strong>\u7B2C ${html(sel.round)} \u8F6E \xB7 ${renderRichText(sel.actionLabel)}</strong>
+          ${sel.hasHazardSurface ? '<span class="sl-a-env"><span class="rt-fire">\u{1F525} \u5371\u9669\u5730\u8868</span></span>' : ""}
+        </div>
+        <div class="sl-a-detail-quote">${renderRichText(sel.narration || "\u6218\u6597\u63A8\u8FDB\u4E2D\u2026")}</div>
+        <div class="sl-unit-diffs">${diffInlineHtml(sel)}</div>
+      </div>
+      <div class="sl-a-actions">
+        ${showPin ? `<button type="button" class="sl-a-link-btn${sel.pinned ? " pinned" : ""}" data-pin="${html(sel.id)}" title="${sel.pinned ? "\u53D6\u6D88\u9489\u4F4F" : "\u9489\u4F4F"}" aria-label="${sel.pinned ? "\u53D6\u6D88\u9489\u4F4F" : "\u9489\u4F4F"}">${sel.pinned ? "\u2605" : "\u2606"}</button>` : ""}
+        ${showCommit ? `<button type="button" class="sl-a-commit-btn" data-confirm="${html(sel.id)}"${ui.timeline.committing ? " disabled" : ""}>\u56DE\u6EAF</button>` : ""}
+      </div>
+    </div>
+  </div>`;
+    const pinBtn = detailHost.querySelector("[data-pin]");
+    if (pinBtn) {
+      pinBtn.onclick = () => {
+        void hooks.toggleCheckpointPin(pinBtn.dataset.pin);
+      };
+    }
+    const confirmBtn = detailHost.querySelector("[data-confirm]");
+    if (confirmBtn) {
+      confirmBtn.onclick = (event) => {
+        event.stopPropagation();
+        void commitTimelineRollback(confirmBtn.dataset.confirm);
+      };
+    }
+    if (!wasOpen) {
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => wrap.classList.add("open"));
+      } else {
+        wrap.classList.add("open");
+      }
+    }
+  }
+  function spawnNodeShards(inner, nodeEl) {
+    const cx = (nodeEl.offsetLeft ?? 0) + (nodeEl.offsetWidth ?? 0) / 2;
+    const tones = ["gold", "gold", "bone", "dark"];
+    const count = 13;
+    for (let i = 0; i < count; i += 1) {
+      const isDiamond = i < 7;
+      const shard = document.createElement("div");
+      shard.className = `sl-a-shard ${tones[i % tones.length]}`;
+      const size = isDiamond ? 5 + Math.random() * 8 : 6 + Math.random() * 9;
+      const ox = isDiamond ? (Math.random() - 0.5) * 14 : (Math.random() - 0.5) * 76;
+      const oy = isDiamond ? 8.5 + (Math.random() - 0.5) * 12 : 46 + Math.random() * 44;
+      const angle = (Math.random() - 0.5) * Math.PI * 1.45;
+      const dist = 28 + Math.random() * 68;
+      const dx = Math.cos(angle) * dist + 14;
+      const dy = Math.sin(angle) * dist - 14;
+      const fall = 26 + Math.random() * 38;
+      const r0 = `${Math.round(Math.random() * 180)}deg`;
+      const dr = `${Math.round((Math.random() > 0.5 ? 1 : -1) * (95 + Math.random() * 185))}deg`;
+      const dur = `${Math.round(1720 + Math.random() * 680)}ms`;
+      shard.style.left = `${cx + ox}px`;
+      shard.style.top = `${oy}px`;
+      shard.style.width = `${size}px`;
+      shard.style.height = `${size * (0.65 + Math.random() * 0.7)}px`;
+      shard.style.clipPath = SHARD_SHAPES[i % SHARD_SHAPES.length];
+      shard.style.setProperty("--dx", `${dx.toFixed(1)}px`);
+      shard.style.setProperty("--dy", `${dy.toFixed(1)}px`);
+      shard.style.setProperty("--fall", `${fall.toFixed(1)}px`);
+      shard.style.setProperty("--r0", r0);
+      shard.style.setProperty("--dr", dr);
+      shard.style.setProperty("--dur", dur);
+      inner.appendChild(shard);
+    }
+  }
+  async function commitTimelineRollback(checkpointId) {
+    if (!checkpointId || checkpointId === CURRENT_NODE_ID) {
+      closeTimeline();
+      return false;
+    }
+    if (ui.timeline.shattering || ui.timeline.committing) return false;
+    const target = (ui.battle?.checkpoints ?? []).find((cp) => cp.id === checkpointId);
+    if (!target) return false;
+    const el = $("#sl-timeline");
+    const track = $("#sl-a-track");
+    const inner = el?.querySelector(".sl-a-track-inner");
+    const allNodes = inner ? [...inner.querySelectorAll("[data-cp-id]")] : [];
+    const targetIdx = allNodes.findIndex((node) => node.dataset.cpId === checkpointId);
+    const targetNode = targetIdx >= 0 ? allNodes[targetIdx] : null;
+    const futureNodes = targetIdx >= 0 ? allNodes.slice(targetIdx + 1) : [];
+    const visibleRight = track ? (track.scrollLeft ?? 0) + (track.clientWidth ?? 0) + 24 : 0;
+    const visibleFutureNodes = [];
+    for (const nodeEl of futureNodes) {
+      if ((nodeEl.offsetLeft ?? 0) < visibleRight) {
+        visibleFutureNodes.push(nodeEl);
+      } else {
+        nodeEl.style.visibility = "hidden";
+      }
+    }
+    if (!ui.timeline.open || !el || !track || !inner || !targetNode || !visibleFutureNodes.length || !track.clientWidth) {
+      ui.timeline.committing = true;
+      try {
+        const ok2 = await hooks.rollbackToCheckpoint(checkpointId, { target });
+        if (ok2) {
+          ui.timeline.open = false;
+          ui.timeline.selectedId = null;
+          renderTimeline();
+        }
+        return ok2;
+      } finally {
+        ui.timeline.committing = false;
+      }
+    }
+    ui.timeline.shattering = true;
+    ui.timeline.committing = true;
+    el.classList.add("is-shattering");
+    const requestPromise = hooks.rollbackToCheckpoint(checkpointId, { target, deferClose: true });
+    const timers = [];
+    const schedule = (fn, ms) => {
+      const id = setTimeout(fn, ms);
+      timers.push(id);
+      return id;
+    };
+    let animDone = false;
+    let resolveAnim = () => {
+    };
+    const animPromise = new Promise((resolve) => {
+      resolveAnim = resolve;
+    });
+    const finishAnim = () => {
+      if (animDone) return;
+      animDone = true;
+      for (const id of timers) clearTimeout(id);
+      timers.length = 0;
+      skipActiveShatter = null;
+      resolveAnim();
+    };
+    schedule(() => {
+      skipActiveShatter = finishAnim;
+    }, 120);
+    const centerX = (targetNode.offsetLeft ?? 0) + (targetNode.offsetWidth ?? 0) / 2;
+    const shock = document.createElement("div");
+    shock.className = "sl-a-shock";
+    shock.style.left = `${centerX}px`;
+    inner.appendChild(shock);
+    const railCut = document.createElement("div");
+    railCut.className = "sl-a-rail-cut";
+    railCut.style.left = `${centerX + 16}px`;
+    inner.appendChild(railCut);
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => railCut.classList.add("active"));
+    } else {
+      railCut.classList.add("active");
+    }
+    const wrap = el.querySelector(".sl-a-detail-wrap");
+    if (wrap) wrap.classList.remove("open");
+    const sepsAfter = [...inner.querySelectorAll(".sl-a-round-sep")].filter((sep) => (sep.offsetLeft ?? 0) > centerX);
+    for (const sep of sepsAfter) {
+      if ((sep.offsetLeft ?? 0) < visibleRight) {
+        schedule(() => sep.classList.add("is-shattered"), 35);
+      } else {
+        sep.style.visibility = "hidden";
+      }
+    }
+    const stagger = 180;
+    visibleFutureNodes.forEach((nodeEl, order) => {
+      schedule(() => {
+        nodeEl.classList.add("is-shattered");
+        spawnNodeShards(inner, nodeEl);
+      }, 60 + order * stagger);
+    });
+    const lastNodeStart = 60 + (visibleFutureNodes.length - 1) * stagger;
+    const visualEndMs = lastNodeStart + 1440;
+    const lingerMs = 600;
+    schedule(finishAnim, visualEndMs + lingerMs);
+    const ok = await requestPromise;
+    if (!ok) {
+      finishAnim();
+      el.classList.remove("is-shattering", "is-exiting");
+      ui.timeline.shattering = false;
+      ui.timeline.committing = false;
+      renderedSignature = "";
+      renderTimeline();
+      return false;
+    }
+    await animPromise;
+    el.classList.add("is-exiting");
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    el.classList.remove("is-shattering", "is-exiting");
+    ui.timeline.shattering = false;
+    ui.timeline.committing = false;
+    ui.timeline.open = false;
+    ui.timeline.selectedId = null;
+    renderedSignature = "";
+    renderTimeline();
+    hooks.renderBattle();
+    showSlToast(formatRollbackToast(target));
+    return true;
+  }
+  function openTimeline(state = ui) {
+    if (state.timeline.shattering) return false;
+    const checkpoints = state.battle?.checkpoints ?? [];
+    if (!checkpoints.length) return false;
+    state.timeline.open = true;
+    state.timeline.selectedId = null;
+    if (state === ui) {
+      renderTimeline();
+      hooks.renderMapTools();
+    }
+    return true;
+  }
+  function closeTimeline(state = ui) {
+    if (state.timeline.shattering) return false;
+    if (!state.timeline.open) return false;
+    state.timeline.open = false;
+    state.timeline.selectedId = null;
+    if (state === ui) {
+      renderTimeline();
+      hooks.renderMapTools();
+    }
+    return true;
+  }
+  function toggleTimeline(nextOpen = !ui.timeline.open, state = ui) {
+    return nextOpen ? openTimeline(state) : closeTimeline(state);
+  }
+  function selectTimelineNode(id, state = ui) {
+    if (state.timeline.shattering) return null;
+    state.timeline.selectedId = state.timeline.selectedId === id ? null : id;
+    if (state === ui) renderTimeline();
+    return state.timeline.selectedId;
+  }
+  function setTimelineFilterPinned(filterPinned, state = ui) {
+    if (state.timeline.shattering) return;
+    state.timeline.filterPinned = Boolean(filterPinned);
+    const entries = buildTimelineEntries(state.battle, { filterPinned: state.timeline.filterPinned });
+    if (state.timeline.selectedId !== null && !entries.some((e) => e.id === state.timeline.selectedId)) {
+      state.timeline.selectedId = null;
+    }
+    if (state === ui) renderTimeline();
+  }
+  function resetTimelineState(state = ui) {
+    if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(trackScrollRaf);
+    skipActiveShatter = null;
+    renderedSignature = "";
+    state.timeline.open = false;
+    state.timeline.selectedId = null;
+    state.timeline.filterPinned = false;
+    state.timeline.shattering = false;
+    state.timeline.committing = false;
+    state.timeline.lastRolledBackId = null;
+    if (state === ui) syncBackdropState(false);
+  }
+  function handleTimelineKeydown(event, state = ui) {
+    if (!state.timeline.open) return false;
+    if (state.timeline.shattering) {
+      if (event.key === "Escape" || event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        skipActiveShatter?.();
+      }
+      return true;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeTimeline(state);
+      return true;
+    }
+    const entries = buildTimelineEntries(state.battle, { filterPinned: state.timeline.filterPinned });
+    if (!entries.length) return true;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      const curIdx = entries.findIndex((e) => e.id === state.timeline.selectedId);
+      const nextIdx = curIdx === -1 ? event.key === "ArrowLeft" ? Math.max(0, entries.length - 2) : entries.length - 1 : Math.max(0, Math.min(entries.length - 1, curIdx + (event.key === "ArrowRight" ? 1 : -1)));
+      state.timeline.selectedId = entries[nextIdx].id;
+      if (state === ui) renderTimeline();
+      return true;
+    }
+    if (event.key === "Enter" && state.timeline.selectedId && state.timeline.selectedId !== CURRENT_NODE_ID) {
+      event.preventDefault();
+      if (state === ui) void commitTimelineRollback(state.timeline.selectedId);
+      return true;
+    }
+    return false;
+  }
+  function renderTimeline() {
+    const el = $("#sl-timeline");
+    if (!el) return;
+    const active = Boolean(ui.timeline.open && ui.battle?.checkpoints?.length);
+    if (!active && !ui.timeline.shattering) {
+      if (ui.timeline.open && !ui.battle?.checkpoints?.length) ui.timeline.open = false;
+      el.hidden = true;
+      syncBackdropState(false);
+      if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(trackScrollRaf);
+      renderedSignature = "";
+      el.onclick = null;
+      el.replaceChildren();
+      return;
+    }
+    el.hidden = false;
+    syncBackdropState(true);
+    if (ui.timeline.shattering) return;
+    const entries = buildTimelineEntries(ui.battle, { filterPinned: ui.timeline.filterPinned });
+    if (ui.timeline.selectedId !== null && !entries.some((e) => e.id === ui.timeline.selectedId)) {
+      ui.timeline.selectedId = null;
+    }
+    const sig = `${ui.battle.battleId}|${ui.battle.rollbackSeq ?? 0}|${ui.timeline.filterPinned ? 1 : 0}|${entries.map((e) => `${e.id}:${e.pinned ? 1 : 0}:${e.round}`).join(",")}`;
+    const needRebuild = sig !== renderedSignature || !el.querySelector(".sl-a-stage");
+    if (needRebuild) {
+      const prevTrack = $("#sl-a-track");
+      const savedScroll = prevTrack ? prevTrack.scrollLeft : null;
+      renderedSignature = sig;
+      let prevRound = null;
+      const nodesHtml = entries.map((entry) => {
+        const isNewRound = entry.round !== prevRound;
+        const roundSep = isNewRound && prevRound !== null ? '<div class="sl-a-round-sep" aria-hidden="true"></div>' : "";
+        prevRound = entry.round;
+        const cls = [
+          "sl-a-node",
+          entry.isAnchor ? "is-anchor" : "",
+          entry.pinned ? "is-pinned" : "",
+          entry.isCurrent ? "is-current" : ""
+        ].filter(Boolean).join(" ");
+        const flagHtml = entry.pinned && !entry.isAnchor && !entry.isCurrent ? '<span class="sl-a-flag pin" aria-label="\u5DF2\u9489\u4F4F">\u2605</span>' : "";
+        const nameCls = actorNameClass(entry.actorId);
+        return `${roundSep}<div class="${cls}" data-cp-id="${html(entry.id)}">
+        ${isNewRound ? `<div class="sl-a-round-tag">\u7B2C ${html(entry.round)} \u8F6E</div>` : ""}
+        ${flagHtml}
+        <div class="sl-a-dot"></div>
+        <div class="sl-a-stem"></div>
+        <div class="sl-a-actor ${nameCls}">${html(entry.actorName)}</div>
+        <div class="sl-a-label">${renderRichText(entry.title)}</div>
+      </div>`;
+      }).join("");
+      el.innerHTML = `<div class="sl-a-stage" role="dialog" aria-modal="true" aria-label="\u65F6\u6EAF\u65F6\u95F4\u8F74">
+      <div class="sl-a-head">
+        <div class="sl-a-title-wrap">
+          <div class="sl-a-title">\u65F6\u6EAF</div>
+        </div>
+        <div class="sl-a-head-r">
+          <div class="sl-text-tabs">
+            <button type="button" class="${!ui.timeline.filterPinned ? "on" : ""}" data-filter="all">\u5168\u90E8</button>
+            <button type="button" class="${ui.timeline.filterPinned ? "on" : ""}" data-filter="pinned" title="\u4EC5\u770B\u9489\u4F4F" aria-label="\u4EC5\u770B\u9489\u4F4F">\u2605</button>
+          </div>
+          <button type="button" class="sl-ghost-close" data-close aria-label="\u5173\u95ED">\u2715</button>
+        </div>
+      </div>
+
+      <div class="sl-a-track-shell">
+        <div class="sl-a-track" id="sl-a-track">
+          <div class="sl-a-track-inner">
+            <div class="sl-a-cursor" aria-hidden="true">
+              <div class="sl-a-cursor-flare"></div>
+              <div class="sl-a-cursor-ring"></div>
+              <div class="sl-a-cursor-aura"></div>
+            </div>
+            ${nodesHtml}
+          </div>
+        </div>
+      </div>
+
+      <div class="sl-a-detail-slot">
+        <div class="sl-a-detail-wrap"><div class="sl-a-detail-clip"></div></div>
+      </div>
+    </div>`;
+      el.onclick = (event) => {
+        if (ui.timeline.shattering) {
+          skipActiveShatter?.();
+          return;
+        }
+        if (event.target === el || event.target.classList?.contains("sl-a-stage")) {
+          closeTimeline();
+        }
+      };
+      const closeBtn = el.querySelector("[data-close]");
+      if (closeBtn) closeBtn.onclick = () => closeTimeline();
+      for (const btn of el.querySelectorAll("[data-filter]")) {
+        btn.onclick = () => setTimelineFilterPinned(btn.dataset.filter === "pinned");
+      }
+      for (const node of el.querySelectorAll("[data-cp-id]")) {
+        node.onclick = () => selectTimelineNode(node.dataset.cpId);
+        node.ondblclick = () => {
+          if (node.dataset.cpId !== CURRENT_NODE_ID) {
+            void commitTimelineRollback(node.dataset.cpId);
+          }
+        };
+      }
+      const track = $("#sl-a-track");
+      if (track) {
+        track.onwheel = (event) => {
+          if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+            event.preventDefault();
+            if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(trackScrollRaf);
+            track.scrollLeft += event.deltaY;
+          }
+        };
+        if (savedScroll !== null) {
+          track.scrollLeft = savedScroll;
+        } else {
+          const focusIdx = Math.max(0, entries.length - 2);
+          const focusId = entries[focusIdx]?.id;
+          const focusNode = focusId ? [...track.querySelectorAll("[data-cp-id]")].find((n) => n.dataset.cpId === focusId) : null;
+          if (focusNode) {
+            track.scrollLeft = Math.max(
+              0,
+              (focusNode.offsetLeft ?? 0) + (focusNode.offsetWidth ?? 0) / 2 - (track.clientWidth ?? 0) / 2
+            );
+          }
+        }
+      }
+    }
+    syncFocus(needRebuild && ui.timeline.selectedId !== null);
+    updateDetail(entries);
+  }
+
   // apps/battle-ui/src/hud/panels.js
   var introDelayTimer = null;
   var introHideTimer = null;
@@ -4253,6 +4901,9 @@
     const surfaceOn = isTerrainLayerEnabled();
     const canSettle = ui.battle.phase !== "finished" && ui.battle.phase !== "preparing";
     const settleDisabled = ui.battle.busy || ui.loading || ui.playing;
+    const checkpoints = Array.isArray(ui.battle.checkpoints) ? ui.battle.checkpoints : [];
+    const quickUndoTarget = resolveQuickUndoTarget(ui.battle, ui.timeline.lastRolledBackId);
+    const canTimeline = checkpoints.length > 0 && ui.battle.phase !== "preparing";
     const items = [
       {
         attr: "data-view-toggle",
@@ -4281,6 +4932,29 @@
         on: surfaceOn
       });
     }
+    if (canTimeline) {
+      items.push({
+        attr: "data-quick-undo",
+        iconKey: "undo",
+        label: "\u64A4\u56DE\u4E0A\u4E00\u6B65",
+        kbd: "",
+        toggle: false,
+        disabled: !quickUndoTarget || ui.timeline.committing || ui.timeline.shattering,
+        extraCls: "is-split"
+      });
+      items.push({
+        attr: "data-timeline-open",
+        iconKey: "rewind",
+        label: "\u65F6\u6EAF\u65F6\u95F4\u8F74",
+        text: "\u65F6\u6EAF",
+        badge: checkpoints.length > 0 ? checkpoints.length : 0,
+        kbd: "",
+        toggle: false,
+        on: ui.timeline.open,
+        disabled: ui.timeline.shattering,
+        extraCls: "sl-trigger"
+      });
+    }
     if (canSettle) {
       items.push({
         attr: "data-settle-open",
@@ -4303,8 +4977,10 @@
       const pressedAttr = item.toggle ? ` aria-pressed="${item.on}"` : "";
       const disabledAttr = item.disabled ? " disabled" : "";
       const cls = ["mt-btn", item.on ? "on" : "", item.extraCls || ""].filter(Boolean).join(" ");
+      const textHtml = item.text ? `<span class="mt-lbl">${html(item.text)}</span>` : "";
+      const badgeHtml = item.badge ? `<span class="mt-badge">${html(item.badge)}</span>` : "";
       return `<button type="button" class="${cls}" ${item.attr}${pressedAttr}${disabledAttr} aria-label="${html(ariaLabel)}">
-      ${icon(item.iconKey)}
+      ${icon(item.iconKey)}${textHtml}${badgeHtml}
       <span class="mt-pop${alignRight}" role="tooltip"><span>${html(item.label)}</span>${statusHtml}${kbdHtml}</span>
     </button>`;
     }).join("");
@@ -4314,6 +4990,10 @@
     if (hmToggleBtn) hmToggleBtn.onclick = () => toggleHeightMap2?.();
     const surfaceToggleBtn = container.querySelector("[data-surface-toggle]");
     if (surfaceToggleBtn) surfaceToggleBtn.onclick = () => toggleTerrainLayer();
+    const quickUndoBtn = container.querySelector("[data-quick-undo]");
+    if (quickUndoBtn) quickUndoBtn.onclick = () => hooks.quickUndo();
+    const timelineOpenBtn = container.querySelector("[data-timeline-open]");
+    if (timelineOpenBtn) timelineOpenBtn.onclick = () => hooks.toggleTimeline();
     const settleOpenBtn = container.querySelector("[data-settle-open]");
     if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
     syncMapToolsLayout();
@@ -4405,12 +5085,17 @@
     if (panel.hidden) return;
     const title = finished ? "\u6218\u6597\u7ED3\u675F" : "";
     const message = error || (waitingInitial ? "\u6B63\u5728\u8BFB\u53D6\u6218\u6597\u2026" : finished ? battle.endReason : paused ? "\u6218\u6597\u5DF2\u6682\u505C\u3002" : "");
+    const canRewind = Boolean(battle?.checkpoints?.length) && !waitingInitial;
+    const rewindBtn = canRewind ? '<button type="button" class="status-rewind" data-open-timeline>\u65F6\u6EAF\u56DE\u6863</button>' : "";
     const button = waitingInitial ? "" : ui.error ? '<button type="button" data-refresh-battle>\u5237\u65B0\u72B6\u6001</button>' : !battle || finished ? '<a href="/battle-setup.html">\u5F00\u59CB\u6218\u6597</a>' : paused ? '<button type="button" data-continue-battle>\u7EE7\u7EED\u7ED3\u7B97</button>' : "";
-    panel.innerHTML = `${title ? `<h1>${title}</h1>` : ""}<p role="status">${html(message)}</p>${button}`;
+    const actionsHtml = button || rewindBtn ? `<div class="status-actions">${rewindBtn}${button}</div>` : "";
+    panel.innerHTML = `${title ? `<h1>${title}</h1>` : ""}<p role="status">${html(message)}</p>${actionsHtml}`;
     const refresh = panel.querySelector("[data-refresh-battle]");
     const resume = panel.querySelector("[data-continue-battle]");
+    const rewind = panel.querySelector("[data-open-timeline]");
     if (refresh) refresh.onclick = () => hooks.requestBattle();
     if (resume) resume.onclick = () => hooks.sendAction({ kind: "continue" });
+    if (rewind) rewind.onclick = () => hooks.openTimeline();
   }
 
   // apps/battle-ui/src/hud/dock.js
@@ -6464,35 +7149,55 @@
     }
   }
   function applyBattle(battle) {
-    const isNewBattle = battle && ui.battle?.battleId !== battle.battleId;
-    const switchedBattle = Boolean(battle && ui.battle?.battleId && ui.battle.battleId !== battle.battleId);
-    const changedTurn = ui.battle?.currentUnitId !== battle?.currentUnitId || ui.battle?.round !== battle?.round;
+    const prevBattle = ui.battle;
+    const isNewBattle = battle && prevBattle?.battleId !== battle.battleId;
+    const switchedBattle = Boolean(battle && prevBattle?.battleId && prevBattle.battleId !== battle.battleId);
+    const isRollback = isSameBattleRollback(prevBattle, battle);
+    const changedTurn = prevBattle?.currentUnitId !== battle?.currentUnitId || prevBattle?.round !== battle?.round;
     ui.battle = battle;
-    if (switchedBattle) resetAiHistory();
+    if (switchedBattle) {
+      resetAiHistory();
+      resetTimelineState();
+    }
+    if (!isRollback && battle && prevBattle && (battle.checkpoints?.length ?? 0) !== (prevBattle.checkpoints?.length ?? 0)) {
+      ui.timeline.lastRolledBackId = null;
+    }
     if (battle) {
       applyBattleMap(battle);
     }
     if (isNewBattle) {
       document.title = battle.title;
-      runtime.playbackToken += 1;
-      runtime.playbackQueue = [];
-      runtime.pendingFinalBattle = null;
-      runtime.pendingQuestion = null;
-      clearMoveTrail();
-      runtime.animatingUnitIds.clear();
-      runtime.animatedPoses.clear();
-      ui.playing = false;
-      resetAskState();
-      dismissAiPill();
+      resetTransientPlaybackState(runtime, ui, {
+        clearTrail: clearMoveTrail,
+        resetAsk: resetAskState,
+        dismissPill: dismissAiPill
+      });
       if (battle.phase !== "finished" && !hasPlayedBattleIntro(battle.battleId)) {
         markBattleIntroPlayed(battle.battleId);
         playBattleTitleIntro(battle);
       }
+    } else if (isRollback) {
+      ui.error = "";
+      resetSelectedAction();
+      clearMapIntents();
+      resetTransientPlaybackState(runtime, ui, {
+        clearTrail: clearMoveTrail,
+        resetAsk: resetAskState,
+        dismissPill: dismissAiPill
+      });
+      resetAiHistory();
+      const lastCp = battle.checkpoints?.[battle.checkpoints.length - 1] ?? null;
+      ui.timeline.lastRolledBackId = lastCp?.id ?? null;
+      if (!ui.timeline.shattering) {
+        ui.timeline.open = false;
+        ui.timeline.selectedId = null;
+        showSlToast(formatRollbackToast(lastCp));
+      }
     }
-    syncSelectionOnTurnChange(battle, { isNewBattle, changedTurn });
-    if (isNewBattle || changedTurn) {
+    syncSelectionOnTurnChange(battle, { isNewBattle: isNewBattle || isRollback, changedTurn: changedTurn || isRollback });
+    if (isNewBattle || changedTurn || isRollback) {
       const unit = currentUnit() ?? battle?.units[0];
-      if (unit && !isNewBattle) lookAt(unit.position, true);
+      if (unit && (!isNewBattle || isRollback)) lookAt(unit.position, true);
     }
   }
   async function requestBattle(path = "/api/battle", options) {
@@ -6505,7 +7210,8 @@
       const response = await apiFetch(path, options);
       const result = await response.json();
       if (Object.hasOwn(result, "battle")) {
-        if (ui.playing || runtime.playbackQueue.length > 0) {
+        const rollbackSync = isSameBattleRollback(ui.battle, result.battle);
+        if (!rollbackSync && (ui.playing || runtime.playbackQueue.length > 0)) {
           runtime.pendingFinalBattle = result.battle;
         } else {
           applyBattle(result.battle);
@@ -6682,6 +7388,109 @@
     }
     renderBattle();
   }
+  async function rollbackToCheckpoint(checkpointId, { target = null, deferClose = false } = {}) {
+    if (!ui.battle || !checkpointId) return false;
+    clearTimeout(runtime.busyRefresh);
+    const { battleId } = ui.battle;
+    ui.error = "";
+    try {
+      const response = await apiFetch("/api/battle/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          battleId,
+          action: { kind: "rollback", checkpointId }
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        ui.error = result.error ?? "\u65F6\u6EAF\u56DE\u6863\u5931\u8D25";
+        renderBattle();
+        return false;
+      }
+      if (Object.hasOwn(result, "battle") && result.battle) {
+        applyBattle(result.battle);
+        if (!deferClose) {
+          renderBattle();
+          if (target && !ui.timeline.shattering) showSlToast(formatRollbackToast(target));
+        } else {
+          renderHeightMap();
+          renderTokens();
+          renderInitiative();
+          renderParty();
+          renderDock();
+          renderOverlay();
+          renderHeightLabels();
+          renderLog();
+          renderBattleStatus();
+        }
+      }
+      return true;
+    } catch {
+      ui.error = "\u65E0\u6CD5\u8FDE\u63A5\u6218\u6597\u670D\u52A1\uFF0C\u65F6\u6EAF\u56DE\u6863\u5931\u8D25\u3002";
+      renderBattle();
+      return false;
+    }
+  }
+  async function quickUndo() {
+    if (!ui.battle || ui.timeline.committing || ui.timeline.shattering) return false;
+    const target = resolveQuickUndoTarget(ui.battle, ui.timeline.lastRolledBackId);
+    if (!target) return false;
+    ui.timeline.committing = true;
+    renderMapToolsPanel();
+    try {
+      return await rollbackToCheckpoint(target.id, { target });
+    } finally {
+      ui.timeline.committing = false;
+      renderMapToolsPanel();
+    }
+  }
+  async function toggleCheckpointPin(checkpointId) {
+    if (!ui.battle || !checkpointId) return false;
+    const { battleId, revision } = ui.battle;
+    const prevCheckpoints = ui.battle.checkpoints;
+    ui.battle = {
+      ...ui.battle,
+      checkpoints: (prevCheckpoints ?? []).map((cp) => cp.id === checkpointId ? { ...cp, pinned: !cp.pinned } : cp)
+    };
+    renderTimeline();
+    try {
+      const response = await apiFetch("/api/battle/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          battleId,
+          revision,
+          action: { kind: "toggleCheckpointPin", checkpointId }
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        if (ui.battle?.battleId === battleId) ui.battle = { ...ui.battle, checkpoints: prevCheckpoints };
+        ui.error = result.error ?? "\u66F4\u65B0\u5B58\u6863\u9489\u4F4F\u72B6\u6001\u5931\u8D25";
+        renderBattle();
+        return false;
+      }
+      if (Object.hasOwn(result, "battle") && result.battle) {
+        if (ui.playing || runtime.playbackQueue.length > 0) {
+          runtime.pendingFinalBattle = result.battle;
+          if (ui.battle?.battleId === result.battle.battleId) {
+            ui.battle = { ...ui.battle, checkpoints: result.battle.checkpoints, revision: result.battle.revision };
+          }
+        } else {
+          applyBattle(result.battle);
+        }
+      }
+      renderTimeline();
+      renderMapToolsPanel();
+      return true;
+    } catch {
+      if (ui.battle?.battleId === battleId) ui.battle = { ...ui.battle, checkpoints: prevCheckpoints };
+      ui.error = "\u65E0\u6CD5\u8FDE\u63A5\u6218\u6597\u670D\u52A1\uFF0C\u66F4\u65B0\u5B58\u6863\u9489\u4F4F\u72B6\u6001\u5931\u8D25\u3002";
+      renderBattle();
+      return false;
+    }
+  }
   function handleStreamEvent(event) {
     if (!event || typeof event !== "object") return;
     if (event.type === "activity_start") {
@@ -6845,7 +7654,8 @@
           units: incoming.units.map((u) => reactionMap.has(u.id) ? { ...u, reactions: reactionMap.get(u.id) } : u)
         };
       }
-      if (ui.playing || runtime.playbackQueue.length > 0) {
+      const rollbackSync = isSameBattleRollback(ui.battle, incoming);
+      if (!rollbackSync && (ui.playing || runtime.playbackQueue.length > 0)) {
         runtime.pendingFinalBattle = incoming;
         if (incoming.pendingQuestion) runtime.pendingQuestion = incoming.pendingQuestion;
         if (ui.battle && incoming.battleId === ui.battle.battleId) {
@@ -6899,6 +7709,7 @@
     renderAskPlayer();
     renderBattleStatus();
     renderSettleModal();
+    renderTimeline();
   }
   Object.assign(hooks, {
     renderBattle,
@@ -6927,6 +7738,13 @@
     openSettleModal,
     closeSettleModal,
     confirmEarlySettle,
+    openTimeline,
+    closeTimeline,
+    toggleTimeline,
+    quickUndo,
+    rollbackToCheckpoint,
+    toggleCheckpointPin,
+    renderTimeline,
     inspectUnitInDock,
     exitDockInspect,
     clearSelectedAction,
@@ -6942,6 +7760,7 @@
       }
     }, true);
     addEventListener("keydown", (event) => {
+      if (handleTimelineKeydown(event)) return;
       if (handleAskKeydown(event)) return;
       if (event.key === "Escape") {
         const introLayer = $("#battle-intro");
