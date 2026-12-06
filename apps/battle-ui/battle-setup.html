@@ -153,7 +153,7 @@
     <form id="setup">
       <label for="description">角色卡与战斗描述</label>
       <textarea id="description" required placeholder="粘贴战斗名、地图、角色属性、站位和技能效果"></textarea>
-      <details id="mod-panel" class="mod-panel">
+      <details id="mod-panel" class="mod-panel" hidden>
         <summary>
           <span>插件与 L2 MOD 配置</span>
           <span id="mod-summary-badge" class="mod-summary-badge">加载中…</span>
@@ -189,7 +189,7 @@
           <span>独立决策 AI</span>
           <select id="decision-ai-mode" style="height:34px;padding:0 10px;border-radius:8px;border:1px solid rgba(235,225,203,.24);background:#171411;color:#f3ecdc;font-size:13px;">
             <option value="off">关闭（全部裁判托管）</option>
-            <option value="auto">按开局编组启用（推荐）</option>
+            <option value="auto" selected>按开局编组启用（推荐）</option>
             <option value="all_npcs">全部非玩家启用</option>
           </select>
         </label>

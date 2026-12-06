@@ -229,10 +229,11 @@ function ensureSettings() {
         stored = {
             version: 2,
             presets: [initial],
-            sharedPreset: true,
+            sharedPreset: false,
             setupPresetId: initial.id,
             battlePresetId: initial.id,
-            decisionAiMode: 'off',
+            decisionAiMode: 'auto',
+            migratedDecisionAiDefault: true,
             decisionAiPresetId: '',
             assistantPresetId: '',
             promptPresets: [initialPrompt, destinyPrompt],
@@ -253,12 +254,16 @@ function ensureSettings() {
     const validIds = new Set(stored.presets.map(p => p.id));
     const fallbackId = stored.presets[0].id;
     if (!validIds.has(stored.setupPresetId)) stored.setupPresetId = fallbackId;
-    if (typeof stored.sharedPreset !== 'boolean') stored.sharedPreset = true;
-    if (stored.sharedPreset || !validIds.has(stored.battlePresetId)) {
+    if (stored.sharedPreset === true || !validIds.has(stored.battlePresetId)) {
         stored.battlePresetId = stored.setupPresetId;
     }
+    stored.sharedPreset = false;
     if (!['off', 'auto', 'all_npcs'].includes(stored.decisionAiMode)) {
-        stored.decisionAiMode = 'off';
+        stored.decisionAiMode = 'auto';
+    }
+    if (!stored.migratedDecisionAiDefault) {
+        if (stored.decisionAiMode === 'off') stored.decisionAiMode = 'auto';
+        stored.migratedDecisionAiDefault = true;
     }
     if (typeof stored.decisionAiPresetId !== 'string' || (stored.decisionAiPresetId && !validIds.has(stored.decisionAiPresetId))) {
         stored.decisionAiPresetId = '';
@@ -295,36 +300,16 @@ function ensureSettings() {
     if (!validPromptIds.has(stored.activePromptPresetId)) {
         stored.activePromptPresetId = stored.promptPresets[0].id;
     }
-    stored.enabledPluginIds = Array.isArray(stored.enabledPluginIds)
-        ? [...new Set(stored.enabledPluginIds.filter(id => typeof id === 'string' && id.trim()))]
-        : [];
-    stored.mods = Array.isArray(stored.mods)
-        ? stored.mods
-            .filter(entry => entry && typeof entry === 'object' && 'package' in entry)
-            .map((entry, index) => {
-                const manifestId = typeof entry.package?.manifest?.id === 'string' && entry.package.manifest.id.trim()
-                    ? entry.package.manifest.id.trim()
-                    : (typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim() : `imported_${index + 1}`);
-                return {
-                    id: manifestId,
-                    enabled: entry.enabled !== false,
-                    source: 'imported',
-                    package: entry.package,
-                };
-            })
-        : [];
+    stored.enabledPluginIds = ['builtin.terrain-props', 'builtin.dynamic-entities'];
+    stored.mods = [];
     return stored;
 }
 
 function getPluginRuntimeConfig() {
-    const settings = ensureSettings();
+    ensureSettings();
     return {
-        enabledPluginIds: [...settings.enabledPluginIds],
-        mods: settings.mods.map(entry => ({
-            package: entry.package,
-            enabled: entry.enabled !== false,
-            source: 'imported',
-        })),
+        enabledPluginIds: ['builtin.terrain-props', 'builtin.dynamic-entities'],
+        mods: [],
     };
 }
 
@@ -345,9 +330,7 @@ function getPresetById(id) {
 function getAgentPresets() {
     const settings = ensureSettings();
     const setupPreset = getPresetById(settings.setupPresetId) ?? settings.presets[0];
-    const battlePreset = settings.sharedPreset
-        ? setupPreset
-        : (getPresetById(settings.battlePresetId) ?? setupPreset);
+    const battlePreset = getPresetById(settings.battlePresetId) ?? setupPreset;
     const decisionAiPreset = settings.decisionAiPresetId
         ? (getPresetById(settings.decisionAiPresetId) ?? battlePreset)
         : battlePreset;
@@ -361,7 +344,7 @@ function getAgentPresets() {
         assistantPreset,
         assistantPresetId: settings.assistantPresetId || '',
         decisionAiMode: settings.decisionAiMode,
-        shared: settings.sharedPreset,
+        shared: setupPreset.id === battlePreset.id,
     };
 }
 
@@ -464,7 +447,7 @@ settingsDialog.innerHTML = `
             <button type="button" class="menu_button" role="tab" data-st-tab="prompts">
                 <i class="fa-solid fa-file-lines"></i> 提示词
             </button>
-            <button type="button" class="menu_button" role="tab" data-st-tab="mods">
+            <button type="button" class="menu_button" role="tab" data-st-tab="mods" hidden>
                 <i class="fa-solid fa-puzzle-piece"></i> 插件与 MOD
             </button>
         </nav>
@@ -475,10 +458,6 @@ settingsDialog.innerHTML = `
             <div class="airp-st-box">
                 <div class="airp-st-box-head">
                     <span>Agent 预设分配</span>
-                    <label class="checkbox_label airp-st-inline-check">
-                        <input type="checkbox" data-st-shared>
-                        <span>两个 AI 共用同一预设</span>
-                    </label>
                 </div>
                 <div class="airp-st-assign-grid">
                     <label class="airp-st-field">
@@ -783,6 +762,7 @@ battleDialog.innerHTML = `
     <div data-board class="airp-board" hidden>
         <div class="airp-buttons">
             <button type="button" data-reset class="menu_button">丢弃本地战斗</button>
+            <button type="button" data-decision-ai class="menu_button" hidden>独立决策 AI</button>
             <button type="button" data-download-log class="menu_button">下载战斗日志</button>
             <button type="button" data-send class="menu_button interactable" hidden>确认并生成战斗描述</button>
         </div>
@@ -795,6 +775,7 @@ battleDialog.innerHTML = `
                 <div data-fs-menu class="airp-fs-menu" role="menu" hidden>
                     <button type="button" role="menuitem" data-fs-window>❐ 切换窗口模式</button>
                     <button type="button" role="menuitem" data-fs-settings>⚙ API 预设设置</button>
+                    <button type="button" role="menuitem" data-fs-decision-ai hidden>♞ 独立决策 AI</button>
                     <button type="button" role="menuitem" data-fs-download>⬇ 下载战斗日志</button>
                     <button type="button" role="menuitem" data-fs-close>✕ 收起面板</button>
                     <div class="airp-fs-sep" role="separator"></div>
@@ -811,7 +792,6 @@ document.body.append(battleDialog);
 /* ==================== 元素引用 ==================== */
 const stNotice = settingsDialog.querySelector('[data-st-notice]');
 const stOpenBoardBtn = settingsDialog.querySelector('[data-st-open-board]');
-const stSharedCheck = settingsDialog.querySelector('[data-st-shared]');
 const stSetupSelect = settingsDialog.querySelector('[data-st-setup-preset]');
 const stBattleSelect = settingsDialog.querySelector('[data-st-battle-preset]');
 const stDecisionModeSelect = settingsDialog.querySelector('[data-st-decision-mode]');
@@ -868,6 +848,7 @@ const retrySetupBtn = battleDialog.querySelector('[data-retry-setup]');
 const setupOpenSettingsBtn = battleDialog.querySelector('[data-setup-open-settings]');
 const board = battleDialog.querySelector('[data-board]');
 const resetButton = battleDialog.querySelector('[data-reset]');
+const decisionAiButton = battleDialog.querySelector('[data-decision-ai]');
 const sendButton = battleDialog.querySelector('[data-send]');
 const windowModeButton = battleDialog.querySelector('[data-window-mode]');
 const status = battleDialog.querySelector('[data-status]');
@@ -878,6 +859,7 @@ const fsToggleButton = battleDialog.querySelector('[data-fs-toggle]');
 const fsMenu = battleDialog.querySelector('[data-fs-menu]');
 const fsWindowButton = battleDialog.querySelector('[data-fs-window]');
 const fsSettingsButton = battleDialog.querySelector('[data-fs-settings]');
+const fsDecisionAiButton = battleDialog.querySelector('[data-fs-decision-ai]');
 const fsDownloadButton = battleDialog.querySelector('[data-fs-download]');
 const fsCloseButton = battleDialog.querySelector('[data-fs-close]');
 const fsResetButton = battleDialog.querySelector('[data-fs-reset]');
@@ -989,7 +971,6 @@ function renderSettings() {
         pane.hidden = pane.dataset.stPane !== settingsTab;
     }
 
-    stSharedCheck.checked = settings.sharedPreset;
     const optionHtml = settings.presets.map(p => {
         const readyMark = presetReady(p) ? '' : '（未完整填写）';
         return `<option value="${p.id}">${escapeHtml(p.name)}${readyMark}</option>`;
@@ -1001,8 +982,8 @@ function renderSettings() {
         stAssistantPresetSelect.innerHTML = `<option value="">复用战斗裁判预设（默认）</option>${optionHtml}`;
     }
     stSetupSelect.value = settings.setupPresetId;
-    stBattleSelect.value = settings.sharedPreset ? settings.setupPresetId : settings.battlePresetId;
-    stBattleSelect.disabled = settings.sharedPreset;
+    stBattleSelect.value = settings.battlePresetId;
+    stBattleSelect.disabled = false;
     stDecisionModeSelect.value = settings.decisionAiMode;
     stDecisionPresetSelect.value = settings.decisionAiPresetId || '';
     stDecisionPresetSelect.disabled = settings.decisionAiMode === 'off';
@@ -1015,11 +996,11 @@ function renderSettings() {
         btn.type = 'button';
         btn.className = 'airp-st-preset-item' + (p.id === current.id ? ' is-active' : '');
         const tags = [];
-        if (settings.setupPresetId === p.id && (settings.sharedPreset || settings.battlePresetId === p.id)) {
+        if (settings.setupPresetId === p.id && settings.battlePresetId === p.id) {
             tags.push('默认');
         } else {
             if (settings.setupPresetId === p.id) tags.push('开局');
-            if (!settings.sharedPreset && settings.battlePresetId === p.id) tags.push('战斗');
+            if (settings.battlePresetId === p.id) tags.push('战斗');
         }
         if (settings.decisionAiMode !== 'off' && settings.decisionAiPresetId === p.id) tags.push('决策');
         if (settings.assistantPresetId === p.id) tags.push('助手');
@@ -1058,7 +1039,7 @@ function escapeHtml(text) {
 }
 
 function openSettings(tab = 'api', notice = '', isError = false) {
-    settingsTab = tab;
+    settingsTab = tab === 'mods' ? 'api' : tab;
     showSettingsNotice(notice, isError);
     edStatus.textContent = '';
     modelPickerOpen = false;
@@ -1097,18 +1078,9 @@ settingsDialog.querySelector('[data-st-manual-start]').addEventListener('click',
     void launchBattle(inner);
 });
 
-stSharedCheck.addEventListener('change', () => {
-    const settings = ensureSettings();
-    settings.sharedPreset = stSharedCheck.checked;
-    if (settings.sharedPreset) settings.battlePresetId = settings.setupPresetId;
-    saveSettings();
-    renderSettings();
-    refreshAllBattleCards();
-});
 stSetupSelect.addEventListener('change', () => {
     const settings = ensureSettings();
     settings.setupPresetId = stSetupSelect.value;
-    if (settings.sharedPreset) settings.battlePresetId = settings.setupPresetId;
     saveSettings();
     renderSettings();
     refreshAllBattleCards();
@@ -2658,15 +2630,26 @@ function renderBattleDialog() {
     const isFullscreen = isBoardVisible && battle.boardMode === 'fullscreen';
     const canSend = battle?.session.view.phase === 'finished' && battle.handoff !== 'done';
     const sendLabel = battle?.handoff === 'posted' ? '重试生成战斗描述' : '确认并生成战斗描述';
+    const canDecisionAi = Boolean(
+        isBoardVisible
+        && battle?.session.view.decisionAiEnabled
+        && battle?.session.view.phase !== 'preparing',
+    );
+    const activeDaiCount = (battle?.session.view.decisionAiUnitIds ?? []).length;
 
     resetButton.disabled = Boolean(job);
     fsResetButton.disabled = Boolean(job);
+    decisionAiButton.hidden = !canDecisionAi;
+    decisionAiButton.textContent = activeDaiCount > 0 ? `独立决策 AI (${activeDaiCount})` : '独立决策 AI';
+    fsDecisionAiButton.hidden = !canDecisionAi;
+    fsDecisionAiButton.textContent = activeDaiCount > 0 ? `♞ 独立决策 AI (${activeDaiCount})` : '♞ 独立决策 AI';
     sendButton.hidden = !canSend;
     sendButton.disabled = Boolean(job);
     sendButton.textContent = sendLabel;
     fsSendButton.hidden = !canSend;
     fsSendButton.disabled = Boolean(job);
     fsSendButton.textContent = battle?.handoff === 'posted' ? '✦ 重试生成描述' : '✦ 生成战斗描述';
+    battle?.boardActions?.refreshBattleStatus?.();
 
     preparing.hidden = isBoardVisible;
     board.hidden = !isBoardVisible;
@@ -2741,11 +2724,24 @@ function mountBattle(runtime, match, controller) {
         openSetup: () => openSettings('tools'),
         isFullscreen: () => battle?.frame === frame && battle.boardMode === 'fullscreen',
         closeMenu: () => setFsMenuOpen(false),
-        setToolbarOffset({ wrapped = false, top = 14, right = 14 } = {}) {
-            if (battle?.frame !== frame) return;
-            fsHud.classList.toggle('is-wrapped', Boolean(wrapped));
-            fsHud.style.setProperty('--airp-fs-top', `${Math.max(14, Math.round(top))}px`);
-            fsHud.style.setProperty('--airp-fs-right', `${Math.max(8, Math.round(right))}px`);
+        registerBoardActions(actions) {
+            if (battle?.frame === frame) battle.boardActions = actions;
+        },
+        downloadLog: () => {
+            if (battle?.frame === frame) downloadBattleLog();
+        },
+        sendResult: () => {
+            if (battle?.frame === frame) sendButton.click();
+        },
+        getHandoffState: () => (battle?.frame === frame
+            ? {
+                handoff: battle.handoff,
+                canSend: battle.session.view.phase === 'finished' && battle.handoff !== 'done',
+                busy: Boolean(job),
+            }
+            : null),
+        setToolbarOffset() {
+            // 右上角菜单按钮已固定留在右上角，不再随棋盘工具条偏移。
         },
         subscribe(listener) {
             frameListener = listener;
@@ -3077,6 +3073,9 @@ setupOpenSettingsBtn.addEventListener('click', () => {
     openSettings('api');
 });
 board.querySelector('[data-download-log]').addEventListener('click', downloadBattleLog);
+decisionAiButton.addEventListener('click', () => {
+    battle?.boardActions?.toggleDecisionAiMenu?.();
+});
 resetButton.addEventListener('click', confirmResetBattle);
 
 fsToggleButton.addEventListener('click', event => {
@@ -3093,6 +3092,10 @@ fsSettingsButton.addEventListener('click', () => {
     setFsMenuOpen(false);
     battleDialog.close();
     openSettings('api');
+});
+fsDecisionAiButton.addEventListener('click', () => {
+    setFsMenuOpen(false);
+    battle?.boardActions?.toggleDecisionAiMenu?.();
 });
 fsDownloadButton.addEventListener('click', () => {
     setFsMenuOpen(false);
