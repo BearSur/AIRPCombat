@@ -376,7 +376,7 @@ export function syncAiTimelineDom() {
           };
         }
         const textNode = entryEl.querySelector('.think-text');
-        const nextText = isSpoiler ? '敌方内心推演已隐藏（防剧透）' : entry.text.slice(0, entry.shownLen);
+        const nextText = isSpoiler ? '敌方内心推演已隐藏' : entry.text.slice(0, entry.shownLen);
         if (textNode.textContent !== nextText) textNode.textContent = nextText;
         entryEl.classList.toggle('is-spoiler', isSpoiler);
         const streaming = !isSpoiler && (activeLastEntry?.id === entry.id || entry.shownLen < entry.text.length);

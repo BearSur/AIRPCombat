@@ -4927,7 +4927,7 @@
       if (entry.kind === "think") {
         const hidden = ui.decisionAi.spoilerFree && !ui.decisionAi.revealedThinkIds.has(entry.id);
         if (hidden) {
-          blocks.push(`<div class="nest-spoiler"><span>\u654C\u65B9\u5185\u5FC3\u63A8\u6F14\u5DF2\u9690\u85CF\uFF08\u9632\u5267\u900F\uFF09</span><button type="button" class="peek-btn" data-peek-think="${html(entry.id)}">\u5077\u770B</button></div>`);
+          blocks.push(`<div class="nest-spoiler"><span>\u654C\u65B9\u5185\u5FC3\u63A8\u6F14\u5DF2\u9690\u85CF</span><button type="button" class="peek-btn" data-peek-think="${html(entry.id)}">\u5077\u770B</button></div>`);
         } else {
           const preview = entry.text.slice(0, entry.shownLen || entry.text.length);
           blocks.push(`<div class="pill-think-block"><div class="think-head"><span class="ai-tag think">\u601D\u8003</span></div><div class="think-body">${html(preview)}</div></div>`);
@@ -5950,7 +5950,7 @@
             };
           }
           const textNode = entryEl.querySelector(".think-text");
-          const nextText = isSpoiler ? "\u654C\u65B9\u5185\u5FC3\u63A8\u6F14\u5DF2\u9690\u85CF\uFF08\u9632\u5267\u900F\uFF09" : entry.text.slice(0, entry.shownLen);
+          const nextText = isSpoiler ? "\u654C\u65B9\u5185\u5FC3\u63A8\u6F14\u5DF2\u9690\u85CF" : entry.text.slice(0, entry.shownLen);
           if (textNode.textContent !== nextText) textNode.textContent = nextText;
           entryEl.classList.toggle("is-spoiler", isSpoiler);
           const streaming = !isSpoiler && (activeLastEntry?.id === entry.id || entry.shownLen < entry.text.length);

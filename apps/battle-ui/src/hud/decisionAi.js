@@ -343,7 +343,7 @@ function renderNestedPopoverEntries() {
     if (entry.kind === 'think') {
       const hidden = ui.decisionAi.spoilerFree && !ui.decisionAi.revealedThinkIds.has(entry.id);
       if (hidden) {
-        blocks.push(`<div class="nest-spoiler"><span>敌方内心推演已隐藏（防剧透）</span><button type="button" class="peek-btn" data-peek-think="${html(entry.id)}">偷看</button></div>`);
+        blocks.push(`<div class="nest-spoiler"><span>敌方内心推演已隐藏</span><button type="button" class="peek-btn" data-peek-think="${html(entry.id)}">偷看</button></div>`);
       } else {
         const preview = entry.text.slice(0, entry.shownLen || entry.text.length);
         blocks.push(`<div class="pill-think-block"><div class="think-head"><span class="ai-tag think">思考</span></div><div class="think-body">${html(preview)}</div></div>`);
