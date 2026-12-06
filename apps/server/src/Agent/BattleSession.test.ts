@@ -484,3 +484,86 @@ for (const batch of [false, true]) {
         }
     });
 }
+
+test('上帝指令在敌方决策点修改资源，单次请求后停在原回合', async () => {
+    const encounter = createTestEncounter();
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(['unit_3', 'unit_1']);
+    flow.advancePhase('acting');
+    let prompts = 0;
+    const agent = scriptedAgent(encounter, async (call, input) => {
+        assert.equal(++prompts, 1);
+        assert.match(input, /上帝模式改局指令（最高优先级，无条件落实且改完即停）：扣去战士 3 HP$/);
+        assert.doesNotMatch(input, /按回合顺序处理本步及后续自动结算/);
+        assert.equal(await call('apply_changes', { reason: '改局', resourceChanges: [
+            { unitId: 'unit_1', resource: 'HP', delta: -3 },
+        ] }), true);
+    });
+    const session = new BattleSession(encounter, agent, { decisionAiUnitIds: ['unit_3'] });
+    assert.equal(session.pendingInputSource, 'decision_ai');
+    const result = await session.stepGodCommand('  扣去战士 3 HP  ');
+    assert.equal(encounter.world.units[0]!.resources.HP!.current, 25);
+    assert.deepEqual(result, { phaseChanged: false, round: 1, phase: 'acting', currentUnitId: 'unit_3' });
+    assert.equal(session.pendingInputSource, 'decision_ai');
+});
+
+test('上帝指令可在战斗结束后复活角色', async () => {
+    const encounter = createTestEncounter();
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    encounter.world.units[0]!.resources.HP!.current = 0;
+    flow.finishBattle('战斗结束');
+    const agent = scriptedAgent(encounter, async call => {
+        assert.equal(await call('apply_changes', { reason: '复活战士', resourceChanges: [
+            { unitId: 'unit_1', resource: 'HP', delta: 1 },
+        ] }), true);
+    });
+    const result = await new BattleSession(encounter, agent).stepGodCommand('复活战士到 1 HP');
+    assert.equal(encounter.world.units[0]!.resources.HP!.current, 1);
+    assert.deepEqual(result, { phaseChanged: false, round: 1, phase: 'finished', currentUnitId: null });
+});
+
+test('上帝指令可在玩家输入点显式结束回合，但不能登记玩家行动计划', async () => {
+    const encounter = createTestEncounter();
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('acting');
+    const agent = scriptedAgent(encounter, async call => {
+        const declare = agent.state.tools?.find(tool => tool.name === 'declare_player_actions');
+        assert.ok(declare);
+        await assert.rejects(declare.execute('god', { actions: [{ unitId: 'unit_1', instruction: '结束回合' }] }), /没有可登记/);
+        assert.equal(await call('advance_phase', { toPhase: 'turn_end' }), true);
+    });
+    agent.state.tools = [];
+    const result = await new BattleSession(encounter, agent).stepGodCommand('结束回合');
+    assert.deepEqual(result, { phaseChanged: true, round: 1, phase: 'turn_end', currentUnitId: 'unit_1' });
+});
+
+test('空白上帝指令在调用模型前被拒绝', async () => {
+    const encounter = createTestEncounter();
+    const agent = scriptedAgent(encounter, async () => assert.fail('不应调用模型'));
+    const session = new BattleSession(encounter, agent);
+    await assert.rejects(session.stepGodCommand(' \n\t '), /上帝模式改局指令不能为空/);
+});
+
+test('abortAndWaitIdle 中止执行中的上帝指令并恢复会话', async () => {
+    const controller = new AbortController();
+    let waited = false;
+    const agent: BattleAgent = {
+        state: {}, toolExecution: 'sequential',
+        async prompt() {
+            await new Promise<void>((_, reject) => {
+                controller.signal.addEventListener('abort', () => reject(new Error('改局已中止')), { once: true });
+            });
+        },
+        abort() { controller.abort(); },
+        async waitForIdle() { await pending; waited = true; },
+    };
+    const session = new BattleSession(createTestEncounter(), agent);
+    const pending = assert.rejects(session.stepGodCommand('修改战局'), /改局已中止/);
+    await session.abortAndWaitIdle();
+    assert.equal(waited, true);
+    assert.equal(agent.beforeToolCall, undefined);
+    agent.prompt = async () => {};
+    await session.stepGodCommand('重新核对战局');
+});

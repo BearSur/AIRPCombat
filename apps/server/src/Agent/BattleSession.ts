@@ -43,6 +43,13 @@ export interface DecisionAiCommandStepResult {
     currentUnitId: string | null;
 }
 
+export interface GodCommandStepResult {
+    phaseChanged: boolean;
+    round: number;
+    phase: BattlePhase;
+    currentUnitId: string | null;
+}
+
 export interface BattleSessionOptions {
     decisionAiUnitIds?: readonly string[];
     timeoutMs?: number;
@@ -288,8 +295,26 @@ export class BattleSession {
             phase: world.battleState.phase, currentUnitId: flow.currentUnitId };
     }
 
+    async stepGodCommand(commandText: string): Promise<GodCommandStepResult> {
+        const trimmed = commandText.trim();
+        if (!trimmed) throw new Error('上帝模式改局指令不能为空');
+        const { world } = this.encounter;
+        const flow = new BattleFlow(world);
+        const { round, phase } = world.battleState;
+        const prompt = buildBattleStepPrompt({
+            round, phase, currentUnitId: flow.currentUnitId, inputSource: 'god_override', playerInput: trimmed,
+        });
+        const start = turnPhaseKey(this.encounter);
+        await this.runAgentRequest(prompt, { source: 'god_override' });
+        return {
+            phaseChanged: start !== turnPhaseKey(this.encounter),
+            round: world.battleState.round, phase: world.battleState.phase, currentUnitId: flow.currentUnitId,
+        };
+    }
+
     private async runAgentRequest(prompt: string, input?:
-        { source: 'player'; text: string } | { source: 'decision_ai'; allowed: ReadonlySet<string> }): Promise<void> {
+        { source: 'player'; text: string } | { source: 'decision_ai'; allowed: ReadonlySet<string> }
+        | { source: 'god_override' }): Promise<void> {
         const agent = this.agent;
         const previousBeforeToolCall = agent.beforeToolCall;
         const previousFinishTurn = agent.finishTurn;
@@ -330,9 +355,12 @@ export class BattleSession {
 
         const decisionTurnAllowed = () => input?.source === 'decision_ai'
             && input.allowed.has(new BattleFlow(this.encounter.world).currentUnitId!);
-        const reachedInputBoundary = () => this.encounter.world.battleState.phase === 'finished'
-            || (this.needsPlayerInput && !playerPlan?.allowsCurrentTurn())
-            || (this.needsDecisionAiInput && !decisionTurnAllowed());
+        const reachedInputBoundary = () => {
+            if (input?.source === 'god_override') return false;
+            return this.encounter.world.battleState.phase === 'finished'
+                || (this.needsPlayerInput && !playerPlan?.allowsCurrentTurn())
+                || (this.needsDecisionAiInput && !decisionTurnAllowed());
+        };
 
         try {
             this.requestActive = true;

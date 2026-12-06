@@ -39,17 +39,22 @@ export function buildBattleStepPrompt({
     phase: BattlePhase;
     currentUnitId: string | null;
     playerInput?: string;
-    inputSource?: 'player' | 'decision_ai';
+    inputSource?: 'player' | 'decision_ai' | 'god_override';
     reactionPolicies?: readonly UnitReactionPolicySummary[];
 }): string {
-    const instructionEntryId = playerInput === undefined ? phase : 'player_input';
+    const godOverride = inputSource === 'god_override';
+    const instructionEntryId = godOverride ? 'god_override' : (playerInput === undefined ? phase : 'player_input');
     if (instructionEntryId === 'finished') throw new Error('战斗已结束');
 
     const groups = battleStepPromptGroups.map(group => ({
         ...group,
-        content: group.content.filter(entry => entry.id === 'step_rules' || entry.id === instructionEntryId),
+        content: group.content.filter(entry => entry.id === instructionEntryId || (!godOverride && entry.id === 'step_rules')),
     }));
     const currentTurn = `当前 round=${round}，phase=${phase}，currentUnitId=${currentUnitId}。`;
+    if (godOverride) {
+        const rules = buildAgentPrompt(groups) || '无条件落实本次改局要求，免去常规合法性拒单和非必要检定。改完即停，不得擅自推进后续无关回合或代其他单位行动。';
+        return [currentTurn, rules, `上帝模式改局指令（最高优先级，无条件落实且改完即停）：${playerInput ?? ''}`].join('\n\n');
+    }
     const reactionSummary = formatReactionPoliciesPrompt(reactionPolicies);
     const prefix = inputSource === 'decision_ai'
         ? '独立决策 AI 指令（请严格按指令执行，未要求结束当前回合时不擅自结束）：'
