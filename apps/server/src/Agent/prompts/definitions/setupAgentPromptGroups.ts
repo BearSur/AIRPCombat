@@ -153,6 +153,7 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
   - 无名杂兵、普通野兽或纯数值炮灰一律不单开决策 AI，留在裁判托管即可。
 - **定向档案分拣与隔离**：
   - 将目标角色的性格倾向（可结合懦弱/贪婪/自负/无序/狂热/勇敢/诙谐/守序等鲜明原型）与战斗风格填入 persona，本场战斗意图填入 battleGoal，与场内特定人物的恩怨/偏袒/忌惮精炼填入 relationships，常用语/口癖与称呼习惯填入 catchphrases。
+  - 若该角色是不会说人话的魔兽、傀儡、亡灵，或只说异族语/古语/破碎短词，请在 persona 中明确注明其发声方式（如“不会说人话，仅发嘶吼/低鸣”或“仅说古精灵语/破碎短词”），不要在 catchphrases 中硬编流畅人类台词。
   - 严禁把人类玩家单位放进 decisionAgents.unitKeys，也不得让同一单位重复归属多个决策 AI。
   - 不要把大段角色口癖与私人恩怨重复塞进 scene 或技能描述中，保持裁判 AI 上下文清爽专注算账。
                 `.trim(),

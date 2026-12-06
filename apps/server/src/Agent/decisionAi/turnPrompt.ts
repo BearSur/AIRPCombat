@@ -59,6 +59,6 @@ export function buildDecisionReactionPrompt(input: {
         '本组被波及单位', ...unitLines,
         ...(input.recentNarrations.length ? ['新增战报', ...input.recentNarrations.slice(-12)] : []),
         ...(input.recentSpeeches.length ? ['公开台词', ...input.recentSpeeches.slice(-8).map(s => `第${s.round}轮 ${s.unitName}（${s.unitId}，${s.tone}）：${s.text}`)] : []),
-        '若要开口回话，直接调用 speak 说 1 句符合人设的短台词（可顺带填写 attitude 标明态度）；若选择沉默不语，则不要调用 speak，只回复一句极短的态度说明。',
+        '若要回应，按角色发声设定调用 speak 发 1 句短台词、异语或极短拟声吼叫（不会说人话的角色切勿硬说人话，可顺带填写 attitude 标明中文态度）；若选择沉默不语，则不要调用 speak，只回复一句极短的态度说明。',
     ].join('\n');
 }
