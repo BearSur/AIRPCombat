@@ -1,6 +1,16 @@
+import { assistantSystemPromptGroups, buildAssistantRulesPrompt } from './assistantSystemPrompt.js';
+import { battleSystemPromptGroups, buildBattleRulesPrompt } from './battleSystemPrompt.js';
+import { decisionAgentSystemPromptGroups, buildDecisionAgentRulesPrompt } from './decisionAgentSystemPrompt.js';
+import { setupAgentPromptGroups } from './definitions/setupAgentPromptGroups.js';
+import { buildAgentPrompt } from './buildAgentPrompt.js';
 import type { PromptEntry, PromptGroup } from './buildAgentPrompt.js';
 
-export type PromptAgentRole = 'setup' | 'battle' | 'decision_ai';
+const promptAgentRoles = ['setup', 'battle', 'decision_ai', 'assistant'] as const;
+export type PromptAgentRole = typeof promptAgentRoles[number];
+
+export function isPromptAgentRole(value: unknown): value is PromptAgentRole {
+    return promptAgentRoles.some(role => role === value);
+}
 export type PromptGroupTier = 'standard' | 'advanced';
 
 export interface PromptEntryOverride {
@@ -26,11 +36,7 @@ export interface AgentPromptPatch {
     customEntries?: CustomPromptEntry[];
 }
 
-export interface PromptPresetOverrides {
-    setup?: AgentPromptPatch;
-    battle?: AgentPromptPatch;
-    decision_ai?: AgentPromptPatch;
-}
+export type PromptPresetOverrides = Partial<Record<PromptAgentRole, AgentPromptPatch>>;
 
 export interface PromptGroupTemplate extends PromptGroup {
     tier: PromptGroupTier;
@@ -197,4 +203,84 @@ export function compactAgentPromptPatch(
         entryOverrides: compactedEntryOverrides,
         customEntries: sanitized.customEntries ?? [],
     };
+}
+
+export interface PromptAgentTemplate {
+    role: PromptAgentRole;
+    label: string;
+    dynamicTailHint: string;
+    groups: PromptGroupTemplate[];
+}
+
+const SETUP_ADVANCED_GROUPS = new Set(['encounter_setup']);
+const BATTLE_ADVANCED_GROUPS = new Set(['execution', 'operation']);
+const DECISION_ADVANCED_GROUPS = new Set(['observation', 'referee_protocol']);
+
+const DECISION_TAIL = '本场场景与该决策 AI 的专属人设/关系/常用语档案';
+
+export function getDefaultPromptTemplates(): Record<PromptAgentRole, PromptAgentTemplate> {
+    return {
+        assistant: {
+            role: 'assistant', label: '玩家 AI 助手', dynamicTailHint: '对话时自动附加本场遭遇标题与场景描述',
+            groups: assistantSystemPromptGroups.map(group => ({
+                ...group, content: group.content.map(entry => ({ ...entry })), tier: 'standard',
+            })),
+        },
+        decision_ai: {
+            role: 'decision_ai',
+            label: '独立决策 AI（NPC 玩家）',
+            dynamicTailHint: `开战时由程序自动附加：${DECISION_TAIL}`,
+            groups: decisionAgentSystemPromptGroups.map(group => ({
+                ...group,
+                content: group.content.map(entry => ({ ...entry })),
+                tier: DECISION_ADVANCED_GROUPS.has(group.id) ? 'advanced' : 'standard',
+            })),
+        },
+        setup: {
+            role: 'setup',
+            label: '开局组装 AI（Setup Agent）',
+            dynamicTailHint: '开战时由程序自动附加：可用地图、头像素材与物品/装备/状态目录 JSON',
+            groups: setupAgentPromptGroups.map(group => ({
+                ...group,
+                content: group.content.map(entry => ({ ...entry })),
+                tier: SETUP_ADVANCED_GROUPS.has(group.id) ? 'advanced' : 'standard',
+            })),
+        },
+        battle: {
+            role: 'battle',
+            label: '战斗裁判 AI（Battle Agent）',
+            dynamicTailHint: '开战时由程序自动附加：本场遭遇标题、场景描述、先攻顺序与参战角色 roster JSON',
+            groups: battleSystemPromptGroups.map(group => ({
+                ...group,
+                content: group.content.map(entry => ({ ...entry })),
+                tier: BATTLE_ADVANCED_GROUPS.has(group.id) ? 'advanced' : 'standard',
+            })),
+        },
+    };
+}
+
+export function compactPromptPresetOverrides(overrides?: PromptPresetOverrides): PromptPresetOverrides {
+    return {
+        assistant: compactAgentPromptPatch(assistantSystemPromptGroups, overrides?.assistant),
+        decision_ai: compactAgentPromptPatch(decisionAgentSystemPromptGroups, overrides?.decision_ai),
+        setup: compactAgentPromptPatch(setupAgentPromptGroups, overrides?.setup),
+        battle: compactAgentPromptPatch(battleSystemPromptGroups, overrides?.battle),
+    };
+}
+
+export function previewSystemPrompt(agentRole: PromptAgentRole, patch?: AgentPromptPatch): string {
+    if (!isPromptAgentRole(agentRole)) throw new Error('未知提示词角色');
+    const sanitized = sanitizeAgentPromptPatch(patch);
+    if (agentRole === 'assistant') {
+        return `${buildAssistantRulesPrompt(sanitized)}\n\n[程序运行时自动附加：本场遭遇 { title, scene } JSON]`;
+    }
+    if (agentRole === 'setup') {
+        const rules = buildAgentPrompt(applyPromptPatch(setupAgentPromptGroups, sanitized));
+        return `${rules}\n\n[程序运行时自动附加：可用地图、素材与内容目录 JSON]`;
+    }
+    if (agentRole === 'decision_ai') {
+        return `${buildDecisionAgentRulesPrompt(sanitized)}\n\n[程序运行时自动附加：${DECISION_TAIL}]`;
+    }
+    const rules = buildBattleRulesPrompt(sanitized);
+    return `${rules}\n\n[程序运行时自动附加：本场遭遇 { title, scene, turnOrder, roster } JSON]`;
 }

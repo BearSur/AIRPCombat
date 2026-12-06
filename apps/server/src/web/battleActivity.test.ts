@@ -9,6 +9,7 @@ import { createBattleTools } from '../Agent/tools/createBattleTools.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createTestEncounter } from '../test/fixtures/createTestEncounter.js';
 import {
+    createAgentActivityForwarder,
     deriveNarrationTone,
     deriveOperationActorId,
     extractClosedJsonStringField,
@@ -216,4 +217,22 @@ test('决策工具活动展示路径消耗或受阻原因、公开台词前 60 �
     assert.equal(summary('speak', { speech: { text: '🐉'.repeat(61) } }), '🐉'.repeat(60));
     assert.equal(summary('issue_command', { ok: true }), '指令已执行');
     assert.equal(summary('issue_command', { ok: false, error: '距离不足' }), '裁判拒绝：距离不足');
+});
+
+test('助手工具事件保留独立 scope 与战斗标识', () => {
+    const events: BattleStreamEvent[] = [];
+    const forward = createAgentActivityForwarder('assistant', event => events.push(event), 'battle-1');
+    forward({
+        type: 'tool_execution_start', toolCallId: 'a1', toolName: 'issue_god_command', args: {},
+    });
+    assert.deepEqual(events, [{ type: 'tool_start', scope: 'assistant', battleId: 'battle-1',
+        toolCallId: 'a1', toolName: 'issue_god_command', label: '执行上帝指令' }]);
+    const partial: AssistantMessage = { role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'offline',
+        stopReason: 'stop', timestamp: 0, content: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0,
+            totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
+    for (const type of ['thinking_delta', 'text_delta'] as const) {
+        forward({ type: 'message_update', message: partial,
+            assistantMessageEvent: { type, contentIndex: 0, delta: '当前局势', partial } });
+        assert.deepEqual(events.at(-1), { type, scope: 'assistant', battleId: 'battle-1', delta: '当前局势' });
+    }
 });

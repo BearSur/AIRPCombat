@@ -1,3 +1,4 @@
+import { buildAssistantSystemPrompt } from '../Agent/prompts/assistantSystemPrompt.js';
 import { LocalModStore, parsePluginConfig } from './localModStore.js';
 import { resolveModBundle, availableBuiltinIds, composePromptPatches } from '../Battle/mods/index.js';
 import { sanitizeAgentPromptPatch, type AgentPromptPatch } from '../Agent/prompts/promptCustomization.js';
@@ -36,7 +37,8 @@ const mediaTypes = new Map([
 
 type DecisionAiMode = NonNullable<WebBattleDecisionAiRuntime['defaultMode']>;
 
-export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, logDirectory?: string, decisionAiMode?: DecisionAiMode): WebBattleRuntime {
+export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, logDirectory?: string, decisionAiMode?: DecisionAiMode,
+    assistantPromptPatch?: AgentPromptPatch): WebBattleRuntime {
     trackAgentMetrics(agent);
     const { world } = encounter;
     const flow = new BattleFlow(world);
@@ -58,6 +60,11 @@ export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, lo
     return {
         agent,
         decisionAi,
+        assistant: {
+            agentFactory: (prompt, tools) => createDeepSeekAgent(prompt, tools,
+                process.env.ASSISTANT_MODEL ?? agent.state.model.id),
+            buildSystemPrompt: battle => buildAssistantSystemPrompt(battle, assistantPromptPatch),
+        },
         recordPlayerInput: text => log.recordPlayerInput(text),
         async close() {
             const stats = getAgentStats(agent);
@@ -77,10 +84,11 @@ export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, lo
     };
 }
 
-function createLiveRuntime(encounter: Encounter, battlePromptPatch?: AgentPromptPatch, mode?: DecisionAiMode): WebBattleRuntime {
+function createLiveRuntime(encounter: Encounter, battlePromptPatch?: AgentPromptPatch, mode?: DecisionAiMode,
+    assistantPromptPatch?: AgentPromptPatch): WebBattleRuntime {
     const agent = createWorldAgentWithPatch(encounter.world, encounter, battlePromptPatch);
     const enabled = process.env.DECISION_AI_ENABLED === '1' || mode === 'auto' || mode === 'all_npcs';
-    return createLoggedBattleRuntime(encounter, agent, undefined, enabled ? mode ?? 'auto' : undefined);
+    return createLoggedBattleRuntime(encounter, agent, undefined, enabled ? mode ?? 'auto' : undefined, assistantPromptPatch);
 }
 
 export function createBattleWebServer({
@@ -211,7 +219,7 @@ export function createBattleWebServer({
                         resolvedMods, setupPromptPatch,
                         onActivity: event => broadcastStreamEvent(event as BattleStreamEvent<BattleViewSnapshot | null>),
                     });
-                    const runtime = createRuntime(encounter, battlePromptPatch, input.decisionAiMode);
+                    const runtime = createRuntime(encounter, battlePromptPatch, input.decisionAiMode, input.assistantPromptPatch);
                     newBattle = new BattlePageSession(encounter, runtime);
                 } catch (error) {
                     throw new WebBattleError(503, error instanceof Error ? error.message : '无法创建战斗会话');
@@ -234,7 +242,7 @@ export function createBattleWebServer({
             if (request.method !== 'POST') throw new WebBattleError(405, '此接口支持 POST');
             const { battleId, revision, action } = parseCommand(await readJson(request), battle?.pluginHost);
             const handlesOpeningTurn = runningOpeningTurn
-                && ['answerQuestion', 'setDecisionAiControl', 'setAllDecisionAiControl', 'settle'].includes(action.kind);
+                && ['assistantChat', 'assistantAbort', 'assistantClear', 'answerQuestion', 'setDecisionAiControl', 'setAllDecisionAiControl', 'settle'].includes(action.kind);
             if (startingBattle && !handlesOpeningTurn && action.kind !== 'rollback' && action.kind !== 'toggleCheckpointPin') {
                 throw new WebBattleError(409, '正在准备新战斗，请等待开局完成');
             }
@@ -335,6 +343,7 @@ async function readBattleStart(request: IncomingMessage) {
         decisionAiMode,
         description: input.description,
         pluginConfig: input.pluginConfig,
+        assistantPromptPatch: input.assistantPromptPatch === undefined ? undefined : sanitizeAgentPromptPatch(input.assistantPromptPatch),
         setupPromptPatch: input.setupPromptPatch === undefined ? undefined : sanitizeAgentPromptPatch(input.setupPromptPatch),
         battlePromptPatch: input.battlePromptPatch === undefined ? undefined : sanitizeAgentPromptPatch(input.battlePromptPatch),
     };

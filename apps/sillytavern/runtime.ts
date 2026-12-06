@@ -12,28 +12,10 @@ import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter';
 import { attachOperationScheduling } from '../server/src/Agent/attachOperationScheduling.js';
 import { prepareEncounter } from '../server/src/Agent/prepareEncounter.js';
 import type { SetupParticipant } from '../server/src/Agent/prepareEncounter.js';
-import {
-    battleSystemPromptGroups,
-    buildBattleRulesPrompt,
-    buildBattleSystemPrompt,
-} from '../server/src/Agent/prompts/battleSystemPrompt.js';
-import {
-    buildDecisionAgentRulesPrompt,
-    buildDecisionAgentSystemPrompt,
-    decisionAgentSystemPromptGroups,
-} from '../server/src/Agent/prompts/decisionAgentSystemPrompt.js';
-import { setupAgentPromptGroups } from '../server/src/Agent/prompts/definitions/setupAgentPromptGroups.js';
-import {
-    compactAgentPromptPatch,
-    sanitizeAgentPromptPatch,
-} from '../server/src/Agent/prompts/promptCustomization.js';
-import type {
-    AgentPromptPatch,
-    PromptAgentRole,
-    PromptGroupTemplate,
-    PromptPresetOverrides,
-} from '../server/src/Agent/prompts/promptCustomization.js';
-import { buildSetupAgentRulesPrompt } from '../server/src/Agent/prompts/setupAgentPrompt.js';
+import { buildBattleSystemPrompt } from '../server/src/Agent/prompts/battleSystemPrompt.js';
+import { buildDecisionAgentSystemPrompt } from '../server/src/Agent/prompts/decisionAgentSystemPrompt.js';
+import { buildAssistantSystemPrompt } from '../server/src/Agent/prompts/assistantSystemPrompt.js';
+import { sanitizeAgentPromptPatch, type PromptPresetOverrides } from '../server/src/Agent/prompts/promptCustomization.js';
 import { createBattleTools } from '../server/src/Agent/tools/createBattleTools.js';
 import { createGetWorldStateTool } from '../server/src/Agent/tools/getWorldStateTool.js';
 import type { ActivityListener } from '../server/src/web/battleActivity.js';
@@ -62,6 +44,7 @@ export interface BattleModelConfig {
     setup: ModelSettings;
     battle: ModelSettings;
     decisionAi?: ModelSettings;
+    assistant?: ModelSettings;
 }
 
 const DEFAULT_BASE_URLS: Record<ProviderType, string> = {
@@ -240,8 +223,9 @@ function createAgentFactory(settings: ModelSettings, signal: AbortSignal) {
     });
 }
 
-function isBattleModelConfig(value: ModelSettings | BattleModelConfig): value is BattleModelConfig {
-    return typeof value === 'object' && value !== null && 'setup' in value && 'battle' in value;
+function normalizeModelConfig(settings: ModelSettings | BattleModelConfig): Required<BattleModelConfig> {
+    const config = 'battle' in settings ? settings : { setup: settings, battle: settings };
+    return { ...config, decisionAi: config.decisionAi ?? config.battle, assistant: config.assistant ?? config.battle };
 }
 
 function extractModelIdsFromPayload(payload: unknown): string[] {
@@ -375,74 +359,9 @@ export async function testModelConnection(
     };
 }
 
-export interface PromptAgentTemplate {
-    role: PromptAgentRole;
-    label: string;
-    dynamicTailHint: string;
-    groups: PromptGroupTemplate[];
-}
-
-const SETUP_ADVANCED_GROUPS = new Set(['encounter_setup']);
-const BATTLE_ADVANCED_GROUPS = new Set(['execution', 'operation']);
-const DECISION_ADVANCED_GROUPS = new Set(['observation', 'referee_protocol']);
-
-const DECISION_TAIL = '本场场景与该决策 AI 的专属人设/关系/常用语档案';
-
-export function getDefaultPromptTemplates(): Record<PromptAgentRole, PromptAgentTemplate> {
-    return {
-        decision_ai: {
-            role: 'decision_ai',
-            label: '独立决策 AI（NPC 玩家）',
-            dynamicTailHint: `开战时由程序自动附加：${DECISION_TAIL}`,
-            groups: decisionAgentSystemPromptGroups.map(group => ({
-                ...group,
-                content: group.content.map(entry => ({ ...entry })),
-                tier: DECISION_ADVANCED_GROUPS.has(group.id) ? 'advanced' : 'standard',
-            })),
-        },
-        setup: {
-            role: 'setup',
-            label: '开局组装 AI（Setup Agent）',
-            dynamicTailHint: '开战时由程序自动附加：可用地图、头像素材与物品/装备/状态目录 JSON',
-            groups: setupAgentPromptGroups.map(group => ({
-                ...group,
-                content: group.content.map(entry => ({ ...entry })),
-                tier: SETUP_ADVANCED_GROUPS.has(group.id) ? 'advanced' : 'standard',
-            })),
-        },
-        battle: {
-            role: 'battle',
-            label: '战斗裁判 AI（Battle Agent）',
-            dynamicTailHint: '开战时由程序自动附加：本场遭遇标题、场景描述、先攻顺序与参战角色 roster JSON',
-            groups: battleSystemPromptGroups.map(group => ({
-                ...group,
-                content: group.content.map(entry => ({ ...entry })),
-                tier: BATTLE_ADVANCED_GROUPS.has(group.id) ? 'advanced' : 'standard',
-            })),
-        },
-    };
-}
-
-export function compactPromptPresetOverrides(overrides?: PromptPresetOverrides): PromptPresetOverrides {
-    return {
-        decision_ai: compactAgentPromptPatch(decisionAgentSystemPromptGroups, overrides?.decision_ai),
-        setup: compactAgentPromptPatch(setupAgentPromptGroups, overrides?.setup),
-        battle: compactAgentPromptPatch(battleSystemPromptGroups, overrides?.battle),
-    };
-}
-
-export function previewSystemPrompt(agentRole: PromptAgentRole, patch?: AgentPromptPatch): string {
-    const sanitized = sanitizeAgentPromptPatch(patch);
-    if (agentRole === 'setup') {
-        const rules = buildSetupAgentRulesPrompt(sanitized);
-        return `${rules}\n\n[程序运行时自动附加：可用地图、素材与内容目录 JSON]`;
-    }
-    if (agentRole === 'decision_ai') {
-        return `${buildDecisionAgentRulesPrompt(sanitized)}\n\n[程序运行时自动附加：${DECISION_TAIL}]`;
-    }
-    const rules = buildBattleRulesPrompt(sanitized);
-    return `${rules}\n\n[程序运行时自动附加：本场遭遇 { title, scene, turnOrder, roster } JSON]`;
-}
+export { getDefaultPromptTemplates, compactPromptPresetOverrides, previewSystemPrompt }
+    from '../server/src/Agent/prompts/promptCustomization.js';
+export type { PromptAgentTemplate } from '../server/src/Agent/prompts/promptCustomization.js';
 
 export async function prepareBattle(description: string, options: Parameters<typeof prepareEncounter>[1] = {}, pluginConfig?: PluginRuntimeConfig) {
     if (!pluginConfig) return prepareEncounter(description, options);
@@ -451,6 +370,7 @@ export async function prepareBattle(description: string, options: Parameters<typ
 }
 
 export interface BattleRuntimeOptions {
+    assistantEnabled?: boolean;
     decisionAi?: { mode?: 'off' | 'auto' | 'all_npcs' };
     onActivity?: ActivityListener;
     promptOverrides?: PromptPresetOverrides;
@@ -462,22 +382,20 @@ export async function createBattleRuntime(
     description: string,
     settingsOrConfig: ModelSettings | BattleModelConfig,
     signal: AbortSignal,
-    { onActivity, promptOverrides, participants, pluginConfig, decisionAi }: BattleRuntimeOptions = {},
+    { onActivity, promptOverrides, participants, pluginConfig, decisionAi, assistantEnabled }: BattleRuntimeOptions = {},
 ) {
     signal.throwIfAborted();
-    const config: BattleModelConfig = isBattleModelConfig(settingsOrConfig)
-        ? settingsOrConfig
-        : { setup: settingsOrConfig, battle: settingsOrConfig };
+    const config = normalizeModelConfig(settingsOrConfig);
     const setupPromptPatch = promptOverrides?.setup ? sanitizeAgentPromptPatch(promptOverrides.setup) : undefined;
     const battlePromptPatch = promptOverrides?.battle ? sanitizeAgentPromptPatch(promptOverrides.battle) : undefined;
     const createSetupAgent = createAgentFactory(config.setup, signal);
     const createBattleAgent = createAgentFactory(config.battle, signal);
     const mode = decisionAi?.mode;
     const createDecisionAgent = mode === 'auto' || mode === 'all_npcs'
-        ? createAgentFactory(config.decisionAi ?? config.battle, signal)
+        ? createAgentFactory(config.decisionAi, signal)
         : undefined;
     const decisionAiPromptPatch = sanitizeAgentPromptPatch(promptOverrides?.decision_ai);
-    const log = new BattleCallLog([config.setup.apiKey, config.battle.apiKey, config.decisionAi?.apiKey ?? '']);
+    const log = new BattleCallLog([config.setup.apiKey, config.battle.apiKey, config.decisionAi.apiKey, config.assistant.apiKey]);
     let stopSetupLogging: (() => void) | undefined;
     const encounter = await prepareBattle(description, {
         onActivity,
@@ -522,6 +440,14 @@ export async function createBattleRuntime(
     const decisionLogSubscriptions: Array<() => void> = [];
     const session = new BattlePageSession(encounter, {
         agent,
+        assistantEnabled,
+        assistant: {
+            buildSystemPrompt: battle => buildAssistantSystemPrompt(battle, sanitizeAgentPromptPatch(promptOverrides?.assistant)),
+            agentFactory: (prompt, tools) => createAgentFactory(config.assistant, signal)(prompt, tools),
+            trackAgent: assistant => assistant instanceof Agent ? log.trackAgent(assistant, 'assistant', () => ({
+                round: world.battleState.round, phase: world.battleState.phase,
+            })) : undefined,
+        },
         decisionAi: createDecisionAgent && {
             agentFactory: createDecisionAgent,
             defaultMode: mode,

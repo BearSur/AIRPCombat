@@ -1,3 +1,5 @@
+import { assistantSystemPromptGroups, buildAssistantRulesPrompt, buildAssistantSystemPrompt } from './assistantSystemPrompt.js';
+import { getDefaultPromptTemplates, isPromptAgentRole, compactPromptPresetOverrides, previewSystemPrompt } from './promptCustomization.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTestEncounter } from '../../test/fixtures/createTestEncounter.js';
@@ -196,4 +198,23 @@ test('决策 AI 系统提示词只附加本场场景与本组档案', () => {
         assert.ok(system.includes(text));
     }
     assert.doesNotMatch(system, /暗中策反/);
+});
+
+test('玩家助手角色接受模板覆盖，附加本场遭遇标题与场景', () => {
+    assert.ok(isPromptAgentRole('assistant'));
+    assert.equal(isPromptAgentRole('other'), false);
+    const group = assistantSystemPromptGroups[0]!;
+    const key = makePromptEntryKey(group.id, group.content[0]!.id);
+    const overrides: PromptPresetOverrides = { assistant: sanitizeAgentPromptPatch({
+        entryOverrides: { [key]: { content: '报告队伍状态。' } },
+    }) };
+    const patch = compactPromptPresetOverrides(overrides).assistant;
+    const template = getDefaultPromptTemplates().assistant;
+    assert.equal(template.role, 'assistant');
+    assert.deepEqual(template.groups[0]?.content, group.content);
+    assert.ok(previewSystemPrompt('assistant', patch).startsWith(buildAssistantRulesPrompt(patch)));
+    assert.match(buildAssistantRulesPrompt(patch), /报告队伍状态。/);
+    const encounter = createTestEncounter();
+    assert.equal(buildAssistantSystemPrompt(encounter, patch), buildAssistantRulesPrompt(patch) + '\n\n'
+        + JSON.stringify({ title: encounter.title, scene: encounter.scene }));
 });

@@ -1525,3 +1525,103 @@ test('百条发言窗口滚动后仍可回到检查点保存的完整窗口', as
     assert.deepEqual(session.view.speeches, saved);
     await session.close();
 });
+
+test('助手懒启动并分流常规与上帝指令，回档保留聊天，清空后重建 Agent', async () => {
+    const encounter = createEncounter();
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('acting');
+    const prompts: string[] = [];
+    let assistants = 0;
+    let god = false;
+    const session = new BattlePageSession(encounter, {
+        agent: { state: {}, toolExecution: 'sequential', abort() {}, async prompt(input) { prompts.push(input); } },
+        assistant: { agentFactory(_prompt, tools) {
+            assistants++;
+            return {
+                state: { tools, messages: [] }, toolExecution: 'sequential', abort() {},
+                async prompt() {
+                    const tool = this.state.tools.find(t => t.name === (god ? 'issue_god_command' : 'issue_player_command'))!;
+                    const result = await tool.execute('cmd', god ? { instruction: '恢复体力', playerRequestQuote: '改局' }
+                        : { instruction: '向前走', endTurn: false });
+                    assert.equal(result.details.ok, true);
+                    this.state.messages.push({ role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'test',
+                        timestamp: 0, stopReason: 'stop', content: [{ type: 'text', text: '完成' }],
+                        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+                            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } });
+                },
+            };
+        } },
+    });
+    await session.start();
+    assert.equal(assistants, 0);
+    const anchor = session.view.checkpoints[0]!;
+    const chat = () => session.act(session.view.revision, { kind: 'assistantChat', text: god ? '请改局' : '移动' });
+    await chat();
+    assert.match(prompts[0]!, /向前走/);
+    assert.equal(session.view.checkpoints.length, 2);
+    god = true;
+    await chat();
+    assert.match(prompts[1]!, /恢复体力/);
+    assert.equal(session.view.checkpoints.length, 2);
+    assert.equal(session.view.assistantMessages.at(-1)?.usedGodMode, true);
+    await session.act(0, { kind: 'rollback', checkpointId: anchor.id });
+    assert.deepEqual(session.view.assistantMessages.map(m => m.role), ['user', 'assistant', 'user', 'assistant', 'system_notice']);
+    await session.act(0, { kind: 'assistantClear' });
+    assert.deepEqual(session.view.assistantMessages, []);
+    await chat();
+    assert.equal(assistants, 2);
+    await session.close();
+});
+
+for (const action of ['assistantAbort', 'assistantClear', 'rollback', 'settle', 'close'] as const) {
+    test(`助手驱动的裁判等待 ask_player 时 ${action} 等待双方退出`, { timeout: 3000 }, async () => {
+        const encounter = createEncounter();
+        const flow = new BattleFlow(encounter.world);
+        flow.startBattle(encounter.turnOrder);
+        flow.advancePhase('acting');
+        let refereeAborts = 0;
+        let assistantAborts = 0;
+        const asked = deferred();
+        const session = new BattlePageSession(encounter, {
+            agent: {
+                state: { tools: [] }, toolExecution: 'sequential',
+                abort() { refereeAborts++; },
+                async prompt() {
+                    await this.state.tools!.find(t => t.name === 'ask_player')!.execute('ask', {
+                        question: '采取反应？', options: ['是', '否'],
+                    });
+                },
+            },
+            assistant: { agentFactory(_prompt, tools) {
+                return { state: { tools, messages: [] }, toolExecution: 'sequential',
+                    abort() { assistantAborts++; },
+                    async prompt() {
+                        await tools.find(t => t.name === 'issue_player_command')!.execute('cmd', { instruction: '移动' });
+                    },
+                };
+            } },
+        });
+        await session.start();
+        const events: string[] = [];
+        session.subscribe(event => {
+            if (event.type === 'question_asked') asked.resolve();
+            if (event.type === 'activity_end') events.push(event.scope);
+        });
+        await session.startAction(0, { kind: 'assistantChat', text: '帮我移动' });
+        await asked.promise;
+        assert.ok(session.view.busy && session.view.assistantBusy);
+        if (action === 'close') await session.close();
+        else if (action === 'rollback') await session.act(0, { kind: 'rollback', checkpointId: session.view.checkpoints[0]!.id });
+        else await session.act(session.view.revision, { kind: action });
+        assert.ok(assistantAborts && refereeAborts);
+        assert.equal(session.view.busy, false);
+        assert.equal(session.view.assistantBusy, false);
+        assert.equal(session.view.pendingQuestion, null);
+        assert.deepEqual(events.sort(), ['assistant', 'battle']);
+        if (action === 'assistantClear') assert.deepEqual(session.view.assistantMessages, []);
+        if (action === 'rollback') assert.equal(session.view.assistantMessages.at(-1)?.role, 'system_notice');
+        if (action === 'settle') assert.equal(session.view.phase, 'finished');
+        await session.close();
+    });
+}

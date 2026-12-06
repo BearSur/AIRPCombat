@@ -272,6 +272,9 @@ test('SSE 实时流接口同时推送开局准备进度、战斗思考与操作�
     const model = models.getModel('deepseek', 'deepseek-flash');
     assert.ok(model);
 
+    const entered = deferred();
+    const release = deferred();
+    context.after(release.resolve);
     const server = createBattleWebServer({
         prepareFromDescription: async (_description, options) => {
             options?.onActivity?.({ type: 'activity_start', scope: 'setup', label: '正在构建战场与角色…' });
@@ -285,15 +288,22 @@ test('SSE 实时流接口同时推送开局准备进度、战斗思考与操作�
             let calls = 0;
             const agent = attachOperationScheduling(new Agent({
                 initialState: { model, systemPrompt: 'SSE 验证', tools: createBattleTools(encounter.world) },
-                streamFn: () => {
+                streamFn: async () => {
                     calls += 1;
                     if (calls === 1) {
+                        entered.resolve();
+                        await release.promise;
                         return offlineResponse([operation('turn-start', '战士开场', turnStart('unit_1'))]);
                     }
                     return offlineResponse([]);
                 },
             }));
-            return { agent };
+            return { agent, assistant: {
+                agentFactory: (systemPrompt, tools) => new Agent({
+                    initialState: { model, systemPrompt, tools },
+                    streamFn: () => offlineResponse([], '棋盘正在结算。'),
+                }),
+            } };
         },
     });
     server.listen(0, '127.0.0.1');
@@ -314,7 +324,7 @@ test('SSE 实时流接口同时推送开局准备进度、战斗思考与操作�
     assert.equal(streamResponse.status, 200);
     assert.match(streamResponse.headers.get('content-type') ?? '', /^text\/event-stream/);
 
-    const events: { type: string; scope?: string; delta?: string; name?: string }[] = [];
+    const events: { type: string; scope?: string; delta?: string; name?: string; battle?: BattleView }[] = [];
     const reader = streamResponse.body!.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
@@ -339,12 +349,32 @@ test('SSE 实时流接口同时推送开局准备进度、战斗思考与操作�
         }
     })();
 
-    const startResponse = await fetch(url + '/api/battle', {
+    const startResponse = fetch(url + '/api/battle', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ description: 'SSE 测试开局' }),
     });
-    assert.equal(startResponse.status, 200);
+    await entered.promise;
+    const opening: BattleView = (await (await fetch(url + '/api/battle')).json()).battle;
+    assert.ok(opening.busy && opening.assistantEnabled && !opening.assistantBusy);
+    const post = (action: BattleAction) => fetch(url + '/api/battle/action', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ battleId: opening.battleId, revision: opening.revision, action }),
+    });
+    assert.equal((await post({ kind: 'assistantChat', text: '局面如何？' })).status, 202);
+    for (let i = 0; i < 50 && !events.some(e => e.battle?.assistantMessages.at(-1)?.role === 'assistant'); i++) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.ok(events.some(e => e.type === 'activity_start' && e.scope === 'assistant'));
+    assert.ok(events.some(e => e.type === 'activity_end' && e.scope === 'assistant'));
+    assert.ok(events.some(e => e.battle?.busy && !e.battle.assistantBusy
+        && e.battle.assistantMessages.at(-1)?.text === '棋盘正在结算。'));
+    assert.equal((await post({ kind: 'assistantAbort' })).status, 200);
+    const cleared = await post({ kind: 'assistantClear' });
+    assert.equal(cleared.status, 200);
+    assert.deepEqual((await cleared.json()).battle.assistantMessages, []);
+    release.resolve();
+    assert.equal((await startResponse).status, 200);
 
     // 等待最后一条 battle_sync 到达 SSE 读取循环。
     for (let attempt = 0; attempt < 30 && !events.some(event => event.type === 'operation_committed'); attempt++) {
@@ -473,7 +503,7 @@ const roleCard = `山谷决斗。使用 valley，伊芙先手。
 守卫（敌方，守卫阵营），站在 (26,29)。力量 14、敏捷 10、体质 12、智力 9、感知 10、魅力 9。HP 18、AC 13、移动 3 格。
 长矛刺击是主动技能，消耗 1 动作，攻击 1 格内一名敌人。命中检定 1d20+4，命中造成 1d6+2 穿刺伤害。`;
 
-function offlineResponse(calls: ToolCall[]) {
+function offlineResponse(calls: ToolCall[], text?: string) {
     const stream = createAssistantMessageEventStream();
     const reason = calls.length ? 'toolUse' : 'stop';
     stream.push({
@@ -481,7 +511,7 @@ function offlineResponse(calls: ToolCall[]) {
         reason,
         message: {
             role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'offline', timestamp: 0,
-            stopReason: reason, content: calls,
+            stopReason: reason, content: text ? [{ type: 'text', text }] : calls,
             usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
                 cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
         },

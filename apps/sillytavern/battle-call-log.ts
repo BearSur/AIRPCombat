@@ -21,7 +21,7 @@ export class BattleCallLog {
 
     constructor(apiKeys: string | readonly string[]) {
         const list = typeof apiKeys === 'string' ? [apiKeys] : apiKeys;
-        this.apiKeys = [...new Set(list.map(key => key.trim()).filter(Boolean))];
+        this.apiKeys = [...new Set(list.map(key => key.trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
         this.write('session_start', { schemaVersion: 1 });
     }
 
