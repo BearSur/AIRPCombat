@@ -9,8 +9,8 @@
 ```sh
 cli=tools/terrain-brush/ai-terrain.mjs
 node "$cli" list
-node "$cli" inspect sandbox_lab          # 整张地图的 JSON
-node "$cli" inspect sandbox_lab 4 5      # 单格高度、覆盖地表、物件
+node "$cli" inspect torchlit-goblin-warrens      # 整张地图的 JSON
+node "$cli" inspect torchlit-goblin-warrens 4 5  # 单格高度、覆盖地表、物件
 node "$cli" validate                     # 校验所有地图
 node "$cli" grid valley                  # 编号网格 PNG
 node "$cli" dump valley --out /tmp/valley.grid

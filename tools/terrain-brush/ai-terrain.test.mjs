@@ -24,7 +24,7 @@ test('CLI isolates height and layer edits and rejects invalid drafts before writ
   const saved = () => readFile(join(dir, manifest), 'utf8');
   const original = JSON.parse(await saved());
   const valley = original.find(m => m.id === 'valley');
-  const sandbox = original.find(m => m.id === 'sandbox_lab');
+  const warrens = original.find(m => m.id === 'torchlit-goblin-warrens');
 
   const heights = Array.from({ length: valley.height }, () => '.'.repeat(valley.width));
   heights[0] = '1' + heights[0].slice(1);
@@ -34,20 +34,20 @@ test('CLI isolates height and layer edits and rejects invalid drafts before writ
     m === valley ? { ...valley, elevations: [{ x: 0, y: 0, height: 1 }] } : m));
 
   const writeLayers = layers => writeFile(join(dir, 'layers.json'), JSON.stringify(layers));
-  const applyLayers = () => run('apply', 'sandbox_lab', '--layers', 'layers.json', '--no-rebuild');
-  const prop = { name: '箱 { "A" }', gridPosition: sandbox.surfaces[0].cells[0], hiddenRules: { 真相: '暗藏机关' } };
+  const applyLayers = () => run('apply', 'torchlit-goblin-warrens', '--layers', 'layers.json', '--no-rebuild');
+  const prop = { name: '箱 { "A" }', gridPosition: warrens.surfaces[0].cells[0], hiddenRules: { 真相: '暗藏机关' } };
   await writeLayers({ props: [prop, prop] });
   applyLayers();
-  const changed = JSON.parse(run('inspect', 'sandbox_lab'));
-  assert.deepEqual(changed, { ...sandbox, props: [prop, prop] });
+  const changed = JSON.parse(run('inspect', 'torchlit-goblin-warrens'));
+  assert.deepEqual(changed, { ...warrens, props: [prop, prop] });
   const { x, y } = prop.gridPosition;
-  const cell = JSON.parse(run('inspect', 'sandbox_lab', String(x), String(y)));
+  const cell = JSON.parse(run('inspect', 'torchlit-goblin-warrens', String(x), String(y)));
   assert.deepEqual(cell.props, [prop, prop]);
-  assert.deepEqual(cell.surfaces[0], sandbox.surfaces[0]);
+  assert.deepEqual(cell.surfaces[0], warrens.surfaces[0]);
 
   const before = await saved();
   for (const props of [
-    [{ ...prop, gridPosition: { x: sandbox.width, y: 0 } }],
+    [{ ...prop, gridPosition: { x: warrens.width, y: 0 } }],
     [{ ...prop, hp: { current: 3, max: 2 } }], [{ ...prop, pushable: 'yes' }],
   ]) {
     await writeLayers({ props });
@@ -56,13 +56,13 @@ test('CLI isolates height and layer edits and rejects invalid drafts before writ
   }
   await writeLayers({ props: [] });
   applyLayers();
-  assert.deepEqual(JSON.parse(run('inspect', 'sandbox_lab')), { ...sandbox, props: [] });
+  assert.deepEqual(JSON.parse(run('inspect', 'torchlit-goblin-warrens')), { ...warrens, props: [] });
 
   await copyFile(join(root, 'apps/battle-ui/assets/maps/tavern.webp'), join(dir, 'new.webp'));
   const source = join(dir, 'new.webp');
   const create = () => run('apply', 'new', '--create', '--title', '新图', '--width', '1', '--height', '1',
     '--image', source, '--aspect', '1', '--layers', 'layers.json', '--no-rebuild');
-  await writeLayers({ surfaces: sandbox.surfaces });
+  await writeLayers({ surfaces: warrens.surfaces });
   assert.throws(create);
   await assert.rejects(readFile(join(dir, dirname(manifest), 'new.webp')), { code: 'ENOENT' });
   await writeLayers({ props: [{ name: '箱', gridPosition: { x: 0, y: 0 } }] });

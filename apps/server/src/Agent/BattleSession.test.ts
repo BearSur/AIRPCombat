@@ -61,7 +61,7 @@ test('四人场景具备双方控制权、独立技能和资源，格子只有 h
     const ids = first.world.units.flatMap(unit => [unit.id, ...unit.skills.map(skill => skill.id)]);
     assert.equal(new Set(ids).size, ids.length);
     for (const row of first.world.battleMap.grids) for (const grid of row) assert.deepEqual(Object.keys(grid), ['height']);
-    assert.equal(first.world.battleMap.grids[2]![8]!.height, 1);
+    assert.equal(first.world.battleMap.grids[0]![14]!.height, 4);
     first.world.units[0]!.resources.HP!.current = 0;
     assert.equal(second.world.units[0]!.resources.HP!.current, 28);
 });

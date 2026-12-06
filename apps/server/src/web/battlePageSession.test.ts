@@ -7,7 +7,7 @@ import test from 'node:test';
 import { MoveUnitTool } from '../Agent/tools/MoveUnitTool.js';
 import { ExecuteOperationsTool } from '../Agent/tools/ExecuteOperationsTool.js';
 import { availableBuiltinIds, createBuiltinPlugins, resolveModBundle } from '../Battle/mods/index.js';
-import { loadMapSeeds } from '../Battle/plugins/terrainProps/state.js';
+import { loadMapSeeds, terrainState } from '../Battle/plugins/terrainProps/state.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createCustomEncounter, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
 import { getMaxTargets } from '../Battle/Unit/targeting.js';
@@ -490,6 +490,7 @@ test('跳跃拒绝不可站立地形与冰墙，告知 Agent 落点陷阱', asyn
 for (const plugins of [['builtin.terrain-props'], ['builtin.terrain-props', 'builtin.dynamic-entities']]) {
     test('撤离点按地图提供技能并记录安全离场：' + plugins.join(', '), async () => {
         const { session, player, world, prompts } = createActionFixture({}, [], plugins);
+        terrainState(world)!.props.length = 0;
         const skill = () => session.view.units[0]?.skills.find(skill => skill.kind === 'evacuate');
         assert.equal(skill(), undefined);
         loadMapSeeds(world, { props: [{ name: '撤离点', category: 'evacuation', gridPosition: { x: 1, y: 2 } }] });
@@ -1270,6 +1271,7 @@ test('开局自动推进报错后可回到准备就绪的锚点重试', async ()
 
 test('检查点摘要保留当时的特殊地表，回溯后恢复普通格', async () => {
     const { world, session } = createActionFixture({}, [], ['builtin.terrain-props']);
+    terrainState(world)!.surfaceEffects.length = 0;
     await session.start();
     const anchor = session.view.checkpoints[0]!;
     assert.equal(anchor.hasHazardSurface, false);

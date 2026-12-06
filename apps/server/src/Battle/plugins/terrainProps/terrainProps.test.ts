@@ -74,20 +74,16 @@ test('插件默认关闭，地图种子、工具与快照按局隔离', () => {
     assert.equal(findFastestPath(off.world, off.actor, c).reachable, true);
 });
 
-test('测试地图按清单载入七片地表、成组冰墙和具名拉杆', () => {
-    const { battleMap, seeds } = loadBattleMap('sandbox_lab');
+test('正式地图按清单载入地表与物件，且沙盒测试地图已移除', () => {
+    assert.throws(() => loadBattleMap('sandbox_lab'));
+    const { battleMap, seeds } = loadBattleMap('torchlit-goblin-warrens');
     const { world } = fixture(true, battleMap);
     loadMapSeeds(world, seeds);
     const { surfaceEffects, props } = terrainState(world)!;
-    assert.equal(surfaceEffects.length, 7);
+    assert.ok(surfaceEffects.length > 0);
     assert.ok(surfaceEffects.every(surface => surface.fromMap && surface.remainingRounds === null));
-    assert.equal(surfaceEffects.flatMap(surface => surface.cells).length, 32);
-    assert.equal(surfaceEffects.find(surface => surface.name === '深水')?.passable, false);
-    assert.equal(props.length, 15);
-    const walls = props.filter(prop => prop.groupId === 'north_ice_wall');
-    assert.equal(walls.length, 3);
-    assert.ok(walls.every(wall => wall.blocksLineOfSight && wall.blocksMovement));
-    assert.equal(props.find(prop => prop.name === '冰墙解封拉杆')?.blocksMovement, false);
+    assert.ok(props.length > 0);
+    assert.ok(props.some(prop => prop.category === 'evacuation'));
 });
 
 test('地图地表与新建地表共同参与寻路并下发给 AI 和前端', async () => {
