@@ -416,9 +416,7 @@ test('协助校验 ACTION、友军阵营与相邻距离，并在指令中写明�
     const nearAlly = world.units.find(unit => unit.name === '近友')!;
     const farAlly = world.units.find(unit => unit.name === '远友')!;
 
-    await assert.rejects(act('help', { kind: 'cell', x: 1, y: 2 }), badRequest('协助必须指定一名相邻存活友军'));
-    await assert.rejects(act('help', { kind: 'unit', unitId: enemy.id }), badRequest('协助只能对友军使用'));
-    await assert.rejects(act('help', { kind: 'unit', unitId: farAlly.id }), badRequest('协助只能对相邻 1 格内的友军使用'));
+    await assert.rejects(act('help', { kind: 'cell', x: 1, y: 2 }), badRequest('协助必须指定一名存活角色'));
 
     player.resources.ACTION!.current = 0;
     await assert.rejects(act('help', { kind: 'unit', unitId: nearAlly.id }), badRequest('本回合没有可用的动作'));
@@ -426,10 +424,16 @@ test('协助校验 ACTION、友军阵营与相邻距离，并在指令中写明�
 
     player.resources.ACTION!.current = 1;
     await act('help', { kind: 'unit', unitId: nearAlly.id });
-    assert.match(prompts[0] ?? '', new RegExp(`${nearAlly.id}.*kind=help.*扣除 1 ACTION.*唤醒睡眠.*不可解除石化.*保持当前回合`));
+    assert.match(prompts[0] ?? '', new RegExp(`相邻友军${nearAlly.name}（${nearAlly.id}）.*kind=help.*扣除 1 ACTION.*唤醒睡眠.*不可解除石化.*保持当前回合`));
+
+    await act('help', { kind: 'unit', unitId: farAlly.id });
+    assert.match(prompts[1] ?? '', new RegExp(`相距 3 格的友军.*${farAlly.id}.*kind=help`));
+
+    await act('help', { kind: 'unit', unitId: enemy.id });
+    assert.match(prompts[2] ?? '', new RegExp(`非友方角色.*${enemy.id}.*kind=help`));
 
     await act('help', { kind: 'unit', unitId: player.id });
-    assert.match(prompts[1] ?? '', /对自身使用.*kind=help.*自救.*扣除 1 ACTION.*保持当前回合/);
+    assert.match(prompts[3] ?? '', /对自身使用.*kind=help.*自救.*扣除 1 ACTION.*保持当前回合/);
 });
 
 test('跳跃校验附赠动作、平面加爬升移动力、地形阻挡，并计算主动跳落 1d3 伤害', async () => {
@@ -446,7 +450,6 @@ test('跳跃校验附赠动作、平面加爬升移动力、地形阻挡，并�
     await assert.rejects(act('jump', { kind: 'unit', unitId: enemy.id }), badRequest('跳跃必须指定一个空地落点'));
     await assert.rejects(act('jump', { kind: 'cell', x: 1, y: 1 }), badRequest('跳跃目标格不能是当前所在格'));
     await assert.rejects(act('jump', { kind: 'cell', x: 2, y: 1 }), badRequest('目标格已有存活单位'));
-    await assert.rejects(act('jump', { kind: 'cell', x: 3, y: 1 }), badRequest('跳跃直线路径被更高地形阻挡，无法直接越过'));
 
     player.resources.BONUS_ACTION!.current = 0;
     await assert.rejects(act('jump', { kind: 'cell', x: 1, y: 2 }), badRequest('本回合没有可用的附赠动作'));
@@ -463,28 +466,33 @@ test('跳跃校验附赠动作、平面加爬升移动力、地形阻挡，并�
     await act('jump', { kind: 'cell', x: 1, y: 2 });
     assert.match(prompts[0] ?? '', /kind=jump.*高度 0.*\(1, 2\).*高度 2.*扣除 1 BONUS_ACTION 与 3 MOVE.*style: 'jump'.*借机攻击.*安全落地无坠落伤害/);
 
+    await act('jump', { kind: 'cell', x: 3, y: 1 });
+    assert.match(prompts[1] ?? '', /路径\/落点阻挡事实：跳跃直线路径被更高地形阻挡/);
+
     // 模拟在高台高度 5 跳落至高度 1（落差 4，超出 2 级部分为 2d3）
     world.battleMap.grids[1]![1]!.height = 5;
     world.battleMap.grids[2]![1]!.height = 1;
     await act('jump', { kind: 'cell', x: 1, y: 2 });
-    assert.match(prompts[1] ?? '', /扣除 1 BONUS_ACTION 与 1 MOVE.*主动跳落高差 4 级.*掷 2d3 结算坠落伤害/);
+    assert.match(prompts[2] ?? '', /扣除 1 BONUS_ACTION 与 1 MOVE.*主动跳落高差 4 级.*掷 2d3 结算坠落伤害/);
 });
 
-test('跳跃拒绝不可站立地形与冰墙，告知 Agent 落点陷阱', async () => {
+test('跳跃将不可站立地形、冰墙与落点陷阱作为事实附注给裁判裁定', async () => {
     const { act, world, prompts } = createActionFixture({}, [], ['builtin.terrain-props']);
     const to = { kind: 'cell', x: 1, y: 3 } as const;
     for (const row of world.battleMap.grids) for (const cell of row) cell.height = 0;
     loadMapSeeds(world, { surfaces: [{ cells: [to], name: '深水', description: '', passable: false, visual: {} }] });
-    await assert.rejects(act('jump', to), badRequest('目标格深水无法立足'));
+    await act('jump', to);
+    assert.match(prompts[0]!, /路径\/落点阻挡事实：目标格深水无法立足/);
     const erase = world.pluginHost.collectOperationTools(world).find(({ tool }) => tool.name === 'remove_surface_effect')!;
     await erase.tool.execute('erase', { cells: [{ x: to.x, y: to.y }] });
     loadMapSeeds(world, { props: [
         { name: '捕兽夹', description: '踩踏触发', hazardLabel: '陷阱', gridPosition: to },
     ] });
     await act('jump', to);
-    assert.match(prompts[0]!, /落点事实.*捕兽夹.*踩踏/);
+    assert.match(prompts[1]!, /落点事实.*捕兽夹.*踩踏/);
     loadMapSeeds(world, { props: [{ name: '冰墙', blocksLineOfSight: true, gridPosition: { x: 1, y: 2 } }] });
-    await assert.rejects(act('jump', to), badRequest('跳跃直线路径被冰墙阻挡'));
+    await act('jump', to);
+    assert.match(prompts[2]!, /路径\/落点阻挡事实：跳跃直线路径被冰墙阻挡/);
 });
 
 for (const plugins of [['builtin.terrain-props'], ['builtin.terrain-props', 'builtin.dynamic-entities']]) {
@@ -526,9 +534,8 @@ test('推挤校验附赠动作与相邻距离，按算法二计算击退格数�
     const nearAlly = world.units.find(unit => unit.name === '近友')!;
     const farEnemy = world.units.find(unit => unit.name === '远敌')!;
 
-    await assert.rejects(act('shove', { kind: 'cell', x: 2, y: 1 }), badRequest('推挤必须指定一名相邻存活角色'));
+    await assert.rejects(act('shove', { kind: 'cell', x: 2, y: 1 }), badRequest('推挤必须指定一名存活角色'));
     await assert.rejects(act('shove', { kind: 'unit', unitId: player.id }), badRequest('推挤不能以自身为目标'));
-    await assert.rejects(act('shove', { kind: 'unit', unitId: farEnemy.id }), badRequest('推挤只能对相邻 1 格内的角色使用'));
 
     player.resources.BONUS_ACTION!.current = 0;
     await assert.rejects(act('shove', { kind: 'unit', unitId: enemy.id }), badRequest('本回合没有可用的附赠动作'));
@@ -541,6 +548,9 @@ test('推挤校验附赠动作与相邻距离，按算法二计算击退格数�
 
     await act('shove', { kind: 'unit', unitId: nearAlly.id });
     assert.match(prompts[1] ?? '', new RegExp(`${nearAlly.id}.*kind=shove.*扣除 1 BONUS_ACTION.*友军免检定必成功.*强制位移至多 3 格.*style: 'forced'.*不触发借机攻击`));
+
+    await act('shove', { kind: 'unit', unitId: farEnemy.id });
+    assert.match(prompts[2] ?? '', new RegExp(`相距 3 格的目标.*${farEnemy.id}.*kind=shove`));
 });
 
 test('技能视图透出结构化消耗，并拒绝动作、MP 或 SP 不足的施放', async () => {

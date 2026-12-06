@@ -1508,9 +1508,14 @@ export class BattlePageSession {
                     y: currentUnit.gridPosition.y,
                     height: getCellHeight(world.battleMap, currentUnit.gridPosition.x, currentUnit.gridPosition.y),
                 };
-                const assertAdjacentLivingTarget = (skillLabel: string, allowAllyOnly: boolean): Unit => {
+                const formatReachNote = (distance: number, targetKind: string) => (
+                    distance <= 1
+                        ? `相邻${targetKind}`
+                        : `相距 ${distance} 格的${targetKind}（当前超过常规相邻 1 格，请结合角色体型、臂展、触及范围或特殊能力裁定是否能够及或如何生效）`
+                );
+                const resolveLivingTarget = (skillLabel: string): { targetUnit: Unit; distance: number } => {
                     if (action.target.kind !== 'unit') {
-                        throw new WebBattleError(400, `${skillLabel}必须指定一名相邻存活${allowAllyOnly ? '友军' : '角色'}`);
+                        throw new WebBattleError(400, `${skillLabel}必须指定一名存活角色`);
                     }
                     const targetUnitId = action.target.unitId;
                     const targetUnit = world.units.find(unit => unit.id === targetUnitId);
@@ -1520,18 +1525,12 @@ export class BattlePageSession {
                     if (targetUnit.id === currentUnit.id) {
                         throw new WebBattleError(400, `${skillLabel}不能以自身为目标`);
                     }
-                    if (allowAllyOnly && targetUnit.teamId !== currentUnit.teamId) {
-                        throw new WebBattleError(400, `${skillLabel}只能对友军使用`);
-                    }
                     const targetCoord = {
                         x: targetUnit.gridPosition.x,
                         y: targetUnit.gridPosition.y,
                         height: getCellHeight(world.battleMap, targetUnit.gridPosition.x, targetUnit.gridPosition.y),
                     };
-                    if (gridDistance3D121(actorCoord, targetCoord) > 1) {
-                        throw new WebBattleError(400, `${skillLabel}只能对相邻 1 格内的${allowAllyOnly ? '友军' : '角色'}使用`);
-                    }
-                    return targetUnit;
+                    return { targetUnit, distance: gridDistance3D121(actorCoord, targetCoord) };
                 };
                 switch (kind) {
                     case 'dash':
@@ -1551,8 +1550,9 @@ export class BattlePageSession {
                                 + '扣除 1 ACTION，仅可按协助白名单解除自身浅层物理负面状态（扶起倒地/失衡/踉跄、拍灭普通着火、挣脱普通物理束缚/网缚/纠缠）；'
                                 + '不可解除石化、冻结、麻痹、眩晕、变形、中毒、流血、诅咒、沉默、致盲及 HP 归 0 的倒下状态。保持当前回合。' + stateReminder;
                         }
-                        const targetUnit = assertAdjacentLivingTarget(skill.name, true);
-                        return `${actor}对相邻友军${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=help）。`
+                        const { targetUnit, distance } = resolveLivingTarget(skill.name);
+                        const relationLabel = targetUnit.teamId === currentUnit.teamId ? '友军' : '非友方角色';
+                        return `${actor}对${formatReachNote(distance, relationLabel)}${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=help）。`
                             + '扣除 1 ACTION，仅可按协助白名单解除浅层物理负面状态（唤醒睡眠或轻度恍惚、扶起倒地/失衡/踉跄、拍灭普通着火、协助挣脱普通物理束缚/网缚/纠缠）；'
                             + '不可解除石化、冻结、麻痹、眩晕、变形、中毒、流血、诅咒、沉默、致盲及 HP 归 0 的倒下状态。保持当前回合。' + stateReminder;
                     }
@@ -1569,8 +1569,17 @@ export class BattlePageSession {
                             throw new WebBattleError(400, '跳跃必须指定一个空地落点');
                         }
                         const { x, y } = action.target;
+                        if (!world.battleMap.grids[y]?.[x]) {
+                            throw new WebBattleError(400, '目标坐标超出地图范围');
+                        }
+                        if (x === actorCoord.x && y === actorCoord.y) {
+                            throw new WebBattleError(400, '跳跃目标格不能是当前所在格');
+                        }
+                        if (world.units.some(other => (other.resources.HP?.current ?? 0) > 0
+                            && other.gridPosition.x === x && other.gridPosition.y === y)) {
+                            throw new WebBattleError(400, '目标格已有存活单位');
+                        }
                         const jump = evaluateJumpInWorld(world, currentUnit, action.target);
-                        if (jump.blockedReason) throw new WebBattleError(400, jump.blockedReason);
                         const move = currentUnit.resources.MOVE;
                         if (move && move.current < jump.moveCost) {
                             throw new WebBattleError(
@@ -1578,12 +1587,16 @@ export class BattlePageSession {
                                 `跳跃至 (${x}, ${y}) 需要 ${jump.moveCost} MOVE（平面 ${jump.planarDistance} + 爬升 ${jump.climbCost}），当前仅剩 ${move.current} MOVE`,
                             );
                         }
+                        const obstacleClause = jump.blockedReason
+                            ? `路径/落点阻挡事实：${jump.blockedReason}（常规角色会被阻挡，若角色具备飞行、超凡跳跃或特殊手段可按爽快优先酌情裁定）。`
+                            : '';
                         const fallClause = jump.fallDamageDice > 0
                             ? `主动跳落高差 ${jump.dropHeight} 级（超过安全高度 2 级），落地需掷 ${jump.fallDamageDice}d3 结算坠落伤害。`
                             : '主动跳落高差不超过 2 级，安全落地无坠落伤害。';
                         return `${actor}使用「${skill.name}」（${skill.id}，kind=jump）从 (${actorCoord.x}, ${actorCoord.y})（高度 ${jump.fromHeight}）跃向空地 (${x}, ${y})（高度 ${jump.toHeight}）。`
                             + `扣除 1 BONUS_ACTION 与 ${jump.moveCost} MOVE（平面距离 ${jump.planarDistance} + 爬升 ${jump.climbCost}），用 move_unit（style: 'jump'）移动至 (${x}, ${y})。`
                             + '若起跳离开存活且未被强控的敌方近战相邻范围且当前未处于「脱离」状态，按规则先结算敌方借机攻击。'
+                            + obstacleClause
                             + (jump.landingHazards.length ? `落点事实：${jump.landingHazards.join('；')}。` : '')
                             + fallClause + '本条只结算本次跳跃，保持当前回合。' + stateReminder;
                     }
@@ -1596,29 +1609,29 @@ export class BattlePageSession {
                             if (!prop) throw new WebBattleError(400, '目标物件不存在');
                             const { x, y } = prop.gridPosition;
                             const height = getCellHeight(world.battleMap, x, y);
-                            if (gridDistance3D121(actorCoord, { x, y, height }) > 1) {
-                                throw new WebBattleError(400, '推挤只能对相邻 1 格内的物件使用');
-                            }
-                            if (prop.pushable !== true) throw new WebBattleError(400, '该物件无法被推挤移动');
+                            const distance = gridDistance3D121(actorCoord, { x, y, height });
+                            const pushableNote = prop.pushable === true
+                                ? ''
+                                : '该物件默认标为不易推动，请结合角色力量、体型与场景裁定是否需高难度力量检定或无法撼动。';
                             const dx = Math.sign(x - actorCoord.x);
                             const dy = Math.sign(y - actorCoord.y);
-                            return instruction + `目标为场景物件${describeProp(prop)}。扣除 1 BONUS_ACTION，力量调整值 ${strengthMod}。`
+                            return instruction + `目标为${formatReachNote(distance, '场景物件')}${describeProp(prop)}。${pushableNote}扣除 1 BONUS_ACTION，力量调整值 ${strengthMod}。`
                                 + `按物件重量与规则决定直接推动或进行力量检定。成功后沿远离推挤者的方向 (${dx}, ${dy}) 推动，基础位移 ${pushCells} 格。`
                                 + `用 update_prop 更新 ${propId} 的 gridPosition，按规则结算沿途碾压、下坡滚落、碰撞或爆炸，保持当前回合。` + stateReminder;
                         }
-                        const targetUnit = assertAdjacentLivingTarget(skill.name, false);
+                        const { targetUnit, distance } = resolveLivingTarget(skill.name);
                         if (targetUnit.teamId === currentUnit.teamId) {
-                            return `${actor}对相邻友军${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=shove）。`
+                            return `${actor}对${formatReachNote(distance, '友军')}${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=shove）。`
                                 + `扣除 1 BONUS_ACTION；目标为友军免检定必成功，将其沿远离推挤者方向强制位移至多 ${pushCells} 格`
                                 + "（move_unit 使用 style: 'forced'，不触发借机攻击，并按规则结算碰撞与坠落），保持当前回合。" + stateReminder;
                         }
-                        return `${actor}对相邻目标${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=shove）。`
+                        return `${actor}对${formatReachNote(distance, '目标')}${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=shove）。`
                             + '扣除 1 BONUS_ACTION；若目标处于非石化的强控状态则免检定必成功，否则进行双方对抗（推挤方 1d20 + 力量调整值 vs 目标 1d20 + max(力量调整值, 敏捷调整值)，推挤方总值严格大于目标才成功，等级差 >= 4 照常套用强弱压制）。'
                             + `成功后将目标沿远离推挤者方向强制位移 ${pushCells} 格（move_unit 使用 style: 'forced'，不触发借机攻击，并按规则结算碰撞 1d4 与高差 >= 2 每级 1d6 坠落伤害），保持当前回合。` + stateReminder;
                     }
                     case 'interact': {
                         if (action.target.kind !== 'prop') {
-                            throw new WebBattleError(400, '交互必须指定一个相邻场景物件');
+                            throw new WebBattleError(400, '交互必须指定一个场景物件');
                         }
                         const { propId } = action.target;
                         const prop = terrainState(world)?.props.find(entry => entry.id === propId);
@@ -1627,11 +1640,8 @@ export class BattlePageSession {
                         }
                         const { x, y } = prop.gridPosition;
                         const height = getCellHeight(world.battleMap, x, y);
-                        const actorCoord = { ...currentUnit.gridPosition, height: getCellHeight(world.battleMap, currentUnit.gridPosition.x, currentUnit.gridPosition.y) };
-                        if (gridDistance3D121(actorCoord, { x, y, height }) > 1) {
-                            throw new WebBattleError(400, '只能与相邻 1 格内的物件交互');
-                        }
-                        return `${actor}对相邻场景物件${describeProp(prop)}使用「${skill.name}」（${skill.id}，kind=interact）。`
+                        const distance = gridDistance3D121(actorCoord, { x, y, height });
+                        return `${actor}对${formatReachNote(distance, '场景物件')}${describeProp(prop)}使用「${skill.name}」（${skill.id}，kind=interact）。`
                             + '默认扣除 1 BONUS_ACTION（若物件自身规则另有说明则从其规则），按物件描述与当前战局结算交互结果，保持当前回合。' + stateReminder;
                     }
                     case 'grab': {
@@ -1643,14 +1653,12 @@ export class BattlePageSession {
                             }
                             const { x, y } = prop.gridPosition;
                             const height = getCellHeight(world.battleMap, x, y);
-                            if (gridDistance3D121(actorCoord, { x, y, height }) > 1) {
-                                throw new WebBattleError(400, '只能拾取相邻 1 格内的物件');
-                            }
-                            return `${actor}对相邻场景物件${describeProp(prop)}使用「${skill.name}」（${skill.id}，kind=grab）。`
+                            const distance = gridDistance3D121(actorCoord, { x, y, height });
+                            return `${actor}对${formatReachNote(distance, '场景物件')}${describeProp(prop)}使用「${skill.name}」（${skill.id}，kind=grab）。`
                                 + '扣除 1 BONUS_ACTION，按力量与物件重量裁定拾取或搬起（必要时进行力量检定），记录携带状态以便后续移动或【投掷】，保持当前回合。' + stateReminder;
                         }
-                        const targetUnit = assertAdjacentLivingTarget(skill.name, false);
-                        return `${actor}对相邻角色${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=grab）。`
+                        const { targetUnit, distance } = resolveLivingTarget(skill.name);
+                        return `${actor}对${formatReachNote(distance, '角色')}${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=grab）。`
                             + '扣除 1 BONUS_ACTION；对敌方进行力量/敏捷对抗（对友军或受强控目标免检定），成功后将其抓举/擒制（仍占相邻格，不重叠同格）并附加「被擒制/举起」状态（无法移动与常规攻击，受困者可在其回合过力量/敏捷对抗挣脱；举着敌人移动时自身 MOVE 消耗翻倍），保持当前回合。' + stateReminder;
                     }
                     case 'throw': {

@@ -250,7 +250,8 @@ test('网页物件选靶、相邻交互、不可达移动和路径附注使用�
     const act = (action: object) => session.act(session.view.revision, parseBattleAction(action, world.pluginHost));
     const bad = (err: unknown) => err instanceof WebBattleError && err.status === 400;
     await assert.rejects(act({ kind: 'move', ...c }), bad);
-    await assert.rejects(act({ kind: 'skill', skillId: interact.id, target: { kind: 'prop', propId: far.id } }), bad);
+    await act({ kind: 'skill', skillId: interact.id, target: { kind: 'prop', propId: far.id } });
+    assert.match(prompts.at(-1)!, /相距 2 格的场景物件.*机关拉杆.*kind=interact/);
     await assert.rejects(act({ kind: 'skill', skillId: interact.id, target: { kind: 'cell', ...b } }), bad);
     const target = { kind: 'prop', propId: lever.id };
     const skillId = actor.skills[0]!.id;
@@ -319,7 +320,7 @@ test('玩家圆形和直线指令包含覆盖的物件、地表交集与格数',
     await session.close();
 });
 
-test('推挤读取物件实例的可推动属性，并用三维距离校验相邻', async () => {
+test('推挤读取物件实例的可推动属性并附注三维距离交由裁判裁定', async () => {
     const { world, actor, encounter, run } = fixture();
     const flow = new BattleFlow(world);
     flow.startBattle([actor.id]);
@@ -344,17 +345,20 @@ test('推挤读取物件实例的可推动属性，并用三维距离校验相�
         assert.match(prompts.at(-1)!, /扣除 1 BONUS_ACTION.*力量调整值 2.*力量检定.*方向 \(1, 0\).*基础位移 2 格.*update_prop.*gridPosition.*碾压.*滚落.*碰撞.*爆炸/);
     }
     for (const prop of [await spawn('ice_wall'), await spawn('lever'), await spawn('boulder', false)]) {
-        await assert.rejects(push(prop.id), bad('该物件无法被推挤移动'));
+        await push(prop.id);
+        assert.match(prompts.at(-1)!, /默认标为不易推动/);
     }
     const snapshot = JSON.parse(JSON.stringify(session.view.extensions))[pluginId];
     assert.deepEqual(snapshot.props.map((prop: { pushable: boolean }) => prop.pushable),
         [true, true, true, false, false, false]);
     await assert.rejects(push('missing'), bad('目标物件不存在'));
     const [far] = await run('spawn_prop', { name: '滚石', pushable: true, hp: { current: 25, max: 25 }, positions: [c] });
-    await assert.rejects(push(far.id), bad('推挤只能对相邻 1 格内的物件使用'));
+    await push(far.id);
+    assert.match(prompts.at(-1)!, /相距 2 格的场景物件/);
     world.battleMap.grids[b.y]![b.x]!.height = 2;
-    await assert.rejects(push(snapshot.props[0].id), bad('推挤只能对相邻 1 格内的物件使用'));
-    assert.equal(prompts.length, 3);
+    await push(snapshot.props[0].id);
+    assert.match(prompts.at(-1)!, /相距 2 格的场景物件/);
+    assert.equal(prompts.length, 8);
     await session.close();
 });
 
