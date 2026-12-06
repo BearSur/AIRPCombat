@@ -11,7 +11,7 @@ export const HEIGHT_MAP_OPACITY = 0.7;
 export const AI_PILL_OPEN_KEY = 'airpcombat.aiPill.open';
 export const DECISION_AI_SPOILER_FREE_KEY = 'airpcombat.decisionAi.spoilerFree';
 export const ASSISTANT_TIPS_MUTED_KEY = 'airpcombat.assistant.tipsMuted';
-export const ASSISTANT_POS_KEY = 'airpcombat.assistant.pos';
+export const ASSISTANT_POS_KEY = 'airpcombat.assistant.pos.v2';
 export const INTRO_LAST_BATTLE_KEY = 'airpcombat.intro.lastBattleId';
 export const BATTLE_INTRO_DELAY_MS = 500;
 export const BATTLE_INTRO_DURATION_MS = 2550;
@@ -119,6 +119,7 @@ export const ui = {
   pillOpen: loadAiPillOpen(),
   settleOpen: false,
   settleReason: '',
+  battleLogDownloadedId: null,
   timeline: {
     open: false,
     selectedId: null,

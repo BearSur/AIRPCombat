@@ -29,9 +29,37 @@ export function subscribeBattleStream(listener) {
   }
 }
 
+export function isHostEmbedded() {
+  return Boolean(getBridge());
+}
+
 export function syncHostToolbarOffset(offset) {
   const bridge = getBridge();
   bridge?.setToolbarOffset?.(offset);
+}
+
+export function registerHostActions(actions) {
+  const bridge = getBridge();
+  bridge?.registerBoardActions?.(actions);
+}
+
+export function downloadHostBattleLog() {
+  const bridge = getBridge();
+  if (typeof bridge?.downloadLog !== 'function') return false;
+  bridge.downloadLog();
+  return true;
+}
+
+export function sendHostBattleResult() {
+  const bridge = getBridge();
+  if (typeof bridge?.sendResult !== 'function') return false;
+  bridge.sendResult();
+  return true;
+}
+
+export function getHostHandoffState() {
+  const bridge = getBridge();
+  return typeof bridge?.getHandoffState === 'function' ? bridge.getHandoffState() : null;
 }
 
 export function initHostBridge() {

@@ -1,4 +1,4 @@
-import { apiFetch, initHostBridge, subscribeBattleStream } from './transport.js';
+import { apiFetch, initHostBridge, registerHostActions, subscribeBattleStream } from './transport.js';
 import {
   $,
   canAct,
@@ -280,7 +280,14 @@ async function requestBattle(path = '/api/battle', options) {
         applyBattle(result.battle);
       }
     }
-    if (!response.ok) ui.error = result.error ?? '请求失败';
+    if (!response.ok) {
+      const msg = result.error ?? '请求失败';
+      if (response.status >= 400 && response.status < 500) {
+        showSlToast(msg);
+      } else {
+        ui.error = msg;
+      }
+    }
   } catch {
     ui.error = '无法连接战斗服务。请刷新状态后继续。';
   } finally {
@@ -1015,6 +1022,7 @@ Object.assign(hooks, {
   renderParty,
   renderInitiative,
   renderMapTools: renderMapToolsPanel,
+  syncBearGeometry,
   renderHeightLabels,
   renderHeightMap,
   renderAiPill,
@@ -1039,6 +1047,10 @@ Object.assign(hooks, {
 
 function boot() {
   initHostBridge();
+  registerHostActions({
+    toggleDecisionAiMenu: () => toggleDecisionAiMenu(),
+    refreshBattleStatus: () => renderBattleStatus(),
+  });
 
   addEventListener('click', () => {
     if (ui.decisionAi.menuOpen) closeDecisionAiMenu();

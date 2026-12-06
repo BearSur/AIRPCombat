@@ -120,7 +120,7 @@ export function renderResources(unit, movePreview = null) {
   const meter = (kind, value) => `<div class="${kind.toLowerCase()}" data-resource="${kind}"><small>${kind}</small><b>${value.current}</b><span>/ ${value.max}</span></div>`;
   const ecoCount = value => (value.max > 1 ? `${value.current}<span>/${value.max}</span>` : `${value.current}`);
   return `<div class="info">
-    <div class="nm-row"><div class="nm" title="${html(unit.name)}">${html(unit.name)}</div>${autoControlButtonHtml(unit, true)}${decisionAiDockControlsHtml(unit)}</div>
+    <div class="nm-row"><div class="nm" title="${html(unit.name)}">${html(unit.name)}</div></div>
     <div class="res">${meter('HP', hp)}${meter('MP', mp)}${meter('SP', sp)}</div>
     <div class="eco">
       <div class="e${action.current <= 0 ? ' used' : ''}"><span>动作</span><b data-resource="ACTION">${ecoCount(action)}</b></div>

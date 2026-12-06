@@ -1,8 +1,13 @@
 import { SETTLE_REASON_PRESETS, buffIconKey, escapeRegExp, html, icon } from '../icons.js';
 import { onMapTextureReady } from '../board/boardStage.js';
 import { hasTerrainTintData, isTerrainLayerEnabled, toggleTerrainLayer } from '../board/pluginLayers.js';
-import { syncHostToolbarOffset } from '../transport.js';
-import { resolveQuickUndoTarget } from './timeline.js';
+import {
+  downloadHostBattleLog,
+  getHostHandoffState,
+  isHostEmbedded,
+  sendHostBattleResult,
+  syncHostToolbarOffset,
+} from '../transport.js';
 import {
   $,
   BATTLE_INTRO_DELAY_MS,
@@ -286,55 +291,43 @@ export function renderSettleModal() {
 export function syncMapToolsLayout() {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
   const root = document.documentElement;
-  const tools = $('#map-tools');
-  const initiative = $('#initiative');
-  if (!tools || !tools.children.length) {
-    root.style.removeProperty('--map-tools-top');
-    root.style.removeProperty('--map-tools-right');
-    root.style.removeProperty('--map-tools-clearance');
-    delete root.dataset.mapToolsWrapped;
-    delete root.dataset.mapToolsNearRight;
-    syncHostToolbarOffset({ wrapped: false, top: 16, right: 14 });
+  root.style.removeProperty('--map-tools-top');
+  root.style.removeProperty('--map-tools-right');
+  root.style.setProperty('--map-tools-clearance', '64px');
+  delete root.dataset.mapToolsWrapped;
+  delete root.dataset.mapToolsNearRight;
+  syncHostToolbarOffset({ wrapped: false, top: 16, right: window.innerWidth <= 560 ? 8 : 14 });
+}
+
+function renderStandaloneDecisionAiTrigger() {
+  if (typeof document === 'undefined') return;
+  const hud = $('#hud');
+  if (!hud) return;
+  const shouldShow = Boolean(
+    !isHostEmbedded()
+    && ui.battle?.decisionAiEnabled
+    && ui.battle.phase !== 'preparing',
+  );
+  let btn = $('#dai-top-trigger');
+  if (!shouldShow) {
+    btn?.remove();
     return;
   }
-  const isFullscreen = root.dataset.airpFullscreen === 'true';
-  const edgeRight = window.innerWidth <= 560 ? 8 : 14;
-  const hostWidth = isFullscreen ? 35 : 0;
-  const toolsWidth = tools.offsetWidth || (tools.children.length * 35 + 1);
-  const toolsHeight = tools.offsetHeight || 36;
-  const totalWidth = toolsWidth + hostWidth;
-
-  let wrapped = false;
-  let top = 16;
-  // 右上区域适度内收（约距右边 9.5%，上限 180px），既远离棋盘中央又不贴死最右边缘
-  const preferredRight = Math.round(Math.min(180, Math.max(edgeRight, window.innerWidth * 0.095)));
-  let barRight = preferredRight;
-
-  const ribbon = initiative?.querySelector('.ribbon');
-  const fullInitRect = initiative?.getBoundingClientRect();
-  const ribbonRect = ribbon?.getBoundingClientRect();
-  if (fullInitRect && fullInitRect.width > 0) {
-    const initRight = Math.max(fullInitRect.right, ribbonRect?.right ?? 0);
-    const minGap = 12;
-    const maxRightX = window.innerWidth - edgeRight;
-
-    if (initRight + minGap + totalWidth > maxRightX) {
-      wrapped = true;
-      top = Math.max(108, Math.ceil(fullInitRect.bottom + 8));
-      barRight = edgeRight;
-    } else {
-      const maxAllowedRight = Math.floor(window.innerWidth - (initRight + minGap + totalWidth));
-      barRight = Math.max(edgeRight, Math.min(preferredRight, maxAllowedRight));
-    }
+  if (!btn) {
+    btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'dai-top-trigger';
+    btn.className = 'dai-top-trigger glass';
+    hud.append(btn);
   }
-
-  const clearance = top + toolsHeight + 12;
-  root.dataset.mapToolsWrapped = wrapped ? 'true' : 'false';
-  root.dataset.mapToolsNearRight = barRight < 96 ? 'true' : 'false';
-  root.style.setProperty('--map-tools-top', `${top}px`);
-  root.style.setProperty('--map-tools-right', `${barRight + hostWidth}px`);
-  root.style.setProperty('--map-tools-clearance', `${clearance}px`);
-  syncHostToolbarOffset({ wrapped, top, right: barRight });
+  const activeCount = (ui.battle.decisionAiUnitIds ?? []).length;
+  btn.classList.toggle('on', ui.decisionAi.menuOpen || activeCount > 0);
+  btn.setAttribute('aria-expanded', String(ui.decisionAi.menuOpen));
+  btn.innerHTML = `${icon('decisionAi')}<span>独立决策</span>${activeCount > 0 ? `<span class="mt-badge">${html(activeCount)}</span>` : ''}`;
+  btn.onclick = event => {
+    event.stopPropagation();
+    hooks.toggleDecisionAiMenu();
+  };
 }
 
 export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
@@ -342,6 +335,7 @@ export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
   if (!container) return;
   if (!ui.battle) {
     container.replaceChildren();
+    renderStandaloneDecisionAiTrigger();
     syncMapToolsLayout();
     return;
   }
@@ -352,22 +346,13 @@ export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
   const canSettle = ui.battle.phase !== 'finished' && ui.battle.phase !== 'preparing';
   const settleDisabled = ui.battle.busy || ui.loading || ui.playing;
   const checkpoints = Array.isArray(ui.battle.checkpoints) ? ui.battle.checkpoints : [];
-  const quickUndoTarget = resolveQuickUndoTarget(ui.battle, ui.timeline.lastRolledBackId);
   const canTimeline = checkpoints.length > 0 && ui.battle.phase !== 'preparing';
 
   const items = [
     {
-      attr: 'data-view-toggle',
-      iconKey: 'cube3d',
-      label: '3D 立体',
-      kbd: 'V',
-      toggle: true,
-      on: is3D,
-    },
-    {
       attr: 'data-hm-toggle',
       iconKey: 'terrain',
-      label: '高度图',
+      label: '显示高度',
       kbd: 'H',
       toggle: true,
       on: heightOn,
@@ -377,46 +362,31 @@ export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
     items.push({
       attr: 'data-surface-toggle',
       iconKey: 'surface',
-      label: '地表材质',
+      label: '显示材质',
       kbd: 'T',
       toggle: true,
       on: surfaceOn,
     });
   }
+  items.push({
+    attr: 'data-view-toggle',
+    iconKey: 'cube3d',
+    label: '3D立体',
+    kbd: 'V',
+    toggle: true,
+    on: is3D,
+  });
   if (canTimeline) {
-    items.push({
-      attr: 'data-quick-undo',
-      iconKey: 'undo',
-      label: '撤回上一步',
-      kbd: '',
-      toggle: false,
-      disabled: !quickUndoTarget || ui.timeline.committing || ui.timeline.shattering,
-      extraCls: 'is-split',
-    });
     items.push({
       attr: 'data-timeline-open',
       iconKey: 'rewind',
-      label: '时溯时间轴',
-      text: '时溯',
+      label: '时间回溯',
       badge: checkpoints.length > 0 ? checkpoints.length : 0,
       kbd: '',
       toggle: false,
       on: ui.timeline.open,
       disabled: ui.timeline.shattering,
       extraCls: 'sl-trigger',
-    });
-  }
-  if (ui.battle.decisionAiEnabled && ui.battle.phase !== 'preparing') {
-    const activeDaiCount = (ui.battle.decisionAiUnitIds ?? []).length;
-    items.push({
-      attr: 'data-dai-menu',
-      iconKey: 'decisionAi',
-      label: '独立决策 AI',
-      badge: activeDaiCount > 0 ? activeDaiCount : 0,
-      kbd: '',
-      toggle: false,
-      on: ui.decisionAi.menuOpen || activeDaiCount > 0,
-      extraCls: 'is-split',
     });
   }
   if (canSettle) {
@@ -427,30 +397,25 @@ export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
       kbd: '',
       toggle: false,
       disabled: settleDisabled,
-      extraCls: 'is-settle is-split',
+      extraCls: 'is-settle',
     });
   }
 
   container.setAttribute('role', 'toolbar');
   container.setAttribute('aria-label', '战场视图与控制');
-  container.innerHTML = items.map((item, idx) => {
+  container.innerHTML = items.map(item => {
     const statusText = item.toggle ? (item.on ? '开' : '关') : '';
     const ariaLabel = item.toggle
       ? `${item.label}（${statusText}${item.kbd ? `，快捷键 ${item.kbd}` : ''}）`
       : item.label;
-    const statusHtml = item.toggle
-      ? `<span class="mt-st${item.on ? '' : ' off'}">${statusText}</span>`
-      : '';
-    const kbdHtml = item.kbd ? `<kbd>${item.kbd}</kbd>` : '';
-    const alignRight = idx >= items.length - 2 ? ' align-right' : '';
     const pressedAttr = item.toggle ? ` aria-pressed="${item.on}"` : '';
     const disabledAttr = item.disabled ? ' disabled' : '';
-    const cls = ['mt-btn', item.on ? 'on' : '', item.extraCls || ''].filter(Boolean).join(' ');
-    const textHtml = item.text ? `<span class="mt-lbl">${html(item.text)}</span>` : '';
+    const cls = ['mt-btn', 'glass', item.on ? 'on' : '', item.extraCls || ''].filter(Boolean).join(' ');
+    const dotHtml = item.toggle ? '<span class="hm-dot" aria-hidden="true"></span>' : '';
+    const kbdHtml = item.kbd ? `<kbd>${item.kbd}</kbd>` : '';
     const badgeHtml = item.badge ? `<span class="mt-badge">${html(item.badge)}</span>` : '';
     return `<button type="button" class="${cls}" ${item.attr}${pressedAttr}${disabledAttr} aria-label="${html(ariaLabel)}">
-      ${icon(item.iconKey)}${textHtml}${badgeHtml}
-      <span class="mt-pop${alignRight}" role="tooltip"><span>${html(item.label)}</span>${statusHtml}${kbdHtml}</span>
+      ${icon(item.iconKey)}<span class="mt-lbl">${html(item.label)}</span>${dotHtml}${kbdHtml}${badgeHtml}
     </button>`;
   }).join('');
 
@@ -460,18 +425,12 @@ export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
   if (hmToggleBtn) hmToggleBtn.onclick = () => toggleHeightMap?.();
   const surfaceToggleBtn = container.querySelector('[data-surface-toggle]');
   if (surfaceToggleBtn) surfaceToggleBtn.onclick = () => toggleTerrainLayer();
-  const quickUndoBtn = container.querySelector('[data-quick-undo]');
-  if (quickUndoBtn) quickUndoBtn.onclick = () => hooks.quickUndo();
   const timelineOpenBtn = container.querySelector('[data-timeline-open]');
   if (timelineOpenBtn) timelineOpenBtn.onclick = () => hooks.toggleTimeline();
-  const daiMenuBtn = container.querySelector('[data-dai-menu]');
-  if (daiMenuBtn) daiMenuBtn.onclick = event => {
-    event.stopPropagation();
-    hooks.toggleDecisionAiMenu();
-  };
   const settleOpenBtn = container.querySelector('[data-settle-open]');
   if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
 
+  renderStandaloneDecisionAiTrigger();
   syncMapToolsLayout();
 }
 
@@ -551,8 +510,10 @@ export function renderLog() {
   log.querySelector('.log-h').onclick = () => {
     ui.logOpen = !ui.logOpen;
     renderLog();
+    hooks.syncBearGeometry?.();
   };
   bindUnitControls(log);
+  hooks.syncBearGeometry?.();
 }
 
 export function renderBattleStatus() {
@@ -573,11 +534,28 @@ export function renderBattleStatus() {
   const rewindBtn = canRewind
     ? '<button type="button" class="status-rewind" data-open-timeline>时溯回档</button>'
     : '';
-  const button = waitingInitial ? '' : ui.error
-    ? '<button type="button" data-refresh-battle>刷新状态</button>'
-    : !battle || finished
-      ? '<a href="/battle-setup.html">开始战斗</a>'
-      : paused ? '<button type="button" data-continue-battle>继续结算</button>' : '';
+  let button = '';
+  if (!waitingInitial) {
+    if (ui.error) {
+      button = '<button type="button" data-refresh-battle>刷新状态</button>';
+    } else if (finished && isHostEmbedded()) {
+      const downloaded = ui.battleLogDownloadedId === battle.battleId;
+      const hostState = getHostHandoffState();
+      if (!downloaded) {
+        button = '<button type="button" class="status-download" data-download-battle-log>下载日志</button>';
+      } else if (!hostState || hostState.handoff !== 'done') {
+        const sendLabel = hostState?.handoff === 'posted' ? '重试生成战斗描述' : '生成战斗描述';
+        const disabledAttr = hostState?.busy ? ' disabled' : '';
+        button = `<button type="button" class="status-send" data-send-battle-result${disabledAttr}>${sendLabel}</button>`;
+      } else {
+        button = '<button type="button" class="status-download" data-download-battle-log>再次下载日志</button>';
+      }
+    } else if (!battle || finished) {
+      button = '<a href="/battle-setup.html">开始战斗</a>';
+    } else if (paused) {
+      button = '<button type="button" data-continue-battle>继续结算</button>';
+    }
+  }
   const actionsHtml = (button || rewindBtn)
     ? `<div class="status-actions">${rewindBtn}${button}</div>`
     : '';
@@ -585,7 +563,18 @@ export function renderBattleStatus() {
   const refresh = panel.querySelector('[data-refresh-battle]');
   const resume = panel.querySelector('[data-continue-battle]');
   const rewind = panel.querySelector('[data-open-timeline]');
+  const downloadBtn = panel.querySelector('[data-download-battle-log]');
+  const sendBtn = panel.querySelector('[data-send-battle-result]');
   if (refresh) refresh.onclick = () => hooks.requestBattle();
   if (resume) resume.onclick = () => hooks.sendAction({ kind: 'continue' });
   if (rewind) rewind.onclick = () => hooks.openTimeline();
+  if (downloadBtn) downloadBtn.onclick = () => {
+    if (downloadHostBattleLog()) {
+      ui.battleLogDownloadedId = battle?.battleId ?? '__downloaded__';
+      renderBattleStatus();
+    }
+  };
+  if (sendBtn) sendBtn.onclick = () => {
+    sendHostBattleResult();
+  };
 }

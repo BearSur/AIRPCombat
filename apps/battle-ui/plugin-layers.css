@@ -342,20 +342,24 @@
   position: absolute;
   right: 16px;
   bottom: var(--inspector-bottom);
-  width: 300px;
-  max-height: min(320px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
-  padding: 10px 12px;
+  width: 312px;
+  max-height: min(380px, max(120px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
+  padding: 12px 14px;
   border-radius: 16px;
-  border: 1px solid rgba(226, 188, 121, 0.42);
+  border: 1px solid rgba(226, 188, 121, 0.44);
   background: rgba(17, 15, 12, 0.94);
   color: #efe5d1;
-  font: 12px/1.45 system-ui, sans-serif;
+  font: 13px/1.55 var(--sans, system-ui, sans-serif);
   backdrop-filter: blur(10px);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.58);
   pointer-events: auto;
   overflow-y: auto;
-  z-index: 22;
-  transition: bottom .25s ease, max-height .25s ease;
+  z-index: 30;
+  transition: bottom .25s ease, max-height .25s ease, right .22s ease;
+}
+
+#hud[data-bear-on-log="true"] #cell-inspector {
+  right: 148px;
 }
 
 #hud #cell-inspector[hidden] {
@@ -364,53 +368,61 @@
 
 #hud #log.open + #cell-inspector {
   --inspector-bottom: 476px;
-  max-height: min(260px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
+  max-height: min(300px, max(110px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
 }
 
 @media (max-width: 1450px) {
   #hud #cell-inspector {
     --inspector-bottom: 335px;
-    max-height: min(260px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
+    max-height: min(300px, max(110px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   }
   #hud #log.open + #cell-inspector {
     --inspector-bottom: 637px;
-    max-height: min(200px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
+    max-height: min(220px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   }
 }
 
 @media (max-width: 1059px) {
   #hud #cell-inspector {
-    width: 225px;
+    width: 268px;
     --inspector-bottom: 311px;
-    max-height: min(260px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
+    max-height: min(280px, max(100px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
+  }
+  #hud[data-bear-on-log="true"] #cell-inspector {
+    right: 136px;
   }
   #hud #log.open + #cell-inspector {
     --inspector-bottom: 483px;
-    max-height: min(210px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
+    max-height: min(220px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   }
 }
 
 @media (max-width: 680px) {
   #hud #cell-inspector {
+    width: 248px;
     --inspector-bottom: 382px;
-    max-height: min(240px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
+    max-height: min(260px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
+  }
+  #hud[data-bear-on-log="true"] #cell-inspector {
+    right: 92px;
   }
   #hud #log.open + #cell-inspector {
     --inspector-bottom: 554px;
-    max-height: min(190px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
+    max-height: min(200px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   }
 }
 
 @media (max-width: 560px) {
-  #hud #cell-inspector {
+  #hud #cell-inspector,
+  #hud[data-bear-on-log="true"] #cell-inspector {
     right: 8px;
-    width: 205px;
+    width: 230px;
     --inspector-bottom: 328px;
-    max-height: min(220px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
+    max-height: min(240px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   }
   #hud #log.open + #cell-inspector {
     --inspector-bottom: 546px;
-    max-height: min(170px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
+    max-height: min(180px, max(96px, calc(100dvh - var(--inspector-bottom) - var(--map-tools-clearance, 62px))));
   }
 }
 
@@ -463,79 +475,83 @@
 .cell-tip-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
-  padding-bottom: 5px;
-  border-bottom: 1px solid rgba(235, 225, 203, 0.14);
+  gap: 7px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(235, 225, 203, 0.16);
 }
 
 .cell-tip-head b {
-  font-size: 12.5px;
+  font: 15px/1.25 var(--serif, Georgia, serif);
+  font-weight: 500;
+  letter-spacing: .04em;
   color: #f6e1b2;
 }
 
 .cell-tip-head span {
-  font-size: 11px;
-  color: rgba(235, 225, 203, 0.62);
+  font-size: 12px;
+  color: rgba(235, 225, 203, 0.66);
 }
 
 .cell-tip-close {
   margin-left: auto;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 6px;
-  font-size: 15px;
+  font-size: 16px;
 }
 
 .cell-tip-list {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 10px;
 }
 
 .cell-tip-item {
-  padding-left: 7px;
+  padding-left: 9px;
   border-left: 2px solid var(--item-accent, #e2bc79);
 }
 
 .cell-tip-item-h {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .cell-tip-kind {
   font-style: normal;
-  font-size: 9.5px;
-  padding: 1px 4px;
+  font-size: 11px;
+  padding: 1px 6px;
   border-radius: 4px;
-  background: rgba(235, 225, 203, 0.12);
-  color: rgba(235, 225, 203, 0.84);
+  background: rgba(235, 225, 203, 0.13);
+  color: rgba(235, 225, 203, 0.88);
 }
 
 .cell-tip-item-h strong {
-  font-size: 12px;
-  font-weight: 600;
+  font: 15px/1.3 var(--serif, Georgia, serif);
+  font-weight: 500;
+  letter-spacing: .04em;
   color: #fff4df;
 }
 
 .cell-tip-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 3px;
+  gap: 5px;
+  margin-top: 5px;
 }
 
 .cell-tip-tags span {
-  font-size: 10px;
-  padding: 1px 5px;
+  font-size: 11.5px;
+  padding: 1.5px 7px;
   border-radius: 99px;
-  background: rgba(226, 188, 121, 0.15);
+  background: rgba(226, 188, 121, 0.16);
   color: #f4d697;
 }
 
 .cell-tip-desc {
-  margin: 3px 0 0;
-  font-size: 11px;
-  color: rgba(235, 225, 203, 0.84);
+  margin: 5px 0 0;
+  font-size: 13px;
+  line-height: 1.58;
+  color: rgba(235, 225, 203, 0.9);
 }

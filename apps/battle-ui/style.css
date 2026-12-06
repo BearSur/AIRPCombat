@@ -374,8 +374,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .le.t-heal::before { background: var(--sp); }
 .le.t-react::before { background: var(--react); }
 .le.t-death::before { background: #fff; }
-.le.t-miss::before { background: transparent; }
-.le.t-miss { color: var(--bone-3); }
+.le.t-miss::before { background: rgba(217, 181, 108, .32); }
 .le.t-death { color: var(--bone); background: rgba(178, 58, 49, .16); }
 .le .who { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; box-shadow: 0 0 0 1px var(--bone-3); display: grid; place-items: center; }
 .le .who.ally-ai { box-shadow: 0 0 0 1px rgba(108, 194, 152, .85); }
@@ -389,7 +388,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 .le .tx .lg-crit { color: #ffd57a; font-weight: 700; text-shadow: 0 0 8px rgba(240, 164, 98, .55); }
 .le .tx .lg-heal { color: #9fe39a; font: 600 12.5px var(--num); }
 .le .tx .lg-shield { color: var(--shield); font: 600 12.5px var(--num); }
-.le .tx .lg-miss { color: var(--bone-3); font-style: italic; }
+.le .tx .lg-miss { color: #d6deea; }
 .le .tx .lg-down { color: #ff7f6e; font-weight: 700; }
 .le-round-tag {
   display: inline-flex; align-items: center; gap: 5px; margin: 5px 0 1px 2px;
@@ -690,119 +689,102 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 #view { touch-action: none; }
 #map, #overlay, #height-labels { width: 100%; height: 100%; }
 
-/* ============ 右上角 CRPG 硬边控制条（3D / 高度图 / 材质 / 提前结算） ============ */
+/* ============ 左下角战场视图与控制按钮 ============ */
 #map-tools {
-  top: var(--map-tools-top, 16px);
-  right: var(--map-tools-right, 14px);
+  left: 16px;
+  bottom: 16px;
   z-index: 26;
   pointer-events: auto;
   display: flex;
-  flex-direction: row;
-  align-items: stretch;
-  gap: 0;
-}
-html[data-airp-fullscreen="true"] #map-tools {
-  right: var(--map-tools-right, 49px);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
 }
 #map-tools .mt-btn {
   position: relative;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 1px;
-  border: 1px solid rgba(217, 181, 108, .28);
-  background: rgba(16, 14, 12, .84);
-  backdrop-filter: blur(8px) saturate(1.1);
-  -webkit-backdrop-filter: blur(8px) saturate(1.1);
-  color: rgba(235, 225, 203, .64);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .42);
+  height: 34px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 12px;
+  color: var(--bone-2);
+  font: 13px/1 var(--serif);
+  letter-spacing: .06em;
   cursor: pointer;
-  transition: background .14s, color .14s, border-color .14s, box-shadow .14s;
+  transition: background .15s, color .15s, box-shadow .15s;
 }
-#map-tools .mt-btn + .mt-btn { margin-left: -1px; }
-#map-tools .mt-btn.is-split { margin-left: 3px; }
-#map-tools .mt-btn .ic { width: 18px; height: 18px; }
+#map-tools .mt-btn .ic { width: 15px; height: 15px; flex: none; }
+#map-tools .mt-btn .mt-lbl { line-height: 1; white-space: nowrap; }
+#map-tools .mt-btn .hm-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--bone-3);
+  transition: background .18s, box-shadow .18s;
+}
+#map-tools .mt-btn.on .hm-dot {
+  background: var(--gold);
+  box-shadow: 0 0 8px rgba(217, 181, 108, .9);
+}
+#map-tools .mt-btn kbd {
+  font: 600 10px var(--sans);
+  color: var(--bone-3);
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .04);
+}
 #map-tools .mt-btn:hover:not(:disabled) {
-  z-index: 3;
-  color: var(--bone);
-  background: rgba(34, 28, 21, .94);
-  border-color: rgba(217, 181, 108, .72);
+  color: var(--gold);
+  background: rgba(217, 181, 108, .12);
+  box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .42), 0 8px 24px rgba(0, 0, 0, .52);
 }
 #map-tools .mt-btn:disabled { opacity: .42; cursor: not-allowed; }
 #map-tools .mt-btn.on {
-  z-index: 1;
-  color: #e6c67e;
-  background: linear-gradient(180deg, rgba(217, 181, 108, .24), rgba(22, 18, 13, .92));
-  border-color: rgba(217, 181, 108, .62);
-  box-shadow: inset 0 0 10px rgba(217, 181, 108, .14), 0 8px 24px rgba(0, 0, 0, .42);
-}
-#map-tools .mt-btn.on::after {
-  content: "";
-  position: absolute;
-  left: 5px;
-  right: 5px;
-  bottom: 0;
-  height: 2px;
-  background: var(--gold);
-  box-shadow: 0 0 6px rgba(217, 181, 108, .9);
+  color: var(--gold);
+  box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .48), 0 8px 24px rgba(0, 0, 0, .55);
 }
 #map-tools .mt-btn.is-settle:hover:not(:disabled) {
   color: #f4b29e;
-  border-color: rgba(224, 112, 95, .74);
-  background: rgba(54, 24, 20, .9);
+  background: rgba(54, 24, 20, .86);
+  box-shadow: inset 0 0 0 1px rgba(224, 112, 95, .64), 0 8px 24px rgba(0, 0, 0, .52);
 }
-.mt-pop {
-  position: absolute;
-  top: calc(100% + 7px);
-  left: 50%;
-  transform: translateX(-50%) translateY(-3px);
-  white-space: nowrap;
-  pointer-events: none;
-  z-index: 30;
+
+.dai-top-trigger {
+  position: fixed;
+  top: 16px;
+  right: 14px;
+  z-index: 26;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 12px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px;
-  border-radius: 2px;
-  border: 1px solid rgba(217, 181, 108, .44);
-  border-top: 2px solid var(--gold);
-  background: rgba(14, 12, 10, .94);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, .62);
-  color: var(--bone);
-  font: 12px/1.25 var(--sans);
-  opacity: 0;
-  transition: opacity .12s ease, transform .12s ease;
-}
-html[data-map-tools-near-right="true"] .mt-pop.align-right { left: auto; right: 0; transform: translateY(-3px); }
-.mt-pop .mt-st { color: var(--gold); }
-.mt-pop .mt-st.off { color: var(--bone-3); }
-.mt-pop kbd {
-  padding: 0 4px;
-  border-radius: 2px;
-  font: 600 10.5px/1.35 var(--sans);
-  border: 1px solid rgba(235, 225, 203, .22);
-  background: rgba(255, 255, 255, .05);
+  pointer-events: auto;
+  cursor: pointer;
   color: var(--bone-2);
+  font: 13px/1 var(--serif);
+  letter-spacing: .06em;
+  transition: background .15s, color .15s, box-shadow .15s;
 }
-@media (hover: hover) and (pointer: fine) {
-  #map-tools .mt-btn:hover .mt-pop {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0);
-  }
-  html[data-map-tools-near-right="true"] #map-tools .mt-btn:hover .mt-pop.align-right {
-    transform: translateY(0);
-  }
+.dai-top-trigger .ic { width: 15px; height: 15px; flex: none; }
+.dai-top-trigger:hover,
+.dai-top-trigger.on {
+  color: var(--gold);
+  box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .48), 0 8px 24px rgba(0, 0, 0, .52);
 }
-#map-tools .mt-btn:focus-visible .mt-pop {
-  opacity: 1;
-  transform: translateX(-50%) translateY(0);
-}
-html[data-map-tools-near-right="true"] #map-tools .mt-btn:focus-visible .mt-pop.align-right {
-  transform: translateY(0);
+.dai-top-trigger .mt-badge {
+  position: relative;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--gold);
+  color: #15110b;
+  font: 700 10px/16px var(--num);
+  text-align: center;
 }
 
 /* ============ 开局大字演出（方案 B：魂系史诗横幅） ============ */
@@ -955,6 +937,7 @@ html[data-map-tools-near-right="true"] #map-tools .mt-btn:focus-visible .mt-pop.
 
 @media (max-width: 1450px) {
   #log { --log-bottom: 177px; }
+  #map-tools { bottom: 177px; }
 }
 
 @media (max-width: 1059px) {
@@ -977,6 +960,7 @@ html[data-map-tools-near-right="true"] #map-tools .mt-btn:focus-visible .mt-pop.
   .delaybtn { height: 20px; padding: 0 4px; font-size: 10px; }
   #log { --log-bottom: 153px; width: 225px; }
   #log.open .log-b { height: 290px; }
+  #map-tools { bottom: 153px; }
 }
 
 @media (max-width: 680px) {
@@ -1002,6 +986,7 @@ html[data-map-tools-near-right="true"] #map-tools .mt-btn:focus-visible .mt-pop.
   .grid { grid-template-columns: repeat(var(--grid-cols, 5), minmax(0, 1fr)); grid-auto-rows: 42px; gap: 3px; }
   .slot .nm { font-size: 9.5px; }
   #log { --log-bottom: 224px; }
+  #map-tools { bottom: 224px; }
 }
 
 @media (max-width: 560px) {
@@ -1022,8 +1007,10 @@ html[data-map-tools-near-right="true"] #map-tools .mt-btn:focus-visible .mt-pop.
   .slot .nm { font-size: 9px; }
   #log { --log-bottom: 218px; right: 8px; width: 165px; }
   .log-b { height: 72px; }
-  #map-tools { right: var(--map-tools-right, 8px); }
-  html[data-airp-fullscreen="true"] #map-tools { right: var(--map-tools-right, 43px); }
+  #map-tools { left: 8px; bottom: 218px; gap: 5px; }
+  #map-tools .mt-btn { height: 30px; padding: 0 9px; font-size: 12px; }
+  #map-tools .mt-btn kbd { display: none; }
+  .dai-top-trigger { right: 8px; }
 }
 
 /* ============ AI 紧凑灵动胶囊 + 透视卡 + 棋子气泡 ============ */
@@ -1587,24 +1574,18 @@ html[data-map-tools-near-right="true"] #map-tools .mt-btn:focus-visible .mt-pop.
 }
 
 #map-tools .mt-btn .mt-badge {
-  position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px;
+  min-width: 16px; height: 16px; padding: 0 4px;
   border-radius: 99px; background: var(--gold); color: #15110b;
   font: 700 10px/16px var(--num); text-align: center;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, .65);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .55);
 }
 #map-tools .mt-btn.sl-trigger {
-  width: auto; padding: 0 11px; gap: 6px;
-  display: inline-flex; align-items: center;
-  font: 600 12px/1 var(--serif); letter-spacing: .06em;
-  color: #f3dba0; border-color: rgba(217, 181, 108, .55);
-  background: linear-gradient(180deg, rgba(44, 34, 21, .92), rgba(18, 14, 10, .94));
+  color: #f3dba0;
+  box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .44), 0 8px 24px rgba(0, 0, 0, .48);
 }
 #map-tools .mt-btn.sl-trigger:hover:not(:disabled) {
-  color: #fff2cc; border-color: rgba(235, 198, 120, .92);
-  box-shadow: 0 0 18px rgba(217, 181, 108, .28), 0 8px 24px rgba(0, 0, 0, .48);
-}
-#map-tools .mt-btn.sl-trigger .mt-lbl {
-  line-height: 1;
+  color: #fff2cc;
+  box-shadow: inset 0 0 0 1px rgba(235, 198, 120, .86), 0 0 18px rgba(217, 181, 108, .26);
 }
 
 #battle-status .status-actions {
@@ -1619,6 +1600,20 @@ html[data-map-tools-near-right="true"] #map-tools .mt-btn:focus-visible .mt-pop.
   color: #fff6db;
   border-color: rgba(240, 204, 126, .92);
   box-shadow: 0 0 16px rgba(217, 181, 108, .28);
+}
+#battle-status .status-send {
+  color: #fff2cc;
+  border: 1px solid rgba(235, 198, 120, .82);
+  background: linear-gradient(180deg, rgba(217, 181, 108, .36), rgba(44, 34, 20, .94));
+  box-shadow: 0 0 14px rgba(217, 181, 108, .22);
+}
+#battle-status .status-send:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(232, 196, 122, .5), rgba(56, 42, 24, .96));
+  box-shadow: 0 0 20px rgba(217, 181, 108, .36);
+}
+#battle-status .status-send:disabled {
+  opacity: .5;
+  cursor: default;
 }
 
 /* 文本语义着色（暗金战棋配色） */
@@ -2353,8 +2348,8 @@ html[data-map-tools-near-right="true"] #map-tools .mt-btn:focus-visible .mt-pop.
 
 #dai-menu {
   position: fixed;
-  top: var(--map-tools-clearance, 64px);
-  right: var(--map-tools-right, 14px);
+  top: 58px;
+  right: 14px;
   width: 268px;
   padding: 10px 12px;
   border-radius: 12px;
@@ -2549,6 +2544,18 @@ html[data-map-tools-near-right="true"] #map-tools .mt-btn:focus-visible .mt-pop.
   z-index: 30;
   animation: bearTipRise .22s cubic-bezier(.2, .9, .3, 1);
 }
+.bear-tip-bubble.align-right {
+  left: auto;
+  right: 4px;
+  transform: none;
+  animation: bearTipRiseEdge .22s cubic-bezier(.2, .9, .3, 1);
+}
+.bear-tip-bubble.align-left {
+  left: 4px;
+  right: auto;
+  transform: none;
+  animation: bearTipRiseEdge .22s cubic-bezier(.2, .9, .3, 1);
+}
 .bear-tip-bubble.below {
   bottom: auto;
   top: calc(100% + 4px);
@@ -2558,6 +2565,10 @@ html[data-map-tools-near-right="true"] #map-tools .mt-btn:focus-visible .mt-pop.
 @keyframes bearTipRise {
   from { opacity: 0; transform: translateX(-50%) translateY(8px) scale(.96); }
   to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+@keyframes bearTipRiseEdge {
+  from { opacity: 0; transform: translateY(8px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes bearPanelIn {
   from { opacity: 0; transform: translateY(8px) scale(.97); }

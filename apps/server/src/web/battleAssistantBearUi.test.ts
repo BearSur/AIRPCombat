@@ -15,6 +15,7 @@ const {
     drawNextRandomTip,
     formatBearMessageHtml,
     getBearSize,
+    getDefaultBearPos,
     handleAssistantStreamEvent,
     resetAssistantTransient,
     resolveBearMood,
@@ -152,6 +153,13 @@ test('洗牌随机 Tips 词库一轮不重复，且桌面 148px / 手机 88px �
     const topGeom = computeFloatPanelGeometry({ x: 16, y: 20 }, 1280, 800);
     assert.equal(topGeom.flippedBelow, true);
     assert.ok(topGeom.top >= 20 + BEAR_DESKTOP_SIZE + 8);
+
+    // 默认位置位于右侧战报上方，浮窗展开不会超出右边界
+    const defaultPos = getDefaultBearPos(1280, 800);
+    assert.ok(defaultPos.x > 1280 / 2);
+    assert.ok(defaultPos.y < 800 - BEAR_DESKTOP_SIZE - 100);
+    const defaultFloat = computeFloatPanelGeometry(defaultPos, 1280, 800);
+    assert.ok(defaultFloat.left + defaultFloat.width <= 1280 - 12);
 
     // 手机窄屏自适应宽高
     const mobileGeom = computeFloatPanelGeometry({ x: 10, y: 700 }, 360, 800);

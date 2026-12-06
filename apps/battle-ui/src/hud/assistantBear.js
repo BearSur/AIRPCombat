@@ -52,6 +52,8 @@ let sleepCheckTimer = null;
 let currentSpriteMood = null;
 let currentFrameOffset = 0;
 let dragState = null;
+let logResizeObserver = null;
+let observedLogEl = null;
 
 export function getBearSize(viewportWidth = globalThis.innerWidth || 1280) {
   return viewportWidth <= BEAR_MOBILE_BREAKPOINT ? BEAR_MOBILE_SIZE : BEAR_DESKTOP_SIZE;
@@ -62,11 +64,36 @@ export function getDefaultBearPos(
   viewportHeight = globalThis.innerHeight || 800,
 ) {
   const size = getBearSize(viewportWidth);
-  const margin = viewportWidth <= BEAR_MOBILE_BREAKPOINT ? 10 : 16;
-  return {
-    x: margin,
-    y: Math.max(margin, viewportHeight - size - margin),
-  };
+  const mobile = viewportWidth <= BEAR_MOBILE_BREAKPOINT;
+  const seatOverlap = mobile ? 10 : 16;
+  const sideInset = mobile ? 2 : 6;
+  const logEl = $('#log');
+  const rect = typeof logEl?.getBoundingClientRect === 'function' ? logEl.getBoundingClientRect() : null;
+  if (rect && rect.width > 0 && rect.height > 0) {
+    return clampBearPos(
+      rect.right - size - sideInset,
+      rect.top - size + seatOverlap,
+      viewportWidth,
+      viewportHeight,
+    );
+  }
+  const rightMargin = viewportWidth <= 560 ? 8 : 16;
+  const logBottom = viewportWidth <= 560
+    ? 218
+    : viewportWidth <= 680
+      ? 224
+      : viewportWidth <= 1059
+        ? 153
+        : viewportWidth <= 1450
+          ? 177
+          : 16;
+  const logHeight = viewportWidth <= 560 ? 102 : 148;
+  return clampBearPos(
+    viewportWidth - rightMargin - size - sideInset,
+    viewportHeight - logBottom - logHeight - size + seatOverlap,
+    viewportWidth,
+    viewportHeight,
+  );
 }
 
 export function clampBearPos(
@@ -367,22 +394,60 @@ export function handleAssistantStreamEvent(event) {
   return false;
 }
 
+function ensureLogObserver() {
+  if (typeof ResizeObserver !== 'function') return;
+  const logEl = $('#log');
+  if (!logEl || logEl === observedLogEl) return;
+  logResizeObserver?.disconnect();
+  observedLogEl = logEl;
+  logResizeObserver = new ResizeObserver(() => {
+    if (!dragState) syncBearGeometry();
+  });
+  logResizeObserver.observe(logEl);
+}
+
+function isBearSittingOnLog(pos, viewportWidth = globalThis.innerWidth || 1280) {
+  if (!ui.assistant.pos) return true;
+  const size = getBearSize(viewportWidth);
+  const logEl = $('#log');
+  const rect = typeof logEl?.getBoundingClientRect === 'function' ? logEl.getBoundingClientRect() : null;
+  if (!rect || rect.width <= 0 || rect.height <= 0) {
+    return pos.x + size >= viewportWidth - 200;
+  }
+  const bearCenterX = pos.x + size / 2;
+  const bearBottom = pos.y + size;
+  return bearCenterX >= rect.left - 32 && bearCenterX <= rect.right + 32
+    && bearBottom >= rect.top - 120 && pos.y <= rect.top + 36;
+}
+
 export function syncBearGeometry() {
   const dock = $('#bear-dock');
-  if (!dock || dock.hidden) return;
-  const fallback = getDefaultBearPos();
-  const raw = ui.assistant.pos ?? fallback;
-  const pos = clampBearPos(raw.x, raw.y);
-  ui.assistant.pos = pos;
+  const hud = $('#hud');
+  if (!dock || dock.hidden) {
+    if (hud) delete hud.dataset.bearOnLog;
+    return;
+  }
+  ensureLogObserver();
+  const viewportWidth = globalThis.innerWidth || 1280;
+  const viewportHeight = globalThis.innerHeight || 800;
+  const size = getBearSize(viewportWidth);
+  const raw = ui.assistant.pos ?? getDefaultBearPos(viewportWidth, viewportHeight);
+  const pos = clampBearPos(raw.x, raw.y, viewportWidth, viewportHeight);
+  if (ui.assistant.pos) ui.assistant.pos = pos;
   dock.style.left = `${pos.x}px`;
   dock.style.top = `${pos.y}px`;
+  if (hud) hud.dataset.bearOnLog = isBearSittingOnLog(pos, viewportWidth) ? 'true' : 'false';
 
   const tipEl = dock.querySelector('#bear-tip');
-  if (tipEl) tipEl.classList.toggle('below', pos.y < 110);
+  if (tipEl) {
+    tipEl.classList.toggle('below', pos.y < 110);
+    tipEl.classList.toggle('align-right', pos.x + size / 2 > viewportWidth - 150);
+    tipEl.classList.toggle('align-left', pos.x + size / 2 < 150);
+  }
 
   const floatEl = $('#bear-panel-float');
   if (floatEl && !floatEl.hidden) {
-    const geom = computeFloatPanelGeometry(pos);
+    const geom = computeFloatPanelGeometry(pos, viewportWidth, viewportHeight);
     floatEl.style.left = `${geom.left}px`;
     floatEl.style.top = `${geom.top}px`;
     floatEl.style.width = `${geom.width}px`;
@@ -391,8 +456,8 @@ export function syncBearGeometry() {
 }
 
 export function resetBearPosition() {
-  ui.assistant.pos = getDefaultBearPos();
-  saveAssistantPos(ui.assistant.pos);
+  ui.assistant.pos = null;
+  saveAssistantPos(null);
   ui.assistant.gearMenuOpen = false;
   touchBearInteraction();
   renderAssistantBear();
@@ -497,6 +562,8 @@ export function renderBearDock() {
     clearInterval(spriteTimer);
     spriteTimer = null;
     currentSpriteMood = null;
+    const hud = $('#hud');
+    if (hud) delete hud.dataset.bearOnLog;
     return;
   }
 
@@ -548,7 +615,7 @@ function buildRenderedMessages() {
     : [{
       id: 'bear_welcome',
       role: 'assistant',
-      text: '嗷，我在左下角守着呢！量射程、看路线、帮排连招都行，有变故我会立刻收爪喊你。',
+      text: '嗷，我就坐在战报上边守着呢！量射程、看路线、帮排连招都行，有变故我会立刻收爪喊你。',
     }];
 
   const list = [...items];
@@ -740,7 +807,7 @@ function gearMenuHtml() {
       <small class="${ui.assistant.tipsMuted ? 'off' : ''}">${ui.assistant.tipsMuted ? '关' : '开'}</small>
     </button>
     <button type="button" class="bp-menu-item" data-gear-clear><span>清空对话记忆</span></button>
-    <button type="button" class="bp-menu-item" data-gear-home><span>小熊回到左下角</span></button>
+    <button type="button" class="bp-menu-item" data-gear-home><span>小熊回到战报上方</span></button>
   </div>`;
 }
 
