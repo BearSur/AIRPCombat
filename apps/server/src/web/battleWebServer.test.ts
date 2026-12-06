@@ -176,7 +176,7 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
     const { battle: initial }: { battle: BattleView } = await start.json();
     assert.equal(initial.width, 18);
     assert.equal(initial.height, 27);
-    assert.equal(initial.map.image, 'assets/maps/map_forestPath.png');
+    assert.equal(initial.map.image, 'assets/maps/map_forestPath.webp');
     assert.equal(initial.heights.length, 27);
     assert.equal(initial.heights[0]?.length, 18);
     assert.equal(initial.currentUnitId, 'unit_1');

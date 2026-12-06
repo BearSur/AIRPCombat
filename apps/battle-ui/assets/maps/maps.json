@@ -5,7 +5,7 @@
     "description": "带一处四格高台的营地，其他格子高度为零。",
     "width": 18,
     "height": 27,
-    "image": "assets/maps/map_forestPath.png",
+    "image": "assets/maps/map_forestPath.webp",
     "imageAspectRatio": 0.6666666666666666,
     "elevations": [
       { "x": 7, "y": 2, "height": 1 },
@@ -707,7 +707,7 @@
     "description": "围绕喷泉和树池布置的市集，北侧建筑前有多级台阶。",
     "width": 28,
     "height": 38,
-    "image": "assets/maps/market-square.jpg",
+    "image": "assets/maps/market-square.webp",
     "imageAspectRatio": 0.7368421052631579,
     "elevations": [
       { "x": 0, "y": 0, "height": 3 },
@@ -1135,7 +1135,7 @@
     "description": "林中以木栅栏分隔的营地，北侧是主帐篷。",
     "width": 20,
     "height": 30,
-    "image": "assets/maps/forest-camp.png",
+    "image": "assets/maps/forest-camp.webp",
     "imageAspectRatio": 0.6666666666666666,
     "elevations": [
       { "x": 10, "y": 4, "height": 2 },
@@ -1199,7 +1199,7 @@
     "description": "两列长桌围绕中央石砌火塘，北侧有抬高的用餐区。",
     "width": 9,
     "height": 15,
-    "image": "assets/maps/tavern.png",
+    "image": "assets/maps/tavern.webp",
     "imageAspectRatio": 0.6051560379918589,
     "elevations": [
       { "x": 0, "y": 0, "height": 1 },
@@ -1251,7 +1251,7 @@
     "description": "14×14 密集机制测试地图：集齐全部 7 种特殊静态地形（泥泞、浅水、深水、草丛、木栈道、岩浆、裂谷深渊）、高台陡崖与全部 6 类场景物件（黑火药桶、滚石、1×3 连排冰墙、木路障、捕兽夹、机关拉杆），专为快速实测地形交互、寻路与动态实体设计。",
     "width": 14,
     "height": 14,
-    "image": "assets/maps/map_forestPath.png",
+    "image": "assets/maps/map_forestPath.webp",
     "imageAspectRatio": 1,
     "elevations": [
       { "x": 1, "y": 2, "height": 2 },

@@ -58,16 +58,16 @@ test('CLI isolates height and layer edits and rejects invalid drafts before writ
   applyLayers();
   assert.deepEqual(JSON.parse(run('inspect', 'sandbox_lab')), { ...sandbox, props: [] });
 
-  await copyFile(join(root, 'apps/battle-ui/assets/maps/tavern.png'), join(dir, 'new.png'));
-  const source = join(dir, 'new.png');
+  await copyFile(join(root, 'apps/battle-ui/assets/maps/tavern.webp'), join(dir, 'new.webp'));
+  const source = join(dir, 'new.webp');
   const create = () => run('apply', 'new', '--create', '--title', '新图', '--width', '1', '--height', '1',
     '--image', source, '--aspect', '1', '--layers', 'layers.json', '--no-rebuild');
   await writeLayers({ surfaces: sandbox.surfaces });
   assert.throws(create);
-  await assert.rejects(readFile(join(dir, dirname(manifest), 'new.png')), { code: 'ENOENT' });
+  await assert.rejects(readFile(join(dir, dirname(manifest), 'new.webp')), { code: 'ENOENT' });
   await writeLayers({ props: [{ name: '箱', gridPosition: { x: 0, y: 0 } }] });
   create();
   assert.equal(JSON.parse(run('inspect', 'new', '0', '0')).props[0].name, '箱');
-  assert.deepEqual(await readFile(join(dir, dirname(manifest), 'new.png')), await readFile(source));
+  assert.deepEqual(await readFile(join(dir, dirname(manifest), 'new.webp')), await readFile(source));
   run('validate');
 });
