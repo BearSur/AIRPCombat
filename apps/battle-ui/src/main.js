@@ -84,6 +84,18 @@ import {
 } from './hud/aiPill.js';
 import { handleAskKeydown, renderAskPlayer, resetAskState } from './hud/askPlayer.js';
 import {
+  clearDecisionAiTransient,
+  closeDecisionAiDossier,
+  closeDecisionAiMenu,
+  handleDecisionAiStreamEvent,
+  openDecisionAiDossier,
+  renderDecisionAiDossier,
+  renderDecisionAiMenu,
+  renderDecisionAiOverlays,
+  toggleDecisionAiMenu,
+  toggleDecisionAiSpoilerFree,
+} from './hud/decisionAi.js';
+import {
   closeTimeline,
   formatRollbackToast,
   handleTimelineKeydown,
@@ -203,6 +215,7 @@ function applyBattle(battle) {
   }
   if (isNewBattle) {
     document.title = battle.title;
+    clearDecisionAiTransient(battle);
     resetTransientPlaybackState(runtime, ui, {
       clearTrail: clearMoveTrail,
       resetAsk: resetAskState,
@@ -216,6 +229,7 @@ function applyBattle(battle) {
     ui.error = '';
     resetSelectedAction();
     clearMapIntents();
+    clearDecisionAiTransient(battle);
     resetTransientPlaybackState(runtime, ui, {
       clearTrail: clearMoveTrail,
       resetAsk: resetAskState,
@@ -326,6 +340,80 @@ async function toggleUnitAutoControl(unitId, enabled) {
     runtime.pendingAutoControlCount = Math.max(0, runtime.pendingAutoControlCount - 1);
   }
   renderBattle();
+}
+
+async function sendDecisionAiControlAction(action, optimisticIds, fallbackError) {
+  if (!ui.battle) return;
+  const { battleId, revision } = ui.battle;
+  const previousIds = [...(ui.battle.decisionAiUnitIds ?? [])];
+  if (optimisticIds) {
+    ui.battle = { ...ui.battle, decisionAiUnitIds: optimisticIds };
+    renderDock();
+    renderInitiative();
+    renderMapToolsPanel();
+    renderDecisionAiMenu();
+  }
+  runtime.pendingDecisionAiControlCount += 1;
+  try {
+    const response = await apiFetch('/api/battle/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ battleId, revision, action }),
+    });
+    const result = await response.json();
+    if (Object.hasOwn(result, 'battle') && result.battle) {
+      const sameBattle = ui.battle && result.battle.battleId === ui.battle.battleId;
+      const isStale = sameBattle && typeof ui.battle.revision === 'number'
+        && typeof result.battle.revision === 'number' && result.battle.revision < ui.battle.revision;
+      if (!isStale) {
+        if (ui.playing || runtime.playbackQueue.length > 0) {
+          runtime.pendingFinalBattle = result.battle;
+          if (sameBattle) {
+            ui.battle = {
+              ...ui.battle,
+              decisionAiUnitIds: result.battle.decisionAiUnitIds,
+              decisionAgents: result.battle.decisionAgents,
+              decisionAiEnabled: result.battle.decisionAiEnabled,
+            };
+          }
+        } else {
+          applyBattle(result.battle);
+        }
+      }
+    } else if (!response.ok && ui.battle?.battleId === battleId) {
+      ui.battle = { ...ui.battle, decisionAiUnitIds: previousIds };
+    }
+    if (!response.ok) ui.error = result.error ?? fallbackError;
+  } catch {
+    if (ui.battle?.battleId === battleId) {
+      ui.battle = { ...ui.battle, decisionAiUnitIds: previousIds };
+    }
+    ui.error = '无法连接战斗服务，独立决策 AI 状态切换失败。';
+  } finally {
+    runtime.pendingDecisionAiControlCount = Math.max(0, runtime.pendingDecisionAiControlCount - 1);
+  }
+  renderBattle();
+}
+
+async function toggleUnitDecisionAiControl(unitId, enabled) {
+  if (!ui.battle || !unitId) return;
+  const next = new Set(ui.battle.decisionAiUnitIds ?? []);
+  if (enabled) next.add(unitId);
+  else next.delete(unitId);
+  await sendDecisionAiControlAction(
+    { kind: 'setDecisionAiControl', unitId, enabled },
+    [...next],
+    '切换独立决策 AI 失败',
+  );
+}
+
+async function toggleAllDecisionAiControl(enabled) {
+  if (!ui.battle) return;
+  await sendDecisionAiControlAction(
+    { kind: 'setAllDecisionAiControl', enabled },
+    enabled ? null : [],
+    '切换全场独立决策 AI 失败',
+  );
 }
 
 async function answerQuestion({ questionId, selectedOptions, customText }) {
@@ -545,7 +633,16 @@ async function toggleCheckpointPin(checkpointId) {
 
 function handleStreamEvent(event) {
   if (!event || typeof event !== 'object') return;
+  if (event.type === 'unit_spoke') {
+    if (ui.battle && event.battleId !== ui.battle.battleId) return;
+    handleDecisionAiStreamEvent(event);
+    return;
+  }
   if (event.type === 'activity_start') {
+    if (event.scope === 'decision_ai') {
+      handleDecisionAiStreamEvent(event);
+      return;
+    }
     clearPillDismissTimers();
     stopAiTypewriter();
     ui.ai.active = false;
@@ -577,16 +674,21 @@ function handleStreamEvent(event) {
       startAiClock();
     }
     const last = run.entries.at(-1);
-    if (last && last.kind === 'think') {
+    const entryScope = event.scope || ui.ai.scope || 'battle';
+    if (last && last.kind === 'think' && last.scope === entryScope && last.agentId === event.agentId) {
       last.text += event.delta;
     } else {
       run.entries.push({
         kind: 'think',
+        scope: entryScope,
+        agentId: event.agentId,
+        agentName: event.agentName,
         id: `e-${++ui.ai.nextEntrySeq}`,
         text: event.delta,
         shownLen: 0,
       });
     }
+    handleDecisionAiStreamEvent(event);
     const hasTools = run.entries.some(entry => entry.kind === 'tool');
     if (!hasTools) {
       setCompactPillTitle(event.scope === 'setup' ? 'AI 构建战场中…' : 'AI 思考中…', '');
@@ -600,16 +702,21 @@ function handleStreamEvent(event) {
     if (!event.delta) return;
     const run = ensureAiRun(event.scope || ui.ai.scope || 'battle', '', ui.ai.actorId);
     const last = run.entries.at(-1);
-    if (last && last.kind === 'text') {
+    const entryScope = event.scope || ui.ai.scope || 'battle';
+    if (last && last.kind === 'text' && last.scope === entryScope && last.agentId === event.agentId) {
       last.text += event.delta;
     } else {
       run.entries.push({
         kind: 'text',
+        scope: entryScope,
+        agentId: event.agentId,
+        agentName: event.agentName,
         id: `e-${++ui.ai.nextEntrySeq}`,
         text: event.delta,
         shownLen: 0,
       });
     }
+    handleDecisionAiStreamEvent(event);
     setCompactPillTitle('撰写回复中…', 'text');
     scheduleAiTypewriter();
     return;
@@ -628,6 +735,9 @@ function handleStreamEvent(event) {
     if (!item) {
       item = {
         kind: 'tool',
+        scope: event.scope || ui.ai.scope || 'battle',
+        agentId: event.agentId,
+        agentName: event.agentName,
         id: `e-${++ui.ai.nextEntrySeq}`,
         toolCallId: event.toolCallId,
         toolName: event.toolName,
@@ -639,6 +749,7 @@ function handleStreamEvent(event) {
       item.label = event.label;
       if (event.type === 'tool_start' && item.status === 'plan') item.status = 'running';
     }
+    handleDecisionAiStreamEvent(event);
     const kind = event.toolName === 'roll_dice' ? 'dice' : event.toolName === 'execute_operations' ? 'exec' : '';
     const opCount = run.entries.filter(candidate => candidate.kind === 'tool' && candidate.toolName === 'execute_operations').length;
     const shortTitle = event.toolName === 'roll_dice'
@@ -661,6 +772,7 @@ function handleStreamEvent(event) {
       }
     }
     renderAiPill();
+    handleDecisionAiStreamEvent(event);
     return;
   }
   if (event.type === 'operation_committed') {
@@ -695,6 +807,8 @@ function handleStreamEvent(event) {
     return;
   }
   if (event.type === 'activity_end') {
+    handleDecisionAiStreamEvent(event);
+    if (event.scope === 'decision_ai') return;
     ui.ai.active = false;
     ui.ai.lastError = event.error || '';
     finishAiPillIfIdle();
@@ -718,6 +832,11 @@ function handleStreamEvent(event) {
         const nextBattle = { ...ui.battle };
         if (runtime.pendingAutoControlCount === 0) {
           nextBattle.aiControlledPlayerUnitIds = incoming.aiControlledPlayerUnitIds;
+        }
+        if (runtime.pendingDecisionAiControlCount === 0) {
+          nextBattle.decisionAiUnitIds = incoming.decisionAiUnitIds;
+          nextBattle.decisionAgents = incoming.decisionAgents;
+          nextBattle.decisionAiEnabled = incoming.decisionAiEnabled;
         }
         if (runtime.pendingReactionCount === 0) {
           const incomingReactions = new Map((incoming.units ?? []).map(u => [u.id, u.reactions]));
@@ -771,6 +890,9 @@ function renderBattle() {
   renderBattleStatus();
   renderSettleModal();
   renderTimeline();
+  renderDecisionAiOverlays();
+  renderDecisionAiMenu();
+  renderDecisionAiDossier();
 }
 
 Object.assign(hooks, {
@@ -781,9 +903,22 @@ Object.assign(hooks, {
   answerQuestion,
   setReactionPolicy,
   toggleUnitAutoControl,
+  toggleUnitDecisionAiControl,
+  toggleAllDecisionAiControl,
+  openDecisionAiDossier,
+  closeDecisionAiDossier,
+  toggleDecisionAiMenu,
+  closeDecisionAiMenu,
+  toggleDecisionAiSpoilerFree,
+  renderDecisionAiOverlays,
+  renderDecisionAiMenu,
+  renderDecisionAiDossier,
   clickCell,
   handleRightClick,
-  onStageFrame: (scene, board) => redrawActiveTrail(scene, board),
+  onStageFrame: (scene, board) => {
+    redrawActiveTrail(scene, board);
+    renderDecisionAiOverlays();
+  },
   toggleViewMode,
   skipPlayback,
   lookAt,
@@ -818,6 +953,10 @@ Object.assign(hooks, {
 function boot() {
   initHostBridge();
 
+  addEventListener('click', () => {
+    if (ui.decisionAi.menuOpen) closeDecisionAiMenu();
+  });
+
   addEventListener('error', event => {
     if (event.target instanceof HTMLImageElement && (
       event.target.classList.contains('remote-portrait')
@@ -833,6 +972,12 @@ function boot() {
     if (event.key === 'Escape') {
       const introLayer = $('#battle-intro');
       if (introLayer && !introLayer.hidden) stopBattleTitleIntro();
+      else if (ui.decisionAi.dossierAgentId) closeDecisionAiDossier();
+      else if (ui.decisionAi.menuOpen) closeDecisionAiMenu();
+      else if (ui.decisionAi.popoverOpen) {
+        ui.decisionAi.popoverOpen = false;
+        renderDecisionAiOverlays();
+      }
       else if (ui.settleOpen) closeSettleModal();
       else handleRightClick();
       return;

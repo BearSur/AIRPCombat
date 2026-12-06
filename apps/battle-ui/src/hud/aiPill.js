@@ -189,6 +189,9 @@ export function setCompactPillTitle(title, kind = '', immediate = false) {
 function pillTagForTool(toolName) {
   if (toolName === 'roll_dice') return { tag: '掷骰', cls: 'dice' };
   if (toolName === 'execute_operations') return { tag: '操作', cls: 'exec' };
+  if (toolName === 'speak') return { tag: '发言', cls: 'speak' };
+  if (toolName === 'issue_command') return { tag: '指令', cls: 'cmd' };
+  if (toolName === 'preview_move_path') return { tag: '寻路', cls: 'tool' };
   return { tag: '查询', cls: 'tool' };
 }
 
@@ -351,17 +354,32 @@ export function syncAiTimelineDom() {
     for (const entry of run.entries) {
       let entryEl = bodyEl.querySelector(`[data-entry-id="${entry.id}"]`);
       if (entry.kind === 'think') {
+        const isSpoiler = entry.scope === 'decision_ai'
+          && ui.decisionAi?.spoilerFree
+          && !ui.decisionAi.revealedThinkIds.has(entry.id);
         if (!entryEl) {
           entryEl = document.createElement('div');
           entryEl.className = 'pill-think-block';
           entryEl.dataset.entryId = entry.id;
-          entryEl.innerHTML = `<div class="think-head"><span class="ai-tag think">思考</span></div><div class="think-body"><span class="think-text"></span><span class="ai-caret" hidden></span></div>`;
+          entryEl.innerHTML = `<div class="think-head"><span class="ai-tag think">思考</span><button type="button" class="peek-btn" data-pill-peek hidden>偷看</button></div><div class="think-body"><span class="think-text"></span><span class="ai-caret" hidden></span></div>`;
           bodyEl.appendChild(entryEl);
         }
+        const tagEl = entryEl.querySelector('.think-head .ai-tag');
+        if (tagEl) tagEl.textContent = entry.scope === 'decision_ai' ? (entry.agentName ? `${entry.agentName} · 思考` : '决策思考') : '思考';
+        const peekBtn = entryEl.querySelector('[data-pill-peek]');
+        if (peekBtn) {
+          peekBtn.hidden = !isSpoiler;
+          peekBtn.onclick = () => {
+            ui.decisionAi.revealedThinkIds.add(entry.id);
+            syncAiTimelineDom();
+            hooks.renderDecisionAiOverlays?.();
+          };
+        }
         const textNode = entryEl.querySelector('.think-text');
-        const nextText = entry.text.slice(0, entry.shownLen);
+        const nextText = isSpoiler ? '敌方内心推演已隐藏（防剧透）' : entry.text.slice(0, entry.shownLen);
         if (textNode.textContent !== nextText) textNode.textContent = nextText;
-        const streaming = activeLastEntry?.id === entry.id || entry.shownLen < entry.text.length;
+        entryEl.classList.toggle('is-spoiler', isSpoiler);
+        const streaming = !isSpoiler && (activeLastEntry?.id === entry.id || entry.shownLen < entry.text.length);
         entryEl.classList.toggle('streaming', streaming);
         entryEl.querySelector('.ai-caret').hidden = !streaming;
       } else if (entry.kind === 'text') {
@@ -432,6 +450,7 @@ export function renderAiPill() {
   ensureAiPillShell(wrap);
   wrap.classList.toggle('open', ui.pillOpen);
   wrap.classList.toggle('fading', ui.ai.fading);
+  wrap.classList.toggle('quiet', Boolean(ui.decisionAi?.activeThinking?.active && !ui.pillOpen));
   wrap.classList.remove('idle-dock');
 
   const titleText = ui.ai.compactTitle || (ui.ai.scope === 'setup' ? '正在构建战场…' : 'AI 正在结算…');

@@ -123,6 +123,11 @@ export function getRevealsFromProjections(projections) {
     .sort((a, b) => a.fragDepth - b.fragDepth);
 }
 
+export function getUnitScreenProjection(unitId) {
+  if (!unitId) return null;
+  return lastProjectedTokens.find(item => item.unit.id === unitId) ?? null;
+}
+
 export function pickUnitAtScreen(clientX, clientY, containerRect) {
   if (!containerRect || !lastProjectedTokens.length) return null;
   const x = clientX - containerRect.left;
@@ -180,6 +185,10 @@ export function syncTokensDom(projections, scene) {
     const isNow = unit === currentUnit();
     const isSelected = Boolean(selectedId && unit.id === selectedId);
     const isDead = !alive(unit);
+    const thinking = ui.decisionAi?.activeThinking;
+    const isSquadLeader = Boolean(thinking?.active && thinking.unitId === unit.id && !isDead);
+    const isSquadLinked = Boolean(thinking?.active && !isSquadLeader && !isDead
+      && Array.isArray(thinking.squadUnitIds) && thinking.squadUnitIds.includes(unit.id));
 
     token.dataset.x = unit.position.x;
     token.dataset.y = unit.position.y;
@@ -192,6 +201,8 @@ export function syncTokensDom(projections, scene) {
     token.classList.toggle('dead', isDead);
     token.classList.toggle('has-shield', hasShield);
     token.classList.toggle('is-transformed', Boolean(unit.transformed));
+    token.classList.toggle('squad-leader-thinking', isSquadLeader);
+    token.classList.toggle('squad-linked', isSquadLinked);
     const morphBadge = token.querySelector('.morph-badge');
     if (morphBadge) morphBadge.hidden = !unit.transformed;
 

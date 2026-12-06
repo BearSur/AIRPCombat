@@ -2056,3 +2056,358 @@ html[data-map-tools-near-right="true"] #map-tools .mt-btn:focus-visible .mt-pop.
   .sl-a-detail-grid { flex-direction: column; align-items: stretch; gap: 14px; }
   .sl-a-actions { justify-content: flex-end; }
 }
+
+
+/* ============ 独立决策 AI（方案 B · 无框柔影极简版） ============ */
+#token-overlays {
+  z-index: 26;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.token.squad-linked .halo {
+  opacity: .85;
+  border-color: rgba(235, 225, 203, .55);
+  border-style: dashed;
+  animation: daiSquadPulse 2.4s ease-in-out infinite;
+}
+.token.squad-leader-thinking .halo {
+  opacity: 1;
+  border-color: rgba(235, 225, 203, .85);
+  border-style: dashed;
+  animation: spin 8s linear infinite;
+}
+@keyframes daiSquadPulse {
+  0%, 100% { transform: scale(1); opacity: .78; }
+  50% { transform: scale(1.07); opacity: .38; }
+}
+
+/* 顺位条极克制淡金微点 & 标题轻注 */
+.chip .dai-pip {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 0 1.5px rgba(14, 12, 10, .92), 0 0 5px rgba(217, 181, 108, .75);
+  z-index: 2;
+}
+.turn-cap .dai-cap-tag {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  font: 500 10px/1.35 var(--sans);
+  letter-spacing: .04em;
+  background: rgba(235, 225, 203, .08);
+  border: 1px solid rgba(235, 225, 203, .22);
+  color: var(--bone-2);
+}
+
+/* 方案 B：无框柔影头顶发言气泡（纯净台词，无角色名/语气标签/花哨阵营色） */
+.bark-bubble {
+  position: absolute;
+  --shift-x: 0px;
+  transform: translate(calc(-50% + var(--shift-x)), calc(-100% - 36px));
+  max-width: 236px;
+  min-width: 64px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: rgba(10, 9, 8, .66);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 248, 232, .08);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .48);
+  color: #f3ecdc;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .9);
+  font: 12.5px/1.48 var(--sans);
+  letter-spacing: .01em;
+  pointer-events: auto;
+  cursor: pointer;
+  animation: daiBarkIn .22s cubic-bezier(.2, .9, .3, 1);
+  transition: transform .24s ease, opacity .28s ease;
+}
+.bark-bubble.is-secondary {
+  opacity: .74;
+  transform: translate(calc(-50% + var(--shift-x)), calc(-100% - 36px)) scale(.96);
+}
+.bark-bubble:hover {
+  opacity: 1 !important;
+  z-index: 16;
+}
+.bark-bubble.leaving {
+  opacity: 0 !important;
+  transform: translate(calc(-50% + var(--shift-x)), calc(-100% - 44px)) scale(.95);
+}
+@keyframes daiBarkIn {
+  from { opacity: 0; transform: translate(calc(-50% + var(--shift-x)), calc(-100% - 26px)) scale(.94); }
+  to { opacity: 1; transform: translate(calc(-50% + var(--shift-x)), calc(-100% - 36px)) scale(1); }
+}
+.bark-pause-dot {
+  display: none;
+  position: absolute;
+  right: 6px;
+  top: 5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(217, 181, 108, .65);
+}
+.bark-bubble:hover .bark-pause-dot { display: block; }
+
+/* 方案 B：头顶无框柔影思考微标 */
+.token-micro-badge {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 34px));
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 99px;
+  background: rgba(10, 9, 8, .66);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 248, 232, .08);
+  box-shadow: 0 5px 14px rgba(0, 0, 0, .48);
+  color: var(--bone);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .9);
+  font: 500 10.5px/1 var(--sans);
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  animation: daiBarkIn .18s ease;
+  transition: transform .15s, border-color .15s, background .15s;
+}
+.token-micro-badge:hover {
+  transform: translate(-50%, calc(-100% - 36px)) scale(1.03);
+  border-color: rgba(217, 181, 108, .55);
+  background: rgba(18, 15, 12, .84);
+}
+.token-micro-badge .mb-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 6px rgba(217, 181, 108, .8);
+  animation: aiPulse 1.3s ease-in-out infinite;
+}
+
+/* 紧凑嵌套透视卡 */
+.token-mini-popover {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 64px));
+  width: 316px;
+  max-height: 256px;
+  overflow-y: auto;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: rgba(15, 13, 11, .94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(235, 225, 203, .18);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .78);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 18;
+  animation: daiBarkIn .18s ease;
+}
+.tmp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+}
+.tmp-head b { font-family: var(--serif); color: var(--gold); font-weight: 600; }
+.tmp-close {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(235, 225, 203, .1);
+  color: var(--bone);
+  cursor: pointer;
+  font-size: 11px;
+}
+.nest-group {
+  border-radius: 8px;
+  padding: 7px 8px;
+  background: rgba(255, 248, 232, .025);
+  border: 1px solid rgba(235, 225, 203, .08);
+  border-left: 2px solid rgba(235, 225, 203, .42);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.nest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+.nest-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(235, 225, 203, .08);
+  color: var(--bone);
+  border: 1px solid rgba(235, 225, 203, .18);
+}
+.nest-badge.ref {
+  background: rgba(217, 181, 108, .12);
+  color: #f2d79c;
+  border-color: rgba(217, 181, 108, .35);
+}
+.nest-sub-ref {
+  margin-left: 10px;
+  padding: 6px 7px;
+  border-radius: 7px;
+  background: rgba(217, 181, 108, .045);
+  border: 1px solid rgba(217, 181, 108, .18);
+  border-left: 2px solid var(--gold);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.nest-spoiler {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(255, 248, 232, .03);
+  border: 1px dashed rgba(235, 225, 203, .22);
+  font-size: 11px;
+  color: var(--bone-2);
+}
+.peek-btn {
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  cursor: pointer;
+  color: var(--bone-2);
+  background: rgba(0, 0, 0, .35);
+  box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .22);
+  border: 0;
+}
+.peek-btn:hover { color: var(--gold); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .65); }
+.pill-think-block.is-spoiler .think-body { color: var(--bone-3); font-style: italic; }
+.pill-think-block .think-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ai-tag.speak { color: var(--bone); border-color: rgba(235, 225, 203, .28); background: rgba(235, 225, 203, .08); }
+.ai-tag.cmd { color: #f6dfa8; border-color: rgba(217, 181, 108, .38); background: rgba(217, 181, 108, .12); }
+
+#ai-pill-wrap.quiet { opacity: .68; }
+#ai-pill-wrap.quiet:hover { opacity: 1; }
+
+/* 零占地收纳：#dock 检视态开关 & #map-tools 下拉菜单 & 档案弹窗 */
+.dock-dai-tools { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: 4px; }
+.dai-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 99px;
+  border: 0;
+  cursor: pointer;
+  flex: none;
+  white-space: nowrap;
+  font: 600 10px/1 var(--sans);
+  color: var(--bone-2);
+  background: rgba(16, 14, 12, .78);
+  box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .22);
+  transition: all .14s ease;
+}
+.dai-pill-btn:hover { color: var(--bone); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .7); }
+.dai-pill-btn .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--bone-3); }
+.dai-pill-btn.on {
+  color: #f5dfb0;
+  background: rgba(217, 181, 108, .16);
+  box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .55);
+}
+.dai-pill-btn.on .dot { background: var(--gold); box-shadow: 0 0 6px rgba(217, 181, 108, .85); }
+.dai-dossier-mini {
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 99px;
+  border: 0;
+  cursor: pointer;
+  font: 500 10px/1 var(--sans);
+  color: var(--bone-2);
+  background: rgba(235, 225, 203, .06);
+  box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .18);
+}
+.dai-dossier-mini:hover { color: var(--gold); box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .6); }
+
+#dai-menu {
+  position: fixed;
+  top: var(--map-tools-clearance, 64px);
+  right: var(--map-tools-right, 14px);
+  width: 268px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  z-index: 60;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .72);
+}
+#dai-menu[hidden] { display: none; }
+.dai-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 600 12px/1.2 var(--serif);
+  color: var(--gold);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.dai-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--bone);
+}
+.dai-menu-sec {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--bone-3);
+}
+.dai-menu-groups { display: flex; flex-direction: column; gap: 6px; }
+.dai-menu-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 248, 232, .03);
+  border: 1px solid rgba(235, 225, 203, .08);
+}
+.dai-mg-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dai-mg-info b { font-size: 12px; color: var(--bone); font-weight: 600; }
+.dai-mg-info small { font-size: 10.5px; color: var(--bone-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dai-menu-empty { font-size: 11px; color: var(--bone-3); line-height: 1.45; }
+
+.dai-dossier-dialog { max-width: 440px; }
+.dai-dos-meta { font-size: 11.5px; color: var(--bone-3); margin-bottom: 8px; }
+.dai-dos-sec { margin-top: 10px; }
+.dai-dos-sec h4 { margin: 0 0 4px; font-size: 11.5px; color: var(--gold); font-weight: 600; }
+.dai-dos-sec p, .dai-dos-sec ul { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--bone); }
+.dai-dos-sec ul { padding-left: 18px; }

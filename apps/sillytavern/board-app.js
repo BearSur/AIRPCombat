@@ -142,7 +142,8 @@
     bag: '<path d="M9 7.5L7.5 4.5h9L15 7.5"/><path d="M8.5 7.5h7"/><path d="M8.5 7.5C6 10 5 13 5 16a4.5 4.5 0 004.5 4.5h5A4.5 4.5 0 0019 16c0-3-1-6-3.5-8.5"/><path d="M12 7.5v2.5" opacity=".55"/>',
     paw: '<path d="M12 12.5c-2.8 0-4.8 2.2-4.8 4.4 0 1.4 1.1 2.4 2.6 2.1 1.4-.3 3-.3 4.4 0 1.5.3 2.6-.7 2.6-2.1 0-2.2-2-4.4-4.8-4.4z"/><circle cx="6.2" cy="10.2" r="1.5"/><circle cx="9.8" cy="7.2" r="1.6"/><circle cx="14.2" cy="7.2" r="1.6"/><circle cx="17.8" cy="10.2" r="1.5"/>',
     undo: '<path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>',
-    rewind: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'
+    rewind: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
+    decisionAi: '<path d="M12 3.5a4.5 4.5 0 00-4.2 3 3.5 3.5 0 00-2.3 6.1A3.6 3.6 0 008 19h8a3.6 3.6 0 002.5-6.4 3.5 3.5 0 00-2.3-6.1A4.5 4.5 0 0012 3.5z"/><path d="M12 3.5V19M9 9.5h2M13 12.5h2" opacity=".6"/>'
   };
   globalThis.AIRPCombatIcons = ICONS;
 
@@ -198,6 +199,7 @@
   var HEIGHT_MAP_K = 4;
   var HEIGHT_MAP_OPACITY = 0.7;
   var AI_PILL_OPEN_KEY = "airpcombat.aiPill.open";
+  var DECISION_AI_SPOILER_FREE_KEY = "airpcombat.decisionAi.spoilerFree";
   var INTRO_LAST_BATTLE_KEY = "airpcombat.intro.lastBattleId";
   var BATTLE_INTRO_DELAY_MS = 500;
   var BATTLE_INTRO_DURATION_MS = 2550;
@@ -215,6 +217,20 @@
   function saveAiPillOpen(open) {
     try {
       globalThis.localStorage?.setItem(AI_PILL_OPEN_KEY, open ? "true" : "false");
+    } catch {
+    }
+  }
+  function loadDecisionAiSpoilerFree() {
+    try {
+      const raw = globalThis.localStorage?.getItem(DECISION_AI_SPOILER_FREE_KEY);
+      return raw === null ? true : raw !== "false";
+    } catch {
+      return true;
+    }
+  }
+  function saveDecisionAiSpoilerFree(enabled) {
+    try {
+      globalThis.localStorage?.setItem(DECISION_AI_SPOILER_FREE_KEY, enabled ? "true" : "false");
     } catch {
     }
   }
@@ -284,6 +300,24 @@
       compactKind: "",
       lastTitleAt: 0,
       pendingTitle: null
+    },
+    decisionAi: {
+      spoilerFree: loadDecisionAiSpoilerFree(),
+      menuOpen: false,
+      dossierAgentId: null,
+      popoverOpen: false,
+      revealedThinkIds: /* @__PURE__ */ new Set(),
+      activeThinking: {
+        active: false,
+        agentId: null,
+        agentName: "",
+        unitId: null,
+        label: "",
+        settling: false,
+        squadUnitIds: []
+      },
+      bubbles: [],
+      seenSpeechIds: /* @__PURE__ */ new Set()
     }
   };
   var runtime = {
@@ -301,6 +335,7 @@
     animatingUnitIds: /* @__PURE__ */ new Set(),
     animatedPoses: /* @__PURE__ */ new Map(),
     pendingAutoControlCount: 0,
+    pendingDecisionAiControlCount: 0,
     pendingReactionCount: 0
   };
   var hooks = {
@@ -314,6 +349,24 @@
     answerQuestion: () => Promise.resolve(),
     setReactionPolicy: () => Promise.resolve(),
     toggleUnitAutoControl: () => Promise.resolve(),
+    toggleUnitDecisionAiControl: () => Promise.resolve(),
+    toggleAllDecisionAiControl: () => Promise.resolve(),
+    openDecisionAiDossier: () => {
+    },
+    closeDecisionAiDossier: () => {
+    },
+    toggleDecisionAiMenu: () => {
+    },
+    closeDecisionAiMenu: () => {
+    },
+    toggleDecisionAiSpoilerFree: () => {
+    },
+    renderDecisionAiOverlays: () => {
+    },
+    renderDecisionAiMenu: () => {
+    },
+    renderDecisionAiDossier: () => {
+    },
     clickCell: () => {
     },
     handleRightClick: () => {
@@ -397,6 +450,8 @@
   var currentUnit = (battle = ui.battle) => findUnit(battle?.currentUnitId, battle);
   var isPlayer = (unit, battle = ui.battle) => Boolean(unit && battle?.playerUnitIds?.includes(unit.id));
   var isAutoControlled = (unit, battle = ui.battle) => Boolean(unit && battle?.aiControlledPlayerUnitIds?.includes(unit.id));
+  var isDecisionAiUnit = (unit, battle = ui.battle) => Boolean(unit && battle?.decisionAiUnitIds?.includes(unit.id));
+  var findDecisionAgentForUnit = (unitId, battle = ui.battle) => (battle?.decisionAgents ?? []).find((spec) => Array.isArray(spec.unitIds) && spec.unitIds.includes(unitId)) ?? null;
   function unitRelation(unit, battle = ui.battle) {
     if (!unit || !battle) return "foe";
     if (isPlayer(unit, battle)) return "player";
@@ -2363,6 +2418,10 @@
   function getRevealsFromProjections(projections) {
     return projections.filter((item) => item.opening).sort((a, b) => a.fragDepth - b.fragDepth);
   }
+  function getUnitScreenProjection(unitId) {
+    if (!unitId) return null;
+    return lastProjectedTokens.find((item) => item.unit.id === unitId) ?? null;
+  }
   function pickUnitAtScreen(clientX, clientY, containerRect) {
     if (!containerRect || !lastProjectedTokens.length) return null;
     const x = clientX - containerRect.left;
@@ -2416,6 +2475,9 @@
       const isNow = unit === currentUnit();
       const isSelected = Boolean(selectedId && unit.id === selectedId);
       const isDead = !alive(unit);
+      const thinking = ui.decisionAi?.activeThinking;
+      const isSquadLeader = Boolean(thinking?.active && thinking.unitId === unit.id && !isDead);
+      const isSquadLinked = Boolean(thinking?.active && !isSquadLeader && !isDead && Array.isArray(thinking.squadUnitIds) && thinking.squadUnitIds.includes(unit.id));
       token.dataset.x = unit.position.x;
       token.dataset.y = unit.position.y;
       token.classList.add("token");
@@ -2427,6 +2489,8 @@
       token.classList.toggle("dead", isDead);
       token.classList.toggle("has-shield", hasShield);
       token.classList.toggle("is-transformed", Boolean(unit.transformed));
+      token.classList.toggle("squad-leader-thinking", isSquadLeader);
+      token.classList.toggle("squad-linked", isSquadLinked);
       const morphBadge = token.querySelector(".morph-badge");
       if (morphBadge) morphBadge.hidden = !unit.transformed;
       token.style.transform = `translate3d(${sx.toFixed(2)}px, ${sy.toFixed(2)}px, 0) scale(${tokenScale.toFixed(4)})`;
@@ -4698,14 +4762,16 @@
       const sideCls = relation === "foe" ? "foe" : relation === "ally-ai" ? "ally-ai" : "ally";
       const roundHint = battle.round > 0 ? `\uFF08\u7B2C ${isNextRound ? battle.round + 1 : battle.round} \u8F6E\uFF09` : "";
       const isSelected = Boolean(ui.dockOpen && (unit.id === ui.selectedUnitId || unit.id === ui.dockInspectId));
+      const daiPipHtml = isDecisionAiUnit(unit, battle) ? '<i class="dai-pip" aria-hidden="true"></i>' : "";
       return `<button type="button" class="chip ${sideCls}${unit === now ? " now" : ""}${isNextRound ? " next-round" : ""}${isSelected ? " inspected" : ""}"
-      data-inspect="${html(unit.id)}" title="${html(unit.name + roundHint)}" aria-label="${html(unit.name)}">${portrait(unit)}${bar("", resource(unit, "HP"))}</button>`;
+      data-inspect="${html(unit.id)}" title="${html(unit.name + roundHint)}" aria-label="${html(unit.name)}">${portrait(unit)}${daiPipHtml}${bar("", resource(unit, "HP"))}</button>`;
     };
     const sepHtml = nextRoundUnits.length > 0 ? `<span class="round-sep" data-next-round="R${battle.round + 1}" title="\u7B2C ${battle.round + 1} \u8F6E\u5F00\u59CB" aria-hidden="true"></span>` : "";
     const label = canAct() ? "\u4F60\u7684\u56DE\u5408" : isAutoControlled(now) ? "AI \u6258\u7BA1\u4E2D" : "\u6218\u6597\u9636\u6BB5";
+    const daiCapTag = now && !isPlayer(now, battle) && battle.decisionAiEnabled ? `<span class="dai-cap-tag">${isDecisionAiUnit(now, battle) ? "\u72EC\u7ACB\u51B3\u7B56" : "\u88C1\u5224\u6258\u7BA1"}</span>` : "";
     element.innerHTML = `<div class="ribbon glass"><div class="round"><span>\u7B2C</span><b>${battle.round}</b><span>\u8F6E</span></div>
       ${currentRoundUnits.map((unit) => renderChip(unit, false)).join("")}${sepHtml}${nextRoundUnits.map((unit) => renderChip(unit, true)).join("")}</div>
-    <div class="turn-cap">${html(now?.name ?? battle.title)}${now ? `<small>${label}</small>` : ""}</div>`;
+    <div class="turn-cap">${html(now?.name ?? battle.title)}${now ? `<small>${label}</small>` : ""}${daiCapTag}</div>`;
     bindUnitControls(element);
     syncMapToolsLayout();
   }
@@ -4955,6 +5021,19 @@
         extraCls: "sl-trigger"
       });
     }
+    if (ui.battle.decisionAiEnabled && ui.battle.phase !== "preparing") {
+      const activeDaiCount = (ui.battle.decisionAiUnitIds ?? []).length;
+      items.push({
+        attr: "data-dai-menu",
+        iconKey: "decisionAi",
+        label: "\u72EC\u7ACB\u51B3\u7B56 AI",
+        badge: activeDaiCount > 0 ? activeDaiCount : 0,
+        kbd: "",
+        toggle: false,
+        on: ui.decisionAi.menuOpen || activeDaiCount > 0,
+        extraCls: "is-split"
+      });
+    }
     if (canSettle) {
       items.push({
         attr: "data-settle-open",
@@ -4994,6 +5073,11 @@
     if (quickUndoBtn) quickUndoBtn.onclick = () => hooks.quickUndo();
     const timelineOpenBtn = container.querySelector("[data-timeline-open]");
     if (timelineOpenBtn) timelineOpenBtn.onclick = () => hooks.toggleTimeline();
+    const daiMenuBtn = container.querySelector("[data-dai-menu]");
+    if (daiMenuBtn) daiMenuBtn.onclick = (event) => {
+      event.stopPropagation();
+      hooks.toggleDecisionAiMenu();
+    };
     const settleOpenBtn = container.querySelector("[data-settle-open]");
     if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
     syncMapToolsLayout();
@@ -5098,6 +5182,461 @@
     if (rewind) rewind.onclick = () => hooks.openTimeline();
   }
 
+  // apps/battle-ui/src/hud/decisionAi.js
+  var MAX_VISIBLE_BUBBLES = 2;
+  var BUBBLE_LEAVE_MS = 280;
+  var ADJACENT_DX_THRESHOLD = 196;
+  var ADJACENT_DY_THRESHOLD = 72;
+  function bubbleDurationMs(text) {
+    const len = Array.from(String(text ?? "")).length;
+    return clamp(4400 + len * 45, 4500, 7200);
+  }
+  function computeBubbleAvoidance(items) {
+    const shifts = new Map(items.map((item) => [item.id, 0]));
+    if (items.length < 2) return shifts;
+    const [a, b] = items.slice(-2);
+    if (!a || !b) return shifts;
+    const dx = b.x - a.x;
+    const dy = Math.abs(b.y - a.y);
+    if (Math.abs(dx) < ADJACENT_DX_THRESHOLD && dy < ADJACENT_DY_THRESHOLD) {
+      const push = Math.ceil((ADJACENT_DX_THRESHOLD - Math.abs(dx)) / 2) + 8;
+      if (dx >= 0) {
+        shifts.set(a.id, -push);
+        shifts.set(b.id, push);
+      } else {
+        shifts.set(a.id, push);
+        shifts.set(b.id, -push);
+      }
+    }
+    return shifts;
+  }
+  function clearBubbleTimers(bubble) {
+    if (bubble.timerId) {
+      clearTimeout(bubble.timerId);
+      bubble.timerId = null;
+    }
+    if (bubble.removeTimerId) {
+      clearTimeout(bubble.removeTimerId);
+      bubble.removeTimerId = null;
+    }
+  }
+  function dismissSpeechBubble(bubbleId, immediate = false) {
+    const bubble = ui.decisionAi.bubbles.find((item) => item.id === bubbleId);
+    if (!bubble) return;
+    clearBubbleTimers(bubble);
+    if (immediate || typeof setTimeout !== "function") {
+      ui.decisionAi.bubbles = ui.decisionAi.bubbles.filter((item) => item.id !== bubbleId);
+      renderDecisionAiOverlays();
+      return;
+    }
+    if (bubble.leaving) return;
+    bubble.leaving = true;
+    renderDecisionAiOverlays();
+    bubble.removeTimerId = setTimeout(() => {
+      ui.decisionAi.bubbles = ui.decisionAi.bubbles.filter((item) => item.id !== bubbleId);
+      renderDecisionAiOverlays();
+    }, BUBBLE_LEAVE_MS);
+  }
+  function armBubbleTimer(bubble) {
+    clearBubbleTimers(bubble);
+    if (bubble.paused || bubble.leaving) return;
+    bubble.startedAt = performance.now();
+    bubble.timerId = setTimeout(() => {
+      bubble.timerId = null;
+      dismissSpeechBubble(bubble.id);
+    }, Math.max(400, bubble.remainingMs));
+  }
+  function pauseSpeechBubble(bubbleId) {
+    const bubble = ui.decisionAi.bubbles.find((item) => item.id === bubbleId);
+    if (!bubble || bubble.paused || bubble.leaving) return;
+    bubble.paused = true;
+    if (bubble.timerId) {
+      clearTimeout(bubble.timerId);
+      bubble.timerId = null;
+    }
+    if (bubble.startedAt) {
+      bubble.remainingMs = Math.max(800, bubble.remainingMs - (performance.now() - bubble.startedAt));
+    }
+  }
+  function resumeSpeechBubble(bubbleId) {
+    const bubble = ui.decisionAi.bubbles.find((item) => item.id === bubbleId);
+    if (!bubble || !bubble.paused || bubble.leaving) return;
+    bubble.paused = false;
+    armBubbleTimer(bubble);
+  }
+  function enqueueSpeechBubble(speech) {
+    if (!speech || !speech.unitId || !String(speech.text ?? "").trim()) return null;
+    const id = speech.id || `sp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    if (ui.decisionAi.seenSpeechIds.has(id)) return null;
+    ui.decisionAi.seenSpeechIds.add(id);
+    for (const existing of ui.decisionAi.bubbles) {
+      if (existing.unitId === speech.unitId && !existing.leaving) {
+        dismissSpeechBubble(existing.id, true);
+      }
+    }
+    const active = ui.decisionAi.bubbles.filter((item) => !item.leaving);
+    if (active.length >= MAX_VISIBLE_BUBBLES) {
+      dismissSpeechBubble(active[0].id);
+    }
+    const text = String(speech.text).trim();
+    const bubble = {
+      id,
+      unitId: speech.unitId,
+      text,
+      remainingMs: bubbleDurationMs(text),
+      startedAt: 0,
+      paused: false,
+      leaving: false,
+      timerId: null,
+      removeTimerId: null
+    };
+    ui.decisionAi.bubbles.push(bubble);
+    armBubbleTimer(bubble);
+    renderDecisionAiOverlays();
+    return bubble;
+  }
+  function clearDecisionAiThinking() {
+    ui.decisionAi.activeThinking = {
+      active: false,
+      agentId: null,
+      agentName: "",
+      unitId: null,
+      label: "",
+      settling: false,
+      squadUnitIds: []
+    };
+    ui.decisionAi.popoverOpen = false;
+    renderDecisionAiOverlays();
+    hooks.renderTokens?.();
+  }
+  function clearDecisionAiTransient(battle = ui.battle) {
+    for (const bubble of ui.decisionAi.bubbles) clearBubbleTimers(bubble);
+    ui.decisionAi.bubbles = [];
+    ui.decisionAi.seenSpeechIds = new Set((battle?.speeches ?? []).map((item) => item.id).filter(Boolean));
+    ui.decisionAi.revealedThinkIds = /* @__PURE__ */ new Set();
+    ui.decisionAi.menuOpen = false;
+    ui.decisionAi.dossierAgentId = null;
+    clearDecisionAiThinking();
+    renderDecisionAiMenu();
+    renderDecisionAiDossier();
+  }
+  function resolveThinkingSquad(agentId, actorId) {
+    const battle = ui.battle;
+    const spec = (battle?.decisionAgents ?? []).find((item) => item.id === agentId) ?? (actorId ? findDecisionAgentForUnit(actorId, battle) : null);
+    const unitId = actorId && findUnit(actorId, battle) ? actorId : battle?.currentUnitId && spec?.unitIds?.includes(battle.currentUnitId) ? battle.currentUnitId : spec?.unitIds?.find((id) => {
+      const u = findUnit(id, battle);
+      return u && alive(u);
+    }) ?? battle?.currentUnitId ?? null;
+    const squadUnitIds = (spec?.unitIds ?? []).filter((id) => {
+      if (id === unitId) return false;
+      const u = findUnit(id, battle);
+      return Boolean(u && alive(u));
+    });
+    return { spec, unitId, squadUnitIds };
+  }
+  function handleDecisionAiStreamEvent(event) {
+    if (!event || typeof event !== "object") return;
+    if (event.type === "unit_spoke") {
+      enqueueSpeechBubble(event.speech);
+      return;
+    }
+    if (event.type === "activity_end") {
+      if (!event.scope || event.scope === "battle") {
+        clearDecisionAiThinking();
+      }
+      return;
+    }
+    if (event.scope === "decision_ai") {
+      const { spec, unitId, squadUnitIds } = resolveThinkingSquad(event.agentId, event.actorId);
+      const isCommand = (event.type === "tool_plan" || event.type === "tool_start") && event.toolName === "issue_command";
+      const isCommandDone = event.type === "tool_end" && event.toolName === "issue_command";
+      const settling = isCommand ? true : isCommandDone ? false : ui.decisionAi.activeThinking.settling;
+      const label = settling ? "\u2696 \u7ED3\u7B97\u4E2D" : squadUnitIds.length > 0 ? "\u7EDF\u7B79\u884C\u52A8" : "\u8C0B\u5212\u4E2D";
+      ui.decisionAi.activeThinking = {
+        active: true,
+        agentId: event.agentId ?? spec?.id ?? ui.decisionAi.activeThinking.agentId,
+        agentName: event.agentName ?? spec?.name ?? ui.decisionAi.activeThinking.agentName ?? "\u72EC\u7ACB\u51B3\u7B56 AI",
+        unitId,
+        label,
+        settling,
+        squadUnitIds
+      };
+      renderDecisionAiOverlays();
+      hooks.renderTokens?.();
+      return;
+    }
+    if (event.scope === "battle" && ui.decisionAi.activeThinking.active) {
+      if (event.type === "tool_plan" || event.type === "tool_start") {
+        ui.decisionAi.activeThinking = {
+          ...ui.decisionAi.activeThinking,
+          settling: true,
+          label: "\u2696 \u7ED3\u7B97\u4E2D"
+        };
+        renderDecisionAiOverlays();
+      }
+    }
+  }
+  function toggleDecisionAiSpoilerFree() {
+    ui.decisionAi.spoilerFree = !ui.decisionAi.spoilerFree;
+    saveDecisionAiSpoilerFree(ui.decisionAi.spoilerFree);
+    renderDecisionAiOverlays();
+    renderDecisionAiMenu();
+    hooks.renderAiPill?.();
+  }
+  function revealDecisionThink(entryId) {
+    if (!entryId) return;
+    ui.decisionAi.revealedThinkIds.add(entryId);
+    renderDecisionAiOverlays();
+    hooks.renderAiPill?.();
+  }
+  function openDecisionAiDossier(agentId) {
+    ui.decisionAi.menuOpen = false;
+    ui.decisionAi.dossierAgentId = agentId || null;
+    renderDecisionAiMenu();
+    renderDecisionAiDossier();
+  }
+  function closeDecisionAiDossier() {
+    if (!ui.decisionAi.dossierAgentId) return;
+    ui.decisionAi.dossierAgentId = null;
+    renderDecisionAiDossier();
+  }
+  function toggleDecisionAiMenu() {
+    ui.decisionAi.menuOpen = !ui.decisionAi.menuOpen;
+    renderDecisionAiMenu();
+    hooks.renderMapTools?.();
+  }
+  function closeDecisionAiMenu() {
+    if (!ui.decisionAi.menuOpen) return;
+    ui.decisionAi.menuOpen = false;
+    renderDecisionAiMenu();
+    hooks.renderMapTools?.();
+  }
+  function renderNestedPopoverEntries() {
+    const run = ui.ai.runs.at(-1);
+    if (!run || !run.entries.length) {
+      return '<div class="nest-group"><div class="nest-head"><span class="nest-badge">\u72EC\u7ACB\u51B3\u7B56</span><span>\u6B63\u5728\u89C2\u5BDF\u6218\u5C40\u2026</span></div></div>';
+    }
+    const blocks = [];
+    let currentRefSub = [];
+    const flushRefSub = () => {
+      if (!currentRefSub.length) return;
+      blocks.push(`<div class="nest-sub-ref"><div class="nest-head"><span class="nest-badge ref">\u2696 \u88C1\u5224\u7ED3\u7B97</span></div>${currentRefSub.join("")}</div>`);
+      currentRefSub = [];
+    };
+    for (const entry of run.entries) {
+      const isDecision = entry.scope === "decision_ai";
+      if (!isDecision) {
+        if (entry.kind === "tool") {
+          const tag = entry.toolName === "roll_dice" ? "\u63B7\u9AB0" : entry.toolName === "execute_operations" ? "\u64CD\u4F5C" : "\u88C1\u5224";
+          const tagCls = entry.toolName === "roll_dice" ? "dice" : entry.toolName === "execute_operations" ? "exec" : "tool";
+          currentRefSub.push(`<div class="pill-ev"><span class="ai-tag ${tagCls}">${tag}</span><div class="ev-tx"><b>${html(entry.label)}</b>${entry.summary ? `<div class="ev-sub">${html(entry.summary)}</div>` : ""}</div></div>`);
+        }
+        continue;
+      }
+      flushRefSub();
+      if (entry.kind === "think") {
+        const hidden = ui.decisionAi.spoilerFree && !ui.decisionAi.revealedThinkIds.has(entry.id);
+        if (hidden) {
+          blocks.push(`<div class="nest-spoiler"><span>\u654C\u65B9\u5185\u5FC3\u63A8\u6F14\u5DF2\u9690\u85CF\uFF08\u9632\u5267\u900F\uFF09</span><button type="button" class="peek-btn" data-peek-think="${html(entry.id)}">\u5077\u770B</button></div>`);
+        } else {
+          const preview = entry.text.slice(0, entry.shownLen || entry.text.length);
+          blocks.push(`<div class="pill-think-block"><div class="think-head"><span class="ai-tag think">\u601D\u8003</span></div><div class="think-body">${html(preview)}</div></div>`);
+        }
+      } else if (entry.kind === "tool") {
+        const tag = entry.toolName === "speak" ? "\u53D1\u8A00" : entry.toolName === "issue_command" ? "\u6307\u4EE4" : "\u89C2\u6D4B";
+        const tagCls = entry.toolName === "speak" ? "speak" : entry.toolName === "issue_command" ? "cmd" : "tool";
+        blocks.push(`<div class="pill-ev"><span class="ai-tag ${tagCls}">${tag}</span><div class="ev-tx"><b>${html(entry.label)}</b>${entry.summary ? `<div class="ev-sub">${html(entry.summary)}</div>` : ""}</div></div>`);
+      }
+    }
+    flushRefSub();
+    return `<div class="nest-group">${blocks.join("")}</div>`;
+  }
+  function renderDecisionAiOverlays() {
+    const layer = $("#token-overlays");
+    if (!layer) return;
+    if (!ui.battle) {
+      layer.replaceChildren();
+      return;
+    }
+    const activeBubbles = ui.decisionAi.bubbles;
+    const projectedBubbles = [];
+    for (const bubble of activeBubbles) {
+      const proj = getUnitScreenProjection(bubble.unitId);
+      if (!proj) continue;
+      projectedBubbles.push({ bubble, x: proj.faceX, y: proj.faceY, id: bubble.id });
+    }
+    const shifts = computeBubbleAvoidance(projectedBubbles);
+    const nonLeaving = projectedBubbles.filter((item) => !item.bubble.leaving);
+    const latestBubbleId = nonLeaving.at(-1)?.id ?? null;
+    const bubbleUnitIds = new Set(nonLeaving.map((item) => item.bubble.unitId));
+    const fragment = document.createDocumentFragment();
+    for (const { bubble, x, y } of projectedBubbles) {
+      const el = document.createElement("div");
+      const isSecondary = !bubble.leaving && latestBubbleId && bubble.id !== latestBubbleId;
+      el.className = `bark-bubble${isSecondary ? " is-secondary" : ""}${bubble.leaving ? " leaving" : ""}`;
+      el.dataset.bubbleId = bubble.id;
+      el.dataset.unitId = bubble.unitId;
+      const shiftX = shifts.get(bubble.id) ?? 0;
+      el.style.left = `${x.toFixed(1)}px`;
+      el.style.top = `${y.toFixed(1)}px`;
+      el.style.setProperty("--shift-x", `${shiftX}px`);
+      el.innerHTML = `<span class="bark-text">${html(bubble.text)}</span><i class="bark-pause-dot" aria-hidden="true"></i>`;
+      el.title = "\u60AC\u505C\u6682\u505C\u6D88\u5931 \xB7 \u70B9\u51FB\u7ACB\u5373\u6536\u8D77";
+      el.onmouseenter = () => pauseSpeechBubble(bubble.id);
+      el.onmouseleave = () => resumeSpeechBubble(bubble.id);
+      el.onclick = (event) => {
+        event.stopPropagation();
+        dismissSpeechBubble(bubble.id);
+      };
+      fragment.appendChild(el);
+    }
+    const thinking = ui.decisionAi.activeThinking;
+    if (thinking.active && thinking.unitId && !bubbleUnitIds.has(thinking.unitId)) {
+      const proj = getUnitScreenProjection(thinking.unitId);
+      if (proj) {
+        const badge = document.createElement("button");
+        badge.type = "button";
+        badge.className = "token-micro-badge";
+        badge.style.left = `${proj.faceX.toFixed(1)}px`;
+        badge.style.top = `${proj.faceY.toFixed(1)}px`;
+        badge.title = "\u70B9\u51FB\u67E5\u770B\u72EC\u7ACB\u51B3\u7B56 AI \u63A8\u6F14\u900F\u89C6\u5361";
+        badge.innerHTML = `<i class="mb-dot" aria-hidden="true"></i><span>${html(thinking.label || "\u8C0B\u5212\u4E2D")}</span>`;
+        badge.onclick = (event) => {
+          event.stopPropagation();
+          ui.decisionAi.popoverOpen = !ui.decisionAi.popoverOpen;
+          renderDecisionAiOverlays();
+        };
+        fragment.appendChild(badge);
+        if (ui.decisionAi.popoverOpen) {
+          const pop = document.createElement("div");
+          pop.className = "token-mini-popover";
+          pop.style.left = `${proj.faceX.toFixed(1)}px`;
+          pop.style.top = `${proj.faceY.toFixed(1)}px`;
+          pop.innerHTML = `<div class="tmp-head">
+          <b>${html(thinking.agentName || "\u72EC\u7ACB\u51B3\u7B56 AI")}</b>
+          <button type="button" class="tmp-close" data-close-pop aria-label="\u5173\u95ED\u900F\u89C6\u5361">\u2715</button>
+        </div>${renderNestedPopoverEntries()}`;
+          pop.onclick = (event) => event.stopPropagation();
+          pop.querySelector("[data-close-pop]").onclick = () => {
+            ui.decisionAi.popoverOpen = false;
+            renderDecisionAiOverlays();
+          };
+          for (const btn of pop.querySelectorAll("[data-peek-think]")) {
+            btn.onclick = () => revealDecisionThink(btn.dataset.peekThink);
+          }
+          fragment.appendChild(pop);
+        }
+      }
+    }
+    layer.replaceChildren(fragment);
+  }
+  function decisionAiDockControlsHtml(unit) {
+    const battle = ui.battle;
+    if (!battle?.decisionAiEnabled || !unit || isPlayer(unit, battle) || !alive(unit) || battle.phase === "finished") {
+      return "";
+    }
+    const enabled = isDecisionAiUnit(unit, battle);
+    const spec = findDecisionAgentForUnit(unit.id, battle);
+    const toggleTitle = enabled ? `\u5F53\u524D\u7531\u72EC\u7ACB\u51B3\u7B56 AI \u626E\u6F14 ${unit.name}\uFF0C\u70B9\u51FB\u5207\u56DE\u88C1\u5224\u6258\u7BA1` : `\u5F53\u524D\u7531\u88C1\u5224\u6258\u7BA1 ${unit.name}\uFF0C\u70B9\u51FB\u542F\u7528\u72EC\u7ACB\u51B3\u7B56 AI`;
+    const dossierHtml = spec?.profile ? `<button type="button" class="dai-dossier-mini" data-dai-dossier="${html(spec.id)}" title="\u67E5\u770B\u5F00\u5C40\u6CE8\u5165\u7684\u4E13\u5C5E\u626E\u6F14\u6863\u6848">\u6863\u6848</button>` : "";
+    return `<span class="dock-dai-tools">
+    <button type="button" class="dai-pill-btn${enabled ? " on" : ""}" data-dai-toggle="${html(unit.id)}" aria-pressed="${enabled}" title="${html(toggleTitle)}"><i class="dot" aria-hidden="true"></i><span>${enabled ? "\u72EC\u7ACB AI" : "\u88C1\u5224\u6258\u7BA1"}</span></button>
+    ${dossierHtml}
+  </span>`;
+  }
+  function bindDecisionAiDockControls(container) {
+    if (!container) return;
+    for (const btn of container.querySelectorAll("[data-dai-toggle]")) {
+      btn.onclick = (event) => {
+        event.stopPropagation();
+        const unitId = btn.dataset.daiToggle;
+        const unit = findUnit(unitId);
+        if (!unit) return;
+        void hooks.toggleUnitDecisionAiControl(unitId, !isDecisionAiUnit(unit));
+      };
+    }
+    for (const btn of container.querySelectorAll("[data-dai-dossier]")) {
+      btn.onclick = (event) => {
+        event.stopPropagation();
+        openDecisionAiDossier(btn.dataset.daiDossier);
+      };
+    }
+  }
+  function renderDecisionAiMenu() {
+    const menu = $("#dai-menu");
+    if (!menu) return;
+    const battle = ui.battle;
+    const visible = Boolean(ui.decisionAi.menuOpen && battle?.decisionAiEnabled);
+    menu.hidden = !visible;
+    if (!visible) {
+      menu.replaceChildren();
+      return;
+    }
+    const activeCount = (battle.decisionAiUnitIds ?? []).length;
+    const allOn = activeCount > 0;
+    const specs = battle.decisionAgents ?? [];
+    const groupsHtml = specs.length ? specs.map((spec) => {
+      const unitNames = spec.unitIds.map((id) => findUnit(id, battle)?.name ?? id).join("\u3001");
+      const hasProfile = Boolean(spec.profile);
+      return `<div class="dai-menu-group">
+        <div class="dai-mg-info"><b>${html(spec.name)}</b><small>${html(unitNames)}</small></div>
+        ${hasProfile ? `<button type="button" class="dai-dossier-mini" data-dai-menu-dossier="${html(spec.id)}">\u6863\u6848</button>` : ""}
+      </div>`;
+    }).join("") : '<div class="dai-menu-empty">\u672C\u573A\u6682\u65E0\u5F00\u5C40\u7F16\u7EC4\uFF0C\u53EF\u5728\u5E95\u90E8\u68C0\u89C6\u975E\u73A9\u5BB6\u89D2\u8272\u5355\u72EC\u5F00\u542F</div>';
+    menu.innerHTML = `<div class="dai-menu-head"><span>\u72EC\u7ACB\u51B3\u7B56 AI \u603B\u63A7</span><button type="button" class="tmp-close" data-dai-menu-close aria-label="\u5173\u95ED">\u2715</button></div>
+    <div class="dai-menu-row">
+      <span>\u5168\u573A\u72EC\u7ACB\u51B3\u7B56 AI</span>
+      <button type="button" class="dai-pill-btn${allOn ? " on" : ""}" data-dai-all-toggle aria-pressed="${allOn}"><i class="dot" aria-hidden="true"></i><span>${allOn ? `\u5DF2\u542F (${activeCount})` : "\u5DF2\u5173"}</span></button>
+    </div>
+    <div class="dai-menu-row">
+      <span>\u9690\u85CF\u654C\u65B9\u5185\u5FC3\u601D\u8003</span>
+      <button type="button" class="dai-pill-btn${ui.decisionAi.spoilerFree ? " on" : ""}" data-dai-spoiler-toggle aria-pressed="${ui.decisionAi.spoilerFree}"><i class="dot" aria-hidden="true"></i><span>${ui.decisionAi.spoilerFree ? "\u9632\u5267\u900F" : "\u53EF\u89C1"}</span></button>
+    </div>
+    <div class="dai-menu-sec">\u672C\u573A\u7F16\u7EC4\uFF08${specs.length}\uFF09</div>
+    <div class="dai-menu-groups">${groupsHtml}</div>`;
+    menu.onclick = (event) => event.stopPropagation();
+    menu.querySelector("[data-dai-menu-close]").onclick = closeDecisionAiMenu;
+    menu.querySelector("[data-dai-all-toggle]").onclick = () => {
+      void hooks.toggleAllDecisionAiControl(!allOn);
+    };
+    menu.querySelector("[data-dai-spoiler-toggle]").onclick = toggleDecisionAiSpoilerFree;
+    for (const btn of menu.querySelectorAll("[data-dai-menu-dossier]")) {
+      btn.onclick = () => openDecisionAiDossier(btn.dataset.daiMenuDossier);
+    }
+  }
+  function renderDecisionAiDossier() {
+    const modal = $("#dai-dossier");
+    if (!modal) return;
+    const battle = ui.battle;
+    const spec = ui.decisionAi.dossierAgentId ? (battle?.decisionAgents ?? []).find((item) => item.id === ui.decisionAi.dossierAgentId) : null;
+    const visible = Boolean(spec);
+    if (!visible) ui.decisionAi.dossierAgentId = null;
+    modal.hidden = !visible;
+    if (!visible) {
+      modal.replaceChildren();
+      return;
+    }
+    const profile = spec.profile ?? {};
+    const unitNames = spec.unitIds.map((id) => findUnit(id, battle)?.name ?? id).join("\u3001");
+    const section = (title, body) => body ? `<div class="dai-dos-sec"><h4>${html(title)}</h4><p>${html(body)}</p></div>` : "";
+    const listSection = (title, items) => Array.isArray(items) && items.length ? `<div class="dai-dos-sec"><h4>${html(title)}</h4><ul>${items.map((text) => `<li>${html(text)}</li>`).join("")}</ul></div>` : "";
+    modal.innerHTML = `<div class="settle-dialog glass dai-dossier-dialog" role="dialog" aria-modal="true" aria-labelledby="dai-dos-title">
+    <div class="settle-head">
+      <h2 id="dai-dos-title">${html(spec.name)} \xB7 \u89D2\u8272\u626E\u6F14\u6863\u6848</h2>
+      <button type="button" class="settle-close" data-dai-dos-close aria-label="\u5173\u95ED">\u2715</button>
+    </div>
+    <div class="dai-dos-meta">\u7BA1\u8F96\u5355\u4F4D\uFF1A${html(unitNames)}\uFF08\u4EC5\u6CE8\u5165\u8BE5\u72EC\u7ACB\u51B3\u7B56 AI\uFF0C\u5BF9\u5176\u4ED6\u51B3\u7B56 AI \u4E0E\u88C1\u5224\u9694\u79BB\uFF09</div>
+    ${section("\u6027\u683C\u4E0E\u98CE\u683C", profile.persona)}
+    ${section("\u672C\u573A\u6218\u6597\u610F\u56FE", profile.battleGoal)}
+    ${listSection("\u7279\u522B\u5173\u7CFB", profile.relationships)}
+    ${listSection("\u5E38\u7528\u8BED\u4E0E\u79F0\u547C", profile.catchphrases)}
+  </div>`;
+    modal.onclick = (event) => {
+      if (event.target === modal) closeDecisionAiDossier();
+    };
+    modal.querySelector("[data-dai-dos-close]").onclick = closeDecisionAiDossier;
+  }
+
   // apps/battle-ui/src/hud/dock.js
   function showTip(element, entry, options) {
     const tip = $("#tip");
@@ -5148,7 +5687,7 @@
     const meter = (kind, value) => `<div class="${kind.toLowerCase()}" data-resource="${kind}"><small>${kind}</small><b>${value.current}</b><span>/ ${value.max}</span></div>`;
     const ecoCount = (value) => value.max > 1 ? `${value.current}<span>/${value.max}</span>` : `${value.current}`;
     return `<div class="info">
-    <div class="nm-row"><div class="nm" title="${html(unit.name)}">${html(unit.name)}</div>${autoControlButtonHtml(unit, true)}</div>
+    <div class="nm-row"><div class="nm" title="${html(unit.name)}">${html(unit.name)}</div>${autoControlButtonHtml(unit, true)}${decisionAiDockControlsHtml(unit)}</div>
     <div class="res">${meter("HP", hp)}${meter("MP", mp)}${meter("SP", sp)}</div>
     <div class="eco">
       <div class="e${action.current <= 0 ? " used" : ""}"><span>\u52A8\u4F5C</span><b data-resource="ACTION">${ecoCount(action)}</b></div>
@@ -5506,6 +6045,7 @@
       <div class="grid-wrap${hasPager ? " has-pager" : ""}" style="--grid-cols:${cols}">${prevSideBtn}<div class="grid">${slots.map((entry, index) => slotHTML(entry, index, unit, isInspecting)).join("")}</div>${nextSideBtn}</div></div>
     <div class="endwrap">${endHtml}</div></div>`;
     bindAutoControlButtons(dock);
+    bindDecisionAiDockControls(dock);
     for (const tab of dock.querySelectorAll("[data-tab]")) {
       tab.onclick = () => selectTab(tab.dataset.tab);
     }
@@ -5717,6 +6257,9 @@
   function pillTagForTool(toolName) {
     if (toolName === "roll_dice") return { tag: "\u63B7\u9AB0", cls: "dice" };
     if (toolName === "execute_operations") return { tag: "\u64CD\u4F5C", cls: "exec" };
+    if (toolName === "speak") return { tag: "\u53D1\u8A00", cls: "speak" };
+    if (toolName === "issue_command") return { tag: "\u6307\u4EE4", cls: "cmd" };
+    if (toolName === "preview_move_path") return { tag: "\u5BFB\u8DEF", cls: "tool" };
     return { tag: "\u67E5\u8BE2", cls: "tool" };
   }
   function dismissAiPill() {
@@ -5865,17 +6408,30 @@
       for (const entry of run.entries) {
         let entryEl = bodyEl.querySelector(`[data-entry-id="${entry.id}"]`);
         if (entry.kind === "think") {
+          const isSpoiler = entry.scope === "decision_ai" && ui.decisionAi?.spoilerFree && !ui.decisionAi.revealedThinkIds.has(entry.id);
           if (!entryEl) {
             entryEl = document.createElement("div");
             entryEl.className = "pill-think-block";
             entryEl.dataset.entryId = entry.id;
-            entryEl.innerHTML = `<div class="think-head"><span class="ai-tag think">\u601D\u8003</span></div><div class="think-body"><span class="think-text"></span><span class="ai-caret" hidden></span></div>`;
+            entryEl.innerHTML = `<div class="think-head"><span class="ai-tag think">\u601D\u8003</span><button type="button" class="peek-btn" data-pill-peek hidden>\u5077\u770B</button></div><div class="think-body"><span class="think-text"></span><span class="ai-caret" hidden></span></div>`;
             bodyEl.appendChild(entryEl);
           }
+          const tagEl = entryEl.querySelector(".think-head .ai-tag");
+          if (tagEl) tagEl.textContent = entry.scope === "decision_ai" ? entry.agentName ? `${entry.agentName} \xB7 \u601D\u8003` : "\u51B3\u7B56\u601D\u8003" : "\u601D\u8003";
+          const peekBtn = entryEl.querySelector("[data-pill-peek]");
+          if (peekBtn) {
+            peekBtn.hidden = !isSpoiler;
+            peekBtn.onclick = () => {
+              ui.decisionAi.revealedThinkIds.add(entry.id);
+              syncAiTimelineDom();
+              hooks.renderDecisionAiOverlays?.();
+            };
+          }
           const textNode = entryEl.querySelector(".think-text");
-          const nextText = entry.text.slice(0, entry.shownLen);
+          const nextText = isSpoiler ? "\u654C\u65B9\u5185\u5FC3\u63A8\u6F14\u5DF2\u9690\u85CF\uFF08\u9632\u5267\u900F\uFF09" : entry.text.slice(0, entry.shownLen);
           if (textNode.textContent !== nextText) textNode.textContent = nextText;
-          const streaming = activeLastEntry?.id === entry.id || entry.shownLen < entry.text.length;
+          entryEl.classList.toggle("is-spoiler", isSpoiler);
+          const streaming = !isSpoiler && (activeLastEntry?.id === entry.id || entry.shownLen < entry.text.length);
           entryEl.classList.toggle("streaming", streaming);
           entryEl.querySelector(".ai-caret").hidden = !streaming;
         } else if (entry.kind === "text") {
@@ -5939,6 +6495,7 @@
     ensureAiPillShell(wrap);
     wrap.classList.toggle("open", ui.pillOpen);
     wrap.classList.toggle("fading", ui.ai.fading);
+    wrap.classList.toggle("quiet", Boolean(ui.decisionAi?.activeThinking?.active && !ui.pillOpen));
     wrap.classList.remove("idle-dock");
     const titleText = ui.ai.compactTitle || (ui.ai.scope === "setup" ? "\u6B63\u5728\u6784\u5EFA\u6218\u573A\u2026" : "AI \u6B63\u5728\u7ED3\u7B97\u2026");
     const dotKind = ui.ai.compactKind || "";
@@ -7167,6 +7724,7 @@
     }
     if (isNewBattle) {
       document.title = battle.title;
+      clearDecisionAiTransient(battle);
       resetTransientPlaybackState(runtime, ui, {
         clearTrail: clearMoveTrail,
         resetAsk: resetAskState,
@@ -7180,6 +7738,7 @@
       ui.error = "";
       resetSelectedAction();
       clearMapIntents();
+      clearDecisionAiTransient(battle);
       resetTransientPlaybackState(runtime, ui, {
         clearTrail: clearMoveTrail,
         resetAsk: resetAskState,
@@ -7286,6 +7845,76 @@
       runtime.pendingAutoControlCount = Math.max(0, runtime.pendingAutoControlCount - 1);
     }
     renderBattle();
+  }
+  async function sendDecisionAiControlAction(action, optimisticIds, fallbackError) {
+    if (!ui.battle) return;
+    const { battleId, revision } = ui.battle;
+    const previousIds = [...ui.battle.decisionAiUnitIds ?? []];
+    if (optimisticIds) {
+      ui.battle = { ...ui.battle, decisionAiUnitIds: optimisticIds };
+      renderDock();
+      renderInitiative();
+      renderMapToolsPanel();
+      renderDecisionAiMenu();
+    }
+    runtime.pendingDecisionAiControlCount += 1;
+    try {
+      const response = await apiFetch("/api/battle/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ battleId, revision, action })
+      });
+      const result = await response.json();
+      if (Object.hasOwn(result, "battle") && result.battle) {
+        const sameBattle = ui.battle && result.battle.battleId === ui.battle.battleId;
+        const isStale = sameBattle && typeof ui.battle.revision === "number" && typeof result.battle.revision === "number" && result.battle.revision < ui.battle.revision;
+        if (!isStale) {
+          if (ui.playing || runtime.playbackQueue.length > 0) {
+            runtime.pendingFinalBattle = result.battle;
+            if (sameBattle) {
+              ui.battle = {
+                ...ui.battle,
+                decisionAiUnitIds: result.battle.decisionAiUnitIds,
+                decisionAgents: result.battle.decisionAgents,
+                decisionAiEnabled: result.battle.decisionAiEnabled
+              };
+            }
+          } else {
+            applyBattle(result.battle);
+          }
+        }
+      } else if (!response.ok && ui.battle?.battleId === battleId) {
+        ui.battle = { ...ui.battle, decisionAiUnitIds: previousIds };
+      }
+      if (!response.ok) ui.error = result.error ?? fallbackError;
+    } catch {
+      if (ui.battle?.battleId === battleId) {
+        ui.battle = { ...ui.battle, decisionAiUnitIds: previousIds };
+      }
+      ui.error = "\u65E0\u6CD5\u8FDE\u63A5\u6218\u6597\u670D\u52A1\uFF0C\u72EC\u7ACB\u51B3\u7B56 AI \u72B6\u6001\u5207\u6362\u5931\u8D25\u3002";
+    } finally {
+      runtime.pendingDecisionAiControlCount = Math.max(0, runtime.pendingDecisionAiControlCount - 1);
+    }
+    renderBattle();
+  }
+  async function toggleUnitDecisionAiControl(unitId, enabled) {
+    if (!ui.battle || !unitId) return;
+    const next = new Set(ui.battle.decisionAiUnitIds ?? []);
+    if (enabled) next.add(unitId);
+    else next.delete(unitId);
+    await sendDecisionAiControlAction(
+      { kind: "setDecisionAiControl", unitId, enabled },
+      [...next],
+      "\u5207\u6362\u72EC\u7ACB\u51B3\u7B56 AI \u5931\u8D25"
+    );
+  }
+  async function toggleAllDecisionAiControl(enabled) {
+    if (!ui.battle) return;
+    await sendDecisionAiControlAction(
+      { kind: "setAllDecisionAiControl", enabled },
+      enabled ? null : [],
+      "\u5207\u6362\u5168\u573A\u72EC\u7ACB\u51B3\u7B56 AI \u5931\u8D25"
+    );
   }
   async function answerQuestion({ questionId, selectedOptions, customText }) {
     if (!ui.battle || !questionId) return;
@@ -7493,7 +8122,16 @@
   }
   function handleStreamEvent(event) {
     if (!event || typeof event !== "object") return;
+    if (event.type === "unit_spoke") {
+      if (ui.battle && event.battleId !== ui.battle.battleId) return;
+      handleDecisionAiStreamEvent(event);
+      return;
+    }
     if (event.type === "activity_start") {
+      if (event.scope === "decision_ai") {
+        handleDecisionAiStreamEvent(event);
+        return;
+      }
       clearPillDismissTimers();
       stopAiTypewriter();
       ui.ai.active = false;
@@ -7525,16 +8163,21 @@
         startAiClock();
       }
       const last = run.entries.at(-1);
-      if (last && last.kind === "think") {
+      const entryScope = event.scope || ui.ai.scope || "battle";
+      if (last && last.kind === "think" && last.scope === entryScope && last.agentId === event.agentId) {
         last.text += event.delta;
       } else {
         run.entries.push({
           kind: "think",
+          scope: entryScope,
+          agentId: event.agentId,
+          agentName: event.agentName,
           id: `e-${++ui.ai.nextEntrySeq}`,
           text: event.delta,
           shownLen: 0
         });
       }
+      handleDecisionAiStreamEvent(event);
       const hasTools = run.entries.some((entry) => entry.kind === "tool");
       if (!hasTools) {
         setCompactPillTitle(event.scope === "setup" ? "AI \u6784\u5EFA\u6218\u573A\u4E2D\u2026" : "AI \u601D\u8003\u4E2D\u2026", "");
@@ -7548,16 +8191,21 @@
       if (!event.delta) return;
       const run = ensureAiRun(event.scope || ui.ai.scope || "battle", "", ui.ai.actorId);
       const last = run.entries.at(-1);
-      if (last && last.kind === "text") {
+      const entryScope = event.scope || ui.ai.scope || "battle";
+      if (last && last.kind === "text" && last.scope === entryScope && last.agentId === event.agentId) {
         last.text += event.delta;
       } else {
         run.entries.push({
           kind: "text",
+          scope: entryScope,
+          agentId: event.agentId,
+          agentName: event.agentName,
           id: `e-${++ui.ai.nextEntrySeq}`,
           text: event.delta,
           shownLen: 0
         });
       }
+      handleDecisionAiStreamEvent(event);
       setCompactPillTitle("\u64B0\u5199\u56DE\u590D\u4E2D\u2026", "text");
       scheduleAiTypewriter();
       return;
@@ -7576,6 +8224,9 @@
       if (!item) {
         item = {
           kind: "tool",
+          scope: event.scope || ui.ai.scope || "battle",
+          agentId: event.agentId,
+          agentName: event.agentName,
           id: `e-${++ui.ai.nextEntrySeq}`,
           toolCallId: event.toolCallId,
           toolName: event.toolName,
@@ -7587,6 +8238,7 @@
         item.label = event.label;
         if (event.type === "tool_start" && item.status === "plan") item.status = "running";
       }
+      handleDecisionAiStreamEvent(event);
       const kind = event.toolName === "roll_dice" ? "dice" : event.toolName === "execute_operations" ? "exec" : "";
       const opCount = run.entries.filter((candidate) => candidate.kind === "tool" && candidate.toolName === "execute_operations").length;
       const shortTitle = event.toolName === "roll_dice" ? "\u{1F3B2} \u63B7\u9AB0\u5224\u5B9A" : event.toolName === "execute_operations" ? event.type === "tool_plan" ? `\u62DF\u5B9A (${opCount}) \xB7 ${event.label}` : `\u6267\u884C \xB7 ${event.label}` : event.label;
@@ -7605,6 +8257,7 @@
         }
       }
       renderAiPill();
+      handleDecisionAiStreamEvent(event);
       return;
     }
     if (event.type === "operation_committed") {
@@ -7639,6 +8292,8 @@
       return;
     }
     if (event.type === "activity_end") {
+      handleDecisionAiStreamEvent(event);
+      if (event.scope === "decision_ai") return;
       ui.ai.active = false;
       ui.ai.lastError = event.error || "";
       finishAiPillIfIdle();
@@ -7662,6 +8317,11 @@
           const nextBattle = { ...ui.battle };
           if (runtime.pendingAutoControlCount === 0) {
             nextBattle.aiControlledPlayerUnitIds = incoming.aiControlledPlayerUnitIds;
+          }
+          if (runtime.pendingDecisionAiControlCount === 0) {
+            nextBattle.decisionAiUnitIds = incoming.decisionAiUnitIds;
+            nextBattle.decisionAgents = incoming.decisionAgents;
+            nextBattle.decisionAiEnabled = incoming.decisionAiEnabled;
           }
           if (runtime.pendingReactionCount === 0) {
             const incomingReactions = new Map((incoming.units ?? []).map((u) => [u.id, u.reactions]));
@@ -7710,6 +8370,9 @@
     renderBattleStatus();
     renderSettleModal();
     renderTimeline();
+    renderDecisionAiOverlays();
+    renderDecisionAiMenu();
+    renderDecisionAiDossier();
   }
   Object.assign(hooks, {
     renderBattle,
@@ -7719,9 +8382,22 @@
     answerQuestion,
     setReactionPolicy,
     toggleUnitAutoControl,
+    toggleUnitDecisionAiControl,
+    toggleAllDecisionAiControl,
+    openDecisionAiDossier,
+    closeDecisionAiDossier,
+    toggleDecisionAiMenu,
+    closeDecisionAiMenu,
+    toggleDecisionAiSpoilerFree,
+    renderDecisionAiOverlays,
+    renderDecisionAiMenu,
+    renderDecisionAiDossier,
     clickCell,
     handleRightClick,
-    onStageFrame: (scene, board2) => redrawActiveTrail(scene, board2),
+    onStageFrame: (scene, board2) => {
+      redrawActiveTrail(scene, board2);
+      renderDecisionAiOverlays();
+    },
     toggleViewMode,
     skipPlayback,
     lookAt,
@@ -7754,6 +8430,9 @@
   });
   function boot() {
     initHostBridge();
+    addEventListener("click", () => {
+      if (ui.decisionAi.menuOpen) closeDecisionAiMenu();
+    });
     addEventListener("error", (event) => {
       if (event.target instanceof HTMLImageElement && (event.target.classList.contains("remote-portrait") || event.target.classList.contains("prop-art-img"))) {
         event.target.remove();
@@ -7765,7 +8444,12 @@
       if (event.key === "Escape") {
         const introLayer = $("#battle-intro");
         if (introLayer && !introLayer.hidden) stopBattleTitleIntro();
-        else if (ui.settleOpen) closeSettleModal();
+        else if (ui.decisionAi.dossierAgentId) closeDecisionAiDossier();
+        else if (ui.decisionAi.menuOpen) closeDecisionAiMenu();
+        else if (ui.decisionAi.popoverOpen) {
+          ui.decisionAi.popoverOpen = false;
+          renderDecisionAiOverlays();
+        } else if (ui.settleOpen) closeSettleModal();
         else handleRightClick();
         return;
       }

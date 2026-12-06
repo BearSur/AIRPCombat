@@ -14,6 +14,7 @@ import {
   fraction,
   hooks,
   isAutoControlled,
+  isDecisionAiUnit,
   isPlayer,
   portrait,
   resource,
@@ -124,16 +125,20 @@ export function renderInitiative() {
     const sideCls = relation === 'foe' ? 'foe' : relation === 'ally-ai' ? 'ally-ai' : 'ally';
     const roundHint = battle.round > 0 ? `（第 ${isNextRound ? battle.round + 1 : battle.round} 轮）` : '';
     const isSelected = Boolean(ui.dockOpen && (unit.id === ui.selectedUnitId || unit.id === ui.dockInspectId));
+    const daiPipHtml = isDecisionAiUnit(unit, battle) ? '<i class="dai-pip" aria-hidden="true"></i>' : '';
     return `<button type="button" class="chip ${sideCls}${unit === now ? ' now' : ''}${isNextRound ? ' next-round' : ''}${isSelected ? ' inspected' : ''}"
-      data-inspect="${html(unit.id)}" title="${html(unit.name + roundHint)}" aria-label="${html(unit.name)}">${portrait(unit)}${bar('', resource(unit, 'HP'))}</button>`;
+      data-inspect="${html(unit.id)}" title="${html(unit.name + roundHint)}" aria-label="${html(unit.name)}">${portrait(unit)}${daiPipHtml}${bar('', resource(unit, 'HP'))}</button>`;
   };
   const sepHtml = nextRoundUnits.length > 0
     ? `<span class="round-sep" data-next-round="R${battle.round + 1}" title="第 ${battle.round + 1} 轮开始" aria-hidden="true"></span>`
     : '';
   const label = canAct() ? '你的回合' : isAutoControlled(now) ? 'AI 托管中' : '战斗阶段';
+  const daiCapTag = now && !isPlayer(now, battle) && battle.decisionAiEnabled
+    ? `<span class="dai-cap-tag">${isDecisionAiUnit(now, battle) ? '独立决策' : '裁判托管'}</span>`
+    : '';
   element.innerHTML = `<div class="ribbon glass"><div class="round"><span>第</span><b>${battle.round}</b><span>轮</span></div>
       ${currentRoundUnits.map(unit => renderChip(unit, false)).join('')}${sepHtml}${nextRoundUnits.map(unit => renderChip(unit, true)).join('')}</div>
-    <div class="turn-cap">${html(now?.name ?? battle.title)}${now ? `<small>${label}</small>` : ''}</div>`;
+    <div class="turn-cap">${html(now?.name ?? battle.title)}${now ? `<small>${label}</small>` : ''}${daiCapTag}</div>`;
   bindUnitControls(element);
   syncMapToolsLayout();
 }
@@ -401,6 +406,19 @@ export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
       extraCls: 'sl-trigger',
     });
   }
+  if (ui.battle.decisionAiEnabled && ui.battle.phase !== 'preparing') {
+    const activeDaiCount = (ui.battle.decisionAiUnitIds ?? []).length;
+    items.push({
+      attr: 'data-dai-menu',
+      iconKey: 'decisionAi',
+      label: '独立决策 AI',
+      badge: activeDaiCount > 0 ? activeDaiCount : 0,
+      kbd: '',
+      toggle: false,
+      on: ui.decisionAi.menuOpen || activeDaiCount > 0,
+      extraCls: 'is-split',
+    });
+  }
   if (canSettle) {
     items.push({
       attr: 'data-settle-open',
@@ -446,6 +464,11 @@ export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
   if (quickUndoBtn) quickUndoBtn.onclick = () => hooks.quickUndo();
   const timelineOpenBtn = container.querySelector('[data-timeline-open]');
   if (timelineOpenBtn) timelineOpenBtn.onclick = () => hooks.toggleTimeline();
+  const daiMenuBtn = container.querySelector('[data-dai-menu]');
+  if (daiMenuBtn) daiMenuBtn.onclick = event => {
+    event.stopPropagation();
+    hooks.toggleDecisionAiMenu();
+  };
   const settleOpenBtn = container.querySelector('[data-settle-open]');
   if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
 

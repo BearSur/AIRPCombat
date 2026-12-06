@@ -185,6 +185,14 @@
       <div class="actions">
         <button type="submit">开战</button>
         <button id="fill-example" type="button">填入示例</button>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted,#cfc3ab);">
+          <span>独立决策 AI</span>
+          <select id="decision-ai-mode" style="height:34px;padding:0 10px;border-radius:8px;border:1px solid rgba(235,225,203,.24);background:#171411;color:#f3ecdc;font-size:13px;">
+            <option value="off">关闭（全部裁判托管）</option>
+            <option value="auto">按开局编组启用（推荐）</option>
+            <option value="all_npcs">全部非玩家启用</option>
+          </select>
+        </label>
         <a href="/">返回战斗页</a>
       </div>
       <p id="status" role="status"></p>
@@ -211,6 +219,16 @@
 
     const form = document.querySelector('#setup');
     const description = document.querySelector('#description');
+    const decisionAiModeSelect = document.querySelector('#decision-ai-mode');
+    try {
+      const savedMode = localStorage.getItem('airpcombat.setup.decisionAiMode');
+      if (savedMode && ['off', 'auto', 'all_npcs'].includes(savedMode)) {
+        decisionAiModeSelect.value = savedMode;
+      }
+      decisionAiModeSelect.addEventListener('change', () => {
+        try { localStorage.setItem('airpcombat.setup.decisionAiMode', decisionAiModeSelect.value); } catch {}
+      });
+    } catch {}
     const submit = form.querySelector('[type="submit"]');
     const fillExample = document.querySelector('#fill-example');
     const status = document.querySelector('#status');
@@ -553,7 +571,10 @@
         const response = await fetch('/api/battle', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ description: description.value }),
+          body: JSON.stringify({
+            description: description.value,
+            decisionAiMode: decisionAiModeSelect?.value || 'off',
+          }),
         });
         const result = await response.json();
         if (!response.ok || !result.battle?.battleId) {

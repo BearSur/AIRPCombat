@@ -183,9 +183,10 @@ function createDefaultPromptPreset(overrides = {}) {
         id: overrides.id ?? makePromptPresetId(),
         name: overrides.name ?? '官方默认',
         author: overrides.author ?? 'AIRPCombat',
-        description: overrides.description ?? '内置默认开局与战斗提示词，未改动条目会随插件升级自动同步。',
+        description: overrides.description ?? '内置默认开局、裁判与独立决策 AI 提示词，未改动条目会随插件升级自动同步。',
         setup: sanitizePromptPatch(overrides.setup),
         battle: sanitizePromptPatch(overrides.battle),
+        decision_ai: sanitizePromptPatch(overrides.decision_ai),
     };
 }
 
@@ -218,6 +219,8 @@ function ensureSettings() {
             sharedPreset: true,
             setupPresetId: initial.id,
             battlePresetId: initial.id,
+            decisionAiMode: 'off',
+            decisionAiPresetId: '',
             promptPresets: [initialPrompt],
             activePromptPresetId: initialPrompt.id,
         };
@@ -239,6 +242,12 @@ function ensureSettings() {
     if (stored.sharedPreset || !validIds.has(stored.battlePresetId)) {
         stored.battlePresetId = stored.setupPresetId;
     }
+    if (!['off', 'auto', 'all_npcs'].includes(stored.decisionAiMode)) {
+        stored.decisionAiMode = 'off';
+    }
+    if (typeof stored.decisionAiPresetId !== 'string' || (stored.decisionAiPresetId && !validIds.has(stored.decisionAiPresetId))) {
+        stored.decisionAiPresetId = '';
+    }
     if (!validIds.has(selectedPresetId)) selectedPresetId = stored.setupPresetId;
 
     if (!Array.isArray(stored.promptPresets) || stored.promptPresets.length === 0) {
@@ -253,6 +262,7 @@ function ensureSettings() {
             description: typeof raw?.description === 'string' ? raw.description : '',
             setup: raw?.setup,
             battle: raw?.battle,
+            decision_ai: raw?.decision_ai,
         }));
     }
     const validPromptIds = new Set(stored.promptPresets.map(p => p.id));
@@ -312,7 +322,16 @@ function getAgentPresets() {
     const battlePreset = settings.sharedPreset
         ? setupPreset
         : (getPresetById(settings.battlePresetId) ?? setupPreset);
-    return { setupPreset, battlePreset, shared: settings.sharedPreset };
+    const decisionAiPreset = settings.decisionAiPresetId
+        ? (getPresetById(settings.decisionAiPresetId) ?? battlePreset)
+        : battlePreset;
+    return {
+        setupPreset,
+        battlePreset,
+        decisionAiPreset,
+        decisionAiMode: settings.decisionAiMode,
+        shared: settings.sharedPreset,
+    };
 }
 
 function presetReady(preset) {
@@ -438,6 +457,18 @@ settingsDialog.innerHTML = `
                     <label class="airp-st-field">
                         <span>战斗裁判 AI（Battle Agent）</span>
                         <select class="text_pole" data-st-battle-preset></select>
+                    </label>
+                    <label class="airp-st-field">
+                        <span>独立决策 AI 模式（NPC 玩家）</span>
+                        <select class="text_pole" data-st-decision-mode>
+                            <option value="off">关闭（全部由裁判托管）</option>
+                            <option value="auto">按开局编组启用（推荐）</option>
+                            <option value="all_npcs">全部非玩家启用</option>
+                        </select>
+                    </label>
+                    <label class="airp-st-field">
+                        <span>独立决策 AI 模型预设</span>
+                        <select class="text_pole" data-st-decision-preset></select>
                     </label>
                 </div>
             </div>
@@ -598,6 +629,9 @@ settingsDialog.innerHTML = `
                         <button type="button" class="menu_button" role="tab" data-pr-agent="setup">
                             <i class="fa-solid fa-wand-magic-sparkles"></i> 开局组装 AI <small data-pr-count-setup></small>
                         </button>
+                        <button type="button" class="menu_button" role="tab" data-pr-agent="decision_ai">
+                            <i class="fa-solid fa-chess-knight"></i> 独立决策 AI <small data-pr-count-decision></small>
+                        </button>
                     </div>
                     <button type="button" class="menu_button" data-pr-preview>
                         <i class="fa-solid fa-eye"></i> 预览最终全文
@@ -742,6 +776,8 @@ const stOpenBoardBtn = settingsDialog.querySelector('[data-st-open-board]');
 const stSharedCheck = settingsDialog.querySelector('[data-st-shared]');
 const stSetupSelect = settingsDialog.querySelector('[data-st-setup-preset]');
 const stBattleSelect = settingsDialog.querySelector('[data-st-battle-preset]');
+const stDecisionModeSelect = settingsDialog.querySelector('[data-st-decision-mode]');
+const stDecisionPresetSelect = settingsDialog.querySelector('[data-st-decision-preset]');
 const stPresetList = settingsDialog.querySelector('[data-st-preset-list]');
 const edName = settingsDialog.querySelector('[data-ed-name]');
 const edProvider = settingsDialog.querySelector('[data-ed-provider]');
@@ -776,6 +812,7 @@ const prPreviewBtn = settingsDialog.querySelector('[data-pr-preview]');
 const prGroupsEl = settingsDialog.querySelector('[data-pr-groups]');
 const prCountBattle = settingsDialog.querySelector('[data-pr-count-battle]');
 const prCountSetup = settingsDialog.querySelector('[data-pr-count-setup]');
+const prCountDecision = settingsDialog.querySelector('[data-pr-count-decision]');
 const prPreviewTitle = promptPreviewDialog.querySelector('[data-pr-preview-title]');
 const prPreviewChars = promptPreviewDialog.querySelector('[data-pr-preview-chars]');
 const prPreviewCopyBtn = promptPreviewDialog.querySelector('[data-pr-preview-copy]');
@@ -919,9 +956,13 @@ function renderSettings() {
     }).join('');
     stSetupSelect.innerHTML = optionHtml;
     stBattleSelect.innerHTML = optionHtml;
+    stDecisionPresetSelect.innerHTML = `<option value="">复用战斗裁判预设（默认）</option>${optionHtml}`;
     stSetupSelect.value = settings.setupPresetId;
     stBattleSelect.value = settings.sharedPreset ? settings.setupPresetId : settings.battlePresetId;
     stBattleSelect.disabled = settings.sharedPreset;
+    stDecisionModeSelect.value = settings.decisionAiMode;
+    stDecisionPresetSelect.value = settings.decisionAiPresetId || '';
+    stDecisionPresetSelect.disabled = settings.decisionAiMode === 'off';
 
     stPresetList.replaceChildren(...settings.presets.map(p => {
         const btn = document.createElement('button');
@@ -934,6 +975,7 @@ function renderSettings() {
             if (settings.setupPresetId === p.id) tags.push('开局');
             if (!settings.sharedPreset && settings.battlePresetId === p.id) tags.push('战斗');
         }
+        if (settings.decisionAiMode !== 'off' && settings.decisionAiPresetId === p.id) tags.push('决策');
         const tagHtml = tags.length ? `<span class="airp-st-tag">${tags.join('·')}</span>` : '';
         const metaText = `${providerMeta(p.provider).id} · ${p.model || '未填模型'}`;
         btn.innerHTML = `<span class="airp-st-preset-name">${escapeHtml(p.name)}${tagHtml}</span><small>${escapeHtml(metaText)}</small>`;
@@ -1030,6 +1072,18 @@ stBattleSelect.addEventListener('change', () => {
     saveSettings();
     renderSettings();
     refreshAllBattleCards();
+});
+stDecisionModeSelect.addEventListener('change', () => {
+    const settings = ensureSettings();
+    settings.decisionAiMode = stDecisionModeSelect.value;
+    saveSettings();
+    renderSettings();
+});
+stDecisionPresetSelect.addEventListener('change', () => {
+    const settings = ensureSettings();
+    settings.decisionAiPresetId = stDecisionPresetSelect.value;
+    saveSettings();
+    renderSettings();
 });
 
 settingsDialog.querySelector('[data-st-add-preset]').addEventListener('click', () => {
@@ -1232,11 +1286,13 @@ function updatePromptSummaryUI() {
     const preset = getActivePromptPreset();
     const battleStats = countPatchStats(preset.battle, promptTemplates?.battle?.groups);
     const setupStats = countPatchStats(preset.setup, promptTemplates?.setup?.groups);
-    const totalModified = battleStats.modified + setupStats.modified;
-    const totalCustom = battleStats.custom + setupStats.custom;
+    const decisionStats = countPatchStats(preset.decision_ai, promptTemplates?.decision_ai?.groups);
+    const totalModified = battleStats.modified + setupStats.modified + decisionStats.modified;
+    const totalCustom = battleStats.custom + setupStats.custom + decisionStats.custom;
 
     prCountBattle.textContent = formatStatsBadge(battleStats);
     prCountSetup.textContent = formatStatsBadge(setupStats);
+    if (prCountDecision) prCountDecision.textContent = formatStatsBadge(decisionStats);
 
     if (totalModified === 0 && totalCustom === 0) {
         prSummary.textContent = '与官方默认一致';
@@ -1746,8 +1802,9 @@ function renderPromptSettings() {
     prSelect.innerHTML = settings.promptPresets.map(p => {
         const bStats = countPatchStats(p.battle, promptTemplates?.battle?.groups);
         const sStats = countPatchStats(p.setup, promptTemplates?.setup?.groups);
-        const mod = bStats.modified + sStats.modified;
-        const cus = bStats.custom + sStats.custom;
+        const dStats = countPatchStats(p.decision_ai, promptTemplates?.decision_ai?.groups);
+        const mod = bStats.modified + sStats.modified + dStats.modified;
+        const cus = bStats.custom + sStats.custom + dStats.custom;
         const suffix = mod + cus > 0 ? `（${mod}改/${cus}自）` : '';
         return `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name || '未命名预设')}${suffix}</option>`;
     }).join('');
@@ -2031,7 +2088,11 @@ prDescInput.addEventListener('input', () => {
 
 for (const btn of settingsDialog.querySelectorAll('[data-pr-agent]')) {
     btn.addEventListener('click', () => {
-        promptAgentTab = btn.dataset.prAgent === 'setup' ? 'setup' : 'battle';
+        promptAgentTab = btn.dataset.prAgent === 'setup'
+            ? 'setup'
+            : btn.dataset.prAgent === 'decision_ai'
+                ? 'decision_ai'
+                : 'battle';
         renderPromptSettings();
     });
 }
@@ -2062,6 +2123,7 @@ prDuplicateBtn.addEventListener('click', () => {
         description: active.description,
         setup: structuredClone(active.setup),
         battle: structuredClone(active.battle),
+        decision_ai: structuredClone(active.decision_ai),
     });
     settings.promptPresets.push(cloned);
     settings.activePromptPresetId = cloned.id;
@@ -2076,6 +2138,7 @@ prResetBtn.addEventListener('click', () => {
     if (!window.confirm(`确定清空预设「${active.name || '未命名'}」中的所有改动与自定义条目，恢复为官方默认吗？`)) return;
     active.setup = sanitizePromptPatch(null);
     active.battle = sanitizePromptPatch(null);
+    active.decision_ai = sanitizePromptPatch(null);
     expandedPromptEntries.clear();
     saveSettings();
     renderPromptSettings();
@@ -2102,6 +2165,7 @@ prExportBtn.addEventListener('click', async () => {
         const compacted = runtime.compactPromptPresetOverrides({
             setup: active.setup,
             battle: active.battle,
+            decision_ai: active.decision_ai,
         });
         const payload = {
             format: 'airpcombat-prompt-preset',
@@ -2112,6 +2176,7 @@ prExportBtn.addEventListener('click', async () => {
             exportedAt: new Date().toISOString(),
             setup: compacted.setup,
             battle: compacted.battle,
+            decision_ai: compacted.decision_ai,
         };
         const safeFileName = payload.name.replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '') || 'preset';
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -2143,7 +2208,8 @@ prImportFile.addEventListener('change', async () => {
         }
         const looksValid = parsed.format === 'airpcombat-prompt-preset'
             || typeof parsed.setup === 'object'
-            || typeof parsed.battle === 'object';
+            || typeof parsed.battle === 'object'
+            || typeof parsed.decision_ai === 'object';
         if (!looksValid) {
             throw new Error('不是有效的 AIRPCombat 提示词预设文件');
         }
@@ -2152,6 +2218,7 @@ prImportFile.addEventListener('change', async () => {
         const compacted = runtime.compactPromptPresetOverrides({
             setup: parsed.setup,
             battle: parsed.battle,
+            decision_ai: parsed.decision_ai,
         });
         const settings = ensureSettings();
         const baseName = typeof parsed.name === 'string' && parsed.name.trim()
@@ -2164,6 +2231,7 @@ prImportFile.addEventListener('change', async () => {
             description: typeof parsed.description === 'string' ? parsed.description.trim() : '',
             setup: compacted.setup,
             battle: compacted.battle,
+            decision_ai: compacted.decision_ai,
         });
         settings.promptPresets.push(imported);
         settings.activePromptPresetId = imported.id;
@@ -2172,8 +2240,9 @@ prImportFile.addEventListener('change', async () => {
         renderPromptSettings();
         const bStats = countPatchStats(imported.battle, promptTemplates.battle.groups);
         const sStats = countPatchStats(imported.setup, promptTemplates.setup.groups);
+        const dStats = countPatchStats(imported.decision_ai, promptTemplates.decision_ai?.groups);
         showSettingsNotice(
-            `已导入并启用「${imported.name}」（共 ${bStats.modified + sStats.modified} 项改动、${bStats.custom + sStats.custom} 条自定义）`,
+            `已导入并启用「${imported.name}」（共 ${bStats.modified + sStats.modified + dStats.modified} 项改动、${bStats.custom + sStats.custom + dStats.custom} 条自定义）`,
         );
     } catch (error) {
         showSettingsNotice('导入失败：' + (error instanceof Error ? error.message : String(error)), true);
@@ -2187,7 +2256,11 @@ prPreviewBtn.addEventListener('click', async () => {
         const runtime = await getRuntime();
         const active = getActivePromptPreset();
         const fullText = runtime.previewSystemPrompt(promptAgentTab, active[promptAgentTab]);
-        const roleLabel = promptAgentTab === 'setup' ? '开局组装 AI（Setup）' : '战斗裁判 AI（Battle）';
+        const roleLabel = promptAgentTab === 'setup'
+            ? '开局组装 AI（Setup）'
+            : promptAgentTab === 'decision_ai'
+                ? '独立决策 AI（NPC 玩家）'
+                : '战斗裁判 AI（Battle）';
         prPreviewTitle.textContent = `${roleLabel} · ${active.name || '未命名预设'}`;
         prPreviewChars.textContent = `约 ${fullText.length} 字`;
         prPreviewCode.textContent = fullText;
@@ -2702,8 +2775,9 @@ async function launchBattle(setupDescription, messageId) {
         openSettings('tools', '请先打开一个酒馆聊天再开始战斗', true);
         return;
     }
-    const { setupPreset, battlePreset } = getAgentPresets();
-    if (!presetReady(setupPreset) || !presetReady(battlePreset)) {
+    const { setupPreset, battlePreset, decisionAiPreset, decisionAiMode } = getAgentPresets();
+    if (!presetReady(setupPreset) || !presetReady(battlePreset)
+        || (decisionAiMode !== 'off' && !presetReady(decisionAiPreset))) {
         openSettings('api', '请先完成 API 预设配置（填写 API 地址、模型名称与 API 密钥）后再开战', true);
         return;
     }
@@ -2750,15 +2824,26 @@ async function launchBattle(setupDescription, messageId) {
                     model: battlePreset.model,
                     thinkingLevel: battlePreset.thinkingLevel,
                 },
+                ...(decisionAiMode !== 'off' ? {
+                    decisionAi: {
+                        provider: decisionAiPreset.provider,
+                        baseUrl: decisionAiPreset.baseUrl,
+                        apiKey: decisionAiPreset.apiKey,
+                        model: decisionAiPreset.model,
+                        thinkingLevel: decisionAiPreset.thinkingLevel,
+                    },
+                } : {}),
             },
             controller.signal,
             tracker.onActivity,
             {
                 setup: activePromptPreset.setup,
                 battle: activePromptPreset.battle,
+                decision_ai: activePromptPreset.decision_ai,
             },
             prepared?.participants,
             getPluginRuntimeConfig(),
+            { mode: decisionAiMode },
         );
         if (job !== controller || chatKey() !== owner) {
             await match.session.close();

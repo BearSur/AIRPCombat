@@ -9,6 +9,7 @@ export const DOCK_MAX_COLS = 9;
 export const HEIGHT_MAP_K = 4;
 export const HEIGHT_MAP_OPACITY = 0.7;
 export const AI_PILL_OPEN_KEY = 'airpcombat.aiPill.open';
+export const DECISION_AI_SPOILER_FREE_KEY = 'airpcombat.decisionAi.spoilerFree';
 export const INTRO_LAST_BATTLE_KEY = 'airpcombat.intro.lastBattleId';
 export const BATTLE_INTRO_DELAY_MS = 500;
 export const BATTLE_INTRO_DURATION_MS = 2550;
@@ -29,6 +30,23 @@ export function loadAiPillOpen() {
 export function saveAiPillOpen(open) {
   try {
     globalThis.localStorage?.setItem(AI_PILL_OPEN_KEY, open ? 'true' : 'false');
+  } catch {
+    // 忽略存储不可用错误。
+  }
+}
+
+export function loadDecisionAiSpoilerFree() {
+  try {
+    const raw = globalThis.localStorage?.getItem(DECISION_AI_SPOILER_FREE_KEY);
+    return raw === null ? true : raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function saveDecisionAiSpoilerFree(enabled) {
+  try {
+    globalThis.localStorage?.setItem(DECISION_AI_SPOILER_FREE_KEY, enabled ? 'true' : 'false');
   } catch {
     // 忽略存储不可用错误。
   }
@@ -99,6 +117,24 @@ export const ui = {
     lastTitleAt: 0,
     pendingTitle: null,
   },
+  decisionAi: {
+    spoilerFree: loadDecisionAiSpoilerFree(),
+    menuOpen: false,
+    dossierAgentId: null,
+    popoverOpen: false,
+    revealedThinkIds: new Set(),
+    activeThinking: {
+      active: false,
+      agentId: null,
+      agentName: '',
+      unitId: null,
+      label: '',
+      settling: false,
+      squadUnitIds: [],
+    },
+    bubbles: [],
+    seenSpeechIds: new Set(),
+  },
 };
 
 export const runtime = {
@@ -116,6 +152,7 @@ export const runtime = {
   animatingUnitIds: new Set(),
   animatedPoses: new Map(),
   pendingAutoControlCount: 0,
+  pendingDecisionAiControlCount: 0,
   pendingReactionCount: 0,
 };
 
@@ -128,6 +165,16 @@ export const hooks = {
   answerQuestion: () => Promise.resolve(),
   setReactionPolicy: () => Promise.resolve(),
   toggleUnitAutoControl: () => Promise.resolve(),
+  toggleUnitDecisionAiControl: () => Promise.resolve(),
+  toggleAllDecisionAiControl: () => Promise.resolve(),
+  openDecisionAiDossier: () => {},
+  closeDecisionAiDossier: () => {},
+  toggleDecisionAiMenu: () => {},
+  closeDecisionAiMenu: () => {},
+  toggleDecisionAiSpoilerFree: () => {},
+  renderDecisionAiOverlays: () => {},
+  renderDecisionAiMenu: () => {},
+  renderDecisionAiDossier: () => {},
   clickCell: () => {},
   handleRightClick: () => {},
   onStageFrame: null,
@@ -188,6 +235,10 @@ export const currentUnit = (battle = ui.battle) => findUnit(battle?.currentUnitI
 export const isPlayer = (unit, battle = ui.battle) => Boolean(unit && battle?.playerUnitIds?.includes(unit.id));
 export const isAutoControlled = (unit, battle = ui.battle) =>
   Boolean(unit && battle?.aiControlledPlayerUnitIds?.includes(unit.id));
+export const isDecisionAiUnit = (unit, battle = ui.battle) =>
+  Boolean(unit && battle?.decisionAiUnitIds?.includes(unit.id));
+export const findDecisionAgentForUnit = (unitId, battle = ui.battle) =>
+  (battle?.decisionAgents ?? []).find(spec => Array.isArray(spec.unitIds) && spec.unitIds.includes(unitId)) ?? null;
 
 export function unitRelation(unit, battle = ui.battle) {
   if (!unit || !battle) return 'foe';

@@ -53,6 +53,7 @@ import {
   toggleUnitSelection,
 } from '../selection.js';
 import { autoControlButtonHtml, bindAutoControlButtons } from './panels.js';
+import { bindDecisionAiDockControls, decisionAiDockControlsHtml } from './decisionAi.js';
 
 export function showTip(element, entry, options) {
   const tip = $('#tip');
@@ -119,7 +120,7 @@ export function renderResources(unit, movePreview = null) {
   const meter = (kind, value) => `<div class="${kind.toLowerCase()}" data-resource="${kind}"><small>${kind}</small><b>${value.current}</b><span>/ ${value.max}</span></div>`;
   const ecoCount = value => (value.max > 1 ? `${value.current}<span>/${value.max}</span>` : `${value.current}`);
   return `<div class="info">
-    <div class="nm-row"><div class="nm" title="${html(unit.name)}">${html(unit.name)}</div>${autoControlButtonHtml(unit, true)}</div>
+    <div class="nm-row"><div class="nm" title="${html(unit.name)}">${html(unit.name)}</div>${autoControlButtonHtml(unit, true)}${decisionAiDockControlsHtml(unit)}</div>
     <div class="res">${meter('HP', hp)}${meter('MP', mp)}${meter('SP', sp)}</div>
     <div class="eco">
       <div class="e${action.current <= 0 ? ' used' : ''}"><span>动作</span><b data-resource="ACTION">${ecoCount(action)}</b></div>
@@ -544,6 +545,7 @@ export function renderDock(dockElement = $('#dock')) {
       <div class="grid-wrap${hasPager ? ' has-pager' : ''}" style="--grid-cols:${cols}">${prevSideBtn}<div class="grid">${slots.map((entry, index) => slotHTML(entry, index, unit, isInspecting)).join('')}</div>${nextSideBtn}</div></div>
     <div class="endwrap">${endHtml}</div></div>`;
   bindAutoControlButtons(dock);
+  bindDecisionAiDockControls(dock);
   for (const tab of dock.querySelectorAll('[data-tab]')) {
     tab.onclick = () => selectTab(tab.dataset.tab);
   }
