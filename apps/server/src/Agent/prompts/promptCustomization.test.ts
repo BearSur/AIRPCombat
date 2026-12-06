@@ -1,4 +1,5 @@
 import { assistantSystemPromptGroups, buildAssistantRulesPrompt, buildAssistantSystemPrompt } from './assistantSystemPrompt.js';
+import { buildBattleStepPrompt } from './battleStepPrompt.js';
 import { getDefaultPromptTemplates, isPromptAgentRole, compactPromptPresetOverrides, previewSystemPrompt } from './promptCustomization.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -217,4 +218,16 @@ test('玩家助手角色接受模板覆盖，附加本场遭遇标题与场景',
     const encounter = createTestEncounter();
     assert.equal(buildAssistantSystemPrompt(encounter, patch), buildAssistantRulesPrompt(patch) + '\n\n'
         + JSON.stringify({ title: encounter.title, scene: encounter.scene }));
+    const defaultAssistantRules = buildAssistantRulesPrompt();
+    assert.ok(defaultAssistantRules.includes('温暖小熊口吻'));
+    assert.ok(defaultAssistantRules.includes('遇变故立刻停手汇报') || defaultAssistantRules.includes('立即停手'));
+    assert.ok(defaultAssistantRules.includes('绝对隐身'));
+    assert.ok(defaultAssistantRules.includes('受限零诱导'));
+    const godStep = buildBattleStepPrompt({
+        round: 2, phase: 'finished', currentUnitId: null,
+        inputSource: 'god_override', playerInput: '复活艾琳并恢复满血',
+    });
+    assert.ok(godStep.includes('最高优先级上帝模式改局要求'));
+    assert.ok(godStep.includes('严禁擅自顺手推进后续无关回合'));
+    assert.ok(!godStep.includes('按回合顺序处理本步及后续自动结算'));
 });

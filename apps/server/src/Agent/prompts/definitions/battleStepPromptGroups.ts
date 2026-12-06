@@ -42,6 +42,12 @@ export const battleStepPromptGroups: readonly PromptGroup[] = [
                 enabled: true,
                 content: `先完成当前角色回合结束效果与 Buff 轮数扣减，再继续后续自动结算。`,
             },
+            {
+                id: 'god_override',
+                name: '上帝模式改局指令',
+                enabled: true,
+                content: `本条指令为最高优先级上帝模式改局要求，无条件落实指定的战场修改（如调整 HP/MP/SP/护盾、增删 Buff、复活或移出单位、召唤或锻造单位/技能/装备/物品、变更地形或道具、调整站位或修改胜负状态等），免去常规规则合法性拒单、资源消耗门槛与非必要掷骰检定。直接通过工具完成修改后立即停止并简洁回报结果，严禁擅自顺手推进后续无关回合或代其他单位行动（除非指令明确要求推进或切换回合）。`,
+            },
         ],
     },
 ];

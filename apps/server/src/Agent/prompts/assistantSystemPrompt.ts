@@ -1,12 +1,9 @@
 import type { Encounter } from '../../Battle/encounters/Encounter.js';
-import { assistantFallbackPrompt } from './assistantFallbackPrompt.js';
 import { buildAgentPrompt, type PromptGroup } from './buildAgentPrompt.js';
+import { assistantPromptGroups } from './definitions/assistantPromptGroups.js';
 import { applyPromptPatch, type AgentPromptPatch } from './promptCustomization.js';
 
-export const assistantSystemPromptGroups: readonly PromptGroup[] = [{
-    id: 'assistant_rules', name: '玩家助手规则', enabled: true,
-    content: [{ id: 'role', name: '战术副官', enabled: true, content: assistantFallbackPrompt }],
-}];
+export const assistantSystemPromptGroups: readonly PromptGroup[] = assistantPromptGroups;
 
 export function buildAssistantRulesPrompt(patch?: AgentPromptPatch): string {
     return buildAgentPrompt(applyPromptPatch(assistantSystemPromptGroups, patch));
