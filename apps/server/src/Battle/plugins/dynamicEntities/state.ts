@@ -14,10 +14,24 @@ export function createState(): DynamicEntitiesState {
 export function dynamicState(world: World) {
     return world.pluginStates.get(pluginId) as DynamicEntitiesState | undefined;
 }
+function captureBlueprintMap<T>(pool: Map<string, T>) {
+    const saved = structuredClone(pool);
+    return () => {
+        pool.clear();
+        for (const [key, value] of saved) pool.set(key, structuredClone(value));
+    };
+}
+
 export function captureSnapshot(state: DynamicEntitiesState) {
+    const { units, skills, items, equipments } = state.blueprints;
+    const restoreBlueprints = [captureBlueprintMap(units), captureBlueprintMap(skills),
+        captureBlueprintMap(items), captureBlueprintMap(equipments)];
+    const forgeCallCount = state.forgeCallCount;
     const removed = state.removedUnits.slice();
     const log = state.changesLog.slice();
     return () => {
+        for (const restore of restoreBlueprints) restore();
+        state.forgeCallCount = forgeCallCount;
         state.removedUnits.splice(0, state.removedUnits.length, ...removed);
         state.changesLog.splice(0, state.changesLog.length, ...log);
     };

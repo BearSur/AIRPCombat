@@ -295,7 +295,9 @@ test('ask_player 在等待玩家回复期间暂停超时计时，且受单次提
     await session.step();
     assert.equal(capturedAnswer, '发动');
     assert.match(String(askToolError), /最多调用 5 次 ask_player/);
-    assert.equal(agent.state.tools?.some(tool => tool.name === 'ask_player'), false, '请求结束后应还原工具列表');
+    const ask = agent.state.tools?.find(tool => tool.name === 'ask_player');
+    assert.ok(ask);
+    await assert.rejects(ask.execute('idle', { question: '继续？', options: ['是', '否'] }), /没有可处理 ask_player 的请求/);
 });
 
 test('反应策略默认为自动，每次步骤提示词均附带最新纯文本策略（含切回自动后）', async () => {
@@ -330,4 +332,85 @@ test('反应策略默认为自动，每次步骤提示词均附带最新纯文�
 
     assert.throws(() => session.setReactionPolicy('unit_3', '__opportunity_attack__', 'ask'), /不属于本场玩家可控角色/);
     assert.throws(() => session.setReactionPolicy('unit_1', 'no_such_reaction', 'ask'), /没有这个反应项/);
+});
+
+test('常驻工具在玩家请求、阶段切换及下一次自动请求期间保持同一份列表', async () => {
+    const encounter = createTestEncounter();
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('acting');
+    const agent = scriptedAgent(encounter, async () => {});
+    agent.state.tools = [];
+    const session = new BattleSession(encounter, agent, {
+        async onAskPlayer() { return { answer: '是', selectedOptions: ['是'] }; },
+    });
+    const tools = agent.state.tools;
+    assert.deepEqual(tools.map(tool => tool.name), ['declare_player_actions', 'ask_player']);
+    const declare = tools[0]!;
+    const args = { actions: [{ unitId: 'unit_1', instruction: '结束回合' }] };
+    await assert.rejects(declare.execute('idle', args), /没有可登记/);
+    agent.prompt = async () => {
+        assert.equal(agent.state.tools, tools);
+        assert.equal(agent.state.tools[0], declare);
+        if (session.needsPlayerInput) {
+            await declare.execute('active', args);
+            flow.advancePhase('turn_end');
+        }
+        await assert.rejects(declare.execute('inactive', args), /没有可登记/);
+    };
+    await session.step('结束回合');
+    await session.step();
+    assert.equal(agent.state.tools, tools);
+});
+
+test('会话快照原地恢复消息、托管和反应策略，重复回档独立于后续修改', () => {
+    const encounter = createTestEncounter();
+    const agent = scriptedAgent(encounter, async () => {});
+    const firstMessage = { content: '初始指令' };
+    const messages = [firstMessage];
+    agent.state.messages = messages;
+    const session = new BattleSession(encounter, agent);
+    const reaction = '__opportunity_attack__';
+    session.setUnitAutoControl('unit_1', true);
+    session.setReactionPolicy('unit_1', reaction, 'ask');
+    const snapshot = session.captureSessionState();
+    let clears = 0;
+    agent.clearAllQueues = () => {
+        assert.equal(messages.length, 2);
+        clears++;
+    };
+    for (let i = 0; i < 2; i++) {
+        messages.push({ content: '后续指令' });
+        session.setUnitAutoControl('unit_1', false);
+        session.setUnitAutoControl('unit_2', true);
+        session.setReactionPolicy('unit_1', reaction, 'off');
+        session.setReactionPolicy('unit_2', reaction, 'ask');
+        session.restoreSessionState(snapshot);
+        assert.equal(agent.state.messages, messages);
+        assert.equal(messages.length, 1);
+        assert.equal(messages[0], firstMessage);
+        assert.deepEqual(session.getAiControlledPlayerUnitIds(), ['unit_1']);
+        assert.equal(session.getReactionPolicy('unit_1', reaction), 'ask');
+        assert.equal(session.getReactionPolicy('unit_2', reaction), 'auto');
+    }
+    assert.equal(clears, 2);
+});
+
+test('安全中断先取消请求，再等待 Agent 空闲', async () => {
+    const encounter = createTestEncounter();
+    const agent = scriptedAgent(encounter, async () => {});
+    const session = new BattleSession(encounter, agent);
+    const calls: string[] = [];
+    let release!: () => void;
+    agent.abort = () => { calls.push('abort'); };
+    agent.waitForIdle = () => {
+        calls.push('wait');
+        return new Promise(resolve => { release = resolve; });
+    };
+    const pending = session.abortAndWaitIdle().then(() => { calls.push('done'); });
+    await Promise.resolve();
+    assert.deepEqual(calls, ['abort', 'wait']);
+    release();
+    await pending;
+    assert.deepEqual(calls, ['abort', 'wait', 'done']);
 });

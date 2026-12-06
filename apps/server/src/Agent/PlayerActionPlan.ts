@@ -13,23 +13,33 @@ function turnKey(round: number, unitId: string, isDelayed: boolean): string {
     return `${round}/${unitId}/${isDelayed ? 'delayed' : 'normal'}`;
 }
 
-// 仅在处理本条玩家消息时存在；由 Agent 理解自然语言，程序限定声明的角色与回合范围。
-export class PlayerActionPlan implements AgentTool {
-    public name = 'declare_player_actions';
-    public label = '登记玩家连续指令';
-    public description = '玩家本条消息明确安排多个角色时，在写入前声明一次；可与后续 execute_operations 在同一回复中提出，无需等待。actions 各项包含 unitId 和从本条玩家消息逐字摘录的 instruction，不能添加未被要求的行动。每项只适用该角色接下来的一次回合；未明确结束当前回合时不可擅自结束。此声明不执行游戏规则，失败重试沿用已经登记的计划，不重复声明。';
-    public parameters: object = {
-        type: 'object', additionalProperties: false, required: ['actions'],
-        properties: {
-            actions: {
-                type: 'array', minItems: 1,
-                items: {
-                    type: 'object', additionalProperties: false, required: ['unitId', 'instruction'],
-                    properties: { unitId: stringParameter, instruction: stringParameter },
+export function createPlayerActionPlanTool(getActivePlan: () => PlayerActionPlan | undefined): AgentTool {
+    return {
+        name: 'declare_player_actions',
+        label: '登记玩家连续指令',
+        description: '玩家本条消息明确安排多个角色时，在写入前声明一次；可与后续 execute_operations 在同一回复中提出，无需等待。actions 各项包含 unitId 和从本条玩家消息逐字摘录的 instruction，不能添加未被要求的行动。每项只适用该角色接下来的一次回合；未明确结束当前回合时不可擅自结束。此声明不执行游戏规则，失败重试沿用已经登记的计划，不重复声明。',
+        parameters: {
+            type: 'object', additionalProperties: false, required: ['actions'],
+            properties: {
+                actions: {
+                    type: 'array', minItems: 1,
+                    items: {
+                        type: 'object', additionalProperties: false, required: ['unitId', 'instruction'],
+                        properties: { unitId: stringParameter, instruction: stringParameter },
+                    },
                 },
             },
         },
+        async execute(id, params) {
+            const plan = getActivePlan();
+            if (!plan) throw new Error('当前阶段没有可登记指令的玩家计划');
+            return plan.execute(id, params);
+        },
     };
+}
+
+// 每条玩家消息独立限定可授权的角色与回合。
+export class PlayerActionPlan {
     private readonly world: World;
     private readonly input: string;
     private readonly playerUnitIds: readonly string[];

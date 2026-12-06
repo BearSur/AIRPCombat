@@ -1,7 +1,7 @@
 import type { Agent, AgentTool } from '@earendil-works/pi-agent-core';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
-import { PlayerActionPlan } from './PlayerActionPlan.js';
+import { createPlayerActionPlanTool, PlayerActionPlan } from './PlayerActionPlan.js';
 import { buildBattleStepPrompt } from './prompts/battleStepPrompt.js';
 import type { UnitReactionPolicySummary } from './prompts/battleStepPrompt.js';
 import {
@@ -17,12 +17,21 @@ export interface BattleAgent {
     state: {
         readonly errorMessage?: string;
         tools?: AgentTool[];
+        messages?: unknown[];
     };
     toolExecution: Agent['toolExecution'];
     beforeToolCall?: Agent['beforeToolCall'];
     finishTurn?: Agent['finishTurn'];
     prompt(input: string): Promise<void>;
     abort(): void;
+    waitForIdle?(): Promise<void>;
+    clearAllQueues?(): void;
+}
+
+export interface BattleSessionSnapshot {
+    messages: unknown[];
+    aiControlledPlayerUnitIds: Set<string>;
+    reactionPolicies: Map<string, Map<string, ReactionPolicy>>;
 }
 
 export interface BattleSessionOptions {
@@ -54,6 +63,9 @@ export class BattleSession {
     private readonly agent: BattleAgent;
     private readonly timeoutMs: number;
     private readonly onAskPlayer: AskPlayerHandler | undefined;
+    private activePlayerPlan?: PlayerActionPlan;
+    private activeAskHandler?: AskPlayerHandler;
+    private requestActive = false;
     private readonly aiControlledPlayerUnitIds = new Set<string>();
     private readonly reactionPolicies = new Map<string, Map<string, ReactionPolicy>>();
 
@@ -68,6 +80,40 @@ export class BattleSession {
             this.onAskPlayer = timeoutMsOrOptions.onAskPlayer;
         }
         agent.toolExecution = 'sequential';
+        if (agent.state.tools) {
+            const sessionTools = [createPlayerActionPlanTool(() => this.needsPlayerInput ? this.activePlayerPlan : undefined)];
+            if (this.onAskPlayer) {
+                sessionTools.push(new AskPlayerTool((request, signal) => {
+                    if (!this.activeAskHandler) throw new Error('当前没有可处理 ask_player 的请求');
+                    return this.activeAskHandler(request, signal);
+                }));
+            }
+            const names = new Set(sessionTools.map(tool => tool.name));
+            agent.state.tools = [...agent.state.tools.filter(tool => !names.has(tool.name)), ...sessionTools];
+        }
+    }
+
+    captureSessionState(): BattleSessionSnapshot {
+        return {
+            messages: this.agent.state.messages?.slice() ?? [],
+            aiControlledPlayerUnitIds: new Set(this.aiControlledPlayerUnitIds),
+            reactionPolicies: structuredClone(this.reactionPolicies),
+        };
+    }
+
+    restoreSessionState(snapshot: BattleSessionSnapshot): void {
+        this.agent.clearAllQueues?.();
+        const messages = this.agent.state.messages;
+        if (messages) messages.splice(0, messages.length, ...snapshot.messages);
+        this.aiControlledPlayerUnitIds.clear();
+        for (const id of snapshot.aiControlledPlayerUnitIds) this.aiControlledPlayerUnitIds.add(id);
+        this.reactionPolicies.clear();
+        for (const [id, policies] of snapshot.reactionPolicies) this.reactionPolicies.set(id, new Map(policies));
+    }
+
+    async abortAndWaitIdle(): Promise<void> {
+        this.agent.abort();
+        await this.agent.waitForIdle?.();
     }
 
     get playerUnitIds(): string[] {
@@ -172,7 +218,7 @@ export class BattleSession {
         const agent = this.agent;
         const previousBeforeToolCall = agent.beforeToolCall;
         const previousFinishTurn = agent.finishTurn;
-        const previousTools = agent.state.tools;
+        if (this.requestActive) throw new Error('上一条战斗请求仍在执行');
         const playerPlan = playerInput === undefined ? undefined
             : new PlayerActionPlan(this.encounter.world, this.playerUnitIds, playerInput);
         let operationStartPhaseKey = turnPhaseKey(this.encounter);
@@ -207,31 +253,26 @@ export class BattleSession {
             }, remainingTimeoutMs);
         };
 
-        const askTool = this.onAskPlayer
-            ? new AskPlayerTool(async (request, signal) => {
-                askCallsUsed += 1;
-                if (askCallsUsed > MAX_ASK_PLAYER_CALLS_PER_REQUEST) {
-                    throw new Error(`单次结算最多调用 ${MAX_ASK_PLAYER_CALLS_PER_REQUEST} 次 ask_player，请直接按当前战局和规则自行裁决`);
-                }
-                pauseTimeout();
-                try {
-                    return await this.onAskPlayer!(request, signal);
-                } finally {
-                    resumeTimeout();
-                }
-            })
-            : undefined;
-
-        const extraTools: AgentTool[] = [];
-        if (playerPlan) extraTools.push(playerPlan);
-        if (askTool) extraTools.push(askTool);
-        const requestTools = extraTools.length > 0 && previousTools ? [...previousTools, ...extraTools] : undefined;
-
         const reachedInputBoundary = () => this.encounter.world.battleState.phase === 'finished'
             || (this.needsPlayerInput && !playerPlan?.allowsCurrentTurn());
 
         try {
-            if (requestTools) agent.state.tools = requestTools;
+            this.requestActive = true;
+            this.activePlayerPlan = playerPlan;
+            const onAskPlayer = this.onAskPlayer;
+            if (onAskPlayer) {
+                this.activeAskHandler = async (request, signal) => {
+                    if (++askCallsUsed > MAX_ASK_PLAYER_CALLS_PER_REQUEST) {
+                        throw new Error(`单次结算最多调用 ${MAX_ASK_PLAYER_CALLS_PER_REQUEST} 次 ask_player，请直接按当前战局和规则自行裁决`);
+                    }
+                    pauseTimeout();
+                    try {
+                        return await onAskPlayer(request, signal);
+                    } finally {
+                        resumeTimeout();
+                    }
+                };
+            }
             agent.beforeToolCall = async (context, signal) => {
                 if (stoppedReason) return { block: true, terminate: true, reason: stoppedReason };
                 if ('operationBoundary' in context && context.operationBoundary === 'operation_start') {
@@ -275,7 +316,9 @@ export class BattleSession {
             pauseTimeout();
             agent.beforeToolCall = previousBeforeToolCall;
             agent.finishTurn = previousFinishTurn;
-            if (requestTools) agent.state.tools = previousTools;
+            this.activeAskHandler = undefined;
+            this.activePlayerPlan = undefined;
+            this.requestActive = false;
         }
     }
 }

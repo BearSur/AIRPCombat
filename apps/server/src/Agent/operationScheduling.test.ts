@@ -287,8 +287,8 @@ test('玩家一条消息授权战士和法师，声明与全部连续操作同�
     ]]);
     new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
     encounter.world.battleState.phase = 'acting';
-    const originalTools = agent.state.tools.map(tool => tool.name);
     const session = new BattleSession(encounter, agent);
+    const originalTools = agent.state.tools;
     await session.step(playerInput);
     assert.equal(requests(), 1, '声明不应要求额外模型往返');
     assert.equal(encounter.world.units[1]!.resources.MP!.current, 7);
@@ -297,7 +297,7 @@ test('玩家一条消息授权战士和法师，声明与全部连续操作同�
     assert.equal(encounter.world.battleState.round, 2);
     assert.equal(new BattleFlow(encounter.world).currentUnitId, 'unit_1');
     assert.equal(session.needsPlayerInput, true);
-    assert.deepEqual(agent.state.tools.map(tool => tool.name), originalTools, '临时声明工具不应泄漏到下一条输入');
+    assert.equal(agent.state.tools, originalTools);
     const ends = events.filter(event => event.type === 'tool_execution_end');
     assert.ok(ends.slice(0, -1).every(event => !event.isError));
     assert.equal(ends.at(-1)!.durationMs, undefined);
@@ -370,7 +370,7 @@ test('只结束当前角色时仍停在法师输入点，不默认授权后续�
     assert.equal(requests(), 1);
 });
 
-test('操作失败后修正时保留本条消息的玩家计划，不必重新声明，也不泄漏临时工具', async () => {
+test('操作失败后修正时保留本条消息的玩家计划，不必重新声明，下一段自动回合拒绝沿用计划', async () => {
     const playerInput = '战士结束回合，法师用火焰术攻击打手';
     const declaration: ToolCall = { type: 'toolCall', id: 'plan', name: 'declare_player_actions', arguments: {
         actions: [{ unitId: 'unit_2', instruction: '法师用火焰术攻击打手' }],
@@ -386,17 +386,25 @@ test('操作失败后修正时保留本条消息的玩家计划，不必重新�
         operation('mage-action', [{ tool: 'apply_changes', arguments: {
             reason: '验证后续玩家写入已放行', resourceChanges: [{ unitId: 'unit_2', resource: 'MP', delta: -3 }],
         } }])],
+        [],
+        [{ ...declaration, id: 'stale-plan' }],
     ]);
     new BattleFlow(encounter.world).startBattle(encounter.turnOrder);
     encounter.world.battleState.phase = 'acting';
     const session = new BattleSession(encounter, agent);
+    const originalTools = agent.state.tools;
     await session.step(playerInput);
     assert.equal(encounter.world.units[1]!.resources.MP!.current, 7);
     assert.equal(new BattleFlow(encounter.world).currentUnitId, 'unit_2');
     assert.equal(session.needsPlayerInput, true, '没有结束法师回合，仍等待其后续消息');
-    assert.equal(agent.state.tools.some(tool => tool.name === 'declare_player_actions'), false);
+    session.setUnitAutoControl('unit_2', true);
+    await session.step();
+    assert.equal(agent.state.tools, originalTools);
+    const rejected = agent.state.messages.findLast(message => message.role === 'toolResult' && message.toolCallId === 'stale-plan');
+    assert.ok(rejected?.role === 'toolResult' && rejected.isError);
+    assert.match(JSON.stringify(rejected.content), /当前阶段没有可登记指令的玩家计划/);
     const ends = events.filter(event => event.type === 'tool_execution_end');
-    assert.equal(ends.filter(event => event.toolName === 'declare_player_actions').length, 1);
+    assert.equal(ends.filter(event => event.toolName === 'declare_player_actions' && !event.isError).length, 1);
     assert.equal(ends.find(event => event.toolCallId === 'bad-boundary')!.result.details.status, 'rolled_back');
     assert.equal(ends.find(event => event.toolCallId === 'mage-action')!.result.details.status, 'committed');
 });

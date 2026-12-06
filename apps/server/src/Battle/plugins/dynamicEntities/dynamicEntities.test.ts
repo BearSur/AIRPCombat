@@ -199,7 +199,7 @@ function mockForge(prompt: (tool: AgentTool, input: string) => Promise<void>, ab
     } };
 }
 
-test('Forge 按批校验并自修，键冲突去重；世界快照只回滚操作内的变动', async () => {
+test('Forge 按批校验并自修，键冲突去重；世界快照回滚锻造和单位变动', async () => {
     const prompts: string[] = [];
     const options = mockForge(async (submit, prompt) => {
         prompts.push(prompt);
@@ -232,8 +232,8 @@ test('Forge 按批校验并自修，键冲突去重；世界快照只回滚操�
     assert.equal(actor.controller, 'player');
     assert.equal(basic.iconKey, icon);
     assert.deepEqual([state.removedUnits, state.changesLog], [[], []]);
-    assert.equal(state.forgeCallCount, 1);
-    assert.ok(state.blueprints.items.has('potion_2'));
+    assert.equal(state.forgeCallCount, 0);
+    assert.equal(state.blueprints.items.has('potion_2'), false);
 });
 
 test('四种蓝图在同一次 Forge 请求内登记，失败的 operation 原地还原已退场单位', async () => {
@@ -252,6 +252,28 @@ test('四种蓝图在同一次 Forge 请求内登记，失败的 operation 原�
     assert.equal(world.battleState.turnOrder[0], actor.id);
     assert.deepEqual([state.removedUnits, state.changesLog], [[], []]);
     assert.equal(state.blueprints.units.get('stone_2')?.name, '石像');
+});
+
+test('重复恢复同一世界快照可找回四类蓝图和当时的锻造额度', async () => {
+    const batch = { units: [form], skills: [skill], equipments: [equipment], items: [item] };
+    const { world, run, state } = fixture(mockForge(async submit => { await submit.execute('submit', batch); }));
+    const args = { requests: ['unit', 'skill', 'equipment', 'item'].map(kind => ({ kind, brief: kind })) };
+    await run('forge_blueprints', args);
+    const pools = { ...state.blueprints };
+    const expected = structuredClone(pools);
+    const snapshot = new WorldSnapshot(world);
+    await run('forge_blueprints', args);
+    assert.equal(state.forgeCallCount, 2);
+    for (let i = 0; i < 2; i++) {
+        pools.units.get('stone_2')!.stats.strength = 0;
+        pools.skills.delete('beam_2');
+        pools.equipments.clear();
+        pools.items.clear();
+        snapshot.restore();
+        assert.equal(state.forgeCallCount, 1);
+        assert.deepEqual(pools, expected);
+        assert.deepEqual(state.blueprints, expected);
+    }
 });
 
 test('Forge 三轮无有效提交时停止；批量件数与每局 12 次额度在创建 Agent 前校验', async () => {
