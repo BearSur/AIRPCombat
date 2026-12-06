@@ -6,6 +6,13 @@ import type { BattleState } from '../BattleState.js';
 import {BattleMap} from "./BattleMap.js";
 import { PluginHost, type BattlePlugin } from '../plugins/index.js';
 
+export interface BalanceScale {
+  baseHp: number;
+  expectedDamage: number;
+  baseDC: number;
+  note?: string;
+}
+
 export class World {
   readonly #resolvedMods?: ResolvedModBundle;
   get resolvedMods() { return this.#resolvedMods; }
@@ -15,6 +22,8 @@ export class World {
   get pluginStates() { return this.#pluginStates; }
 
   readonly idGenerator: IdGenerator;
+  // 开局 Agent 设定的本场全局动态数值参考标尺（纯透传，不强制覆盖既有角色卡数值）。
+  balanceScale?: BalanceScale;
   // 世界中的所有单位，不随行动顺序变化而移除。
   units: Unit[];
   battleMap: BattleMap;

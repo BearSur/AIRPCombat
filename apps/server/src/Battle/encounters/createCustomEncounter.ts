@@ -1,7 +1,7 @@
 import { loadMapSeeds } from '../plugins/terrainProps/index.js';
 import type { BattlePlugin } from '../plugins/types.js';
 import type { ResolvedModBundle } from '../mods/types.js';
-import { arr, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
+import { arr, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import type { Static } from '@earendil-works/pi-schema';
 import { unitFields, nonnegative, text, iconKeys } from './entitySchemas.js';
 import { portraitCatalog } from '../content/portraitCatalog.js';
@@ -31,8 +31,16 @@ const decisionAgentSchema = obj({
     catchphrases: opt(arr(str(), { maxItems: 6 })),
 });
 
+const balanceScaleSchema = obj({
+    baseHp: int({ minimum: 1, description: '本场常规主力单位的参考血量（锚定场景物件耐久与召唤怪血量）。' }),
+    expectedDamage: int({ minimum: 1, description: '本场常规单次有效攻击的期望伤害（锚定轻/常规/重度环境与即兴伤害）。' }),
+    baseDC: int({ minimum: 1, description: '本场常规豁免/对抗检定基准 DC。' }),
+    note: opt(text),
+});
+
 const encounterFields = {
     decisionAgents: opt(arr(decisionAgentSchema, { maxItems: MAX_DECISION_AGENTS })),
+    balanceScale: opt(balanceScaleSchema),
     title: text,
     scene: opt(text),
     mapId: oneOf(Object.keys(mapCatalog)),
@@ -92,6 +100,7 @@ export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?
     plugins?: readonly BattlePlugin[], resolvedMods?: ResolvedModBundle): Encounter {
     const { battleMap, presentation, seeds } = loadBattleMap(input.mapId);
     const world = new World(battleMap, undefined, plugins, resolvedMods);
+    if (input.balanceScale) world.balanceScale = { ...input.balanceScale };
     loadMapSeeds(world, seeds);
     const playerUnitIds: string[] = [];
     const portraits = new Map<string, string>();

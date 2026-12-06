@@ -129,6 +129,18 @@ export const setupAgentPromptGroups: readonly PromptGroup[] = [
                 content: '根据头像的名称、外观描述和标签，为角色挑选头像。角色卡指定头像标签时，先按标签筛选，再根据角色描述挑选。把选中的头像 id 填入 portraitKey。从可用 iconKeys 中为技能、自定义物品、自定义装备以及初始状态/被动挑选语义贴合的图标填入 iconKey。角色属性和技能效果按输入创建，素材键只负责外观。',
             },
             {
+                id: 'balance_scale',
+                name: '全局动态数值参考（balanceScale）',
+                enabled: true,
+                content: `
+请结合本场参战角色的常规主力血量、常规单次有效攻击伤害、检定难度与战斗基调，在 \`submit_encounter.balanceScale\` 中给出本场统一的动态数值参考标尺（供裁判在战中结算场景物件、环境效果、即兴互动以及锻造新单位/新物品时统一对齐，不会改写既有角色卡）：
+- \`baseHp\`：本场常规主力单位的参考血量（若场上存在高血 Boss 配低血随从，按主力对抗体验自主考量，不必死算平均数）；
+- \`expectedDamage\`：本场一次常规有效攻击的期望伤害点数（普通奇幻低阶局约 6～10，千级/高魔体系如实按其期望点数填写）；
+- \`baseDC\`：本场常规豁免/对抗检定的基准 DC（通常在 11～16，随高阶局自然上浮）；
+- \`note\`（可选）：一句话点明本场战力层级或环境杀伤基调（如「低魔 3 级遭遇」「高危 Boss 战，环境机关宜具威慑力」）。
+                `.trim(),
+            },
+            {
                 id: 'decision_ai_assignment',
                 name: '独立决策 AI 编组分拣',
                 enabled: true,

@@ -174,6 +174,7 @@ export function buildCompactWorldState(
     const { turnDiagonalSteps, ...battleState } = world.battleState;
     const result = {
         battleState,
+        ...(world.balanceScale ? { balanceScale: { ...world.balanceScale } } : {}),
         battleMap: buildUnitHeightRegions(world, padding),
         units: world.units.map(unit => {
             const diagonalSteps = turnDiagonalSteps?.[unit.id] ?? 0;

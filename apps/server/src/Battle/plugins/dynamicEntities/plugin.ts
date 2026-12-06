@@ -18,7 +18,7 @@ export function createDynamicEntitiesPlugin(options: ForgeOptions = {}): BattleP
     return {
         id: pluginId, version: '1', name: '动态实体', createState, captureSnapshot,
         getOperationTools: operationTools,
-        getExternalTools: world => [forgeTool(dynamicState(world)!, resolvedForgeOptions)],
+        getExternalTools: world => [forgeTool(dynamicState(world)!, resolvedForgeOptions, () => world.balanceScale)],
         getPromptGroups: role => (role === 'setup'
             ? [...dynamicEntitiesSetupPromptGroups]
             : [...dynamicEntitiesBattlePromptGroups]),

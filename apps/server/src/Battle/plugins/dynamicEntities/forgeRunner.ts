@@ -2,6 +2,7 @@ import type { Agent, AgentTool } from '@earendil-works/pi-agent-core';
 import { arr, compile, obj, oneOf, opt, type Static } from '@earendil-works/pi-schema';
 import { text } from '../../encounters/entitySchemas.js';
 import { jsonResult } from '../../../Agent/tools/toolHelpers.js';
+import type { BalanceScale } from '../../World/World.js';
 import { forgeFallbackPrompt, forgeRetryPrompt } from '../../../Agent/prompts/forgeFallbackPrompt.js';
 import { resolveMissingPortrait } from './portraitResolver.js';
 import type { PortraitResolver } from './types.js';
@@ -58,7 +59,7 @@ function createSubmission(requests: ForgeRequest[]) {
     return { tool, get batch() { return batch; }, get feedback() { return feedback; }, close() { active = false; } };
 }
 
-async function runForge(requests: ForgeRequest[], options: ForgeOptions, parent?: AbortSignal) {
+async function runForge(requests: ForgeRequest[], options: ForgeOptions, parent?: AbortSignal, balanceScale?: BalanceScale) {
     if (!options.forgeAgentFactory) throw new Error('缺少 Forge Agent 工厂');
     const submission = createSubmission(requests);
     const agent = options.forgeAgentFactory(options.forgeSystemPrompt ?? forgeFallbackPrompt, [submission.tool]);
@@ -77,7 +78,7 @@ async function runForge(requests: ForgeRequest[], options: ForgeOptions, parent?
     };
     stop.addEventListener('abort', abort, { once: true });
     try {
-        let prompt = JSON.stringify(requests);
+        let prompt = balanceScale ? JSON.stringify({ balanceScale, requests }) : JSON.stringify(requests);
         for (let turn = 0; turn < 3; turn++) {
             stop.throwIfAborted();
             await Promise.race([agent.prompt(prompt), cancelled]);
@@ -93,7 +94,7 @@ async function runForge(requests: ForgeRequest[], options: ForgeOptions, parent?
     }
 }
 
-export function forgeTool(state: DynamicEntitiesState, options: ForgeOptions) {
+export function forgeTool(state: DynamicEntitiesState, options: ForgeOptions, getBalanceScale?: () => BalanceScale | undefined) {
     const tool: AgentTool<typeof requestsSchema> = {
         name: 'forge_blueprints', label: '锻造蓝图', description: '批量锻造本场可用的实体蓝图', parameters: requestsSchema,
         async execute(_, args, signal) {
@@ -102,7 +103,7 @@ export function forgeTool(state: DynamicEntitiesState, options: ForgeOptions) {
             if (!options.forgeAgentFactory) throw new Error('缺少 Forge Agent 工厂');
             if (state.forgeCallCount >= 12) throw new Error('本局锻造已达 12 次上限');
             state.forgeCallCount++;
-            const batch = await runForge(args.requests, options, signal);
+            const batch = await runForge(args.requests, options, signal, getBalanceScale?.());
             signal?.throwIfAborted();
             const unitRequests = args.requests.filter(request => request.kind === 'unit');
             await Promise.all((batch.units ?? []).map((unit, index) => resolveMissingPortrait(unit, {
