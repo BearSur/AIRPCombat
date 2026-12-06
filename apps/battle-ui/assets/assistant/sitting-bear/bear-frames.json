@@ -1,0 +1,58 @@
+{
+  "image": "bear-sheet.png",
+  "frameWidth": 128,
+  "frameHeight": 128,
+  "columns": 16,
+  "rows": 1,
+  "frameCount": 16,
+  "states": {
+    "idle": {
+      "start": 0,
+      "end": 2,
+      "fps": 2,
+      "loop": true
+    },
+    "tip": {
+      "start": 3,
+      "end": 4,
+      "fps": 3,
+      "loop": true
+    },
+    "think": {
+      "start": 5,
+      "end": 6,
+      "fps": 2,
+      "loop": true
+    },
+    "act": {
+      "start": 7,
+      "end": 8,
+      "fps": 4,
+      "loop": true
+    },
+    "notice": {
+      "start": 9,
+      "end": 10,
+      "fps": 3,
+      "loop": false
+    },
+    "happy": {
+      "start": 11,
+      "end": 12,
+      "fps": 3,
+      "loop": true
+    },
+    "sleep": {
+      "start": 13,
+      "end": 14,
+      "fps": 1,
+      "loop": true
+    },
+    "sorry": {
+      "start": 15,
+      "end": 15,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}
