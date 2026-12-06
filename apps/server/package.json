@@ -8,7 +8,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc",
-    "test": "npm run build && node --test dist/Agent/BattleSession.test.js dist/Agent/PlayerActionPlan.test.js dist/Agent/operationScheduling.test.js dist/Agent/tools/*.test.js dist/Agent/telemetry/*.test.js dist/Battle/encounters/*.test.js dist/Battle/mods/*.test.js dist/Battle/plugins/*.test.js dist/Battle/plugins/terrainProps/*.test.js dist/Battle/plugins/dynamicEntities/*.test.js dist/Battle/Unit/*.test.js dist/Battle/World/*.test.js dist/web/*.test.js",
+    "test": "npm run build && node --test dist/Agent/BattleSession.test.js dist/Agent/PlayerActionPlan.test.js dist/Agent/operationScheduling.test.js dist/Agent/decisionAi/*.test.js dist/Agent/tools/*.test.js dist/Agent/telemetry/*.test.js dist/Battle/encounters/*.test.js dist/Battle/mods/*.test.js dist/Battle/plugins/*.test.js dist/Battle/plugins/terrainProps/*.test.js dist/Battle/plugins/dynamicEntities/*.test.js dist/Battle/Unit/*.test.js dist/Battle/World/*.test.js dist/web/*.test.js",
     "battle:web": "npm run build && node --env-file-if-exists=.env dist/web/main.js"
   },
   "dependencies": {
