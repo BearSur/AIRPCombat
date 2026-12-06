@@ -216,6 +216,21 @@
     display: flex; align-items: center; justify-content: center;
     animation: slFadeIn .24s ease;
     pointer-events: auto;
+    transition: opacity .28s ease;
+  }
+  #sl-scheme-a.is-exiting {
+    opacity: 0;
+    pointer-events: none;
+  }
+  #sl-scheme-a.is-shattering {
+    cursor: pointer;
+  }
+  #sl-scheme-a.is-shattering .sl-a-stage {
+    pointer-events: none;
+  }
+  #sl-scheme-a.is-exiting .sl-a-stage {
+    transform: scale(1.018);
+    transition: transform .28s ease;
   }
   .sl-a-stage {
     width: min(1140px, calc(100% - 48px));
@@ -319,6 +334,66 @@
     background: linear-gradient(90deg, transparent, rgba(217, 181, 108, .48) 12%, rgba(238, 202, 126, .75) 50%, rgba(217, 181, 108, .48) 88%, transparent);
     box-shadow: 0 0 12px rgba(217, 181, 108, .26);
     pointer-events: none;
+    transition: opacity .22s ease;
+  }
+  /* 回溯碎裂时用于切断目标右侧金线的暗色遮断层 */
+  .sl-a-rail-cut {
+    position: absolute; top: 5px; height: 7px; right: 0;
+    background: rgba(11, 9, 7, .94);
+    pointer-events: none; z-index: 2;
+    opacity: 0;
+    transition: opacity .16s ease;
+  }
+  .sl-a-rail-cut.active { opacity: 1; }
+
+  /* 节点碎裂动效（放慢 1 倍、匀速散裂不加速） */
+  @keyframes slNodeCrack {
+    0%   { opacity: 1; transform: translate(0, 0) scale(1); filter: brightness(1.55); }
+    16%  { opacity: .95; transform: translate(2px, -1px) scale(1.02) skewX(-3deg); filter: brightness(1.8); }
+    52%  { opacity: .48; transform: translate(-1px, 4px) scale(.95) skewX(3deg); filter: brightness(1.2) blur(1.5px); }
+    100% { opacity: 0; transform: translate(3px, 12px) scale(.86); filter: blur(4px); }
+  }
+  @keyframes slShockPulse {
+    0%   { opacity: .9; transform: translate(-50%, -50%) rotate(45deg) scale(.65); }
+    100% { opacity: 0; transform: translate(-50%, -50%) rotate(45deg) scale(3.2); }
+  }
+  @keyframes slShardFly {
+    0%   { opacity: 1; transform: translate3d(0, 0, 0) rotate(var(--r0)) scale(1); filter: brightness(1.45); }
+    68%  { opacity: .72; transform: translate3d(calc(var(--dx) * .68), calc(var(--dy) * .68 + var(--fall) * .68), 0) rotate(calc(var(--r0) + var(--dr) * .68)) scale(.64); filter: brightness(1.08); }
+    100% { opacity: 0; transform: translate3d(var(--dx), calc(var(--dy) + var(--fall)), 0) rotate(calc(var(--r0) + var(--dr))) scale(.34); filter: brightness(.78); }
+  }
+  .sl-a-node.is-shattered {
+    animation: slNodeCrack 1.44s linear forwards;
+    pointer-events: none;
+  }
+  .sl-a-round-sep.is-shattered {
+    opacity: 0; transform: scaleY(.2);
+    transition: opacity .88s linear, transform .96s linear;
+  }
+  .sl-a-shock {
+    position: absolute; top: 8.5px; left: 0;
+    width: 24px; height: 24px;
+    border: 1.5px solid rgba(255, 238, 186, .95);
+    box-shadow: 0 0 22px rgba(242, 206, 124, .9), inset 0 0 12px rgba(255, 240, 195, .6);
+    pointer-events: none; z-index: 6;
+    animation: slShockPulse 1.8s linear forwards;
+  }
+  .sl-a-shard {
+    position: absolute; pointer-events: none; z-index: 7;
+    will-change: transform, opacity;
+    animation: slShardFly var(--dur, 2040ms) linear forwards;
+  }
+  .sl-a-shard.gold {
+    background: linear-gradient(135deg, #fff8de, #e5bf70 55%, #8a6424);
+    box-shadow: 0 0 8px rgba(242, 206, 124, .65);
+  }
+  .sl-a-shard.bone {
+    background: linear-gradient(135deg, #f8f0dc, #c4b596 60%, #4d4335);
+    box-shadow: 0 0 6px rgba(235, 225, 203, .35);
+  }
+  .sl-a-shard.dark {
+    background: linear-gradient(135deg, rgba(217, 181, 108, .75), rgba(32, 25, 18, .95) 55%, #0e0b08);
+    box-shadow: 0 0 5px rgba(217, 181, 108, .3);
   }
 
   /* 沿时间轴顺滑滑动的暗金焦点光标（严格以 y=8.5px 为中心，位于节点菱形之后，不穿心） */
@@ -576,13 +651,13 @@
   .sl-a-actions { display: flex; align-items: center; gap: 14px; flex: none; }
   .sl-a-link-btn {
     border: 0; background: transparent; cursor: pointer;
-    padding: 8px 4px;
-    font: 500 13px var(--serif); letter-spacing: .08em;
-    color: rgba(235, 225, 203, .65);
-    transition: color .15s, text-shadow .15s;
+    padding: 6px 8px;
+    font-size: 18px; line-height: 1;
+    color: rgba(235, 225, 203, .52);
+    transition: color .15s, text-shadow .15s, transform .15s;
   }
-  .sl-a-link-btn:hover { color: #f8e2ad; text-shadow: 0 0 12px rgba(217, 181, 108, .35); }
-  .sl-a-link-btn.pinned { color: #ffe396; }
+  .sl-a-link-btn:hover { color: #ffe396; text-shadow: 0 0 12px rgba(217, 181, 108, .45); transform: scale(1.1); }
+  .sl-a-link-btn.pinned { color: #ffe396; text-shadow: 0 0 12px rgba(217, 181, 108, .42); }
   .sl-a-commit-btn {
     position: relative; border: 0; background: transparent; cursor: pointer;
     padding: 9px 22px;
@@ -931,7 +1006,7 @@ const UNITS = {
 function renderRichText(raw) {
   const escaped = String(raw)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const tokenRe = /(「[^」]+」|\(\d+,\s*\d+\)|-\d+\s*HP|\d+\s*点火焰伤害|\d+\s*HP|暴击|击倒|倒地|重伤|重创|烈焰|灼烧地表|点燃地面|暗影箭|三环法术位|1\s*动作|艾琳|雷恩|塞拉|黑铁指挥官|灰烬术士|黑铁巡逻队|战斗开始|当前时刻|当前状态)/g;
+  const tokenRe = /(「[^」]+」|\(\d+,\s*\d+\)|-\d+\s*HP|\d+\s*点火焰伤害|\d+\s*HP|暴击|击倒|倒地|重伤|重创|烈焰|灼烧地表|点燃地面|暗影箭|三环法术位|1\s*动作|艾琳|雷恩|塞拉|黑铁指挥官|灰烬术士|黑铁巡逻队|开局|战斗开始|此刻|当前时刻|当前状态)/g;
   return escaped.replace(tokenRe, match => {
     if (match.startsWith('「')) {
       if (match.includes('火')) return `<span class="rt-fire">${match}</span>`;
@@ -946,8 +1021,8 @@ function renderRichText(raw) {
     if (match === '雷恩') return `<span class="rt-ally-reyn">${match}</span>`;
     if (match === '塞拉') return `<span class="rt-ally-sera">${match}</span>`;
     if (/黑铁|灰烬/.test(match)) return `<span class="rt-foe">${match}</span>`;
-    if (match === '战斗开始') return `<span class="rt-skill">${match}</span>`;
-    if (/当前/.test(match)) return `<span class="rt-status">${match}</span>`;
+    if (match === '开局' || match === '战斗开始') return `<span class="rt-skill">${match}</span>`;
+    if (match === '此刻' || /当前/.test(match)) return `<span class="rt-status">${match}</span>`;
     return match;
   });
 }
@@ -958,8 +1033,8 @@ function makeInitialSnapshots() {
   return [
     {
       id: 'cp-0', round: 1, actorId: 'erin', isAnchor: true, pinned: true,
-      title: '战斗开始',
-      actionLabel: '遭遇战开局初始状态',
+      title: '开局',
+      actionLabel: '艾琳 · 开局',
       narration: '峡谷隘口遭遇黑铁巡逻队，全员就位，艾琳率先行动。',
       fireZone: false,
       units: {
@@ -972,9 +1047,9 @@ function makeInitialSnapshots() {
     },
     {
       id: 'cp-1', round: 1, actorId: 'erin', isAnchor: false, pinned: false,
-      title: '移动至 (4, 5) 前',
-      actionLabel: '艾琳 · 移动至 (4, 5) 前',
-      narration: '艾琳准备抢占左侧石台高地，以获得远程施法视野。',
+      title: '移动 (4, 5)',
+      actionLabel: '艾琳 · 移动 (4, 5)',
+      narration: '艾琳抢占左侧石台高地，获取远程施法视野。',
       fireZone: false,
       units: {
         erin: { hp: 24, x: 28, y: 66 },
@@ -986,9 +1061,9 @@ function makeInitialSnapshots() {
     },
     {
       id: 'cp-2', round: 1, actorId: 'erin', isAnchor: false, pinned: true,
-      title: '施放「火球术」前',
-      actionLabel: '艾琳 · 施放「火球术」前',
-      narration: '艾琳已登上高地，手握 1 动作与三环法术位，准备轰击敌方阵型。',
+      title: '「火球术」',
+      actionLabel: '艾琳 · 「火球术」',
+      narration: '艾琳立足高地，持有 1 动作与三环法术位。',
       fireZone: false,
       units: {
         erin: { hp: 24, x: 35, y: 62 },
@@ -1000,9 +1075,9 @@ function makeInitialSnapshots() {
     },
     {
       id: 'cp-3', round: 1, actorId: 'erin', isAnchor: false, pinned: false,
-      title: '结束回合前',
-      actionLabel: '艾琳 · 结束回合前',
-      narration: '「火球术」正中敌阵！黑铁指挥官受 14 点火焰伤害，灰烬术士重伤并点燃地面。',
+      title: '结束回合',
+      actionLabel: '艾琳 · 结束回合',
+      narration: '「火球术」命中敌阵，黑铁指挥官受 14 点火焰伤害，灰烬术士重伤并点燃地面。',
       fireZone: true,
       units: {
         erin: { hp: 24, x: 35, y: 62 },
@@ -1014,9 +1089,9 @@ function makeInitialSnapshots() {
     },
     {
       id: 'cp-4', round: 2, actorId: 'reyn', isAnchor: false, pinned: false,
-      title: '发动「盾击」前',
-      actionLabel: '雷恩 · 发动「盾击」前',
-      narration: '黑铁指挥官顶着烈焰冲锋劈中雷恩（-14 HP），轮到雷恩近身反制。',
+      title: '「盾击」',
+      actionLabel: '雷恩 · 「盾击」',
+      narration: '黑铁指挥官冲锋劈中雷恩（-14 HP），雷恩近身迎击。',
       fireZone: true,
       units: {
         erin: { hp: 24, x: 35, y: 62 },
@@ -1028,9 +1103,9 @@ function makeInitialSnapshots() {
     },
     {
       id: 'cp-5', round: 2, actorId: 'sera', isAnchor: false, pinned: false,
-      title: '施放「穿甲箭」前',
-      actionLabel: '塞拉 · 施放「穿甲箭」前',
-      narration: '灰烬术士反手轰出暗影箭重创高地上的艾琳（-13 HP），轮到塞拉补刀。',
+      title: '「穿甲箭」',
+      actionLabel: '塞拉 · 「穿甲箭」',
+      narration: '灰烬术士暗影箭重创艾琳（-13 HP），塞拉拉弓锁敌。',
       fireZone: true,
       units: {
         erin: { hp: 11, x: 35, y: 62 },
@@ -1042,9 +1117,9 @@ function makeInitialSnapshots() {
     },
     {
       id: 'cp-6', round: 2, actorId: 'sera', isAnchor: false, pinned: false,
-      title: '结束回合前',
-      actionLabel: '塞拉 · 结束回合前',
-      narration: '塞拉一箭贯穿灰烬术士（击倒！），准备结束本回合。',
+      title: '结束回合',
+      actionLabel: '塞拉 · 结束回合',
+      narration: '塞拉一箭贯穿灰烬术士（击倒）。',
       fireZone: true,
       units: {
         erin: { hp: 11, x: 35, y: 62 },
@@ -1056,9 +1131,9 @@ function makeInitialSnapshots() {
     },
     {
       id: 'cp-7', round: 3, actorId: 'erin', isAnchor: false, pinned: false,
-      title: '当前时刻',
-      actionLabel: '第 3 轮 · 艾琳回合中',
-      narration: '黑铁指挥官狂暴重击暴击！雷恩倒地（0 HP），溅射余波震伤艾琳至 6 HP。',
+      title: '此刻',
+      actionLabel: '艾琳 · 此刻',
+      narration: '黑铁指挥官狂暴暴击，雷恩倒地（0 HP），余波震伤艾琳至 6 HP。',
       fireZone: true,
       units: {
         erin: { hp: 6, x: 35, y: 62 },
@@ -1221,19 +1296,179 @@ function renderBoard() {
 }
 
 /* ============ 回溯 & 钉住操作 ============ */
-function commitRollback(idx) {
-  if (idx < 0 || idx >= state.snapshots.length) return;
+let isShattering = false;
+let skipActiveShatter = null;
+
+const SHARD_SHAPES = [
+  'polygon(50% 0%, 100% 62%, 34% 100%, 0% 38%)',
+  'polygon(18% 0%, 100% 24%, 72% 100%, 0% 70%)',
+  'polygon(50% 0%, 92% 45%, 54% 100%, 8% 58%)',
+  'polygon(0% 18%, 84% 0%, 100% 76%, 24% 100%)',
+  'polygon(50% 0%, 100% 100%, 12% 82%)',
+  'polygon(8% 0%, 100% 42%, 44% 100%)',
+];
+
+function spawnNodeShards(inner, nodeEl) {
+  const cx = nodeEl.offsetLeft + nodeEl.offsetWidth / 2;
+  const tones = ['gold', 'gold', 'bone', 'dark'];
+  // 菱形处 7 枚锐利碎晶 + 文字区 6 枚散碎薄片
+  const count = 13;
+  for (let i = 0; i < count; i++) {
+    const isDiamond = i < 7;
+    const shard = document.createElement('div');
+    shard.className = `sl-a-shard ${tones[i % tones.length]}`;
+    const size = isDiamond ? 5 + Math.random() * 8 : 6 + Math.random() * 9;
+    const ox = isDiamond ? (Math.random() - 0.5) * 14 : (Math.random() - 0.5) * 76;
+    const oy = isDiamond ? 8.5 + (Math.random() - 0.5) * 12 : 46 + Math.random() * 44;
+    const angle = (Math.random() - 0.5) * Math.PI * 1.45;
+    const dist = 28 + Math.random() * 68;
+    const dx = Math.cos(angle) * dist + 14;
+    const dy = Math.sin(angle) * dist - 14;
+    const fall = 26 + Math.random() * 38;
+    const r0 = Math.round(Math.random() * 180) + 'deg';
+    const dr = Math.round((Math.random() > 0.5 ? 1 : -1) * (95 + Math.random() * 185)) + 'deg';
+    const dur = Math.round(1720 + Math.random() * 680) + 'ms';
+    shard.style.left = `${cx + ox}px`;
+    shard.style.top = `${oy}px`;
+    shard.style.width = `${size}px`;
+    shard.style.height = `${size * (0.65 + Math.random() * 0.7)}px`;
+    shard.style.clipPath = SHARD_SHAPES[i % SHARD_SHAPES.length];
+    shard.style.setProperty('--dx', `${dx.toFixed(1)}px`);
+    shard.style.setProperty('--dy', `${dy.toFixed(1)}px`);
+    shard.style.setProperty('--fall', `${fall.toFixed(1)}px`);
+    shard.style.setProperty('--r0', r0);
+    shard.style.setProperty('--dr', dr);
+    shard.style.setProperty('--dur', dur);
+    inner.appendChild(shard);
+  }
+}
+
+function playSchemeAShatterAndCommit(idx) {
+  const el = $('#sl-scheme-a');
+  const track = $('#sl-a-track');
+  const inner = el?.querySelector('.sl-a-track-inner');
+  const targetNode = inner?.querySelector(`[data-node-idx="${idx}"]`);
+  const futureNodes = inner
+    ? [...inner.querySelectorAll('[data-node-idx]')].filter(n => Number(n.dataset.nodeIdx) > idx)
+    : [];
+
+  if (!el || !track || !inner || !targetNode || futureNodes.length === 0) {
+    finishRollback(idx);
+    return;
+  }
+
+  // 仅对当前视野内可见的右侧节点做连锁碎裂与计时，视野外的直接隐藏不排队，避免退得越前等得越久
+  const visibleRight = track.scrollLeft + track.clientWidth + 24;
+  const visibleFutureNodes = [];
+  for (const nodeEl of futureNodes) {
+    if (nodeEl.offsetLeft < visibleRight) {
+      visibleFutureNodes.push(nodeEl);
+    } else {
+      nodeEl.style.visibility = 'hidden';
+    }
+  }
+  if (visibleFutureNodes.length === 0) {
+    finishRollback(idx);
+    return;
+  }
+
+  isShattering = true;
+  el.classList.add('is-shattering');
+  const timers = [];
+  const schedule = (fn, ms) => {
+    const id = setTimeout(fn, ms);
+    timers.push(id);
+    return id;
+  };
+  let exited = false;
+  const completeAndExit = () => {
+    if (exited) return;
+    exited = true;
+    for (const id of timers) clearTimeout(id);
+    timers.length = 0;
+    skipActiveShatter = null;
+    const target = state.snapshots[idx];
+    state.snapshots = state.snapshots.slice(0, idx + 1);
+    state.selectedIdx = state.snapshots.length - 1;
+    // 先把底层棋盘悄悄还原为目标状态，让淡出时画面直接就是回档后的棋盘
+    renderBoard();
+    el.classList.add('is-exiting');
+    setTimeout(() => {
+      el.classList.remove('is-shattering', 'is-exiting');
+      isShattering = false;
+      state.open = false;
+      renderAll();
+      showToast(`已回溯 · 第 ${target.round} 轮 · ${target.title}`);
+    }, 260);
+  };
+  // 延迟一帧再挂载点击跳过，防止触发「回溯」的同一次点击冒泡直接跳过动画
+  schedule(() => { skipActiveShatter = completeAndExit; }, 120);
+
+  // 1. 选定节点绽放一次金色冲击波 + 切断右侧金线
+  const centerX = targetNode.offsetLeft + targetNode.offsetWidth / 2;
+  const shock = document.createElement('div');
+  shock.className = 'sl-a-shock';
+  shock.style.left = `${centerX}px`;
+  inner.appendChild(shock);
+
+  const railCut = document.createElement('div');
+  railCut.className = 'sl-a-rail-cut';
+  railCut.style.left = `${centerX + 16}px`;
+  inner.appendChild(railCut);
+  requestAnimationFrame(() => railCut.classList.add('active'));
+
+  // 淡出下方详情区，把视线全部聚焦到时间轴碎裂
+  const wrap = el.querySelector('.sl-a-detail-wrap');
+  if (wrap) wrap.classList.remove('open');
+
+  // 2. 视野内后面的节点与轮次分隔线，自左向右“卡啦”连锁匀速碎掉
+  const sepsAfter = [...inner.querySelectorAll('.sl-a-round-sep')]
+    .filter(sep => sep.offsetLeft > centerX);
+  for (const sep of sepsAfter) {
+    if (sep.offsetLeft < visibleRight) {
+      schedule(() => sep.classList.add('is-shattered'), 35);
+    } else {
+      sep.style.visibility = 'hidden';
+    }
+  }
+
+  const stagger = 180; // 恒定逐个碎裂间隔，不压缩加速
+  visibleFutureNodes.forEach((nodeEl, order) => {
+    schedule(() => {
+      nodeEl.classList.add('is-shattered');
+      spawnNodeShards(inner, nodeEl);
+    }, 60 + order * stagger);
+  });
+
+  // 3. 对齐「视觉终点」（最后节点本体碎完、碎晶进入尾声消隐时）再留白 0.6 秒，与残余金尘重叠淡出回到游戏
+  const lastNodeStart = 60 + (visibleFutureNodes.length - 1) * stagger;
+  const visualEndMs = lastNodeStart + 1440;
+  const lingerMs = 600;
+  schedule(completeAndExit, visualEndMs + lingerMs);
+}
+
+function finishRollback(idx) {
   const target = state.snapshots[idx];
+  state.snapshots = state.snapshots.slice(0, idx + 1);
+  state.selectedIdx = state.snapshots.length - 1;
+  state.open = false;
+  renderAll();
+  showToast(`已回溯 · 第 ${target.round} 轮 · ${target.title}`);
+}
+
+function commitRollback(idx) {
+  if (isShattering) return;
+  if (idx < 0 || idx >= state.snapshots.length) return;
   const isCurrent = idx === state.snapshots.length - 1;
   if (isCurrent) {
     toggleOpen(false);
     return;
   }
-  state.snapshots = state.snapshots.slice(0, idx + 1);
-  state.selectedIdx = state.snapshots.length - 1;
-  state.open = false;
-  renderAll();
-  showToast(`已回溯至：第 ${target.round} 轮 · ${target.title}`);
+  if (state.open && state.scheme === 'A') {
+    playSchemeAShatterAndCommit(idx);
+    return;
+  }
+  finishRollback(idx);
 }
 
 function togglePin(idx) {
@@ -1260,6 +1495,7 @@ function selectNode(idx) {
 }
 
 function toggleOpen(nextOpen) {
+  if (isShattering) return;
   state.open = nextOpen;
   if (nextOpen) {
     // 方案 A 默认先展示纯粹无框时间轴，点击节点后才展开下方详情；B/C 默认定位上一步
@@ -1345,10 +1581,9 @@ function syncSchemeAFocus(instant = false) {
 
 function updateSchemeADetail() {
   const el = $('#sl-scheme-a');
-  const hint = el.querySelector('.sl-a-idle-hint');
   const wrap = el.querySelector('.sl-a-detail-wrap');
   const detailHost = el.querySelector('.sl-a-detail-clip');
-  if (!hint || !wrap || !detailHost) return;
+  if (!wrap || !detailHost) return;
 
   const sel = state.selectedIdx === null ? null : state.snapshots[state.selectedIdx];
   const lastIdx = state.snapshots.length - 1;
@@ -1356,29 +1591,25 @@ function updateSchemeADetail() {
 
   if (!sel) {
     wrap.classList.remove('open');
-    hint.classList.remove('is-hidden');
     return;
   }
 
   const wasOpen = wrap.classList.contains('open');
-  hint.classList.add('is-hidden');
   detailHost.innerHTML = `<div class="sl-a-detail${wasOpen ? ' swap' : ''}">
     <div class="sl-a-detail-grid">
       <div class="sl-a-detail-l">
         <div class="sl-a-detail-head">
           <strong>第 ${sel.round} 轮 · ${renderRichText(sel.actionLabel)}</strong>
-          <span class="sl-a-env">${sel.fireZone ? '<span class="rt-fire">🔥 存在灼烧地表</span>' : '<span class="rt-muted">地表未燃</span>'}</span>
+          ${sel.fireZone ? '<span class="sl-a-env"><span class="rt-fire">🔥 灼烧地表</span></span>' : ''}
         </div>
         <div class="sl-a-detail-quote">${renderRichText(sel.narration)}</div>
         <div class="sl-unit-diffs">${diffInlineHtml(sel)}</div>
       </div>
       <div class="sl-a-actions">
-        ${!sel.isAnchor ? `<button type="button" class="sl-a-link-btn${sel.pinned ? ' pinned' : ''}" data-pin="${state.selectedIdx}">
-          ${sel.pinned ? '★ 取消钉住' : '☆ 钉住存档'}
+        ${!sel.isAnchor ? `<button type="button" class="sl-a-link-btn${sel.pinned ? ' pinned' : ''}" data-pin="${state.selectedIdx}" title="${sel.pinned ? '取消钉住' : '钉住'}" aria-label="${sel.pinned ? '取消钉住' : '钉住'}">
+          ${sel.pinned ? '★' : '☆'}
         </button>` : ''}
-        <button type="button" class="sl-a-commit-btn" data-confirm="${state.selectedIdx}" ${isCurrent ? 'disabled' : ''}>
-          ${isCurrent ? '已在当前时刻' : '回溯至此'}
-        </button>
+        ${!isCurrent ? `<button type="button" class="sl-a-commit-btn" data-confirm="${state.selectedIdx}">回溯</button>` : ''}
       </div>
     </div>
   </div>`;
@@ -1386,7 +1617,10 @@ function updateSchemeADetail() {
   const pinBtn = detailHost.querySelector('[data-pin]');
   if (pinBtn) pinBtn.onclick = () => togglePin(Number(pinBtn.dataset.pin));
   const confirmBtn = detailHost.querySelector('[data-confirm]');
-  if (confirmBtn) confirmBtn.onclick = () => commitRollback(Number(confirmBtn.dataset.confirm));
+  if (confirmBtn) confirmBtn.onclick = e => {
+    e.stopPropagation();
+    commitRollback(Number(confirmBtn.dataset.confirm));
+  };
 
   if (!wasOpen) {
     requestAnimationFrame(() => wrap.classList.add('open'));
@@ -1433,17 +1667,9 @@ function renderSchemeA() {
         isCur ? 'is-current' : '',
       ].filter(Boolean).join(' ');
 
-      const flagHtml = isCur
-        ? '<span class="sl-a-flag cur">● 此刻</span>'
-        : snap.pinned && !snap.isAnchor
-          ? '<span class="sl-a-flag pin">★ 钉住</span>'
-          : '';
-
-      const subText = snap.isAnchor
-        ? '开局锚点'
-        : idx === lastIdx - 1
-          ? '上一步'
-          : `#${idx}`;
+      const flagHtml = snap.pinned && !snap.isAnchor
+        ? '<span class="sl-a-flag pin" aria-label="已钉住">★</span>'
+        : '';
 
       return `${roundSep}<div class="${cls}" data-node-idx="${idx}">
         ${isNewRound ? `<div class="sl-a-round-tag">第 ${snap.round} 轮</div>` : ''}
@@ -1452,7 +1678,6 @@ function renderSchemeA() {
         <div class="sl-a-stem"></div>
         <div class="sl-a-actor ${u.nameCls}">${u.name}</div>
         <div class="sl-a-label">${renderRichText(snap.title)}</div>
-        <div class="sl-a-subtag">${subText}</div>
       </div>`;
     }).join('');
 
@@ -1460,13 +1685,12 @@ function renderSchemeA() {
       <div class="sl-a-stage" role="dialog" aria-modal="true">
         <div class="sl-a-head">
           <div class="sl-a-title-wrap">
-            <div class="sl-a-title">时溯 · 战局时间轴</div>
-            <span class="sl-a-sub">棋盘与 AI 记忆将同步回溯至所选操作前</span>
+            <div class="sl-a-title">时溯</div>
           </div>
           <div class="sl-a-head-r">
             <div class="sl-text-tabs">
-              <button type="button" class="${!state.filterPinned ? 'on' : ''}" data-filter="all">全部 (${state.snapshots.length})</button>
-              <button type="button" class="${state.filterPinned ? 'on' : ''}" data-filter="pinned">已钉住</button>
+              <button type="button" class="${!state.filterPinned ? 'on' : ''}" data-filter="all">全部</button>
+              <button type="button" class="${state.filterPinned ? 'on' : ''}" data-filter="pinned" title="仅看钉住" aria-label="仅看钉住">★</button>
             </div>
             <button type="button" class="sl-ghost-close" data-close aria-label="关闭">✕</button>
           </div>
@@ -1486,12 +1710,12 @@ function renderSchemeA() {
         </div>
 
         <div class="sl-a-detail-slot">
-          <div class="sl-a-idle-hint">点击时间轴上的任意节点查看该刻详情 · 点空白处或按 Esc 返回战场</div>
           <div class="sl-a-detail-wrap"><div class="sl-a-detail-clip"></div></div>
         </div>
       </div>`;
 
     el.onclick = e => {
+      if (isShattering) { skipActiveShatter?.(); return; }
       if (e.target === el || e.target.classList.contains('sl-a-stage')) toggleOpen(false);
     };
     el.querySelector('[data-close]').onclick = () => toggleOpen(false);
@@ -1731,6 +1955,13 @@ $('#btn-reset-demo').onclick = () => {
 
 document.addEventListener('keydown', e => {
   if (!state.open) return;
+  if (isShattering) {
+    if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      skipActiveShatter?.();
+    }
+    return;
+  }
   if (e.key === 'Escape') {
     e.preventDefault();
     toggleOpen(false);

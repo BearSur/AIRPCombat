@@ -1,0 +1,1664 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小熊玩家 AI 助手 · 双形态对比原型（还原正式 HUD）</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  :root {
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  }
+
+  /* ============ 静态棋盘舞台（1:1 还原正式 HUD 视野） ============ */
+  #view {
+    display: grid;
+    place-items: center;
+    background: #090807;
+  }
+  .board-frame {
+    position: relative;
+    width: min(88vw, 1040px);
+    height: min(70vh, 620px);
+    margin-top: -22px;
+    border-radius: 10px;
+    overflow: visible;
+    box-shadow: 0 0 0 1px rgba(217, 181, 108, .22), 0 28px 80px rgba(0, 0, 0, .82);
+  }
+  .board-surface {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    overflow: hidden;
+    background: #14110e;
+  }
+  .board-map {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: brightness(.78) contrast(1.06) saturate(.94);
+    pointer-events: none;
+  }
+  .board-vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 50% 48%, transparent 45%, rgba(8, 7, 6, .72) 100%);
+  }
+  .board-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(rgba(235, 225, 203, .085) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(235, 225, 203, .085) 1px, transparent 1px);
+    background-size: calc(100% / 12) calc(100% / 8);
+  }
+  .board-height-layer {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .22s ease;
+  }
+  .board-frame.show-height .board-height-layer { opacity: 1; }
+  .bh-cell {
+    display: grid;
+    place-items: center;
+    font: 700 10px var(--num);
+    color: rgba(235, 225, 203, .45);
+    text-shadow: 0 1px 3px #000;
+  }
+  .bh-cell.hi { background: rgba(217, 181, 108, .12); color: rgba(245, 214, 140, .82); }
+
+  .board-frame #trail-overlay,
+  .board-frame #tokens,
+  .board-frame #token-overlays,
+  .board-frame #fx {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .board-frame #tokens { z-index: 4; }
+  .board-frame #token-overlays { z-index: 9; overflow: visible; }
+  .board-frame #fx { z-index: 12; }
+
+  .board-frame .token {
+    pointer-events: auto;
+    cursor: pointer;
+    transition: left .55s cubic-bezier(.22, .82, .28, 1), top .55s cubic-bezier(.22, .82, .28, 1), opacity .4s;
+  }
+  .board-frame .token-shadow { opacity: .92; top: calc(100% + 1px); }
+  .board-frame .token-pin { opacity: .88; top: calc(100% - 2px); }
+  .board-frame .token .face { overflow: hidden; }
+
+  /* 敌人决策 AI 定稿无框柔影气泡（演示同屏和谐共存） */
+  .bark-ghost {
+    position: absolute;
+    transform: translate(-50%, calc(-100% - 36px));
+    max-width: 230px;
+    padding: 6px 11px;
+    border-radius: 8px;
+    background: rgba(10, 9, 8, .66);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    border: 1px solid rgba(255, 248, 232, .08);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .48);
+    color: #f3ecdc;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .9);
+    font: 12.5px/1.48 var(--sans);
+    pointer-events: auto;
+    cursor: pointer;
+    animation: barkIn .22s ease;
+  }
+  @keyframes barkIn {
+    from { opacity: 0; transform: translate(-50%, calc(-100% - 26px)) scale(.95); }
+    to { opacity: 1; transform: translate(-50%, calc(-100% - 36px)) scale(1); }
+  }
+
+  /* 顺位条小角标 */
+  .chip .dai-pip {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--gold);
+    box-shadow: 0 0 0 1.5px rgba(14, 12, 10, .92);
+    z-index: 2;
+  }
+
+  /* ============ 可拖动：真像素小熊桌宠（与角色大头像同体量，v2 静态版） ============ */
+  #bear-dock {
+    position: fixed;
+    left: 16px;
+    top: 0;
+    z-index: 28;
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    touch-action: none;
+  }
+  #bear-dock.dragging {
+    z-index: 38;
+  }
+  .bear-btn {
+    position: relative;
+    width: 148px;
+    height: 148px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: grab;
+    display: grid;
+    place-items: center;
+    transition: transform .18s cubic-bezier(.22, .82, .32, 1), filter .18s ease;
+  }
+  #bear-dock.dragging .bear-btn {
+    cursor: grabbing;
+    transform: scale(1.03);
+    transition: none;
+  }
+  .bear-btn:hover {
+    transform: translateY(-3px);
+    filter: drop-shadow(0 10px 22px rgba(0, 0, 0, .74)) drop-shadow(0 0 14px rgba(217, 181, 108, .22));
+  }
+  #bear-dock.dragging .bear-btn:hover {
+    transform: scale(1.03);
+  }
+  .bear-btn::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 8px;
+    width: 100px;
+    height: 22px;
+    transform: translateX(-50%);
+    border-radius: 50%;
+    background: radial-gradient(ellipse, rgba(0, 0, 0, .72) 0%, rgba(0, 0, 0, .28) 55%, transparent 100%);
+    pointer-events: none;
+  }
+  .bear-img {
+    position: relative;
+    z-index: 1;
+    width: 148px;
+    height: 148px;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    display: block;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+    filter: drop-shadow(0 6px 12px rgba(0, 0, 0, .58));
+  }
+  .bear-btn.muted .bear-img { filter: drop-shadow(0 6px 12px rgba(0, 0, 0, .58)) brightness(.88); }
+
+  /* 忙碌时的极简无框状态微标（挂在小熊头顶） */
+  .bear-status-pill {
+    position: absolute;
+    left: 50%;
+    top: -10px;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 10px;
+    border-radius: 99px;
+    background: rgba(10, 9, 8, .76);
+    backdrop-filter: blur(6px);
+    border: 1px solid rgba(255, 248, 232, .12);
+    box-shadow: 0 5px 14px rgba(0, 0, 0, .55);
+    color: var(--bone);
+    font: 500 11px/1 var(--sans);
+    white-space: nowrap;
+    z-index: 3;
+    pointer-events: none;
+  }
+  .bear-status-pill[hidden] { display: none; }
+  .bear-status-pill .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--gold);
+    box-shadow: 0 0 6px var(--gold);
+    animation: aiPulse 1.2s infinite;
+  }
+  .bear-mute-tag {
+    position: absolute;
+    right: 10px;
+    bottom: 12px;
+    z-index: 3;
+    padding: 1px 6px;
+    border-radius: 99px;
+    background: rgba(12, 10, 8, .86);
+    border: 1px solid rgba(235, 225, 203, .18);
+    color: var(--bone-3);
+    font-size: 10px;
+    pointer-events: none;
+  }
+
+  /* 小熊头顶无框柔影 Tips 气泡（随小熊位置智能上下防出界） */
+  .bear-tip-bubble {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 4px);
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 248px;
+    padding: 7px 11px;
+    border-radius: 9px;
+    background: rgba(10, 9, 8, .72);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 248, 232, .09);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, .56);
+    color: #f4ecdc;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .9);
+    font: 12px/1.5 var(--sans);
+    cursor: pointer;
+    z-index: 30;
+    animation: tipRise .22s cubic-bezier(.2, .9, .3, 1);
+  }
+  .bear-tip-bubble.below {
+    bottom: auto;
+    top: calc(100% + 4px);
+  }
+  .bear-tip-bubble[hidden] { display: none; }
+  @keyframes tipRise {
+    from { opacity: 0; transform: translateY(8px) scale(.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  /* ============ 形态 1：跟随小熊位置的极简暗金玻璃浮窗（无顶栏 + 顶部柔和暗金封边） ============ */
+  #bear-panel-float {
+    position: fixed;
+    left: 16px;
+    top: 120px;
+    width: 340px;
+    height: min(380px, calc(100vh - 220px));
+    z-index: 29;
+    border-radius: 15px;
+    background: linear-gradient(180deg, rgba(28, 23, 18, .92) 0%, rgba(16, 14, 12, .90) 14%, rgba(14, 12, 10, .92) 100%);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    box-shadow:
+      inset 0 1px 0 rgba(244, 218, 160, .28),
+      inset 0 0 0 1px rgba(217, 181, 108, .28),
+      0 18px 48px rgba(0, 0, 0, .74);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    pointer-events: auto;
+    animation: tipRise .18s cubic-bezier(.2, .9, .3, 1);
+  }
+  #bear-panel-float::before,
+  .bar-reply-card::before {
+    content: "";
+    flex: none;
+    height: 11px;
+    background: linear-gradient(180deg, rgba(217, 181, 108, .12), rgba(217, 181, 108, .02) 70%, transparent);
+    border-bottom: 1px solid rgba(217, 181, 108, .14);
+    position: relative;
+  }
+  #bear-panel-float[hidden] { display: none; }
+
+  /* ============ 形态 2：底部 #dock 正上方极简命令条 + 回复卡（同款暗金顶封边） ============ */
+  #bear-panel-bar {
+    position: fixed;
+    left: 50%;
+    bottom: 180px;
+    transform: translateX(-50%);
+    width: min(540px, calc(100vw - 36px));
+    z-index: 25;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    pointer-events: none;
+    animation: askEnterUp .18s cubic-bezier(.22, .82, .32, 1);
+  }
+  #bear-panel-bar[hidden] { display: none; }
+  .bar-reply-card {
+    position: relative;
+    pointer-events: auto;
+    border-radius: 15px;
+    background: linear-gradient(180deg, rgba(28, 23, 18, .92) 0%, rgba(16, 14, 12, .90) 16%, rgba(14, 12, 10, .92) 100%);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    box-shadow:
+      inset 0 1px 0 rgba(244, 218, 160, .28),
+      inset 0 0 0 1px rgba(217, 181, 108, .28),
+      0 16px 42px rgba(0, 0, 0, .74);
+    max-height: 240px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .bar-cmd-strip {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px 7px 14px;
+    border-radius: 99px;
+    background: linear-gradient(180deg, rgba(24, 20, 16, .94), rgba(14, 12, 10, .97));
+    backdrop-filter: blur(14px);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .44), 0 12px 32px rgba(0, 0, 0, .68);
+  }
+
+  /* ============ 对话窗公共样式（极致干净） ============ */
+  .bp-abort-btn {
+    flex: none;
+    padding: 6px 11px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #ffb8ac;
+    background: rgba(196, 74, 63, .22);
+    box-shadow: inset 0 0 0 1px rgba(228, 120, 106, .62);
+    cursor: pointer;
+  }
+  .bar-cmd-strip .bp-abort-btn { border-radius: 99px; }
+  .bp-abort-btn:hover { background: rgba(196, 74, 63, .38); color: #fff; }
+
+  .bp-messages {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 11px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    user-select: text;
+    -webkit-mask-image: linear-gradient(transparent, #000 14px);
+    mask-image: linear-gradient(transparent, #000 14px);
+  }
+  .bp-messages::-webkit-scrollbar { width: 4px; }
+  .bp-messages::-webkit-scrollbar-thumb { background: rgba(235, 225, 203, .18); border-radius: 2px; }
+
+  .bm-msg { display: flex; flex-direction: column; gap: 4px; max-width: 92%; animation: tipRise .18s ease; }
+  .bm-msg.user { align-self: flex-end; align-items: flex-end; }
+  .bm-msg.assistant { align-self: flex-start; align-items: flex-start; max-width: 96%; }
+  .bm-bubble {
+    padding: 8px 11px;
+    border-radius: 11px;
+    font-size: 12.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .bm-msg.user .bm-bubble {
+    background: rgba(217, 181, 108, .16);
+    border: 1px solid rgba(217, 181, 108, .34);
+    color: #f9f0dc;
+    border-bottom-right-radius: 3px;
+  }
+  .bm-msg.assistant .bm-bubble {
+    background: rgba(255, 248, 232, .045);
+    border: 1px solid rgba(235, 225, 203, .11);
+    color: var(--bone);
+    border-bottom-left-radius: 3px;
+  }
+  .bm-tools {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgba(235, 225, 203, .08);
+  }
+  .bm-step {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--bone-2);
+  }
+  .bm-step .st-dot { width: 5px; height: 5px; border-radius: 50%; flex: none; background: #8fd189; }
+  .bm-step.running .st-dot { background: var(--gold); animation: aiPulse 1.1s infinite; }
+  .bm-step.aborted .st-dot { background: #f08070; }
+  .bm-god-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 5px;
+    padding: 1px 7px;
+    border-radius: 99px;
+    font-size: 10px;
+    color: #e6ccff;
+    background: rgba(171, 134, 232, .14);
+    border: 1px solid rgba(171, 134, 232, .38);
+  }
+
+  /* SL 回档系统分隔线（保留历史 + 告知已回档） */
+  .bm-notice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 2px 0;
+    font-size: 10.5px;
+    color: var(--bone-3);
+    text-align: center;
+  }
+  .bm-notice::before, .bm-notice::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(235, 225, 203, .16), transparent);
+  }
+
+  /* 输入区左侧极简齿轮设置按钮 + 向上弹出小菜单 */
+  .bp-input-wrap {
+    position: relative;
+    flex: none;
+    padding: 8px 10px;
+    border-top: 1px solid var(--line);
+    background: rgba(0, 0, 0, .24);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .bp-gear-btn {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    color: var(--bone-2);
+    background: rgba(255, 248, 232, .04);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .14);
+    cursor: pointer;
+    transition: all .14s;
+  }
+  .bp-gear-btn:hover,
+  .bp-gear-btn.on {
+    color: var(--gold);
+    background: rgba(217, 181, 108, .14);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .48);
+  }
+  .bp-gear-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .bp-gear-menu {
+    position: absolute;
+    left: 10px;
+    bottom: calc(100% + 6px);
+    width: 176px;
+    padding: 5px;
+    border-radius: 10px;
+    background: rgba(16, 14, 12, .96);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .34), 0 12px 30px rgba(0, 0, 0, .74);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 40;
+    animation: tipRise .14s ease;
+  }
+  .bp-gear-menu[hidden] { display: none; }
+  .bp-menu-item {
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--bone);
+    font: 12px/1.2 var(--sans);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    text-align: left;
+    transition: background .12s, color .12s;
+  }
+  .bp-menu-item:hover { background: rgba(217, 181, 108, .14); color: #fff4da; }
+  .bp-menu-item small { font-size: 10.5px; color: var(--gold); }
+  .bp-menu-item small.off { color: var(--bone-3); }
+  .bp-quick-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .bp-chip {
+    padding: 2px 8px;
+    border-radius: 99px;
+    font-size: 10.5px;
+    color: var(--bone-2);
+    background: rgba(255, 248, 232, .04);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .12);
+    cursor: pointer;
+    transition: all .14s;
+  }
+  .bp-chip:hover { color: #f6dfaa; box-shadow: inset 0 0 0 1px rgba(217, 181, 108, .5); background: rgba(217, 181, 108, .1); }
+  .bp-input-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .bp-input {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid rgba(235, 225, 203, .14);
+    border-radius: 9px;
+    background: rgba(8, 7, 6, .68);
+    color: var(--bone);
+    padding: 7px 10px;
+    font: 12.5px/1.35 var(--sans);
+    outline: none;
+  }
+  .bp-input:focus { border-color: rgba(217, 181, 108, .62); }
+  .bp-input::placeholder { color: var(--bone-3); }
+  .bar-cmd-strip .bp-input { border: 0; background: transparent; padding: 4px 2px; }
+  .bp-send {
+    flex: none;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font: 600 12px/1 var(--sans);
+    color: #16120c;
+    background: linear-gradient(180deg, #e7c883, #c49b50);
+    cursor: pointer;
+  }
+  .bar-cmd-strip .bp-send { border-radius: 99px; padding: 6px 13px; }
+  .bp-send:hover { filter: brightness(1.08); }
+
+  /* ============ 右上角可收起演示条（放在 #map-tools 正下方，绝不碰左下小熊和右下 #log） ============ */
+  #proto-bar {
+    position: fixed;
+    top: 60px;
+    right: 14px;
+    width: 244px;
+    z-index: 34;
+    border-radius: 12px;
+    background: rgba(14, 12, 10, .92);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: inset 0 0 0 1px rgba(235, 225, 203, .18), 0 14px 36px rgba(0, 0, 0, .68);
+    overflow: hidden;
+    pointer-events: auto;
+  }
+  #proto-bar.collapsed { width: auto; }
+  #proto-bar.collapsed .pb-body { display: none; }
+  .pb-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    background: linear-gradient(90deg, rgba(217, 181, 108, .10), transparent);
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+  }
+  #proto-bar.collapsed .pb-head { border-bottom: 0; }
+  .pb-head b { font: 600 11.5px var(--serif); color: var(--gold); letter-spacing: .05em; }
+  .pb-head span { font-size: 10px; color: var(--bone-3); }
+  .pb-body { padding: 8px 9px 9px; display: flex; flex-direction: column; gap: 7px; }
+  .pb-sec { font-size: 10px; color: var(--bone-3); letter-spacing: .06em; margin-bottom: 3px; }
+  .pb-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .pb-btn {
+    border: 1px solid rgba(235, 225, 203, .14);
+    background: rgba(255, 248, 232, .04);
+    color: var(--bone-2);
+    border-radius: 7px;
+    padding: 5px 7px;
+    font: 500 11px/1.25 var(--sans);
+    cursor: pointer;
+    text-align: left;
+    transition: all .14s;
+  }
+  .pb-btn:hover { color: var(--bone); border-color: rgba(217, 181, 108, .5); background: rgba(217, 181, 108, .1); }
+  .pb-btn.on { color: #fff3d2; border-color: rgba(232, 198, 126, .75); background: rgba(217, 181, 108, .2); }
+  .pb-list { display: flex; flex-direction: column; gap: 4px; }
+  .pb-list .pb-btn { display: flex; align-items: center; justify-content: space-between; }
+  .pb-note {
+    font-size: 10.5px;
+    line-height: 1.45;
+    color: var(--bone-2);
+    padding: 5px 7px;
+    border-radius: 7px;
+    background: rgba(255, 248, 232, .03);
+    border-left: 2px solid rgba(217, 181, 108, .48);
+  }
+</style>
+</head>
+<body>
+  <!-- 静态棋盘舞台 -->
+  <div id="view">
+    <div id="backdrop"></div>
+    <div class="board-frame" id="board-frame">
+      <div class="board-surface">
+        <img class="board-map" src="assets/maps/map_forestPath.png" alt="林道地图">
+        <div class="board-vignette"></div>
+        <div class="board-grid"></div>
+        <div class="board-height-layer" id="board-height"></div>
+      </div>
+      <svg id="trail-overlay" viewBox="0 0 1200 800" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div id="tokens"></div>
+      <div id="token-overlays"></div>
+      <div id="fx"></div>
+    </div>
+  </div>
+
+  <!-- 1:1 还原正式 #hud -->
+  <div id="hud">
+    <div class="shade shade-top"></div>
+    <div class="shade shade-bottom"></div>
+    <div class="shade shade-left"></div>
+
+    <div id="initiative"></div>
+    <div id="party"></div>
+    <div id="map-tools"></div>
+    <div id="log"></div>
+    <div id="dock"></div>
+    <div id="ask-player" hidden></div>
+
+    <!-- 可拖动小熊桌宠 -->
+    <div id="bear-dock">
+      <div class="bear-tip-bubble" id="bear-tip" hidden></div>
+      <button type="button" class="bear-btn" id="bear-btn" title="单击打开/收起对话 · 拖动自由移动 · 右键静音提示">
+        <span class="bear-status-pill" id="bear-status" hidden><i class="dot"></i><span id="bear-status-txt"></span></span>
+        <img class="bear-img" src="assets/assistant/master-review/v2/bear-master.png" alt="小熊助手" draggable="false">
+        <span class="bear-mute-tag" id="bear-mute-tag" hidden>已静音</span>
+      </button>
+    </div>
+
+    <!-- 形态 1：左下角小熊正上方暗金玻璃浮窗 -->
+    <section id="bear-panel-float" hidden></section>
+
+    <!-- 形态 2：底部 #dock 正上方命令条 + 紧凑流式回复卡 -->
+    <section id="bear-panel-bar" hidden></section>
+
+    <div id="tip"></div>
+  </div>
+
+  <!-- 右上角可收起演示控制台 -->
+  <div id="proto-bar">
+    <div class="pb-head" id="pb-toggle" title="点击收起，欣赏纯净正式 HUD">
+      <b>小熊助手 · 形态对比</b>
+      <span id="pb-toggle-lbl">收起 ▾</span>
+    </div>
+    <div class="pb-body">
+      <div>
+        <div class="pb-sec">切换对话面板形态</div>
+        <div class="pb-grid-2" id="pb-layouts">
+          <button type="button" class="pb-btn on" data-layout="float">形态 1 · 左下浮窗</button>
+          <button type="button" class="pb-btn" data-layout="bar">形态 2 · 底部命令条</button>
+        </div>
+      </div>
+      <div class="pb-note" id="pb-desc"></div>
+      <div>
+        <div class="pb-sec">触发演示场景</div>
+        <div class="pb-list">
+          <button type="button" class="pb-btn" data-demo="tip"><span>💡 弹一条本地小贴士</span><span>0 Token</span></button>
+          <button type="button" class="pb-btn" data-demo="ask-tactic"><span>🔍 只读态势问答</span><span>不锁棋盘</span></button>
+          <button type="button" class="pb-btn" data-demo="batch-relay"><span>⚔ 批量跨角色接力</span><span>含敌方反应</span></button>
+          <button type="button" class="pb-btn" data-demo="quick-ctrl"><span>⚙ 快捷改反应策略</span><span>免裁判</span></button>
+          <button type="button" class="pb-btn" data-demo="god-mode"><span>✦ 模拟玩家口述上帝模式</span><span>隐身触发</span></button>
+          <button type="button" class="pb-btn" data-demo="sl-rollback"><span>↺ 模拟 SL 时溯回档</span><span>保留历史</span></button>
+        </div>
+      </div>
+      <button type="button" class="pb-btn" id="pb-reset" style="text-align:center;">↺ 重置演示状态</button>
+    </div>
+  </div>
+
+<script src="data.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const ICONS = globalThis.AIRPCombatIcons || {};
+  const icon = (key, fb = 'spark') =>
+    `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[key] ?? ICONS[fb] ?? ''}</svg>`;
+  const html = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const $ = sel => document.querySelector(sel);
+
+  const LAYOUT_DESC = {
+    float: '【形态 1 · 左下小熊浮窗】点击小熊向上展开暗金玻璃浮窗；与右下战报左右对称，可边聊边盯战报和棋盘。',
+    bar: '【形态 2 · 底部命令条】点击小熊或按 / 在操作坞正上方弹单行命令框 + 轻回复卡，视野最通透，遇反应卡自动让位。',
+  };
+
+  const LOCAL_TIPS = [
+    { scope: '安装后首次', text: '小熊提示：按 H 可以打开地形高度图，站高地打低处会更顺手哦。' },
+    { scope: '单局情境', text: '拿不准怎么走位？点我一下，我帮你算射程和最安全路线～' },
+    { scope: '安装后首次', text: '点敌方棋子可在底栏切换「独立 AI / 裁判托管」，也能看角色档案。' },
+    { scope: '单局情境', text: '刚才吃了重伤呢，如果觉得这步打偏了，右上角随时可以时溯回档。' },
+  ];
+
+  function makeInitialUnits() {
+    return [
+      {
+        id: 'u_lin', name: '林岚', side: 'player', relation: 'ally', level: 5,
+        portrait: 'assets/portraits/pw-concept-geralt-03.png',
+        pos: { x: 4.5, y: 4.6 },
+        hp: { current: 68, max: 75 }, mp: { current: 18, max: 20 }, sp: { current: 32, max: 40 },
+        shield: 10, action: { current: 1, max: 1 }, bonus: { current: 1, max: 1 }, reaction: { current: 1, max: 1 },
+        move: { current: 6, max: 6 }, autoControl: false,
+        buffs: [{ name: '坚毅架势', iconKey: 'shield', category: 'buff', remainingRounds: 2, description: '护甲 +2。' }],
+        skills: [
+          { id: 's_slash', name: '裂风斩', iconKey: 'sword', cost: '动作 · 4 SP', description: '近战 1d10+4 斩击。' },
+          { id: 's_bash', name: '盾击', iconKey: 'bash', cost: '附赠 · 4 SP', description: '震退 1 格。' },
+          { id: 's_dash', name: '疾行', iconKey: 'boots', cost: '动作', description: '移动力翻倍。' },
+        ],
+        reactions: [{ id: 'r_opp', name: '借机斩击', iconKey: 'parry', policy: 'ask', description: '敌方脱离近战格时立即斩击。' }],
+        items: [{ id: 'i_hp', name: '治疗药水', iconKey: 'potion', count: 2, description: '恢复 20 HP。' }],
+        equipments: [{ id: 'e_sw', name: '精钢长剑', iconKey: 'sword', isEquipped: true, description: '近战长剑。' }],
+        stats: { strength: 17, dexterity: 14, constitution: 16, intelligence: 10, wisdom: 12, charisma: 11, armorClass: 17, speedCells: 6 },
+      },
+      {
+        id: 'u_erin', name: '艾琳', side: 'player', relation: 'ally', level: 5,
+        portrait: 'assets/portraits/pw-fem-38.png',
+        pos: { x: 2.5, y: 5.3 },
+        hp: { current: 42, max: 48 }, mp: { current: 36, max: 45 }, sp: { current: 16, max: 20 },
+        shield: 0, action: { current: 1, max: 1 }, bonus: { current: 1, max: 1 }, reaction: { current: 1, max: 1 },
+        move: { current: 5, max: 5 }, autoControl: false,
+        buffs: [{ name: '奥术护膜', iconKey: 'ward', category: 'buff', remainingRounds: 3, description: '法术检定 +1。' }],
+        skills: [
+          { id: 's_fire', name: '火球术', iconKey: 'flame', cost: '动作 · 12 MP', description: '半径 2 格炽焰爆裂。' },
+          { id: 's_bolt', name: '冰霜箭', iconKey: 'snow', cost: '动作 · 6 MP', description: '减速目标 2 格。' },
+          { id: 's_blink', name: '闪现步', iconKey: 'portal', cost: '附赠 · 8 MP', description: '瞬移 4 格。' },
+        ],
+        reactions: [{ id: 'r_cs', name: '法术反制', iconKey: 'ward', policy: 'ask', description: '打断敌方法术。' }],
+        items: [{ id: 'i_mp', name: '魔力合剂', iconKey: 'potion', count: 1, description: '恢复 18 MP。' }],
+        equipments: [{ id: 'e_st', name: '星纹法杖', iconKey: 'staff', isEquipped: true, description: '法强 +2。' }],
+        stats: { strength: 8, dexterity: 13, constitution: 12, intelligence: 18, wisdom: 14, charisma: 13, armorClass: 13, speedCells: 5 },
+      },
+      {
+        id: 'u_chiya', name: '赤牙', side: 'foe', relation: 'foe', level: 6, decisionAi: true,
+        portrait: 'assets/portraits/pw-mal-83.png',
+        pos: { x: 7.4, y: 4.5 },
+        hp: { current: 52, max: 96 }, mp: { current: 10, max: 12 }, sp: { current: 28, max: 45 },
+        shield: 0, action: { current: 1, max: 1 }, bonus: { current: 1, max: 1 }, reaction: { current: 1, max: 1 },
+        move: { current: 6, max: 6 }, autoControl: false,
+        buffs: [{ name: '铁狼战吼', iconKey: 'rage', category: 'buff', remainingRounds: 2, description: '近战伤害 +3。' }],
+        skills: [{ id: 's_cleave', name: '狂狼重劈', iconKey: 'axe', cost: '动作 · 8 SP', description: '2d8+5 斩击。' }],
+        reactions: [], items: [], equipments: [],
+        stats: { strength: 19, dexterity: 12, constitution: 18, intelligence: 9, wisdom: 10, charisma: 13, armorClass: 16, speedCells: 6 },
+      },
+      {
+        id: 'u_youying', name: '幽影', side: 'foe', relation: 'foe', level: 5, decisionAi: true,
+        portrait: 'assets/portraits/pw-concept-morrigan-02.png',
+        pos: { x: 8.6, y: 2.5 },
+        hp: { current: 54, max: 58 }, mp: { current: 22, max: 24 }, sp: { current: 30, max: 36 },
+        shield: 0, action: { current: 1, max: 1 }, bonus: { current: 1, max: 1 }, reaction: { current: 1, max: 1 },
+        move: { current: 7, max: 7 }, autoControl: false,
+        buffs: [{ name: '林影潜行', iconKey: 'hood', category: 'buff', remainingRounds: 1, description: '远程不易察觉。' }],
+        skills: [{ id: 's_dart', name: '淬毒飞刃', iconKey: 'crossbow', cost: '动作', description: '射程 5 格。' }],
+        reactions: [], items: [], equipments: [],
+        stats: { strength: 11, dexterity: 18, constitution: 12, intelligence: 14, wisdom: 13, charisma: 14, armorClass: 15, speedCells: 7 },
+      },
+    ];
+  }
+
+  const state = {
+    layout: 'float',     // 'float' | 'bar'
+    panelOpen: false,
+    gearMenuOpen: false,
+    bearPos: { x: 16, y: Math.max(16, window.innerHeight - 164) },
+    tipsMuted: false,
+    tipBag: [],
+    activeTip: null,
+    tipTimer: null,
+    round: 2,
+    turnOrder: ['u_erin', 'u_chiya', 'u_lin', 'u_youying'],
+    currentUnitId: 'u_erin',
+    inspectUnitId: null,
+    dockTab: 'skills',
+    logOpen: false,
+    heightOn: false,
+    view3D: true,
+    surfaceOn: true,
+    units: makeInitialUnits(),
+    narrations: [
+      { id: 'n0', round: 1, actorId: 'u_lin', tone: 'normal', text: '[[u_lin]] 稳住林道隘口，开启【坚毅架势】并获得 10 点护盾。' },
+      { id: 'n1', round: 1, actorId: 'u_erin', tone: 'dmg', text: '[[u_erin]] 施放【冰霜箭】命中 [[u_chiya]]，造成 12 点冰霜伤害。' },
+    ],
+    foeBark: null,
+    foeBarkTimer: null,
+    askState: null,
+    // 小熊助手状态
+    busy: false,
+    statusText: '',
+    draftText: '',
+    runToken: 0,
+    messages: [
+      {
+        id: 'm_welcome',
+        role: 'assistant',
+        text: '我在左下角守着呢～问我射程、路线，或者直接告诉我怎么批量出招都可以，有变故我会立刻停手叫你。',
+      },
+    ],
+  };
+
+  const findUnit = id => state.units.find(u => u.id === id);
+  const currentUnit = () => findUnit(state.currentUnitId);
+  const activePlayerUnit = () => {
+    const cur = currentUnit();
+    return cur?.side === 'player' ? cur : findUnit('u_erin');
+  };
+  const fraction = r => (r && r.max > 0 ? Math.max(0, Math.min(1, r.current / r.max)) : 0);
+
+  function initHeightGrid() {
+    const cells = [];
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 12; x++) {
+        const hi = (y <= 2 && (x <= 4 || x >= 7));
+        cells.push(`<div class="bh-cell${hi ? ' hi' : ''}">${hi ? '+2m' : '0m'}</div>`);
+      }
+    }
+    $('#board-height').innerHTML = cells.join('');
+  }
+
+  /* ============ 渲染正式 HUD 骨架 ============ */
+  function renderInitiative() {
+    const el = $('#initiative');
+    const now = currentUnit();
+    const order = state.turnOrder.map(findUnit).filter(Boolean);
+    const start = Math.max(0, order.indexOf(now));
+    const curRound = order.slice(start);
+    const nextRound = order.slice(0, start);
+    const chip = (u, next) => `<button type="button" class="chip ${u.relation === 'foe' ? 'foe' : 'ally'}${u === now ? ' now' : ''}${next ? ' next-round' : ''}${state.inspectUnitId === u.id ? ' inspected' : ''}" data-inspect="${u.id}">
+      <div class="por"><img class="remote-portrait" src="${u.portrait}" alt="${html(u.name)}"></div>
+      ${u.decisionAi ? '<i class="dai-pip"></i>' : ''}
+      <div class="bar"><i style="--v:${fraction(u.hp)}"></i></div>
+    </button>`;
+    const sep = nextRound.length ? `<span class="round-sep" data-next-round="R${state.round + 1}"></span>` : '';
+    const lbl = now?.side === 'player' ? '你的回合' : '独立决策';
+    el.innerHTML = `<div class="ribbon glass"><div class="round"><span>第</span><b>${state.round}</b><span>轮</span></div>
+      ${curRound.map(u => chip(u, false)).join('')}${sep}${nextRound.map(u => chip(u, true)).join('')}</div>
+      <div class="turn-cap${now?.relation === 'foe' ? ' foe' : ''}">${html(now?.name ?? '')}<small>${lbl}</small></div>`;
+    bindInspect(el);
+  }
+
+  function renderParty() {
+    const el = $('#party');
+    const players = state.units.filter(u => u.side === 'player');
+    el.innerHTML = players.map(u => {
+      const lostPct = Number(((1 - fraction(u.hp)) * 100).toFixed(2));
+      const isNow = u.id === state.currentUnitId;
+      const buffs = u.buffs.map(b => `<span class="party-buff" title="${html(b.name)}">${icon(b.iconKey)}${b.remainingRounds ? `<sup>${b.remainingRounds}</sup>` : ''}</span>`).join('');
+      return `<div class="party-row${isNow ? ' now' : ''}">
+        <button type="button" class="party-card${isNow ? ' now' : ''}${state.inspectUnitId === u.id ? ' inspected' : ''}" data-inspect="${u.id}">
+          <div class="party-frame" style="--lost-pct:${lostPct}">
+            <div class="por"><img class="remote-portrait" src="${u.portrait}" alt="${html(u.name)}"></div>
+            ${lostPct > 0 ? '<div class="dmg-wash"></div>' : ''}
+          </div>
+        </button>
+        <div class="party-aside">
+          <div class="party-head">
+            <span class="party-nm">${html(u.name)}</span>
+            <button type="button" class="auto-toggle compact${u.autoControl ? ' on' : ''}" data-pauto="${u.id}"><i class="auto-dot"></i><span>${u.autoControl ? '托管中' : 'AI'}</span></button>
+          </div>
+          ${buffs ? `<div class="party-buffs">${buffs}</div>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+    bindInspect(el);
+    for (const b of el.querySelectorAll('[data-pauto]')) {
+      b.onclick = e => { e.stopPropagation(); const u = findUnit(b.dataset.pauto); if (u) { u.autoControl = !u.autoControl; renderParty(); renderDock(); } };
+    }
+  }
+
+  function renderMapTools() {
+    const el = $('#map-tools');
+    el.innerHTML = `
+      <button type="button" class="mt-btn${state.view3D ? ' on' : ''}" data-mt="3d">${icon('cube3d')}<span class="mt-pop"><span>3D 立体</span><kbd>V</kbd></span></button>
+      <button type="button" class="mt-btn${state.heightOn ? ' on' : ''}" data-mt="hm">${icon('terrain')}<span class="mt-pop"><span>高度图</span><kbd>H</kbd></span></button>
+      <button type="button" class="mt-btn${state.surfaceOn ? ' on' : ''}" data-mt="sf">${icon('surface')}<span class="mt-pop"><span>地表材质</span><kbd>T</kbd></span></button>
+      <button type="button" class="mt-btn is-split" data-mt="sl">${icon('delay')}<span class="mt-pop align-right"><span>时溯 SL</span></span></button>
+      <button type="button" class="mt-btn is-settle is-split" data-mt="settle">${icon('flag')}<span class="mt-pop align-right"><span>提前结算</span></span></button>`;
+    el.querySelector('[data-mt="3d"]').onclick = () => { state.view3D = !state.view3D; renderMapTools(); };
+    el.querySelector('[data-mt="hm"]').onclick = () => { state.heightOn = !state.heightOn; $('#board-frame').classList.toggle('show-height', state.heightOn); renderMapTools(); };
+    el.querySelector('[data-mt="sf"]').onclick = () => { state.surfaceOn = !state.surfaceOn; renderMapTools(); };
+    el.querySelector('[data-mt="sl"]').onclick = () => demoSlRollback();
+  }
+
+  function renderDock() {
+    const dock = $('#dock');
+    const active = activePlayerUnit();
+    const inspected = state.inspectUnitId ? findUnit(state.inspectUnitId) : null;
+    const isInspecting = Boolean(inspected && inspected.id !== active.id);
+    const unit = isInspecting ? inspected : active;
+    const isFoeTurn = currentUnit()?.side !== 'player' && !isInspecting;
+    const lostPct = Number(((1 - fraction(unit.hp)) * 100).toFixed(2));
+
+    const tabsMeta = [
+      ['skills', '技能', unit.skills.length],
+      ['reactions', '反应', unit.reactions.length],
+      ['items', '物品', unit.items.length],
+      ['equipments', '装备', unit.equipments.length],
+      ['buffs', '效果', unit.buffs.length],
+    ];
+    const list = state.dockTab === 'buffs'
+      ? [...Object.entries({ strength: '力量', dexterity: '敏捷', constitution: '体质', intelligence: '智力', wisdom: '感知', charisma: '魅力', armorClass: '护甲', speedCells: '速度' })
+          .map(([k, l]) => ({ stat: l, value: unit.stats[k] })), ...unit.buffs]
+      : (unit[state.dockTab] || []);
+    const slots = [...list.slice(0, 18)];
+    while (slots.length < 18) slots.push(null);
+
+    const slotHtml = e => {
+      if (!e) return '<div class="slot empty"></div>';
+      if (e.stat) return `<div class="slot stat"><small>${e.stat}</small><b>${e.value}</b></div>`;
+      if (state.dockTab === 'reactions') {
+        const p = e.policy || 'auto';
+        return `<div class="slot react-slot p-${p}"><span class="rp-badge">${p === 'ask' ? '询问' : p === 'off' ? '关闭' : '自动'}</span>${icon(e.iconKey, 'shield')}<span class="nm">${html(e.name)}</span></div>`;
+      }
+      return `<div class="slot${isInspecting ? ' readonly' : ''}">${icon(e.iconKey, 'spark')}<span class="nm">${html(e.name)}</span></div>`;
+    };
+
+    dock.innerHTML = `<div class="capsule glass${isInspecting ? ` inspecting inspect-${unit.relation}` : (isFoeTurn ? ' foe-turn' : '')}">
+      <div class="medal">
+        <div class="medal-frame" style="--lost-pct:${lostPct}">
+          <div class="por"><img class="remote-portrait" src="${unit.portrait}" alt="${html(unit.name)}"></div>
+          ${lostPct > 0 ? '<div class="dmg-wash"></div>' : ''}
+        </div>
+        <span class="lvl">${unit.level}</span>
+        ${unit.shield > 0 ? `<span class="shield-badge">${icon('shield')}<span>${unit.shield}</span></span>` : ''}
+      </div>
+      <div class="info">
+        <div class="nm-row"><div class="nm">${html(unit.name)}</div></div>
+        <div class="res">
+          <div class="hp"><small>HP</small><b>${unit.hp.current}</b><span>/ ${unit.hp.max}</span></div>
+          <div class="mp"><small>MP</small><b>${unit.mp.current}</b><span>/ ${unit.mp.max}</span></div>
+          <div class="sp"><small>SP</small><b>${unit.sp.current}</b><span>/ ${unit.sp.max}</span></div>
+        </div>
+        <div class="eco">
+          <div class="e${unit.action.current <= 0 ? ' used' : ''}"><span>动作</span><b>${unit.action.current}</b></div>
+          <div class="e${unit.bonus.current <= 0 ? ' used' : ''}"><span>附赠</span><b>${unit.bonus.current}</b></div>
+          <div class="e react${unit.reaction.current <= 0 ? ' used' : ''}"><span>反应</span><b>${unit.reaction.current}</b></div>
+        </div>
+        <div class="mv"><div class="mv-head"><span>移动力</span><b>${unit.move.current}<span>/${unit.move.max}</span></b></div>
+          <div class="bar"><i class="mv-remain" style="--v:${fraction(unit.move)}"></i></div></div>
+      </div>
+      <div class="sep"></div>
+      <div class="deck">
+        <div class="tabs">${tabsMeta.map(([k, l, c]) => `<button type="button" class="tab${state.dockTab === k ? ' on' : ''}" data-tab="${k}">${l}<sup>${c}</sup></button>`).join('')}
+          <div class="hint"><span>点击左下小熊或按 <kbd>/</kbd> 随时问态势 / 下批量指令</span></div></div>
+        <div class="grid-wrap" style="--grid-cols:9"><div class="grid">${slots.map(slotHtml).join('')}</div></div>
+      </div>
+      <div class="endwrap">
+        ${isInspecting
+          ? `<button type="button" class="endbtn return-btn" data-exit-inspect>${icon('chevL')}<span>返回操控</span><span class="ret-sub">${html(active.name)}</span></button>`
+          : `<button type="button" class="endbtn${isFoeTurn ? ' wait' : ''}">${icon('hourglass')}<span>结束回合</span></button>
+             <button type="button" class="delaybtn"${isFoeTurn ? ' disabled' : ''}>${icon('delay')}<span>延迟行动</span></button>`}
+      </div>
+    </div>`;
+
+    for (const t of dock.querySelectorAll('[data-tab]')) t.onclick = () => { state.dockTab = t.dataset.tab; renderDock(); };
+    const exit = dock.querySelector('[data-exit-inspect]');
+    if (exit) exit.onclick = () => { state.inspectUnitId = null; renderAll(); };
+  }
+
+  function renderTokens() {
+    $('#tokens').innerHTML = state.units.map(u => {
+      const cls = ['token', u.relation === 'foe' ? 'foe' : '', u.id === state.currentUnitId ? 'now' : '', u.id === state.inspectUnitId ? 'inspected' : '', u.shield > 0 ? 'has-shield' : ''].filter(Boolean).join(' ');
+      return `<div class="${cls}" data-inspect="${u.id}" style="left:${(u.pos.x / 12) * 100}%;top:${(u.pos.y / 8) * 100}%;">
+        <div class="token-shadow"></div><div class="token-pin"></div>
+        <div class="token-body">
+          <div class="halo"></div>
+          <div class="face"><div class="por"><img class="remote-portrait" src="${u.portrait}" alt="${html(u.name)}"></div></div>
+          <div class="hpb"><div class="hpb-inner"><i class="hp-fill" style="--v:${fraction(u.hp)}"></i></div></div>
+        </div>
+      </div>`;
+    }).join('');
+    bindInspect($('#tokens'));
+  }
+
+  function renderTokenOverlays() {
+    const layer = $('#token-overlays');
+    if (!state.foeBark) { layer.innerHTML = ''; return; }
+    const u = findUnit(state.foeBark.unitId);
+    if (!u) { layer.innerHTML = ''; return; }
+    layer.innerHTML = `<div class="bark-ghost" style="left:${(u.pos.x / 12) * 100}%;top:${(u.pos.y / 8) * 100}%;">${html(state.foeBark.text)}</div>`;
+  }
+
+  function renderLog() {
+    const el = $('#log');
+    el.className = `glass${state.logOpen ? ' open' : ''}`;
+    const entries = state.narrations.slice(state.logOpen ? -40 : -5);
+    let lastR = null;
+    const rows = [];
+    for (const e of entries) {
+      if (e.round && e.round !== lastR) { lastR = e.round; rows.push(`<div class="le-round-tag">第 ${e.round} 轮</div>`); }
+      const actor = e.actorId ? findUnit(e.actorId) : null;
+      const who = actor
+        ? `<span class="who${actor.relation === 'foe' ? ' foe' : ''}"><div class="por"><img class="remote-portrait" src="${actor.portrait}"></div></span>`
+        : `<i class="who mark">${icon('spark')}</i>`;
+      let tx = html(e.text)
+        .replace(/\[\[([a-z0-9_]+)\]\]/gi, (_, id) => {
+          const u = findUnit(id);
+          return u ? `<button type="button" class="unit-ref ${u.relation === 'foe' ? 'foe' : 'ally'}" data-inspect="${u.id}">${html(u.name)}</button>` : id;
+        })
+        .replace(/【([^】]+)】/g, '<span class="lg-skill">【$1】</span>')
+        .replace(/(造成|受到)\s*(\d+\s*点[\u4e00-\u9fa5]*伤害)/g, '$1 <span class="lg-dmg">$2</span>');
+      rows.push(`<div class="le${e.tone && e.tone !== 'normal' ? ` t-${e.tone}` : ''}">${who}<span class="tx">${tx}</span></div>`);
+    }
+    el.innerHTML = `<button type="button" class="log-h"><span class="ttl">${icon('scroll')}战斗记录</span><small>${state.narrations.length} 条</small><span class="tg">${icon('chevR')}</span></button><div class="log-b">${rows.join('')}</div>`;
+    el.querySelector('.log-b').scrollTop = el.querySelector('.log-b').scrollHeight;
+    el.querySelector('.log-h').onclick = () => { state.logOpen = !state.logOpen; renderLog(); };
+    bindInspect(el);
+  }
+
+  function renderAskPlayer() {
+    const el = $('#ask-player');
+    if (!state.askState) { el.hidden = true; el.replaceChildren(); return; }
+    el.hidden = false;
+    const ask = state.askState;
+    el.innerHTML = `<div class="ask-card">
+      <div class="ask-head"><div class="ask-head-l"><i class="ask-dot"></i><span class="ask-label">反应询问 · 小熊已暂停等待</span></div></div>
+      <div class="ask-body">
+        <div class="ask-question">${html(ask.question)}</div>
+        <div class="ask-options">${ask.options.map((o, i) => `<button type="button" class="ask-opt" data-ask="${i}"><span class="ask-idx">${i + 1}</span><span class="ask-opt-text">${html(o.label)}</span><span class="ask-opt-arrow">→</span></button>`).join('')}</div>
+      </div>
+    </div>`;
+    for (const b of el.querySelectorAll('[data-ask]')) {
+      b.onclick = () => { const opt = ask.options[Number(b.dataset.ask)]; state.askState = null; renderAll(); ask.onPick(opt); };
+    }
+  }
+
+  /* ============ 小熊定位 + 浮窗/气泡智能防出界跟随 ============ */
+  const BEAR_SIZE = 148;
+  function clampBearPos(x, y) {
+    return {
+      x: Math.max(8, Math.min(window.innerWidth - BEAR_SIZE - 8, x)),
+      y: Math.max(8, Math.min(window.innerHeight - BEAR_SIZE - 8, y)),
+    };
+  }
+
+  function syncBearGeometry() {
+    state.bearPos = clampBearPos(state.bearPos.x, state.bearPos.y);
+    const dock = $('#bear-dock');
+    dock.style.left = `${state.bearPos.x}px`;
+    dock.style.top = `${state.bearPos.y}px`;
+
+    // Tips 气泡：小熊靠顶部时自动翻到下方，不裁切出界
+    const tipEl = $('#bear-tip');
+    if (tipEl) tipEl.classList.toggle('below', state.bearPos.y < 110);
+
+    // 形态 1 浮窗实时跟随小熊（优先在正上方，上方空间不够时自动翻到正下方）
+    const floatEl = $('#bear-panel-float');
+    if (floatEl && !floatEl.hidden) {
+      const panelW = 340;
+      const panelH = Math.min(380, window.innerHeight - 220);
+      const px = Math.max(12, Math.min(window.innerWidth - panelW - 12, state.bearPos.x));
+      const preferTop = state.bearPos.y - panelH - 8;
+      const py = preferTop >= 12
+        ? preferTop
+        : Math.min(window.innerHeight - panelH - 12, state.bearPos.y + BEAR_SIZE + 8);
+      floatEl.style.left = `${px}px`;
+      floatEl.style.top = `${Math.max(12, py)}px`;
+    }
+  }
+
+  /* ============ 渲染：小熊状态、无框 Tips 气泡、以及极简双形态对话面板 ============ */
+  function renderBearDock() {
+    const btn = $('#bear-btn');
+    btn.classList.toggle('muted', state.tipsMuted);
+    $('#bear-mute-tag').hidden = !state.tipsMuted;
+
+    const st = $('#bear-status');
+    const showStatus = state.busy && !state.panelOpen;
+    st.hidden = !showStatus;
+    if (showStatus) $('#bear-status-txt').textContent = state.statusText || '小熊思考中…';
+
+    const tipEl = $('#bear-tip');
+    const showTip = Boolean(state.activeTip) && !state.panelOpen;
+    tipEl.hidden = !showTip;
+    if (showTip) {
+      tipEl.textContent = state.activeTip.text;
+      tipEl.onclick = () => clearBearTip();
+    }
+    syncBearGeometry();
+  }
+
+  function renderMessagesHtml(list) {
+    return list.map(m => {
+      if (m.role === 'system_notice') {
+        return `<div class="bm-notice">${html(m.text)}</div>`;
+      }
+      const stepsHtml = m.steps?.length
+        ? `<div class="bm-tools">${m.steps.map(s => `<div class="bm-step ${s.status || 'done'}"><i class="st-dot"></i><span>${html(s.label)}</span></div>`).join('')}</div>`
+        : '';
+      const godHtml = m.usedGodMode
+        ? `<div class="bm-god-badge">✦ 已按你的要求直接修改战局</div>`
+        : '';
+      return `<div class="bm-msg ${m.role}">
+        <div class="bm-bubble">${stepsHtml}${html(m.text)}${godHtml}</div>
+      </div>`;
+    }).join('');
+  }
+
+  const GEAR_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12" r="3"/>
+    <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h.01a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/>
+  </svg>`;
+
+  function gearMenuHtml() {
+    return `<div class="bp-gear-menu"${state.gearMenuOpen ? '' : ' hidden'}>
+      <button type="button" class="bp-menu-item" data-gear-tips>
+        <span>自动小贴士</span>
+        <small class="${state.tipsMuted ? 'off' : ''}">${state.tipsMuted ? '关' : '开'}</small>
+      </button>
+      <button type="button" class="bp-menu-item" data-gear-clear><span>清空对话记忆</span></button>
+      <button type="button" class="bp-menu-item" data-gear-home><span>小熊回到左下角</span></button>
+    </div>`;
+  }
+
+  function renderAssistantPanels() {
+    const floatEl = $('#bear-panel-float');
+    const barEl = $('#bear-panel-bar');
+
+    const showFloat = state.panelOpen && state.layout === 'float';
+    // 形态 2 与 #ask-player 同位置，出现反应询问卡时自动让位隐藏
+    const showBar = state.panelOpen && state.layout === 'bar' && !state.askState;
+
+    floatEl.hidden = !showFloat;
+    barEl.hidden = !showBar;
+
+    const actionBtnHtml = state.busy
+      ? `<button type="button" class="bp-abort-btn" data-abort>⏹ 停手</button>`
+      : `<button type="button" class="bp-send" data-chat-send>发送</button>`;
+    const gearBtnHtml = `<button type="button" class="bp-gear-btn${state.gearMenuOpen ? ' on' : ''}" data-gear-toggle title="小熊设置" aria-expanded="${state.gearMenuOpen}">${GEAR_SVG}</button>`;
+
+    if (showFloat) {
+      floatEl.innerHTML = `
+        <div class="bp-messages" data-msg-scroll>${renderMessagesHtml(state.messages)}</div>
+        <div class="bp-input-wrap">
+          ${gearMenuHtml()}
+          <div class="bp-input-row">
+            ${gearBtnHtml}
+            <input type="text" class="bp-input" data-chat-input placeholder="问战局态势，或让我帮你批量出招…" value="${html(state.draftText)}">
+            ${actionBtnHtml}
+          </div>
+        </div>`;
+      bindPanelEvents(floatEl);
+      syncBearGeometry();
+    }
+
+    if (showBar) {
+      barEl.innerHTML = `
+        <div class="bar-reply-card">
+          <div class="bp-messages" data-msg-scroll>${renderMessagesHtml(state.messages)}</div>
+        </div>
+        <div class="bar-cmd-strip" style="position:relative;">
+          ${gearMenuHtml()}
+          ${gearBtnHtml}
+          <input type="text" class="bp-input" data-chat-input placeholder="向小熊提问或下达批量指令…" value="${html(state.draftText)}">
+          ${actionBtnHtml}
+        </div>`;
+      bindPanelEvents(barEl);
+    }
+  }
+
+  function bindPanelEvents(root) {
+    const sc = root.querySelector('[data-msg-scroll]');
+    if (sc) sc.scrollTop = sc.scrollHeight;
+    const input = root.querySelector('[data-chat-input]');
+    const send = () => {
+      const val = input.value.trim();
+      if (!val || state.busy) return;
+      state.draftText = '';
+      state.gearMenuOpen = false;
+      handleUserChat(val);
+    };
+    input.oninput = () => { state.draftText = input.value; };
+    input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); send(); } };
+    const sendBtn = root.querySelector('[data-chat-send]');
+    if (sendBtn) sendBtn.onclick = send;
+    const abortBtn = root.querySelector('[data-abort]');
+    if (abortBtn) abortBtn.onclick = () => abortCurrentTask(true);
+
+    const gearBtn = root.querySelector('[data-gear-toggle]');
+    if (gearBtn) gearBtn.onclick = e => {
+      e.stopPropagation();
+      state.gearMenuOpen = !state.gearMenuOpen;
+      renderAssistantPanels();
+    };
+    const tipsBtn = root.querySelector('[data-gear-tips]');
+    if (tipsBtn) tipsBtn.onclick = () => {
+      state.tipsMuted = !state.tipsMuted;
+      if (state.tipsMuted) clearBearTip();
+      state.gearMenuOpen = false;
+      renderAll();
+    };
+    const clearBtn = root.querySelector('[data-gear-clear]');
+    if (clearBtn) clearBtn.onclick = () => {
+      abortCurrentTask(false);
+      state.messages = [{ id: `m_${Date.now()}`, role: 'assistant', text: '对话记忆清空啦，现在重新开始也没问题～' }];
+      state.gearMenuOpen = false;
+      renderAll();
+    };
+    const homeBtn = root.querySelector('[data-gear-home]');
+    if (homeBtn) homeBtn.onclick = () => {
+      state.bearPos = { x: 16, y: Math.max(16, window.innerHeight - 164) };
+      state.gearMenuOpen = false;
+      renderAll();
+    };
+  }
+
+  /* ============ 本地 0 Token 洗牌随机小贴士气泡 ============ */
+  function nextRandomTip() {
+    if (!state.tipBag.length) {
+      state.tipBag = [...LOCAL_TIPS].sort(() => Math.random() - 0.5);
+    }
+    return state.tipBag.pop();
+  }
+
+  function showBearTip(customTip) {
+    if (state.tipsMuted && !customTip?.force) return;
+    clearTimeout(state.tipTimer);
+    const tip = customTip || nextRandomTip();
+    state.activeTip = tip;
+    renderBearDock();
+    state.tipTimer = setTimeout(() => clearBearTip(), 5200);
+  }
+  function clearBearTip() { clearTimeout(state.tipTimer); state.activeTip = null; renderBearDock(); }
+
+  function showFoeBark(unitId, text) {
+    clearTimeout(state.foeBarkTimer);
+    state.foeBark = { unitId, text };
+    renderTokenOverlays();
+    state.foeBarkTimer = setTimeout(() => { state.foeBark = null; renderTokenOverlays(); }, 4200);
+  }
+
+  function spawnFloat(unitId, text, cls = 'dmg') {
+    const u = findUnit(unitId);
+    if (!u) return;
+    const d = document.createElement('div');
+    d.className = `float ${cls}`;
+    d.textContent = text;
+    d.style.left = `${(u.pos.x / 12) * 100}%`;
+    d.style.top = `${(u.pos.y / 8) * 100 - 4}%`;
+    $('#fx').appendChild(d);
+    setTimeout(() => d.remove(), 1350);
+  }
+
+  function drawTrail(from, to, isFoe = false) {
+    const x1 = (from.x / 12) * 1200, y1 = (from.y / 8) * 800;
+    const x2 = (to.x / 12) * 1200, y2 = (to.y / 8) * 800;
+    $('#trail-overlay').innerHTML = `<g class="${isFoe ? 'move-trail-foe' : ''}">
+      <line class="move-trail-bg" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>
+      <line class="move-trail-rem" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>
+      <circle class="move-dest" cx="${x2}" cy="${y2}" r="24"/>
+    </g>`;
+  }
+  function clearTrail() { $('#trail-overlay').innerHTML = ''; }
+
+  const sleep = (ms, token) => new Promise(r => setTimeout(() => r(token === state.runToken), ms));
+
+  function abortCurrentTask(sayNotice = false) {
+    if (!state.busy) return;
+    state.runToken++;
+    state.busy = false;
+    state.statusText = '';
+    state.askState = null;
+    clearTrail();
+    const last = state.messages.at(-1);
+    if (last?.role === 'assistant' && last.steps) {
+      for (const s of last.steps) if (s.status === 'running') s.status = 'aborted';
+      if (sayNotice) last.text = (last.text ? last.text + '\n' : '') + '好哒，我立刻停手啦，剩下的交给你手动操作～';
+    }
+    renderAll();
+  }
+
+  /* ============ 统一对话路由（支持真实输入 + 演示按钮） ============ */
+  function handleUserChat(text) {
+    if (text.includes('上帝模式') || text.includes('无视规则') || text.includes('强行')) {
+      demoGodMode(text);
+    } else if (text.includes('火球') || text.includes('收割') || text.includes('批量')) {
+      demoBatchRelay(text);
+    } else if (text.includes('自动') || text.includes('反应')) {
+      demoQuickCtrl(text);
+    } else {
+      demoAskTactic(text);
+    }
+  }
+
+  /* 演示 1：只读态势问答（不锁棋盘） */
+  async function demoAskTactic(promptText = '赤牙下回合能摸到艾琳吗？') {
+    const token = ++state.runToken;
+    state.panelOpen = true;
+    state.busy = true;
+    state.statusText = '算路径中…';
+    state.messages.push({ id: `u_${Date.now()}`, role: 'user', text: promptText });
+    const reply = {
+      id: `a_${Date.now()}`,
+      role: 'assistant',
+      steps: [{ label: '只读查图：preview_move_path(赤牙 → 艾琳)', status: 'running' }],
+      text: '我帮你量一下距离哦…',
+    };
+    state.messages.push(reply);
+    renderAll();
+
+    if (!await sleep(850, token)) return;
+    reply.steps[0].status = 'done';
+    reply.steps.push({ label: '核对林岚借机警戒范围（未惊动裁判）', status: 'done' });
+    reply.text = '帮你算清楚啦～\n• 赤牙距艾琳直线约 5 格，移动力 6 格勉强够得到；\n• 不过中间正好隔着林岚，他硬穿必然吃林岚一记【借机斩击】！\n建议艾琳这回合往左上退 1 格再丢【火球术】，稳稳安全～';
+    state.busy = false;
+    state.statusText = '';
+    renderAll();
+  }
+
+  /* 演示 2：批量跨角色接力（含中间敌方无框冒泡 + 真实 #ask-player 反应挂起） */
+  async function demoBatchRelay(promptText = '艾琳先放火球术结束回合，下个林岚冲上去收割赤牙') {
+    const token = ++state.runToken;
+    state.units = makeInitialUnits();
+    state.currentUnitId = 'u_erin';
+    state.panelOpen = true;
+    state.busy = true;
+    state.statusText = '执行第 1 段…';
+    state.messages.push({ id: `u_${Date.now()}`, role: 'user', text: promptText });
+    const reply = {
+      id: `a_${Date.now()}`,
+      role: 'assistant',
+      steps: [{ label: '① 艾琳施放【火球术】并结束回合', status: 'running' }],
+      text: '收到！我先替艾琳放火球，中间如果敌人有大变故我会立刻停手叫你～',
+    };
+    state.messages.push(reply);
+    renderAll();
+
+    if (!await sleep(950, token)) return;
+    const chiya = findUnit('u_chiya');
+    const lin = findUnit('u_lin');
+    const erin = findUnit('u_erin');
+    erin.mp.current -= 12;
+    erin.action.current = 0;
+    chiya.hp.current = Math.max(0, chiya.hp.current - 22);
+    spawnFloat('u_chiya', '-22', 'dmg');
+    state.narrations.push({ id: `n_${Date.now()}`, round: 2, actorId: 'u_erin', tone: 'dmg', text: '[[u_erin]] 施放【火球术】命中 [[u_chiya]]，造成 22 点火焰伤害！' });
+    reply.steps[0].status = 'done';
+    reply.steps.push({ label: '等待中间敌方回合（赤牙行动中）', status: 'running' });
+    state.currentUnitId = 'u_chiya';
+    state.statusText = '等待赤牙行动…';
+    renderAll();
+
+    if (!await sleep(950, token)) return;
+    // 演示敌方定稿无框气泡 + 触发真实 #ask-player
+    showFoeBark('u_chiya', '臭法师！老子拼着挨一剑也要劈了你！');
+    drawTrail(chiya.pos, { x: 3.4, y: 5.1 }, true);
+    state.statusText = '等你选借机反应…';
+    state.askState = {
+      question: '赤牙正强行脱离林岚近战范围扑向艾琳！是否消耗林岚【反应】发动【借机斩击】？（点完后小熊会自动接着评估第 2 段）',
+      options: [
+        { id: 'hit', label: '发动【借机斩击】拦住赤牙' },
+        { id: 'skip', label: '放弃借机，看小熊遇变故如何停手汇报' },
+      ],
+      onPick: async opt => {
+        if (token !== state.runToken) return;
+        clearTrail();
+        if (opt.id === 'hit') {
+          lin.reaction.current = 0;
+          chiya.hp.current = Math.max(0, chiya.hp.current - 16);
+          chiya.pos = { x: 5.2, y: 4.8 };
+          spawnFloat('u_chiya', '-16 截停!', 'dmg');
+          state.narrations.push({ id: `n_${Date.now()}_r`, round: 2, actorId: 'u_lin', tone: 'react', text: '[[u_lin]] 触发【借机斩击】命中 [[u_chiya]]，造成 16 点伤害并截停！' });
+          reply.steps[1].status = 'done';
+          reply.steps.push({ label: '② 核对局势正常 → 林岚突进收割赤牙', status: 'running' });
+          state.currentUnitId = 'u_lin';
+          state.statusText = '执行第 2 段…';
+          renderAll();
+
+          if (!await sleep(900, token)) return;
+          lin.pos = { x: 4.9, y: 4.8 };
+          chiya.hp.current = 0;
+          spawnFloat('u_chiya', '-14 击败!', 'dmg');
+          state.narrations.push({ id: `n_${Date.now()}_f`, round: 2, actorId: 'u_lin', tone: 'dmg', text: '[[u_lin]] 补上一记【裂风斩】造成 14 点伤害，击败了 [[u_chiya]]！' });
+          reply.steps[2].status = 'done';
+          reply.text = '搞定啦～艾琳火球炸了 22 点，你的借机又截住他，林岚顺手一剑把赤牙收掉咯！林岚还剩 1 附赠动作，接下来交给你～';
+          state.busy = false;
+          state.statusText = '';
+          renderAll();
+        } else {
+          chiya.pos = { x: 3.3, y: 5.2 };
+          erin.hp.current = Math.max(0, erin.hp.current - 26);
+          spawnFloat('u_erin', '-26 重伤!', 'dmg');
+          state.narrations.push({ id: `n_${Date.now()}_sk`, round: 2, actorId: 'u_chiya', tone: 'dmg', text: '[[u_chiya]] 强冲至 [[u_erin]] 身旁重劈，造成 26 点伤害！' });
+          reply.steps[1].status = 'done';
+          reply.steps.push({ label: '检测到艾琳重伤突发变故 → 自动中止后续指令', status: 'aborted' });
+          state.currentUnitId = 'u_lin';
+          reply.text = '呀，出变故了！赤牙硬冲过来把艾琳劈到只剩 16 血啦，我先停手不盲目按原计划冲了——林岚现在要不要改成先护艾琳，或者右上角时溯一下？';
+          state.busy = false;
+          state.statusText = '';
+          renderAll();
+        }
+      },
+    };
+    renderAll();
+  }
+
+  /* 演示 3：快捷控制（不惊动裁判） */
+  async function demoQuickCtrl(promptText = '把林岚的借机斩击改成自动') {
+    const token = ++state.runToken;
+    state.panelOpen = true;
+    state.busy = true;
+    state.messages.push({ id: `u_${Date.now()}`, role: 'user', text: promptText });
+    const reply = {
+      id: `a_${Date.now()}`,
+      role: 'assistant',
+      steps: [{ label: '快捷工具：set_reaction_policy(林岚, 借机斩击 → auto)', status: 'running' }],
+      text: '正在调策略…',
+    };
+    state.messages.push(reply);
+    renderAll();
+
+    if (!await sleep(450, token)) return;
+    const lin = findUnit('u_lin');
+    lin.reactions[0].policy = 'auto';
+    state.inspectUnitId = 'u_lin';
+    state.dockTab = 'reactions';
+    reply.steps[0].status = 'done';
+    reply.text = '改好啦～已经把林岚的【借机斩击】切成了「自动」，你可以看底栏反应页签已经同步更新咯。';
+    state.busy = false;
+    renderAll();
+  }
+
+  /* 演示 4：玩家主动要求上帝模式（隐身原则 + 不自动打 SL 点） */
+  async function demoGodMode(promptText = '开上帝模式，直接把艾琳回满蓝，再给林岚加 20 点护盾') {
+    const token = ++state.runToken;
+    state.panelOpen = true;
+    state.busy = true;
+    state.statusText = '执行改局中…';
+    state.messages.push({ id: `u_${Date.now()}`, role: 'user', text: promptText });
+    const reply = {
+      id: `a_${Date.now()}`,
+      role: 'assistant',
+      steps: [{ label: '上帝通道：issue_god_command（改完即停，不额外打 SL 点）', status: 'running' }],
+      text: '好哦，按你的要求直接调整战局…',
+    };
+    state.messages.push(reply);
+    renderAll();
+
+    if (!await sleep(800, token)) return;
+    const erin = findUnit('u_erin');
+    const lin = findUnit('u_lin');
+    erin.mp.current = erin.mp.max;
+    lin.shield = 20;
+    spawnFloat('u_erin', 'MP 回满', 'mp');
+    spawnFloat('u_lin', '+20 护盾', 'shield');
+    state.narrations.push({ id: `n_${Date.now()}_g`, round: 2, actorId: null, tone: 'normal', text: '已按指令调整战局：[[u_erin]] 法力值恢复至上限，[[u_lin]] 获得 20 点护盾。' });
+    reply.steps[0].status = 'done';
+    reply.usedGodMode = true;
+    reply.text = '都改好啦～艾琳法力已经回满（45/45），林岚护盾也拉到 20 点了，当前回合停在原地没动。';
+    state.busy = false;
+    state.statusText = '';
+    renderAll();
+  }
+
+  /* 演示 5：SL 时溯回档联动（保留历史 + 注入系统通知线） */
+  function demoSlRollback() {
+    abortCurrentTask(false);
+    state.units = makeInitialUnits();
+    state.currentUnitId = 'u_erin';
+    state.panelOpen = true;
+    state.messages.push({
+      id: `sys_${Date.now()}`,
+      role: 'system_notice',
+      text: '↺ 已时溯回档至第 2 轮（艾琳行动前）· 此前关于后续走势的推演结论已失效',
+    });
+    renderAll();
+  }
+
+  function bindInspect(root) {
+    for (const el of root.querySelectorAll('[data-inspect]')) {
+      el.onclick = e => { e.stopPropagation(); const id = el.dataset.inspect; state.inspectUnitId = state.inspectUnitId === id ? null : id; renderAll(); };
+    }
+  }
+
+  function renderAll() {
+    renderInitiative();
+    renderParty();
+    renderMapTools();
+    renderDock();
+    renderTokens();
+    renderTokenOverlays();
+    renderLog();
+    renderAskPlayer();
+    renderBearDock();
+    renderAssistantPanels();
+  }
+
+  /* ============ 绑定小熊（支持丝滑拖拽 + 5px 阈值单击开关）& 演示控制台 ============ */
+  (() => {
+    const dock = $('#bear-dock');
+    const btn = $('#bear-btn');
+    let pointerId = null;
+    let startX = 0, startY = 0;
+    let originX = 0, originY = 0;
+    let moved = false;
+
+    btn.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      pointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      originX = state.bearPos.x;
+      originY = state.bearPos.y;
+      moved = false;
+      btn.setPointerCapture(pointerId);
+    });
+
+    btn.addEventListener('pointermove', e => {
+      if (pointerId === null || e.pointerId !== pointerId) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) >= 5) {
+        moved = true;
+        dock.classList.add('dragging');
+      }
+      if (moved) {
+        state.bearPos = clampBearPos(originX + dx, originY + dy);
+        syncBearGeometry();
+      }
+    });
+
+    const finishDrag = e => {
+      if (pointerId === null || e.pointerId !== pointerId) return;
+      try { btn.releasePointerCapture(pointerId); } catch {}
+      pointerId = null;
+      dock.classList.remove('dragging');
+      if (!moved) {
+        state.panelOpen = !state.panelOpen;
+        if (state.panelOpen) clearBearTip();
+        renderAll();
+      }
+    };
+    btn.addEventListener('pointerup', finishDrag);
+    btn.addEventListener('pointercancel', finishDrag);
+    window.addEventListener('resize', () => syncBearGeometry());
+  })();
+
+  $('#bear-btn').oncontextmenu = e => {
+    e.preventDefault();
+    state.tipsMuted = !state.tipsMuted;
+    if (state.tipsMuted) {
+      clearBearTip();
+    } else {
+      showBearTip({ scope: '提示已恢复', text: '小熊自动小贴士已重新打开，有需要随时叫我～', force: true });
+    }
+    renderBearDock();
+  };
+
+  function setLayout(layout) {
+    state.layout = layout;
+    for (const b of document.querySelectorAll('#pb-layouts [data-layout]')) {
+      b.classList.toggle('on', b.dataset.layout === layout);
+    }
+    $('#pb-desc').textContent = LAYOUT_DESC[layout];
+    state.panelOpen = true;
+    renderAll();
+  }
+
+  $('#pb-toggle').onclick = () => {
+    const bar = $('#proto-bar');
+    bar.classList.toggle('collapsed');
+    $('#pb-toggle-lbl').textContent = bar.classList.contains('collapsed') ? '展开 ▸' : '收起 ▾';
+  };
+  for (const b of document.querySelectorAll('#pb-layouts [data-layout]')) {
+    b.onclick = () => setLayout(b.dataset.layout);
+  }
+  for (const b of document.querySelectorAll('[data-demo]')) {
+    b.onclick = () => {
+      const d = b.dataset.demo;
+      if (d === 'tip') { state.panelOpen = false; renderAll(); showBearTip(); }
+      else if (d === 'ask-tactic') demoAskTactic();
+      else if (d === 'batch-relay') demoBatchRelay();
+      else if (d === 'quick-ctrl') demoQuickCtrl();
+      else if (d === 'god-mode') demoGodMode();
+      else if (d === 'sl-rollback') demoSlRollback();
+    };
+  }
+  $('#pb-reset').onclick = () => {
+    abortCurrentTask(false);
+    state.units = makeInitialUnits();
+    state.currentUnitId = 'u_erin';
+    state.inspectUnitId = null;
+    state.panelOpen = false;
+    state.bearPos = { x: 16, y: Math.max(16, window.innerHeight - 164) };
+    state.foeBark = null;
+    state.messages = [{ id: 'm0', role: 'assistant', text: '我在左下角守着呢～问我射程、路线，或者直接告诉我怎么批量出招都可以，有变故我会立刻停手叫你。' }];
+    state.narrations = [
+      { id: 'n0', round: 1, actorId: 'u_lin', tone: 'normal', text: '[[u_lin]] 稳住林道隘口，开启【坚毅架势】并获得 10 点护盾。' },
+      { id: 'n1', round: 1, actorId: 'u_erin', tone: 'dmg', text: '[[u_erin]] 施放【冰霜箭】命中 [[u_chiya]]，造成 12 点冰霜伤害。' },
+    ];
+    renderAll();
+    showBearTip(LOCAL_TIPS[0]);
+  };
+
+  document.addEventListener('click', e => {
+    if (state.gearMenuOpen && !e.target.closest('.bp-gear-menu') && !e.target.closest('[data-gear-toggle]')) {
+      state.gearMenuOpen = false;
+      renderAssistantPanels();
+    }
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && document.activeElement?.tagName !== 'INPUT') {
+      e.preventDefault();
+      state.panelOpen = true;
+      state.gearMenuOpen = false;
+      clearBearTip();
+      renderAll();
+      setTimeout(() => document.querySelector('#bear-panel-float:not([hidden]) [data-chat-input], #bear-panel-bar:not([hidden]) [data-chat-input]')?.focus(), 20);
+    } else if (e.key === 'Escape') {
+      if (state.gearMenuOpen) { state.gearMenuOpen = false; renderAssistantPanels(); return; }
+      if (state.panelOpen) { state.panelOpen = false; renderAll(); }
+      else if (state.inspectUnitId) { state.inspectUnitId = null; renderAll(); }
+    }
+  });
+
+  initHeightGrid();
+  $('#pb-desc').textContent = LAYOUT_DESC.float;
+  renderAll();
+  // 首次进页 600ms 后弹一条本地 0 Token 小贴士，直观感受无框 Tips 效果
+  setTimeout(() => showBearTip(LOCAL_TIPS[0]), 600);
+})();
+</script>
+</body>
+</html>

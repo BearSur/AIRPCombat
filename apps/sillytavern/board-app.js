@@ -718,14 +718,14 @@
     if (kind === "skill") {
       if ((entry.remainingCooldown ?? 0) > 0) return `\u51B7\u5374\u4E2D\uFF08\u5269\u4F59 ${entry.remainingCooldown} \u56DE\u5408\uFF09`;
       if (entry.remainingUses === 0) return "\u672C\u573A\u4F7F\u7528\u6B21\u6570\u5DF2\u8017\u5C3D";
-      if ((entry.kind === "basicAttack" || entry.kind === "dash" || entry.kind === "defend" || entry.kind === "disengage" || entry.kind === "help") && resource(unit, "ACTION").current <= 0) {
+      if ((entry.kind === "basicAttack" || entry.kind === "dash" || entry.kind === "defend" || entry.kind === "disengage" || entry.kind === "help" || entry.kind === "throw") && resource(unit, "ACTION").current <= 0) {
         return "\u672C\u56DE\u5408\u6CA1\u6709\u53EF\u7528\u7684\u52A8\u4F5C";
       }
       if (entry.kind === "jump") {
         if (resource(unit, "BONUS_ACTION").current <= 0) return "\u672C\u56DE\u5408\u6CA1\u6709\u53EF\u7528\u7684\u9644\u8D60\u52A8\u4F5C";
         if (resource(unit, "MOVE").current <= 0) return "\u672C\u56DE\u5408\u6CA1\u6709\u53EF\u7528\u7684\u79FB\u52A8\u529B";
       }
-      if ((entry.kind === "shove" || entry.kind === "interact") && resource(unit, "BONUS_ACTION").current <= 0) {
+      if ((entry.kind === "shove" || entry.kind === "interact" || entry.kind === "grab") && resource(unit, "BONUS_ACTION").current <= 0) {
         return "\u672C\u56DE\u5408\u6CA1\u6709\u53EF\u7528\u7684\u9644\u8D60\u52A8\u4F5C";
       }
       if (entry.kind === "evacuate") {
@@ -1140,6 +1140,9 @@
       for (const prop of propCells.get(key(x, y)) ?? []) {
         if (prop.blocksLineOfSight) return "prop";
       }
+      for (const surface of surfaceCells.get(key(x, y)) ?? []) {
+        if (surface.blocksLineOfSight) return "surface";
+      }
       return null;
     }
     function evaluateRay(to) {
@@ -1175,7 +1178,7 @@
       chosen = full;
     } else {
       blockedAt = full.blocker ? { x: full.blocker.x, y: full.blocker.y } : { x: targetCell.x, y: targetCell.y };
-      blockedReason = full.blocker ? full.blocker.reason === "prop" ? "\u8DEF\u5F84\u88AB\u9AD8\u5927\u969C\u788D\u963B\u6321" : "\u8DEF\u5F84\u88AB\u66F4\u9AD8\u5730\u5F62\u963B\u6321" : full.moveCost > moveLeft ? "\u8D85\u51FA\u5269\u4F59\u79FB\u52A8\u529B" : "\u76EE\u6807\u683C\u4E0D\u53EF\u7AD9\u7ACB";
+      blockedReason = full.blocker ? full.blocker.reason === "prop" ? "\u8DEF\u5F84\u88AB\u9AD8\u5927\u969C\u788D\u963B\u6321" : full.blocker.reason === "surface" ? "\u8DEF\u5F84\u88AB\u963B\u6321\u89C6\u7EBF\u7684\u5730\u5F62\u963B\u6321" : "\u8DEF\u5F84\u88AB\u66F4\u9AD8\u5730\u5F62\u963B\u6321" : full.moveCost > moveLeft ? "\u8D85\u51FA\u5269\u4F59\u79FB\u52A8\u529B" : "\u76EE\u6807\u683C\u4E0D\u53EF\u7AD9\u7ACB";
       const dx = targetCell.x - from.x;
       const dy = targetCell.y - from.y;
       const steps = Math.max(Math.abs(dx), Math.abs(dy));
@@ -2694,6 +2697,7 @@
       const color = surface.visual?.color ?? (surface.fromMap ? "#c8b48e" : "#e08b3b");
       const tags = [];
       if (surface.passable === false) tags.push("\u4E0D\u53EF\u6B65\u884C");
+      if (surface.blocksLineOfSight) tags.push("\u963B\u6321\u89C6\u7EBF");
       if ((surface.extraMoveCost ?? 0) > 0) tags.push(`\u79FB\u52A8 +${surface.extraMoveCost}`);
       if (surface.remainingRounds !== null && surface.remainingRounds !== void 0) {
         tags.push(`\u5269\u4F59 ${surface.remainingRounds} \u8F6E`);
@@ -3065,7 +3069,7 @@
     if (selected.kind === "skill" && selected.entry?.kind === "shove") {
       return canShoveProp(prop, actor, battle, state);
     }
-    if (selected.kind === "skill" && selected.entry?.kind === "interact") {
+    if (selected.kind === "skill" && (selected.entry?.kind === "interact" || selected.entry?.kind === "grab")) {
       return canInteractProp(prop, actor, battle, state);
     }
     return selected.targeting?.mode !== "self" && selected.targeting?.mode !== "cell";
@@ -5393,6 +5397,17 @@
     });
     return { spec, unitId, squadUnitIds };
   }
+  function sameIdList(a, b) {
+    if (a === b) return true;
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  }
+  function isSameActiveThinking(a, b) {
+    return Boolean(a && b) && a.active === b.active && a.agentId === b.agentId && a.agentName === b.agentName && a.unitId === b.unitId && a.label === b.label && a.settling === b.settling && sameIdList(a.squadUnitIds, b.squadUnitIds);
+  }
   function handleDecisionAiStreamEvent(event) {
     if (!event || typeof event !== "object") return;
     if (event.type === "unit_spoke") {
@@ -5407,30 +5422,44 @@
     }
     if (event.scope === "decision_ai") {
       const { spec, unitId, squadUnitIds } = resolveThinkingSquad(event.agentId, event.actorId);
+      const prev = ui.decisionAi.activeThinking;
       const isCommand = (event.type === "tool_plan" || event.type === "tool_start") && event.toolName === "issue_command";
       const isCommandDone = event.type === "tool_end" && event.toolName === "issue_command";
-      const settling = isCommand ? true : isCommandDone ? false : ui.decisionAi.activeThinking.settling;
+      const settling = isCommand ? true : isCommandDone ? false : prev.settling;
       const label = settling ? "\u2696 \u7ED3\u7B97\u4E2D" : squadUnitIds.length > 0 ? "\u7EDF\u7B79\u884C\u52A8" : "\u8C0B\u5212\u4E2D";
-      ui.decisionAi.activeThinking = {
+      const nextThinking = {
         active: true,
-        agentId: event.agentId ?? spec?.id ?? ui.decisionAi.activeThinking.agentId,
-        agentName: event.agentName ?? spec?.name ?? ui.decisionAi.activeThinking.agentName ?? "\u72EC\u7ACB\u51B3\u7B56 AI",
+        agentId: event.agentId ?? spec?.id ?? prev.agentId,
+        agentName: event.agentName ?? spec?.name ?? prev.agentName ?? "\u72EC\u7ACB\u51B3\u7B56 AI",
         unitId,
         label,
         settling,
         squadUnitIds
       };
-      renderDecisionAiOverlays();
-      hooks.renderTokens?.();
+      const changed = !isSameActiveThinking(prev, nextThinking);
+      if (changed) {
+        ui.decisionAi.activeThinking = nextThinking;
+        renderDecisionAiOverlays();
+        hooks.renderTokens?.();
+      } else if (ui.decisionAi.popoverOpen) {
+        renderDecisionAiOverlays();
+      }
       return;
     }
     if (event.scope === "battle" && ui.decisionAi.activeThinking.active) {
       if (event.type === "tool_plan" || event.type === "tool_start") {
-        ui.decisionAi.activeThinking = {
-          ...ui.decisionAi.activeThinking,
-          settling: true,
-          label: "\u2696 \u7ED3\u7B97\u4E2D"
-        };
+        const prev = ui.decisionAi.activeThinking;
+        if (!prev.settling || prev.label !== "\u2696 \u7ED3\u7B97\u4E2D") {
+          ui.decisionAi.activeThinking = {
+            ...prev,
+            settling: true,
+            label: "\u2696 \u7ED3\u7B97\u4E2D"
+          };
+          renderDecisionAiOverlays();
+        } else if (ui.decisionAi.popoverOpen) {
+          renderDecisionAiOverlays();
+        }
+      } else if (event.type === "tool_end" && ui.decisionAi.popoverOpen) {
         renderDecisionAiOverlays();
       }
     }
@@ -5510,7 +5539,7 @@
     flushRefSub();
     return `<div class="nest-group">${blocks.join("")}</div>`;
   }
-  function renderDecisionAiOverlays() {
+  function renderDecisionAiOverlays(projectUnit = getUnitScreenProjection) {
     const layer = $("#token-overlays");
     if (!layer) return;
     if (!ui.battle) {
@@ -5520,74 +5549,138 @@
     const activeBubbles = ui.decisionAi.bubbles;
     const projectedBubbles = [];
     for (const bubble of activeBubbles) {
-      const proj = getUnitScreenProjection(bubble.unitId);
-      if (!proj) continue;
-      projectedBubbles.push({ bubble, x: proj.faceX, y: proj.faceY, id: bubble.id });
+      const proj2 = projectUnit(bubble.unitId);
+      if (!proj2) continue;
+      projectedBubbles.push({ bubble, x: proj2.faceX, y: proj2.faceY, id: bubble.id });
     }
     const shifts = computeBubbleAvoidance(projectedBubbles);
     const nonLeaving = projectedBubbles.filter((item) => !item.bubble.leaving);
     const latestBubbleId = nonLeaving.at(-1)?.id ?? null;
-    const bubbleUnitIds = new Set(nonLeaving.map((item) => item.bubble.unitId));
-    const fragment = document.createDocumentFragment();
-    for (const { bubble, x, y } of projectedBubbles) {
-      const el = document.createElement("div");
-      const isSecondary = !bubble.leaving && latestBubbleId && bubble.id !== latestBubbleId;
-      el.className = `bark-bubble${isSecondary ? " is-secondary" : ""}${bubble.leaving ? " leaving" : ""}`;
-      el.dataset.bubbleId = bubble.id;
-      el.dataset.unitId = bubble.unitId;
-      const shiftX = shifts.get(bubble.id) ?? 0;
-      el.style.left = `${x.toFixed(1)}px`;
-      el.style.top = `${y.toFixed(1)}px`;
-      el.style.setProperty("--shift-x", `${shiftX}px`);
-      el.innerHTML = `<span class="bark-text">${html(bubble.text)}</span><i class="bark-pause-dot" aria-hidden="true"></i>`;
-      el.title = "\u60AC\u505C\u6682\u505C\u6D88\u5931 \xB7 \u70B9\u51FB\u7ACB\u5373\u6536\u8D77";
-      el.onmouseenter = () => pauseSpeechBubble(bubble.id);
-      el.onmouseleave = () => resumeSpeechBubble(bubble.id);
-      el.onclick = (event) => {
-        event.stopPropagation();
-        dismissSpeechBubble(bubble.id);
-      };
-      fragment.appendChild(el);
+    const bubbleUnitIds = new Set(projectedBubbles.map((item) => item.bubble.unitId));
+    const existingBubbles = /* @__PURE__ */ new Map();
+    let existingBadge = null;
+    let existingPopover = null;
+    for (const child of Array.from(layer.children)) {
+      const bubbleId = child.dataset?.bubbleId;
+      if (bubbleId) {
+        existingBubbles.set(bubbleId, child);
+        continue;
+      }
+      const role = child.dataset?.daiRole;
+      if (role === "micro-badge") existingBadge = child;
+      else if (role === "mini-popover") existingPopover = child;
+      else child.remove();
     }
+    for (const { bubble, x, y } of projectedBubbles) {
+      let el = existingBubbles.get(bubble.id);
+      if (el) {
+        existingBubbles.delete(bubble.id);
+      } else {
+        el = document.createElement("div");
+        el.className = "bark-bubble";
+        el.dataset.bubbleId = bubble.id;
+        el.dataset.unitId = bubble.unitId;
+        el.innerHTML = `<span class="bark-text">${html(bubble.text)}</span><i class="bark-pause-dot" aria-hidden="true"></i>`;
+        el.title = "\u60AC\u505C\u6682\u505C\u6D88\u5931 \xB7 \u70B9\u51FB\u7ACB\u5373\u6536\u8D77";
+        el.onmouseenter = () => pauseSpeechBubble(bubble.id);
+        el.onmouseleave = () => resumeSpeechBubble(bubble.id);
+        el.onclick = (event) => {
+          event.stopPropagation();
+          dismissSpeechBubble(bubble.id);
+        };
+        layer.appendChild(el);
+      }
+      const isSecondary = !bubble.leaving && Boolean(latestBubbleId && bubble.id !== latestBubbleId);
+      el.classList.toggle("is-secondary", isSecondary);
+      el.classList.toggle("leaving", Boolean(bubble.leaving));
+      const shiftX = shifts.get(bubble.id) ?? 0;
+      const nextLeft = `${x.toFixed(1)}px`;
+      const nextTop = `${y.toFixed(1)}px`;
+      const nextShift = `${shiftX}px`;
+      if (el.style.left !== nextLeft) el.style.left = nextLeft;
+      if (el.style.top !== nextTop) el.style.top = nextTop;
+      if (el.style.getPropertyValue("--shift-x") !== nextShift) {
+        el.style.setProperty("--shift-x", nextShift);
+      }
+    }
+    for (const stale of existingBubbles.values()) stale.remove();
     const thinking = ui.decisionAi.activeThinking;
-    if (thinking.active && thinking.unitId && !bubbleUnitIds.has(thinking.unitId)) {
-      const proj = getUnitScreenProjection(thinking.unitId);
-      if (proj) {
-        const badge = document.createElement("button");
+    const proj = thinking.active && thinking.unitId && !bubbleUnitIds.has(thinking.unitId) ? projectUnit(thinking.unitId) : null;
+    if (proj) {
+      const nextLeft = `${proj.faceX.toFixed(1)}px`;
+      const nextTop = `${proj.faceY.toFixed(1)}px`;
+      const nextLabel = thinking.label || "\u8C0B\u5212\u4E2D";
+      let badge = existingBadge;
+      if (badge && badge.dataset.unitId !== thinking.unitId) {
+        badge.remove();
+        badge = null;
+      }
+      if (!badge) {
+        badge = document.createElement("button");
         badge.type = "button";
         badge.className = "token-micro-badge";
-        badge.style.left = `${proj.faceX.toFixed(1)}px`;
-        badge.style.top = `${proj.faceY.toFixed(1)}px`;
+        badge.dataset.daiRole = "micro-badge";
+        badge.dataset.unitId = thinking.unitId;
         badge.title = "\u70B9\u51FB\u67E5\u770B\u72EC\u7ACB\u51B3\u7B56 AI \u63A8\u6F14\u900F\u89C6\u5361";
-        badge.innerHTML = `<i class="mb-dot" aria-hidden="true"></i><span>${html(thinking.label || "\u8C0B\u5212\u4E2D")}</span>`;
+        badge.innerHTML = `<i class="mb-dot" aria-hidden="true"></i><span class="mb-label"></span>`;
         badge.onclick = (event) => {
           event.stopPropagation();
           ui.decisionAi.popoverOpen = !ui.decisionAi.popoverOpen;
           renderDecisionAiOverlays();
         };
-        fragment.appendChild(badge);
-        if (ui.decisionAi.popoverOpen) {
-          const pop = document.createElement("div");
+        layer.appendChild(badge);
+      }
+      if (badge.style.left !== nextLeft) badge.style.left = nextLeft;
+      if (badge.style.top !== nextTop) badge.style.top = nextTop;
+      const labelEl = badge.querySelector(".mb-label");
+      if (labelEl && labelEl.textContent !== nextLabel) {
+        labelEl.textContent = nextLabel;
+      }
+      if (ui.decisionAi.popoverOpen) {
+        let pop = existingPopover;
+        if (pop && pop.dataset.unitId !== thinking.unitId) {
+          pop.remove();
+          pop = null;
+        }
+        if (!pop) {
+          pop = document.createElement("div");
           pop.className = "token-mini-popover";
-          pop.style.left = `${proj.faceX.toFixed(1)}px`;
-          pop.style.top = `${proj.faceY.toFixed(1)}px`;
+          pop.dataset.daiRole = "mini-popover";
+          pop.dataset.unitId = thinking.unitId;
           pop.innerHTML = `<div class="tmp-head">
-          <b>${html(thinking.agentName || "\u72EC\u7ACB\u51B3\u7B56 AI")}</b>
+          <b class="tmp-title"></b>
           <button type="button" class="tmp-close" data-close-pop aria-label="\u5173\u95ED\u900F\u89C6\u5361">\u2715</button>
-        </div>${renderNestedPopoverEntries()}`;
+        </div><div class="tmp-body"></div>`;
           pop.onclick = (event) => event.stopPropagation();
           pop.querySelector("[data-close-pop]").onclick = () => {
             ui.decisionAi.popoverOpen = false;
             renderDecisionAiOverlays();
           };
-          for (const btn of pop.querySelectorAll("[data-peek-think]")) {
+          layer.appendChild(pop);
+        }
+        if (pop.style.left !== nextLeft) pop.style.left = nextLeft;
+        if (pop.style.top !== nextTop) pop.style.top = nextTop;
+        const titleEl = pop.querySelector(".tmp-title");
+        const nextTitle = thinking.agentName || "\u72EC\u7ACB\u51B3\u7B56 AI";
+        if (titleEl && titleEl.textContent !== nextTitle) {
+          titleEl.textContent = nextTitle;
+        }
+        const bodyEl = pop.querySelector(".tmp-body");
+        const nextBodyHtml = renderNestedPopoverEntries();
+        if (bodyEl && bodyEl.dataset.renderedHtml !== nextBodyHtml) {
+          bodyEl.dataset.renderedHtml = nextBodyHtml;
+          bodyEl.innerHTML = nextBodyHtml;
+          for (const btn of bodyEl.querySelectorAll("[data-peek-think]")) {
             btn.onclick = () => revealDecisionThink(btn.dataset.peekThink);
           }
-          fragment.appendChild(pop);
         }
+      } else if (existingPopover) {
+        existingPopover.remove();
       }
+    } else {
+      if (existingBadge) existingBadge.remove();
+      if (existingPopover) existingPopover.remove();
     }
-    layer.replaceChildren(fragment);
   }
   function decisionAiDockControlsHtml(unit) {
     const battle = ui.battle;
@@ -5872,7 +5965,8 @@
       own(BUFF_SOURCES, entry.sourceType),
       stackLabel
     ].filter(Boolean);
-    const rules = [...Object.values(entry.effect ?? {}), ...Object.values(entry.specialRules ?? {})];
+    const desc = typeof entry.description === "string" ? entry.description.trim() : "";
+    const rules = [...Object.values(entry.effect ?? {}), ...Object.values(entry.specialRules ?? {})].filter((rule) => typeof rule === "string" && rule.trim() && rule.trim() !== desc);
     const unavailableHint = unavailableReason ? `<p class="tt-d" style="color:#ff9a85">\u4E0D\u53EF\u7528\uFF1A${html(unavailableReason)}</p>` : "";
     const equipHint = canToggleEquip && entry.isEquipped !== void 0 ? `<p class="tt-d" style="color:var(--gold)">\u70B9\u51FB\u9009\u4E2D\u540E\u53EF${entry.isEquipped ? "\u5378\u4E0B" : "\u7A7F\u6234"}</p>` : "";
     const policyMeta = entry.policy !== void 0 ? own(REACTION_POLICY_META, entry.policy) : void 0;
@@ -5886,35 +5980,16 @@
     const name = html(selected.entry.name);
     if (selected.kind === "equipment") {
       const verb = selected.entry.isEquipped ? "\u5378\u4E0B" : "\u7A7F\u6234";
-      return `<span><b>${name}</b></span><button type="button" class="hint-cast-btn" data-cast-self>${verb}</button>`;
+      return `<button type="button" class="hint-cast-btn" data-cast-self>${verb} ${name}</button>`;
     }
-    const { targeting } = selected;
-    const { mode } = targeting;
-    if (selected.kind === "skill" && selected.entry.kind === "jump") {
-      if (ui.pendingJumpCell) {
-        const preview = resolveJumpPreview(currentUnit(), ui.pendingJumpCell, ui.battle);
-        if (preview.canConfirm) {
-          const clipTag = preview.clipped ? `\uFF08\u5DF2\u622A\u65AD\u81F3 (${preview.destCell.x}, ${preview.destCell.y})\uFF09` : "";
-          return `<span>\u518D\u6B21\u70B9\u51FB\u786E\u8BA4\u8DF3\u8DC3 \xB7 \u8017 <b>${preview.moveCost} MOVE</b>${clipTag}</span>`;
-        }
-        return `<span>${html(preview.blockedReason || "\u76EE\u6807\u4E0D\u53EF\u8DC3\u8FBE")} \xB7 \u70B9\u51FB\u5176\u4ED6\u683C\u91CD\u9009</span>`;
-      }
-      return `<span>\u70B9\u51FB\u76EE\u6807\u683C\u9884\u89C8\u8DF3\u8DC3\uFF08\u518D\u6B21\u70B9\u51FB\u786E\u8BA4\uFF09 \xB7 <b>${name}</b></span>`;
-    }
-    if (selected.kind === "skill" && selected.entry.kind === "interact") {
-      return `<span>\u9009\u62E9\u76F8\u90BB 1 \u683C\u5185\u7684\u573A\u666F\u7269\u4EF6 \xB7 <b>${name}</b></span>`;
-    }
-    if (mode === "unit") return `<span>\u9009\u62E9\u76EE\u6807\u89D2\u8272 \xB7 <b>${name}</b></span>`;
-    if (mode === "cell") return `<span>\u9009\u62E9\u7A7A\u5730\u843D\u70B9 \xB7 <b>${name}</b></span>`;
-    if (mode === "area") {
-      const instruction = isDirectionalTargeting(targeting) ? "\u9009\u62E9\u65B9\u5411\u683C" : "\u9009\u62E9\u8303\u56F4\u4E2D\u5FC3";
-      return `<span>${instruction} \xB7 ${html(targetingLabel(targeting))} \xB7 <b>${name}</b></span>`;
-    }
+    const { mode } = selected.targeting;
     if (mode === "self") {
-      const label = targeting.radius === void 0 ? "\u5BF9\u81EA\u8EAB\u65BD\u653E" : targetingLabel(targeting);
-      return `<span>${html(label)} \xB7 <b>${name}</b></span><button type="button" class="hint-cast-btn" data-cast-self>\u786E\u8BA4\u65BD\u653E</button>`;
+      return `<button type="button" class="hint-cast-btn" data-cast-self>\u786E\u8BA4\u65BD\u653E</button>`;
     }
-    return `<span>\u9009\u62E9\u76EE\u6807\uFF08\u89D2\u8272\u6216\u7A7A\u5730\uFF09\xB7 <b>${name}</b></span><button type="button" class="hint-cast-btn" data-cast-self>\u5BF9\u81EA\u5DF1\u4F7F\u7528</button>`;
+    if (mode === "any") {
+      return `<button type="button" class="hint-cast-btn" data-cast-self>\u5BF9\u81EA\u5DF1\u4F7F\u7528</button>`;
+    }
+    return "";
   }
   function renderMultiTargetHint(selected) {
     const count = ui.multiTargets.length;
@@ -6091,7 +6166,7 @@
     const hasPendingMove = Boolean(!isInspecting && !selected && ui.pendingMoveCell);
     const hasPendingJump = Boolean(!isInspecting && selected?.kind === "skill" && selected.entry.kind === "jump" && ui.pendingJumpCell);
     const movePreview = hasPendingMove && actor && unit.id === actor.id && canAct() ? resolveMovePreview(actor, ui.pendingMoveCell, ui.battle) : hasPendingJump && actor && unit.id === actor.id && canAct() ? resolveJumpPreview(actor, ui.pendingJumpCell, ui.battle) : null;
-    const hintHtml = ui.tab === "reactions" && isPlayer(unit) ? canToggleReactionPolicy(unit) ? "<span>\u70B9\u51FB\u53CD\u5E94\u683C\u5B50\u5FAA\u73AF\u5207\u6362\uFF1A<b>\u81EA\u52A8</b> / <b>\u6BCF\u6B21\u8BE2\u95EE</b> / <b>\u5173\u95ED</b></span>" : "<span>\u7ED3\u7B97\u671F\u95F4\u6682\u4E0D\u53EF\u8C03\u6574\u53CD\u5E94\u7B56\u7565\uFF0C\u7ED3\u7B97\u5B8C\u6210\u540E\u53EF\u5207\u6362</span>" : isInspecting ? "<span>\u53EA\u8BFB\u67E5\u770B \xB7 \u60AC\u505C\u770B\u8BE6\u60C5 \xB7 <b>\u518D\u70B9\u5934\u50CF / \u53F3\u952E</b> \u6536\u8D77</span>" : isAutoControlled(unit) ? "<span><b>AI \u6258\u7BA1\u4E2D</b> \xB7 \u70B9\u51FB\u540D\u79F0\u65C1\u5F00\u5173\u53EF\u968F\u65F6\u6062\u590D\u624B\u52A8</span>" : multi ? "" : selected ? renderSelectedHint(selected) : "";
+    const hintHtml = !isInspecting && !isAutoControlled(unit) && !multi && selected ? renderSelectedHint(selected) : "";
     const delayReason = isInspecting ? "" : delayTurnUnavailableReason();
     const endHtml = isInspecting ? `<button type="button" class="endbtn return-btn" data-exit-inspect title="\u8FD4\u56DE\u5F53\u524D\u884C\u52A8\u89D2\u8272\uFF08ESC / \u53F3\u952E\uFF09">
         ${icon("chevL")}<span>\u8FD4\u56DE\u64CD\u63A7</span><span class="ret-sub">${html(active?.name ?? "")}</span><kbd>ESC</kbd></button>` : `<button type="button" class="endbtn${canAct() ? "" : " wait"}" data-end-turn${canAct() ? "" : " disabled"}>
@@ -6826,14 +6901,14 @@
 
   // apps/battle-ui/assets/assistant/bear-tips.js
   var BEAR_TIPS = [
-    "\u6309 H \u53EF\u4EE5\u5207\u6362\u5730\u5F62\u9AD8\u5EA6\u56FE\uFF0C\u7AD9\u9AD8\u5730\u6253\u4F4E\u5904\u4F1A\u66F4\u987A\u624B\u54E6\u3002",
-    "\u62FF\u4E0D\u51C6\u8D70\u4F4D\u6216\u5C04\u7A0B\uFF1F\u70B9\u6211\u4E00\u4E0B\uFF0C\u6211\u5E2E\u4F60\u6838\u5BF9\u8DEF\u7EBF\u548C\u4F24\u5BB3\u3002",
-    "\u4F60\u53EF\u4EE5\u76F4\u63A5\u8BA9\u6211\u6309\u987A\u5E8F\u5B89\u6392\u591A\u4E2A\u5DF1\u65B9\u89D2\u8272\u884C\u52A8\uFF0C\u9047\u5230\u53D8\u6545\u6211\u4F1A\u7ACB\u523B\u505C\u624B\u53EB\u4F60\u3002",
-    "\u70B9\u51FB\u68CB\u5B50\u53EF\u5728\u5E95\u680F\u67E5\u770B\u8BE6\u7EC6\u6280\u80FD\u3001\u72B6\u6001\u4E0E\u53CD\u5E94\u7B56\u7565\u3002",
-    "\u89C9\u5F97\u8FD9\u4E00\u6B65\u6253\u504F\u4E86\uFF1F\u53F3\u4E0A\u89D2\u65F6\u6EAF\u6309\u94AE\u968F\u65F6\u53EF\u4EE5\u56DE\u5230\u4E4B\u524D\u7684\u8282\u70B9\u91CD\u6253\u3002",
-    "\u53F3\u952E\u70B9\u6211\u53EF\u4EE5\u9759\u97F3\u5C0F\u8D34\u58EB\uFF0C\u4E5F\u53EF\u4EE5\u5728\u5BF9\u8BDD\u6846\u5DE6\u4E0B\u89D2\u9F7F\u8F6E\u91CC\u968F\u65F6\u5207\u6362\u3002",
-    "\u628A\u6211\u62D6\u5230\u5C4F\u5E55\u4EFB\u610F\u89D2\u843D\u90FD\u884C\uFF0C\u5BF9\u8BDD\u6846\u4F1A\u81EA\u52A8\u8DDF\u7740\u6211\u9632\u51FA\u754C\u54E6\u3002",
-    "\u60F3\u628A\u961F\u53CB\u5207\u7ED9 AI \u6258\u7BA1\u6216\u6539\u501F\u673A\u653B\u51FB\u7B56\u7565\uFF1F\u76F4\u63A5\u8DDF\u6211\u8BF4\u4E00\u58F0\u5C31\u884C\u3002"
+    "\u55F7\uFF0C\u6309 H \u53EF\u4EE5\u770B\u5730\u5F62\u9AD8\u5EA6\u56FE\uFF0C\u722C\u5230\u9AD8\u5904\u5F80\u4E0B\u6253\u66F4\u987A\u624B\u54E6\u3002",
+    "\u62FF\u4E0D\u51C6\u8D70\u4F4D\u6216\u5C04\u7A0B\uFF1F\u6233\u6211\u4E00\u4E0B\uFF0C\u6211\u4F38\u722A\u5B50\u5E2E\u4F60\u91CF\u8DEF\u7EBF\u548C\u4F24\u5BB3\u3002",
+    "\u628A\u8FDE\u62DB\u4E00\u80A1\u8111\u4EA4\u7ED9\u6211\u6392\u4E5F\u884C\uFF0C\u6709\u53D8\u6545\u6211\u4F1A\u7ACB\u523B\u6536\u722A\u558A\u4F60\uFF01",
+    "\u70B9\u4E00\u4E0B\u68CB\u5B50\uFF0C\u5E95\u680F\u5C31\u80FD\u7FFB\u5B83\u7684\u6280\u80FD\u3001\u72B6\u6001\u548C\u53CD\u5E94\u5F00\u5173\u3002",
+    "\u5514\uFF0C\u8FD9\u6B65\u8981\u662F\u6253\u504F\u4E86\uFF0C\u53F3\u4E0A\u89D2\u65F6\u6EAF\u6309\u94AE\u968F\u65F6\u80FD\u5012\u5E26\u91CD\u6765\u3002",
+    "\u5ACC\u6211\u788E\u788E\u5FF5\u7684\u8BDD\uFF0C\u53F3\u952E\u70B9\u6211\u6216\u8005\u6233\u5DE6\u4E0B\u89D2\u9F7F\u8F6E\u5C31\u80FD\u8BA9\u6211\u5B89\u9759\u6253\u76F9\u3002",
+    "\u6293\u7740\u6211\u62D6\u5230\u5C4F\u5E55\u54EA\u4E2A\u89D2\u843D\u90FD\u884C\uFF0C\u5BF9\u8BDD\u6846\u4F1A\u4E56\u4E56\u8DDF\u7740\u9632\u51FA\u754C\u54E6\u3002",
+    "\u60F3\u5207 AI \u6258\u7BA1\u6216\u6539\u501F\u673A\u653B\u51FB\uFF1F\u76F4\u63A5\u558A\u6211\u4E00\u58F0\uFF0C\u4E0D\u7528\u7ED5\u8DEF\u627E\u88C1\u5224\u5566\u3002"
   ];
   globalThis.AIRPCombatBearTips = BEAR_TIPS;
 
@@ -7300,7 +7375,7 @@
     const items = serverMessages.length > 0 ? serverMessages : [{
       id: "bear_welcome",
       role: "assistant",
-      text: "\u6211\u5728\u5DE6\u4E0B\u89D2\u5B88\u7740\u5462\uFF5E\u95EE\u6211\u5C04\u7A0B\u3001\u8DEF\u7EBF\uFF0C\u6216\u8005\u76F4\u63A5\u544A\u8BC9\u6211\u600E\u4E48\u6279\u91CF\u51FA\u62DB\u90FD\u53EF\u4EE5\uFF0C\u6709\u53D8\u6545\u6211\u4F1A\u7ACB\u523B\u505C\u624B\u53EB\u4F60\u3002"
+      text: "\u55F7\uFF0C\u6211\u5728\u5DE6\u4E0B\u89D2\u5B88\u7740\u5462\uFF01\u91CF\u5C04\u7A0B\u3001\u770B\u8DEF\u7EBF\u3001\u5E2E\u6392\u8FDE\u62DB\u90FD\u884C\uFF0C\u6709\u53D8\u6545\u6211\u4F1A\u7ACB\u523B\u6536\u722A\u558A\u4F60\u3002"
     }];
     const list = [...items];
     const busy = Boolean(ui.assistant.streaming || ui.battle?.assistantBusy || ui.assistant.sending);
@@ -7329,6 +7404,129 @@
     }
     return list;
   }
+  function renderBearUnitRef(unit, battle) {
+    const relation = unitRelation(unit, battle);
+    const side = relation === "foe" ? "foe" : relation === "ally-ai" ? "ally-ai" : "ally";
+    return `<button type="button" class="unit-ref ${side}" data-inspect="${html(unit.id)}">${html(unit.name)}</button>`;
+  }
+  function formatBearInline(rawLine, battle) {
+    const tokens = [];
+    const stash = (snippet) => {
+      const idx = tokens.length;
+      tokens.push(snippet);
+      return `\uE000T${idx}\uE001`;
+    };
+    let text = String(rawLine ?? "").replace(/`([^`\n]+)`/g, (_, code) => stash(`<code class="bm-code">${html(code)}</code>`));
+    const units = battle?.units ?? [];
+    if (units.length > 0) {
+      const byId = new Map(units.map((unit) => [unit.id, unit]));
+      text = text.replace(/\[\[([^\]]+)\]\]/g, (full, unitId) => {
+        const unit = byId.get(unitId);
+        return unit ? stash(renderBearUnitRef(unit, battle)) : full;
+      });
+    }
+    let out = html(text);
+    out = out.replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>");
+    out = out.replace(/~~([^~\n]+?)~~/g, "<del>$1</del>");
+    out = out.replace(/(^|[\s([（【「])\*([^\s*](?:[^*\n]*?[^\s*])?)\*(?=$|[\s.,!?;:)\]}）】」，。！？；：])/g, "$1<em>$2</em>");
+    out = out.replace(/【([^】]+)】/g, '<span class="lg-skill">\u3010$1\u3011</span>');
+    out = out.replace(/「([^」]+)」/g, '<span class="lg-buff">\u300C$1\u300D</span>');
+    return out.replace(/\uE000T(\d+)\uE001/g, (_, idx) => tokens[Number(idx)] ?? "");
+  }
+  function formatBearMessageHtml(rawText, battle = ui.battle) {
+    const normalized = String(rawText ?? "").replace(/\r\n?/g, "\n");
+    if (!normalized.trim()) return "";
+    const lines = normalized.split("\n");
+    const blocks = [];
+    let para = [];
+    let listType = null;
+    let listItems = [];
+    let quoteLines = [];
+    let inFence = false;
+    let fenceLines = [];
+    const flushPara = () => {
+      if (!para.length) return;
+      blocks.push(`<p class="bm-p">${para.map((line) => formatBearInline(line, battle)).join("<br>")}</p>`);
+      para = [];
+    };
+    const flushList = () => {
+      if (!listItems.length) return;
+      const tag = listType === "ol" ? "ol" : "ul";
+      blocks.push(`<${tag} class="bm-list">${listItems.map((item) => `<li>${formatBearInline(item, battle)}</li>`).join("")}</${tag}>`);
+      listType = null;
+      listItems = [];
+    };
+    const flushQuote = () => {
+      if (!quoteLines.length) return;
+      blocks.push(`<blockquote class="bm-quote">${quoteLines.map((line) => formatBearInline(line, battle)).join("<br>")}</blockquote>`);
+      quoteLines = [];
+    };
+    const flushAll = () => {
+      flushPara();
+      flushList();
+      flushQuote();
+    };
+    for (const line of lines) {
+      if (/^\s*```/.test(line)) {
+        if (inFence) {
+          blocks.push(`<pre class="bm-pre"><code>${html(fenceLines.join("\n"))}</code></pre>`);
+          fenceLines = [];
+          inFence = false;
+        } else {
+          flushAll();
+          inFence = true;
+        }
+        continue;
+      }
+      if (inFence) {
+        fenceLines.push(line);
+        continue;
+      }
+      if (!line.trim()) {
+        flushAll();
+        continue;
+      }
+      const heading = line.match(/^\s*#{1,4}\s+(.+)$/);
+      if (heading) {
+        flushAll();
+        blocks.push(`<div class="bm-h">${formatBearInline(heading[1].trim(), battle)}</div>`);
+        continue;
+      }
+      const quote = line.match(/^\s*>\s?(.*)$/);
+      if (quote) {
+        flushPara();
+        flushList();
+        quoteLines.push(quote[1]);
+        continue;
+      }
+      const ul = line.match(/^\s*[-*•]\s+(.+)$/);
+      if (ul) {
+        flushPara();
+        flushQuote();
+        if (listType && listType !== "ul") flushList();
+        listType = "ul";
+        listItems.push(ul[1]);
+        continue;
+      }
+      const ol = line.match(/^\s*\d+[.)]\s+(.+)$/);
+      if (ol) {
+        flushPara();
+        flushQuote();
+        if (listType && listType !== "ol") flushList();
+        listType = "ol";
+        listItems.push(ol[1]);
+        continue;
+      }
+      flushList();
+      flushQuote();
+      para.push(line);
+    }
+    if (inFence) {
+      blocks.push(`<pre class="bm-pre"><code>${html(fenceLines.join("\n"))}</code></pre>`);
+    }
+    flushAll();
+    return blocks.join("");
+  }
   function renderMessagesHtml(list) {
     return list.map((m) => {
       if (m.role === "system_notice") {
@@ -7336,8 +7534,9 @@
       }
       const stepsHtml = m.steps?.length ? `<div class="bm-tools">${m.steps.map((s) => `<div class="bm-step ${html(s.status || "done")}"><i class="st-dot"></i><span>${html(s.label)}</span></div>`).join("")}</div>` : "";
       const godHtml = m.usedGodMode ? `<div class="bm-god-badge">\u2726 \u5DF2\u6309\u4F60\u7684\u8981\u6C42\u76F4\u63A5\u4FEE\u6539\u6218\u5C40</div>` : "";
+      const bodyHtml = m.role === "assistant" ? `<div class="bm-md">${formatBearMessageHtml(m.text)}</div>` : html(m.text);
       return `<div class="bm-msg ${html(m.role)}${m.streaming ? " is-streaming" : ""}">
-      <div class="bm-bubble">${stepsHtml}${html(m.text)}${godHtml}</div>
+      <div class="bm-bubble">${stepsHtml}${bodyHtml}${godHtml}</div>
     </div>`;
     }).join("");
   }
@@ -7376,6 +7575,10 @@
     </div>`;
     const sc = floatEl.querySelector("[data-msg-scroll]");
     if (sc) sc.scrollTop = sc.scrollHeight;
+    for (const el of floatEl.querySelectorAll("[data-inspect]")) {
+      const unitId = el.dataset.inspect;
+      el.onclick = () => hooks.inspectUnitInDock?.(unitId);
+    }
     const input = floatEl.querySelector("[data-chat-input]");
     const submit = () => {
       const val = (input?.value ?? "").trim();
