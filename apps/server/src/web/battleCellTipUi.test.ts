@@ -84,6 +84,25 @@ test('选中格合并物件与地表为单一详情数据，关地表图层隐�
     assert.equal(surfaceOnly.chipLabel, '剧毒迷雾');
     assert.equal(surfaceOnly.entries.length, 1);
 
+    // 阻挡视线的不可达地表展示「不可步行」与「阻挡视线」标签
+    const wallBattle = {
+        ...battle,
+        extensions: {
+            'builtin.terrain-props': {
+                surfaceEffects: [{
+                    id: 'map_wall', name: '实心岩壁', badge: '岩壁', description: '天然洞壁',
+                    fromMap: true, passable: false, blocksLineOfSight: true,
+                    visual: { color: '#2b303a', opacity: 0.2 }, remainingRounds: null, cells: [{ x: 3, y: 3 }],
+                }],
+                props: [],
+            },
+        },
+    };
+    const wallInfo = layers.buildSelectedCellTerrainInfo({ x: 3, y: 3 }, wallBattle);
+    assert.ok(wallInfo);
+    assert.ok(wallInfo.entries[0]?.tags.includes('不可步行'));
+    assert.ok(wallInfo.entries[0]?.tags.includes('阻挡视线'));
+
     // 2 字角标渲染，且关闭地表图层时所有地表与角标一并隐藏
     const board = { width: 5, height: 5, tiles: Array.from({ length: 25 }, () => ({ renderLevel: 0 })) };
     const scene = { heightScale: 1, project: (x: number, y: number): [number, number, number] => [x * 60, y * 60, 60] };

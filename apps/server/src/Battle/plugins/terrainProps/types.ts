@@ -20,6 +20,7 @@ export interface SurfaceEffect extends MapEntity {
     badge?: string;
     visual: SurfaceSeed['visual'];
     passable?: boolean;
+    blocksLineOfSight?: boolean;
     extraMoveCost?: number;
     hazardLabel?: string;
     fromMap?: boolean;

@@ -117,4 +117,23 @@ test('跳跃本地预判支持抛物线、高墙/障碍/预算截断、坠伤与
     };
     assert.equal(sel.stepCancelSelection(state), 'clearedJumpPreview');
     assert.equal(state.pendingJumpCell, null);
+
+    // 5. blocksLineOfSight 地表（如洞穴岩壁）在 0 高度下也能阻挡直线穿墙跳跃并截断落点
+    const caveBattle = {
+        ...battle,
+        heights: Array.from({ length: 4 }, () => Array(7).fill(0)),
+        extensions: {
+            'builtin.terrain-props': {
+                surfaceEffects: [
+                    { id: 'cave_wall', name: '实心岩壁', fromMap: true, passable: false, blocksLineOfSight: true, cells: [{ x: 3, y: 1 }] },
+                ],
+                props: [],
+            },
+        },
+    };
+    const caveJump = targeting.resolveJumpPreview(actor, { x: 5, y: 1 }, caveBattle);
+    assert.equal(caveJump.reachable, true);
+    assert.equal(caveJump.clipped, true);
+    assert.deepEqual(caveJump.destCell, { x: 2, y: 1 });
+    assert.deepEqual(caveJump.blockedAt, { x: 3, y: 1 });
 });

@@ -110,7 +110,9 @@ export function evaluateJumpInWorld(world: World, unit: Unit, to: GridCoord2D) {
     const matches = (a: GridCoord2D, b: GridCoord2D) => a.x === b.x && a.y === b.y;
     const jump = evaluateJump(world.battleMap, unit.gridPosition, to, cell => {
         const wall = state?.props.find(prop => prop.blocksLineOfSight && matches(prop.gridPosition, cell));
-        return wall && `跳跃直线路径被${wall.name}阻挡`;
+        if (wall) return `跳跃直线路径被${wall.name}阻挡`;
+        const barrier = state?.surfaceEffects.find(surface => surface.blocksLineOfSight && surface.cells.some(c => matches(c, cell)));
+        return barrier && `跳跃直线路径被${barrier.name}阻挡`;
     });
     const props = state?.props.filter(prop => matches(prop.gridPosition, to)) ?? [];
     const surfaces = state?.surfaceEffects.filter(surface => surface.cells.some(cell => matches(cell, to))) ?? [];

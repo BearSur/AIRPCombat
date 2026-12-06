@@ -21,7 +21,7 @@ export function collectAreaTerrainFacts(world: World, cells: readonly GridCoord2
         const overlapCells = surface.cells.filter(cell => keys.has(cellKey(cell)));
         return overlapCells.length ? [{
             id: surface.id, name: surface.name, overlapCells,
-            overlapCount: overlapCells.length, rules: summarizeRules(surface),
+            overlapCount: overlapCells.length, ...(surface.blocksLineOfSight && { blocksLineOfSight: true }), rules: summarizeRules(surface),
         }] : [];
     });
     return { coveredProps, coveredSurfaces };

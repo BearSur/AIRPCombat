@@ -95,6 +95,7 @@ export function buildSelectedCellTerrainInfo(cell, battle = ui.battle) {
     const color = surface.visual?.color ?? (surface.fromMap ? '#c8b48e' : '#e08b3b');
     const tags = [];
     if (surface.passable === false) tags.push('不可步行');
+    if (surface.blocksLineOfSight) tags.push('阻挡视线');
     if ((surface.extraMoveCost ?? 0) > 0) tags.push(`移动 +${surface.extraMoveCost}`);
     if (surface.remainingRounds !== null && surface.remainingRounds !== undefined) {
       tags.push(`剩余 ${surface.remainingRounds} 轮`);
@@ -517,7 +518,7 @@ export function isPropTargetableByAction(prop, selected, actor, battle = ui.batt
   if (selected.kind === 'skill' && selected.entry?.kind === 'shove') {
     return canShoveProp(prop, actor, battle, state);
   }
-  if (selected.kind === 'skill' && selected.entry?.kind === 'interact') {
+  if (selected.kind === 'skill' && (selected.entry?.kind === 'interact' || selected.entry?.kind === 'grab')) {
     return canInteractProp(prop, actor, battle, state);
   }
   return selected.targeting?.mode !== 'self' && selected.targeting?.mode !== 'cell';

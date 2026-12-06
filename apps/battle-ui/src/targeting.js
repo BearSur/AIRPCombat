@@ -114,7 +114,7 @@ export function actionUnavailableReason(unit, kind, entry, battle = ui.battle) {
     if ((entry.remainingCooldown ?? 0) > 0) return `冷却中（剩余 ${entry.remainingCooldown} 回合）`;
     if (entry.remainingUses === 0) return '本场使用次数已耗尽';
     if ((entry.kind === 'basicAttack' || entry.kind === 'dash' || entry.kind === 'defend'
-      || entry.kind === 'disengage' || entry.kind === 'help')
+      || entry.kind === 'disengage' || entry.kind === 'help' || entry.kind === 'throw')
       && resource(unit, 'ACTION').current <= 0) {
       return '本回合没有可用的动作';
     }
@@ -122,7 +122,7 @@ export function actionUnavailableReason(unit, kind, entry, battle = ui.battle) {
       if (resource(unit, 'BONUS_ACTION').current <= 0) return '本回合没有可用的附赠动作';
       if (resource(unit, 'MOVE').current <= 0) return '本回合没有可用的移动力';
     }
-    if ((entry.kind === 'shove' || entry.kind === 'interact') && resource(unit, 'BONUS_ACTION').current <= 0) {
+    if ((entry.kind === 'shove' || entry.kind === 'interact' || entry.kind === 'grab') && resource(unit, 'BONUS_ACTION').current <= 0) {
       return '本回合没有可用的附赠动作';
     }
     if (entry.kind === 'evacuate') {
@@ -562,6 +562,9 @@ export function resolveJumpPreview(actor, targetCell, battle = ui.battle) {
     for (const prop of propCells.get(key(x, y)) ?? []) {
       if (prop.blocksLineOfSight) return 'prop';
     }
+    for (const surface of surfaceCells.get(key(x, y)) ?? []) {
+      if (surface.blocksLineOfSight) return 'surface';
+    }
     return null;
   }
 
@@ -601,7 +604,9 @@ export function resolveJumpPreview(actor, targetCell, battle = ui.battle) {
   } else {
     blockedAt = full.blocker ? { x: full.blocker.x, y: full.blocker.y } : { x: targetCell.x, y: targetCell.y };
     blockedReason = full.blocker
-      ? (full.blocker.reason === 'prop' ? '路径被高大障碍阻挡' : '路径被更高地形阻挡')
+      ? (full.blocker.reason === 'prop' ? '路径被高大障碍阻挡'
+        : full.blocker.reason === 'surface' ? '路径被阻挡视线的地形阻挡'
+        : '路径被更高地形阻挡')
       : (full.moveCost > moveLeft ? '超出剩余移动力' : '目标格不可站立');
 
     // 沿起终点射线提取去重候选格，仅在首个空中阻挡点之前寻找最远合法落点

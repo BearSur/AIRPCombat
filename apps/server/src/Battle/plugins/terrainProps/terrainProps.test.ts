@@ -14,6 +14,8 @@ import { WorldSnapshot } from '../../World/WorldSnapshot.js';
 import { BattleMap } from '../../World/BattleMap.js';
 import { loadBattleMap } from '../../World/mapCatalog.js';
 import { findFastestPath } from '../../World/pathfinding.js';
+import { evaluateJumpInWorld } from '../../World/radiusHelper.js';
+import { collectAreaTerrainFacts } from './areaQuery.js';
 import { loadMapSeeds, terrainState } from './state.js';
 import { pluginId } from './types.js';
 
@@ -358,4 +360,24 @@ test('推挤读取物件实例的可推动属性，并用三维距离校验相�
     await assert.rejects(push(snapshot.props[0].id), bad('推挤只能对相邻 1 格内的物件使用'));
     assert.equal(prompts.length, 3);
     await session.close();
+});
+
+test('地表 blocksLineOfSight 支持地图种子、工具写入、跳跃阻挡与范围查询', async () => {
+    const { world, actor, run } = fixture(true, new BattleMap(6, 1));
+    loadMapSeeds(world, {
+        surfaces: [{
+            name: '实心岩壁', badge: '岩壁', description: '整块天然洞壁',
+            passable: false, blocksLineOfSight: true, visual: { color: '#2b303a', opacity: 0.2 }, cells: [b],
+        }],
+    });
+    const jump = evaluateJumpInWorld(world, actor, c);
+    assert.equal(jump.blockedReason, '跳跃直线路径被实心岩壁阻挡');
+    assert.deepEqual(jump.blockedAt, b);
+    const area = collectAreaTerrainFacts(world, [b]);
+    assert.equal(area.coveredSurfaces[0]?.blocksLineOfSight, true);
+    const fog = await run('set_surface_effect', {
+        name: '黑雾帷幕', cells: [{ x: 4, y: 0 }], blocksLineOfSight: true,
+    });
+    assert.equal(fog.blocksLineOfSight, true);
+    assert.equal(terrainState(world)?.surfaceEffects.find(s => s.id === fog.id)?.blocksLineOfSight, true);
 });
