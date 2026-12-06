@@ -32,12 +32,14 @@ export function buildBattleStepPrompt({
     phase,
     currentUnitId,
     playerInput,
+    inputSource,
     reactionPolicies,
 }: {
     round: number;
     phase: BattlePhase;
     currentUnitId: string | null;
     playerInput?: string;
+    inputSource?: 'player' | 'decision_ai';
     reactionPolicies?: readonly UnitReactionPolicySummary[];
 }): string {
     const instructionEntryId = playerInput === undefined ? phase : 'player_input';
@@ -49,6 +51,9 @@ export function buildBattleStepPrompt({
     }));
     const currentTurn = `当前 round=${round}，phase=${phase}，currentUnitId=${currentUnitId}。`;
     const reactionSummary = formatReactionPoliciesPrompt(reactionPolicies);
-    const playerMessage = playerInput === undefined ? undefined : `玩家消息：${playerInput}`;
+    const prefix = inputSource === 'decision_ai'
+        ? '独立决策 AI 指令（请严格按指令执行，未要求结束当前回合时不擅自结束）：'
+        : '玩家消息：';
+    const playerMessage = playerInput === undefined ? undefined : `${prefix}${playerInput}`;
     return [currentTurn, buildAgentPrompt(groups), reactionSummary, playerMessage].filter(Boolean).join('\n\n');
 }

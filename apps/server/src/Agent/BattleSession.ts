@@ -1,4 +1,5 @@
 import type { Agent, AgentTool } from '@earendil-works/pi-agent-core';
+import type { BattlePhase } from '../Battle/BattleState.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createPlayerActionPlanTool, PlayerActionPlan } from './PlayerActionPlan.js';
@@ -30,11 +31,20 @@ export interface BattleAgent {
 
 export interface BattleSessionSnapshot {
     messages: unknown[];
+    decisionAiUnitIds: Set<string>;
     aiControlledPlayerUnitIds: Set<string>;
     reactionPolicies: Map<string, Map<string, ReactionPolicy>>;
 }
 
+export interface DecisionAiCommandStepResult {
+    phaseChanged: boolean;
+    round: number;
+    phase: BattlePhase;
+    currentUnitId: string | null;
+}
+
 export interface BattleSessionOptions {
+    decisionAiUnitIds?: readonly string[];
     timeoutMs?: number;
     onAskPlayer?: AskPlayerHandler;
 }
@@ -66,6 +76,7 @@ export class BattleSession {
     private activePlayerPlan?: PlayerActionPlan;
     private activeAskHandler?: AskPlayerHandler;
     private requestActive = false;
+    private readonly decisionAiUnitIds = new Set<string>();
     private readonly aiControlledPlayerUnitIds = new Set<string>();
     private readonly reactionPolicies = new Map<string, Map<string, ReactionPolicy>>();
 
@@ -78,6 +89,9 @@ export class BattleSession {
         } else {
             this.timeoutMs = timeoutMsOrOptions.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
             this.onAskPlayer = timeoutMsOrOptions.onAskPlayer;
+            for (const id of timeoutMsOrOptions.decisionAiUnitIds ?? []) {
+                if (this.canUseDecisionAi(id)) this.decisionAiUnitIds.add(id);
+            }
         }
         agent.toolExecution = 'sequential';
         if (agent.state.tools) {
@@ -95,6 +109,7 @@ export class BattleSession {
 
     captureSessionState(): BattleSessionSnapshot {
         return {
+            decisionAiUnitIds: new Set(this.decisionAiUnitIds),
             messages: this.agent.state.messages?.slice() ?? [],
             aiControlledPlayerUnitIds: new Set(this.aiControlledPlayerUnitIds),
             reactionPolicies: structuredClone(this.reactionPolicies),
@@ -105,6 +120,8 @@ export class BattleSession {
         this.agent.clearAllQueues?.();
         const messages = this.agent.state.messages;
         if (messages) messages.splice(0, messages.length, ...snapshot.messages);
+        this.decisionAiUnitIds.clear();
+        for (const id of snapshot.decisionAiUnitIds ?? []) this.decisionAiUnitIds.add(id);
         this.aiControlledPlayerUnitIds.clear();
         for (const id of snapshot.aiControlledPlayerUnitIds) this.aiControlledPlayerUnitIds.add(id);
         this.reactionPolicies.clear();
@@ -120,6 +137,30 @@ export class BattleSession {
         const { world, playerUnitIds } = this.encounter;
         return world.units.filter(unit => unit.controller === undefined
             ? playerUnitIds.includes(unit.id) : unit.controller === 'player').map(unit => unit.id);
+    }
+
+    private canUseDecisionAi(id: string): boolean {
+        return this.encounter.world.units.some(unit => unit.id === id) && !this.playerUnitIds.includes(id);
+    }
+
+    getDecisionAiUnitIds(): string[] {
+        return [...this.decisionAiUnitIds].filter(id => this.canUseDecisionAi(id));
+    }
+
+    setUnitDecisionAiControl(unitId: string, enabled: boolean): boolean {
+        return this.setAllDecisionAiControl([unitId], enabled);
+    }
+
+    setAllDecisionAiControl(unitIds: readonly string[], enabled: boolean): boolean {
+        for (const id of unitIds) {
+            if (!this.canUseDecisionAi(id)) throw new RangeError(`独立决策 AI 仅可控制本场非玩家单位：${id}`);
+        }
+        const before = this.decisionAiUnitIds.size;
+        for (const id of unitIds) {
+            if (enabled) this.decisionAiUnitIds.add(id);
+            else this.decisionAiUnitIds.delete(id);
+        }
+        return before !== this.decisionAiUnitIds.size;
     }
 
     getAiControlledPlayerUnitIds(): string[] {
@@ -199,28 +240,62 @@ export class BattleSession {
             && !this.aiControlledPlayerUnitIds.has(currentUnitId);
     }
 
+    get needsDecisionAiInput(): boolean {
+        const { world } = this.encounter;
+        if (world.battleState.phase !== 'acting' || !this.decisionAiUnitIds.size) return false;
+        const id = new BattleFlow(world).currentUnitId;
+        if (id === null || !this.decisionAiUnitIds.has(id) || this.playerUnitIds.includes(id)) return false;
+        const unit = world.units.find(candidate => candidate.id === id);
+        return (unit?.resources.HP?.current ?? 0) > 0;
+    }
+
+    get pendingInputSource(): 'player' | 'decision_ai' | null {
+        if (this.needsPlayerInput) return 'player';
+        return this.needsDecisionAiInput ? 'decision_ai' : null;
+    }
+
     // 执行一条玩家指令及后续自动段，或直接执行自动段；失败时保留已提交操作。
     async step(playerInput?: string): Promise<boolean> {
         const needsPlayerInput = this.needsPlayerInput;
         if (needsPlayerInput && playerInput === undefined) throw new Error('当前角色需要玩家输入');
         if (!needsPlayerInput && playerInput !== undefined) throw new Error('当前阶段不接受玩家角色指令');
+        if (this.needsDecisionAiInput) return false;
         const { world } = this.encounter;
         const { round, phase } = world.battleState;
         const currentUnitId = new BattleFlow(world).currentUnitId;
         const reactionPolicies = this.collectManualPlayerReactionSummaries();
         const prompt = buildBattleStepPrompt({ round, phase, currentUnitId, playerInput, reactionPolicies });
         const stepStartPhaseKey = turnPhaseKey(this.encounter);
-        await this.runAgentRequest(prompt, playerInput);
+        await this.runAgentRequest(prompt, playerInput === undefined ? undefined : { source: 'player', text: playerInput });
         return turnPhaseKey(this.encounter) !== stepStartPhaseKey;
     }
 
-    private async runAgentRequest(prompt: string, playerInput?: string): Promise<void> {
+    async stepDecisionAiCommand(commandText: string, allowedUnitIds?: readonly string[]): Promise<DecisionAiCommandStepResult> {
+        if (!this.needsDecisionAiInput) throw new Error('当前阶段不接受独立决策 AI 指令');
+        if (!commandText.trim()) throw new Error('独立决策 AI 指令不能为空');
+        const { world } = this.encounter;
+        const flow = new BattleFlow(world);
+        const currentUnitId = flow.currentUnitId!;
+        const requested = new Set(allowedUnitIds ?? [currentUnitId]);
+        const allowed = new Set(this.getDecisionAiUnitIds().filter(id => requested.has(id)));
+        if (!allowed.has(currentUnitId)) throw new Error('当前单位不在本次独立决策 AI 指令的放行范围内');
+        const { round, phase } = world.battleState;
+        const prompt = buildBattleStepPrompt({ round, phase, currentUnitId, playerInput: commandText,
+            inputSource: 'decision_ai', reactionPolicies: this.collectManualPlayerReactionSummaries() });
+        const start = turnPhaseKey(this.encounter);
+        await this.runAgentRequest(prompt, { source: 'decision_ai', allowed });
+        return { phaseChanged: start !== turnPhaseKey(this.encounter), round: world.battleState.round,
+            phase: world.battleState.phase, currentUnitId: flow.currentUnitId };
+    }
+
+    private async runAgentRequest(prompt: string, input?:
+        { source: 'player'; text: string } | { source: 'decision_ai'; allowed: ReadonlySet<string> }): Promise<void> {
         const agent = this.agent;
         const previousBeforeToolCall = agent.beforeToolCall;
         const previousFinishTurn = agent.finishTurn;
         if (this.requestActive) throw new Error('上一条战斗请求仍在执行');
-        const playerPlan = playerInput === undefined ? undefined
-            : new PlayerActionPlan(this.encounter.world, this.playerUnitIds, playerInput);
+        const playerPlan = input?.source === 'player'
+            ? new PlayerActionPlan(this.encounter.world, this.playerUnitIds, input.text) : undefined;
         let operationStartPhaseKey = turnPhaseKey(this.encounter);
         const toolCallLimit = resolveToolCallLimit(this.encounter.world.units.length);
         let toolCallsUsed = 0;
@@ -253,8 +328,11 @@ export class BattleSession {
             }, remainingTimeoutMs);
         };
 
+        const decisionTurnAllowed = () => input?.source === 'decision_ai'
+            && input.allowed.has(new BattleFlow(this.encounter.world).currentUnitId!);
         const reachedInputBoundary = () => this.encounter.world.battleState.phase === 'finished'
-            || (this.needsPlayerInput && !playerPlan?.allowsCurrentTurn());
+            || (this.needsPlayerInput && !playerPlan?.allowsCurrentTurn())
+            || (this.needsDecisionAiInput && !decisionTurnAllowed());
 
         try {
             this.requestActive = true;

@@ -10,7 +10,7 @@ import { blueprintPoolSchema } from '../plugins/dynamicEntities/types.js';
 import { dynamicState, seedBlueprints } from '../plugins/dynamicEntities/state.js';
 import { loadBattleMap, mapCatalog } from '../World/mapCatalog.js';
 import { World } from '../World/World.js';
-import type { Encounter } from './Encounter.js';
+import type { DecisionAgentProfile, DecisionAgentSpec, Encounter } from './Encounter.js';
 
 export const encounterOptions = {
     maps: Object.entries(mapCatalog).map(([id, { title, description, width, height }]) => ({
@@ -20,7 +20,19 @@ export const encounterOptions = {
     iconKeys,
 };
 
+const MAX_DECISION_AGENTS = 3;
+const decisionAgentSchema = obj({
+    agentKey: opt(text),
+    name: text,
+    unitKeys: arr(text, { minItems: 1 }),
+    persona: opt(str()),
+    battleGoal: opt(str()),
+    relationships: opt(arr(str(), { maxItems: 6 })),
+    catchphrases: opt(arr(str(), { maxItems: 6 })),
+});
+
 const encounterFields = {
+    decisionAgents: opt(arr(decisionAgentSchema, { maxItems: MAX_DECISION_AGENTS })),
     title: text,
     scene: opt(text),
     mapId: oneOf(Object.keys(mapCatalog)),
@@ -37,6 +49,44 @@ export const baseEncounterSchema = obj(encounterFields);
 export const customEncounterSchema = obj({ ...encounterFields, blueprints: opt(blueprintPoolSchema) });
 
 type CustomEncounter = Static<typeof customEncounterSchema>;
+
+function resolveDecisionAgents(groups: NonNullable<CustomEncounter['decisionAgents']>, world: World,
+    unitIdsByKey: ReadonlyMap<string, string>, playerUnitIds: string[]): DecisionAgentSpec[] {
+    if (groups.length > MAX_DECISION_AGENTS) throw new Error('独立决策 AI 最多 3 个');
+    const agentIds = new Set<string>();
+    const assigned = new Set<string>();
+    return groups.map((group, index) => {
+        const id = group.agentKey?.trim() ?? `da_${index + 1}`;
+        const name = group.name.trim();
+        if (!id || !name || !group.unitKeys.length) throw new Error('决策 AI 的标识、名称和单位列表不能为空');
+        if (agentIds.has(id)) throw new Error(`重复的决策 AI 标识「${id}」`);
+        agentIds.add(id);
+        const unitIds = group.unitKeys.map(key => {
+            let unitId = unitIdsByKey.get(key);
+            if (unitId === undefined) {
+                const matches = world.units.filter(unit => unit.name === key);
+                if (!matches.length) throw new Error(`决策 AI「${name}」引用未知单位「${key}」`);
+                if (matches.length > 1) throw new Error(`单位「${key}」重名，请使用 unitKey`);
+                unitId = matches[0]!.id;
+            }
+            if (playerUnitIds.includes(unitId)) throw new Error(`决策 AI 不可绑定玩家单位「${key}」`);
+            if (assigned.has(unitId)) throw new Error(`单位「${key}」重复归属决策 AI`);
+            assigned.add(unitId);
+            return unitId;
+        });
+        const profile: DecisionAgentProfile = {};
+        for (const field of ['persona', 'battleGoal'] as const) {
+            const value = group[field]?.trim();
+            if (value) profile[field] = value;
+        }
+        for (const field of ['relationships', 'catchphrases'] as const) {
+            const values = group[field]?.map(value => value.trim()).filter(Boolean).slice(0, 6);
+            if (values?.length) profile[field] = values;
+        }
+        return { id, name, unitIds, ...(Object.keys(profile).length ? { profile } : {}) };
+    });
+}
+
 // 调用方先通过开局工具的参数 schema 校验，本函数检查跨字段约束并创建运行时对象。
 export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?: ReadonlyMap<string, string>,
     plugins?: readonly BattlePlugin[], resolvedMods?: ResolvedModBundle): Encounter {
@@ -92,6 +142,7 @@ export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?
         throw new Error('至少需要一个存活的玩家角色');
     }
 
+    const decisionAgents = resolveDecisionAgents(input.decisionAgents ?? [], world, unitIdsByKey, playerUnitIds);
     const state = dynamicState(world);
     if (state) {
         const opening = unitsWithIds.map(({ definition }, index) => ({ definition, unit: world.units[index]! }));
@@ -99,6 +150,7 @@ export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?
     }
 
     return {
+        ...(decisionAgents.length ? { decisionAgents } : {}),
         title: input.title, scene: input.scene, world, map: presentation, playerUnitIds,
         turnOrder: world.units.map(unit => unit.id), portraits, portraitUrls, skillIcons,
     };

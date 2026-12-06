@@ -1,6 +1,21 @@
 import type { World } from '../World/World.js';
 
+export interface DecisionAgentProfile {
+    persona?: string;
+    battleGoal?: string;
+    relationships?: string[];
+    catchphrases?: string[];
+}
+
+export interface DecisionAgentSpec {
+    id: string;
+    name: string;
+    unitIds: string[];
+    profile?: DecisionAgentProfile;
+}
+
 export interface Encounter {
+    decisionAgents?: readonly DecisionAgentSpec[];
     title: string;
     world: World;
     playerUnitIds: string[];

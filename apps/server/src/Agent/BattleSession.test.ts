@@ -414,3 +414,73 @@ test('安全中断先取消请求，再等待 Agent 空闲', async () => {
     await pending;
     assert.deepEqual(calls, ['abort', 'wait', 'done']);
 });
+
+test('独立决策控制权过滤、原子切换、快照恢复和存活边界', async () => {
+    const encounter = createTestEncounter();
+    const agent = scriptedAgent(encounter, async () => {});
+    const flow = new BattleFlow(encounter.world);
+    const session = new BattleSession(encounter, agent);
+    flow.startBattle(['unit_3', 'unit_1']);
+    flow.advancePhase('acting');
+    assert.equal(session.pendingInputSource, null);
+    assert.equal(session.needsDecisionAiInput, false);
+    await assert.rejects(session.stepDecisionAiCommand('攻击'), /当前阶段不接受独立决策 AI 指令/);
+    assert.equal(session.setUnitDecisionAiControl('unit_3', true), true);
+    assert.equal(session.setUnitDecisionAiControl('unit_3', true), false);
+    assert.equal(session.needsDecisionAiInput, true);
+    assert.equal(session.needsPlayerInput, false);
+    await assert.rejects(session.stepDecisionAiCommand('   '), /不能为空/);
+    await assert.rejects(session.stepDecisionAiCommand('攻击', ['unit_4']), /放行范围/);
+    const snapshot = session.captureSessionState();
+    assert.equal(session.setUnitDecisionAiControl('unit_3', false), true);
+    assert.throws(() => session.setUnitDecisionAiControl('unit_1', true), RangeError);
+    assert.throws(() => session.setAllDecisionAiControl(['unit_4', 'unknown'], true), RangeError);
+    assert.deepEqual(session.getDecisionAiUnitIds(), []);
+    session.restoreSessionState(snapshot);
+    snapshot.decisionAiUnitIds.clear();
+    assert.deepEqual(session.getDecisionAiUnitIds(), ['unit_3']);
+    assert.equal(session.pendingInputSource, 'decision_ai');
+    encounter.world.units[2]!.resources.HP!.current = 0;
+    assert.equal(session.needsDecisionAiInput, false);
+    const configured = new BattleSession(encounter, agent, { decisionAiUnitIds: ['unknown', 'unit_1', 'unit_4'] });
+    assert.deepEqual(configured.getDecisionAiUnitIds(), ['unit_4']);
+});
+
+for (const batch of [false, true]) {
+    test(batch ? '同组相邻两名决策单位连续执行，到人类角色刹停' : '缺省仅放行当前决策单位，到其他决策单位刹停', async () => {
+        const encounter = createTestEncounter();
+        const flow = new BattleFlow(encounter.world);
+        flow.startBattle(['unit_3', 'unit_4', 'unit_1']);
+        const prompts: string[] = [];
+        const completed: string[] = [];
+        const agent = scriptedAgent(encounter, async (call, input) => {
+            prompts.push(input);
+            for (let i = 0; i < 10; i++) {
+                const phase = encounter.world.battleState.phase;
+                assert.ok(phase === 'acting' || phase === 'turn_end' || phase === 'turn_start');
+                const current = flow.currentUnitId!;
+                const toPhase = { acting: 'turn_end', turn_end: 'turn_start', turn_start: 'acting' }[phase];
+                if (!await call('advance_phase', { toPhase })) return;
+                if (phase === 'acting') completed.push(current);
+            }
+            assert.fail('未停在输入边界');
+        });
+        const session = new BattleSession(encounter, agent);
+        session.setAllDecisionAiControl(['unit_3', 'unit_4'], true);
+        assert.equal(await session.step(), true);
+        assert.equal(session.pendingInputSource, 'decision_ai');
+        assert.equal(await session.step(), false);
+        assert.deepEqual(completed, []);
+        assert.equal(prompts.length, 1);
+        const result = await session.stepDecisionAiCommand('结束回合', batch ? ['unit_3', 'unit_4', 'unit_1'] : undefined);
+        assert.deepEqual(result, { phaseChanged: true, phase: 'acting', round: 1, currentUnitId: batch ? 'unit_1' : 'unit_4' });
+        assert.deepEqual(completed, batch ? ['unit_3', 'unit_4'] : ['unit_3']);
+        assert.equal(session.pendingInputSource, batch ? 'player' : 'decision_ai');
+        assert.match(prompts[1]!, /独立决策 AI 指令（请严格按指令执行，未要求结束当前回合时不擅自结束）：结束回合$/);
+        if (batch) {
+            await session.step('结束回合');
+            assert.deepEqual(completed, ['unit_3', 'unit_4', 'unit_1']);
+            assert.equal(session.pendingInputSource, 'decision_ai');
+        }
+    });
+}

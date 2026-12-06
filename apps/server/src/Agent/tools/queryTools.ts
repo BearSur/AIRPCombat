@@ -5,11 +5,12 @@ import type { World } from '../../Battle/World/World.js';
 import { MapRegionTool } from './MapRegionTool.js';
 import { QueryAreaTargetsTool } from './queryAreaTargetsTool.js';
 import { findUnit, jsonResult, readObject, readString, readStrings, stringParameter } from './toolHelpers.js';
+import { isOpposingUnit, publicUnitView } from './observerVisibility.js';
 
 // 可按组读取的数据；基础身份与位置始终返回。
 const sections = ['stats', 'resources', 'skills', 'buffInstance', 'items', 'equipments'] as const;
 
-export function battleSummary(world: World) {
+export function battleSummary(world: World, viewerTeamId?: string) {
     const flow = new BattleFlow(world);
     const mapDimensions = {
         width: world.battleMap.width,
@@ -17,6 +18,10 @@ export function battleSummary(world: World) {
     };
     const unitSummaries = [];
     for (const unit of world.units) {
+        if (isOpposingUnit(unit, viewerTeamId)) {
+            unitSummaries.push(publicUnitView(unit));
+            continue;
+        }
         const buffSummaries = [];
         for (const buff of unit.buffInstance) {
             const buffSummary = {
@@ -54,7 +59,7 @@ class BattleStateTool implements AgentTool {
     public parameters: object;
     private world: World;
 
-    constructor(world: World) {
+    constructor(world: World, private readonly viewerTeamId?: string) {
         this.world = world;
         this.name = 'get_battle_state';
         this.label = '读取战斗摘要';
@@ -70,7 +75,7 @@ class BattleStateTool implements AgentTool {
 
     public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
         readObject(params, []);
-        const summary = battleSummary(this.world);
+        const summary = battleSummary(this.world, this.viewerTeamId);
         const result = jsonResult(summary);
         return result;
     }
@@ -83,7 +88,7 @@ class UnitsTool implements AgentTool {
     public parameters: object;
     private world: World;
 
-    constructor(world: World) {
+    constructor(world: World, private readonly viewerTeamId?: string) {
         this.world = world;
         this.name = 'get_units';
         this.label = '查询角色';
@@ -149,7 +154,7 @@ class UnitsTool implements AgentTool {
             if (name !== undefined && unit.name !== name) {
                 continue;
             }
-            const details = this.unitDetails(unit, selectedSections);
+            const details = isOpposingUnit(unit, this.viewerTeamId) ? publicUnitView(unit) : this.unitDetails(unit, selectedSections);
             matchingUnitDetails.push(details);
         }
         const result = jsonResult({ units: matchingUnitDetails });
@@ -170,12 +175,12 @@ class UnitsTool implements AgentTool {
     }
 }
 
-export function createQueryTools(world: World): AgentTool[] {
+export function createQueryTools(world: World, viewerTeamId?: string): AgentTool[] {
     const tools: AgentTool[] = [
-        new BattleStateTool(world),
-        new UnitsTool(world),
+        new BattleStateTool(world, viewerTeamId),
+        new UnitsTool(world, viewerTeamId),
         new MapRegionTool(world),
-        new QueryAreaTargetsTool(world),
+        new QueryAreaTargetsTool(world, viewerTeamId),
     ];
     return tools;
 }

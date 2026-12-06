@@ -1,8 +1,21 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { World } from '../../Battle/World/World.js';
 import { buildCompactWorldState } from './mapHeightView.js';
+import { isOpposingUnit, publicUnitView } from './observerVisibility.js';
 
-export function createGetWorldStateTool(world: World): AgentTool {
+function observedWorldState(world: World, viewerTeamId?: string) {
+    const state = buildCompactWorldState(world);
+    if (viewerTeamId === undefined) return state;
+    // 插件可附加含完整实体蓝图的字段；阵营视图仅保留公共地形扩展。
+    return {
+        battleState: state.battleState, battleMap: state.battleMap,
+        ...('props' in state && { props: state.props }),
+        ...('surfaceEffects' in state && { surfaceEffects: state.surfaceEffects }),
+        units: state.units.map(unit => isOpposingUnit(unit, viewerTeamId) ? publicUnitView(unit) : unit),
+    };
+}
+
+export function createGetWorldStateTool(world: World, viewerTeamId?: string): AgentTool {
     return {
         name: 'get_world_state',
         label: '读取世界状态',
@@ -15,7 +28,7 @@ export function createGetWorldStateTool(world: World): AgentTool {
         },
 
         async execute() {
-            const text = JSON.stringify(buildCompactWorldState(world));
+            const text = JSON.stringify(observedWorldState(world, viewerTeamId));
 
             // 执行结果也是对象：content 给模型看，details 留给程序使用。
             return {

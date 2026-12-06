@@ -9,6 +9,7 @@ import type { GridCoord3D } from '../../Battle/World/radiusHelper.js';
 import type { SpatialWorld } from '../../Battle/World/radiusHelper.js';
 import type { World } from '../../Battle/World/World.js';
 import { findUnit, jsonResult, readObject, readString, stringParameter } from './toolHelpers.js';
+import { injuryStatus, isOpposingUnit } from './observerVisibility.js';
 
 type AreaTargeting = Extract<ActionTargeting, { mode: 'area' | 'self' }>;
 
@@ -110,7 +111,7 @@ function readCell(map: BattleMap, value: unknown, field: string): GridCoord3D {
 }
 
 // 计算单个候选的施法距离与命中名单。方向格无效时只标记当前候选。
-function queryCandidate(world: World, units: SpatialWorld['units'], actor: Unit, origin: GridCoord3D, target: GridCoord3D, targeting: AreaTargeting) {
+function queryCandidate(world: World, units: SpatialWorld['units'], actor: Unit, origin: GridCoord3D, target: GridCoord3D, targeting: AreaTargeting, viewerTeamId?: string) {
     const distance3D = gridDistance3D121(origin, target);
     if (isDirectionalTargeting(targeting) && distance3D === 0) {
         return { target, distance3D, error: '方向型范围技能不能选择施法起点所在格，请指定方向格' };
@@ -136,7 +137,7 @@ function queryCandidate(world: World, units: SpatialWorld['units'], actor: Unit,
             teamId: unit.teamId,
             relation,
             position: { x, y, height },
-            hp: { current, max },
+            ...(isOpposingUnit(unit, viewerTeamId) ? { injuryStatus: injuryStatus(unit) } : { hp: { current, max } }),
             distance3D: distance,
         });
     }
@@ -183,12 +184,15 @@ export class QueryAreaTargetsTool implements AgentTool {
         },
     };
 
-    constructor(private readonly world: World) {}
+    constructor(private readonly world: World, private readonly viewerTeamId?: string) {}
 
     public async execute(_toolCallId: string, params: unknown): Promise<AgentToolResult> {
         const input = readObject(params, ['actorId', 'skillId', 'itemId', 'targeting', 'from', 'targets']);
         const actorId = readString(input.actorId, 'actorId');
         const actor = findUnit(this.world, actorId);
+        if (isOpposingUnit(actor, this.viewerTeamId) && (input.skillId !== undefined || input.itemId !== undefined)) {
+            throw new Error('仅可查询己方单位的技能或物品');
+        }
         const targeting = resolveTargeting(actor, input);
         const map = this.world.battleMap;
         const origin = readCell(map, input.from === undefined ? actor.gridPosition : input.from, 'from');
@@ -208,7 +212,7 @@ export class QueryAreaTargetsTool implements AgentTool {
             const movedActor = { ...actor, gridPosition: { x: origin.x, y: origin.y } };
             units = this.world.units.map(unit => unit === actor ? movedActor : unit);
         }
-        const results = targets.map(target => queryCandidate(this.world, units, actor, origin, target, targeting));
+        const results = targets.map(target => queryCandidate(this.world, units, actor, origin, target, targeting, this.viewerTeamId));
         return jsonResult({ actorId, origin, targeting, results });
     }
 }
