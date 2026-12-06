@@ -1179,3 +1179,41 @@ test('开战模式与战中单单位、全局决策开关通过 HTTP 生效，�
         }
     }
 });
+
+test('createLoggedBattleRuntime 通过 assistant.trackAgent 将小熊助手的对话记录进 AiCallLog', async context => {
+    const logDirectory = await mkdtemp(join(tmpdir(), 'airpcombat-assistant-log-'));
+    context.after(() => rm(logDirectory, { recursive: true, force: true }));
+    const encounter = createTestEncounter();
+    const models = createModels();
+    models.setProvider(deepseekProvider());
+    const model = models.getModel('deepseek', 'deepseek-flash');
+    assert.ok(model);
+    const makeOfflineAgent = (replyText: string) => new Agent({
+        initialState: { model, systemPrompt: '测试', tools: [] },
+        streamFn: () => {
+            const stream = createAssistantMessageEventStream();
+            const message: AssistantMessage = {
+                role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'offline', timestamp: 0,
+                stopReason: 'stop', content: [{ type: 'text', text: replyText }],
+                usage: { input: 10, output: 12, cacheRead: 0, cacheWrite: 0, totalTokens: 22,
+                    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+            };
+            stream.push({ type: 'done', reason: 'stop', message });
+            return stream;
+        },
+    });
+    const battleAgent = makeOfflineAgent('战斗日志');
+    const runtime = createLoggedBattleRuntime(encounter, battleAgent, logDirectory);
+    assert.ok(runtime.assistant?.trackAgent);
+    const assistantAgent = makeOfflineAgent('咕呜，往前走 2 格就能打到！');
+    const stop = runtime.assistant.trackAgent(assistantAgent);
+    assert.equal(typeof stop, 'function');
+    await assistantAgent.prompt('射程够吗？');
+    stop?.();
+    await runtime.close?.();
+
+    const files = await readdir(logDirectory);
+    assert.equal(files.length, 1);
+    const raw = await readFile(join(logDirectory, files[0]!), 'utf8');
+    assert.match(raw, /咕呜，往前走 2 格就能打到！/);
+});

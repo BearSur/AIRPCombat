@@ -61,9 +61,19 @@ export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, lo
         agent,
         decisionAi,
         assistant: {
-            agentFactory: (prompt, tools) => createDeepSeekAgent(prompt, tools,
-                process.env.ASSISTANT_MODEL ?? agent.state.model.id),
+            agentFactory: (prompt, tools) => trackAgentMetrics(createDeepSeekAgent(prompt, tools,
+                process.env.ASSISTANT_MODEL ?? agent.state.model.id)),
             buildSystemPrompt: battle => buildAssistantSystemPrompt(battle, assistantPromptPatch),
+            trackAgent(assistantAgent) {
+                if (!(assistantAgent instanceof Agent)) return undefined;
+                trackAgentMetrics(assistantAgent);
+                const unsubscribe = setAgentLog(assistantAgent, log);
+                subscriptions.set(assistantAgent, unsubscribe);
+                return () => {
+                    unsubscribe();
+                    subscriptions.delete(assistantAgent);
+                };
+            },
         },
         recordPlayerInput: text => log.recordPlayerInput(text),
         async close() {

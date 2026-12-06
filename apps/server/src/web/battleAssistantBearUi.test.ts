@@ -13,6 +13,7 @@ const {
     clampBearPos,
     computeFloatPanelGeometry,
     drawNextRandomTip,
+    formatBearMessageHtml,
     getBearSize,
     handleAssistantStreamEvent,
     resetAssistantTransient,
@@ -156,4 +157,29 @@ test('洗牌随机 Tips 词库一轮不重复，且桌面 148px / 手机 88px �
     const mobileGeom = computeFloatPanelGeometry({ x: 10, y: 700 }, 360, 800);
     assert.equal(mobileGeom.width, 336);
     assert.equal(mobileGeom.height, 340);
+});
+
+test('小熊气泡渲染支持 Markdown、战棋要素高亮与 XSS 转义', () => {
+    const battle = makeSampleBattle({
+        units: [
+            { id: 'unit_1', name: '铁砧', teamId: 'player', position: { x: 3, y: 10 }, resources: { HP: { current: 35, max: 42 } }, buffs: [] },
+            { id: 'unit_3', name: '红羽', teamId: 'enemy', position: { x: 2, y: 10 }, resources: { HP: { current: 1, max: 45 } }, buffs: [] },
+        ],
+        playerUnitIds: ['unit_1'],
+    });
+    const rendered: string = formatBearMessageHtml([
+        '### 战术结论',
+        '咕呜，**[[unit_3]]** 只剩 `1 HP` 啦，让 [[unit_1]] 用【重锤猛击】补一锤破掉「防御姿态」！',
+        '- 走 `2 格` 就够得着 *斜角位*',
+        '- <script>alert(1)</script>',
+    ].join('\n'), battle);
+
+    assert.match(rendered, /<div class="bm-h">战术结论<\/div>/);
+    assert.match(rendered, /<strong><button type="button" class="unit-ref foe" data-inspect="unit_3">红羽<\/button><\/strong>/);
+    assert.match(rendered, /<button type="button" class="unit-ref ally" data-inspect="unit_1">铁砧<\/button>/);
+    assert.match(rendered, /<code class="bm-code">1 HP<\/code>/);
+    assert.match(rendered, /<span class="lg-skill">【重锤猛击】<\/span>/);
+    assert.match(rendered, /<span class="lg-buff">「防御姿态」<\/span>/);
+    assert.match(rendered, /<ul class="bm-list"><li>.*<em>斜角位<\/em><\/li><li>&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/li><\/ul>/);
+    assert.doesNotMatch(rendered, /<script>/);
 });

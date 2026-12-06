@@ -144,10 +144,19 @@ test('Setup 与 Battle 系统规则构造器均支持差量补丁', () => {
     assert.ok(defaultBattlePrompt.includes('擦伤'));
     assert.ok(defaultBattlePrompt.includes('强控'));
     assert.ok(defaultBattlePrompt.includes('战意判定'));
+    assert.ok(defaultBattlePrompt.includes('爽快优先'));
+    assert.ok(defaultBattlePrompt.includes('有代价的成功'));
+    assert.ok(!defaultBattlePrompt.includes('命定之诗战斗兼容层'));
     assert.ok(!defaultBattlePrompt.includes('先攻顺位（每轮重骰）'));
     assert.ok(defaultBattlePrompt.includes('先攻顺位（固定顺序）'));
     assert.ok(defaultBattlePrompt.includes('toPhase'));
     assert.ok(!defaultBattlePrompt.includes('definitionId=defending'));
+
+    const destinyBattlePrompt = buildBattleRulesPrompt({
+        groupOverrides: { destiny_combat_compat: { enabled: true } },
+    });
+    assert.ok(destinyBattlePrompt.includes('命定之诗战斗兼容层'));
+    assert.ok(destinyBattlePrompt.includes('7 档命中评级'));
 
     const rerollInitiativePrompt = buildBattleRulesPrompt({
         entryOverrides: {
@@ -219,7 +228,8 @@ test('玩家助手角色接受模板覆盖，附加本场遭遇标题与场景',
     assert.equal(buildAssistantSystemPrompt(encounter, patch), buildAssistantRulesPrompt(patch) + '\n\n'
         + JSON.stringify({ title: encounter.title, scene: encounter.scene }));
     const defaultAssistantRules = buildAssistantRulesPrompt();
-    assert.ok(defaultAssistantRules.includes('温暖小熊口吻'));
+    assert.ok(defaultAssistantRules.includes('小熊副官风格'));
+    assert.ok(defaultAssistantRules.includes('自然熊味'));
     assert.ok(defaultAssistantRules.includes('遇变故立刻停手汇报') || defaultAssistantRules.includes('立即停手'));
     assert.ok(defaultAssistantRules.includes('绝对隐身'));
     assert.ok(defaultAssistantRules.includes('受限零诱导'));

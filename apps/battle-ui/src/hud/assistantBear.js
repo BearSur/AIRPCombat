@@ -9,6 +9,7 @@ import {
   saveAssistantPos,
   saveAssistantTipsMuted,
   ui,
+  unitRelation,
 } from '../state.js';
 
 export const BEAR_SHEET_COLS = 16;
@@ -547,7 +548,7 @@ function buildRenderedMessages() {
     : [{
       id: 'bear_welcome',
       role: 'assistant',
-      text: '我在左下角守着呢～问我射程、路线，或者直接告诉我怎么批量出招都可以，有变故我会立刻停手叫你。',
+      text: '嗷，我在左下角守着呢！量射程、看路线、帮排连招都行，有变故我会立刻收爪喊你。',
     }];
 
   const list = [...items];
@@ -578,6 +579,140 @@ function buildRenderedMessages() {
   return list;
 }
 
+function renderBearUnitRef(unit, battle) {
+  const relation = unitRelation(unit, battle);
+  const side = relation === 'foe' ? 'foe' : relation === 'ally-ai' ? 'ally-ai' : 'ally';
+  return `<button type="button" class="unit-ref ${side}" data-inspect="${html(unit.id)}">${html(unit.name)}</button>`;
+}
+
+function formatBearInline(rawLine, battle) {
+  const tokens = [];
+  const stash = snippet => {
+    const idx = tokens.length;
+    tokens.push(snippet);
+    return `\uE000T${idx}\uE001`;
+  };
+  let text = String(rawLine ?? '').replace(/`([^`\n]+)`/g, (_, code) =>
+    stash(`<code class="bm-code">${html(code)}</code>`));
+
+  const units = battle?.units ?? [];
+  if (units.length > 0) {
+    const byId = new Map(units.map(unit => [unit.id, unit]));
+    text = text.replace(/\[\[([^\]]+)\]\]/g, (full, unitId) => {
+      const unit = byId.get(unitId);
+      return unit ? stash(renderBearUnitRef(unit, battle)) : full;
+    });
+  }
+
+  let out = html(text);
+  out = out.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/~~([^~\n]+?)~~/g, '<del>$1</del>');
+  out = out.replace(/(^|[\s([（【「])\*([^\s*](?:[^*\n]*?[^\s*])?)\*(?=$|[\s.,!?;:)\]}）】」，。！？；：])/g, '$1<em>$2</em>');
+  out = out.replace(/【([^】]+)】/g, '<span class="lg-skill">【$1】</span>');
+  out = out.replace(/「([^」]+)」/g, '<span class="lg-buff">「$1」</span>');
+  return out.replace(/\uE000T(\d+)\uE001/g, (_, idx) => tokens[Number(idx)] ?? '');
+}
+
+/**
+ * 小熊气泡轻量 Markdown + 战棋标签渲染（XSS 安全，适配流式文本）。
+ */
+export function formatBearMessageHtml(rawText, battle = ui.battle) {
+  const normalized = String(rawText ?? '').replace(/\r\n?/g, '\n');
+  if (!normalized.trim()) return '';
+  const lines = normalized.split('\n');
+  const blocks = [];
+  let para = [];
+  let listType = null;
+  let listItems = [];
+  let quoteLines = [];
+  let inFence = false;
+  let fenceLines = [];
+
+  const flushPara = () => {
+    if (!para.length) return;
+    blocks.push(`<p class="bm-p">${para.map(line => formatBearInline(line, battle)).join('<br>')}</p>`);
+    para = [];
+  };
+  const flushList = () => {
+    if (!listItems.length) return;
+    const tag = listType === 'ol' ? 'ol' : 'ul';
+    blocks.push(`<${tag} class="bm-list">${listItems.map(item => `<li>${formatBearInline(item, battle)}</li>`).join('')}</${tag}>`);
+    listType = null;
+    listItems = [];
+  };
+  const flushQuote = () => {
+    if (!quoteLines.length) return;
+    blocks.push(`<blockquote class="bm-quote">${quoteLines.map(line => formatBearInline(line, battle)).join('<br>')}</blockquote>`);
+    quoteLines = [];
+  };
+  const flushAll = () => {
+    flushPara();
+    flushList();
+    flushQuote();
+  };
+
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      if (inFence) {
+        blocks.push(`<pre class="bm-pre"><code>${html(fenceLines.join('\n'))}</code></pre>`);
+        fenceLines = [];
+        inFence = false;
+      } else {
+        flushAll();
+        inFence = true;
+      }
+      continue;
+    }
+    if (inFence) {
+      fenceLines.push(line);
+      continue;
+    }
+    if (!line.trim()) {
+      flushAll();
+      continue;
+    }
+    const heading = line.match(/^\s*#{1,4}\s+(.+)$/);
+    if (heading) {
+      flushAll();
+      blocks.push(`<div class="bm-h">${formatBearInline(heading[1].trim(), battle)}</div>`);
+      continue;
+    }
+    const quote = line.match(/^\s*>\s?(.*)$/);
+    if (quote) {
+      flushPara();
+      flushList();
+      quoteLines.push(quote[1]);
+      continue;
+    }
+    const ul = line.match(/^\s*[-*•]\s+(.+)$/);
+    if (ul) {
+      flushPara();
+      flushQuote();
+      if (listType && listType !== 'ul') flushList();
+      listType = 'ul';
+      listItems.push(ul[1]);
+      continue;
+    }
+    const ol = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    if (ol) {
+      flushPara();
+      flushQuote();
+      if (listType && listType !== 'ol') flushList();
+      listType = 'ol';
+      listItems.push(ol[1]);
+      continue;
+    }
+    flushList();
+    flushQuote();
+    para.push(line);
+  }
+  if (inFence) {
+    blocks.push(`<pre class="bm-pre"><code>${html(fenceLines.join('\n'))}</code></pre>`);
+  }
+  flushAll();
+  return blocks.join('');
+}
+
 function renderMessagesHtml(list) {
   return list.map(m => {
     if (m.role === 'system_notice') {
@@ -589,8 +724,11 @@ function renderMessagesHtml(list) {
     const godHtml = m.usedGodMode
       ? `<div class="bm-god-badge">✦ 已按你的要求直接修改战局</div>`
       : '';
+    const bodyHtml = m.role === 'assistant'
+      ? `<div class="bm-md">${formatBearMessageHtml(m.text)}</div>`
+      : html(m.text);
     return `<div class="bm-msg ${html(m.role)}${m.streaming ? ' is-streaming' : ''}">
-      <div class="bm-bubble">${stepsHtml}${html(m.text)}${godHtml}</div>
+      <div class="bm-bubble">${stepsHtml}${bodyHtml}${godHtml}</div>
     </div>`;
   }).join('');
 }
@@ -637,6 +775,10 @@ export function renderBearPanel() {
 
   const sc = floatEl.querySelector('[data-msg-scroll]');
   if (sc) sc.scrollTop = sc.scrollHeight;
+  for (const el of floatEl.querySelectorAll('[data-inspect]')) {
+    const unitId = el.dataset.inspect;
+    el.onclick = () => hooks.inspectUnitInDock?.(unitId);
+  }
 
   const input = floatEl.querySelector('[data-chat-input]');
   const submit = () => {
