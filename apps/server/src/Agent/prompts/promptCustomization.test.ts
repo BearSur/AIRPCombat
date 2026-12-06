@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createTestEncounter } from '../../test/fixtures/createTestEncounter.js';
+import { buildDecisionAgentRulesPrompt, buildDecisionAgentSystemPrompt, decisionAgentSystemPromptGroups } from './decisionAgentSystemPrompt.js';
+import type { PromptAgentRole, PromptPresetOverrides } from './promptCustomization.js';
 import { buildAgentPrompt } from './buildAgentPrompt.js';
 import type { PromptGroup } from './buildAgentPrompt.js';
 import { buildBattleRulesPrompt } from './battleSystemPrompt.js';
@@ -161,4 +164,36 @@ test('Setup 与 Battle 系统规则构造器均支持差量补丁', () => {
     });
     assert.ok(battlePrompt.includes('自定义命中与暴击规则。'));
     assert.ok(!battlePrompt.includes('检定总值比目标 AC 低 1～2 点'));
+});
+
+test('decision_ai 补丁清洗后只保留有效改动，压缩前后规则相同', () => {
+    const role: PromptAgentRole = 'decision_ai';
+    const group = decisionAgentSystemPromptGroups[0]!;
+    const entry = group.content[0]!;
+    const key = makePromptEntryKey(group.id, entry.id);
+    const overrides: PromptPresetOverrides = {
+        [role]: sanitizeAgentPromptPatch({
+            groupOverrides: { [group.id]: { enabled: group.enabled }, invalid: { enabled: 42 } },
+            entryOverrides: { [key]: { enabled: entry.enabled, content: '等待首领的信号。' } },
+        }),
+    };
+    const patch = overrides[role];
+    assert.deepEqual(patch?.groupOverrides, { [group.id]: { enabled: group.enabled } });
+    const compact = compactAgentPromptPatch(decisionAgentSystemPromptGroups, patch);
+    assert.deepEqual(compact.groupOverrides, {});
+    assert.deepEqual(compact.entryOverrides, { [key]: { content: '等待首领的信号。' } });
+    assert.equal(buildDecisionAgentRulesPrompt(compact), buildDecisionAgentRulesPrompt(patch));
+    assert.match(buildDecisionAgentRulesPrompt(compact), /等待首领的信号。/);
+});
+
+test('决策 AI 系统提示词只附加本场场景与本组档案', () => {
+    const encounter = createTestEncounter();
+    encounter.scene = '营门外';
+    const captain = { id: 'captain', name: '队长', unitIds: ['unit_1'], profile: { persona: '沉默寡言' } };
+    encounter.decisionAgents = [captain, { ...captain, id: 'spy', profile: { persona: '暗中策反' } }];
+    const system = buildDecisionAgentSystemPrompt(encounter, captain);
+    for (const text of [buildDecisionAgentRulesPrompt(), encounter.title, encounter.scene, '队长', '沉默寡言']) {
+        assert.ok(system.includes(text));
+    }
+    assert.doesNotMatch(system, /暗中策反/);
 });

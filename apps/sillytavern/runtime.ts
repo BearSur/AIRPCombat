@@ -17,6 +17,11 @@ import {
     buildBattleRulesPrompt,
     buildBattleSystemPrompt,
 } from '../server/src/Agent/prompts/battleSystemPrompt.js';
+import {
+    buildDecisionAgentRulesPrompt,
+    buildDecisionAgentSystemPrompt,
+    decisionAgentSystemPromptGroups,
+} from '../server/src/Agent/prompts/decisionAgentSystemPrompt.js';
 import { setupAgentPromptGroups } from '../server/src/Agent/prompts/definitions/setupAgentPromptGroups.js';
 import {
     compactAgentPromptPatch,
@@ -56,6 +61,7 @@ export interface ModelSettings {
 export interface BattleModelConfig {
     setup: ModelSettings;
     battle: ModelSettings;
+    decisionAi?: ModelSettings;
 }
 
 const DEFAULT_BASE_URLS: Record<ProviderType, string> = {
@@ -379,8 +385,20 @@ export interface PromptAgentTemplate {
 const SETUP_ADVANCED_GROUPS = new Set(['encounter_setup']);
 const BATTLE_ADVANCED_GROUPS = new Set(['execution', 'operation']);
 
+const DECISION_TAIL = '本场场景与该决策 AI 的专属人设/关系/常用语档案';
+
 export function getDefaultPromptTemplates(): Record<PromptAgentRole, PromptAgentTemplate> {
     return {
+        decision_ai: {
+            role: 'decision_ai',
+            label: '独立决策 AI（NPC 玩家）',
+            dynamicTailHint: `开战时由程序自动附加：${DECISION_TAIL}`,
+            groups: decisionAgentSystemPromptGroups.map(group => ({
+                ...group,
+                content: group.content.map(entry => ({ ...entry })),
+                tier: 'standard',
+            })),
+        },
         setup: {
             role: 'setup',
             label: '开局组装 AI（Setup Agent）',
@@ -406,6 +424,7 @@ export function getDefaultPromptTemplates(): Record<PromptAgentRole, PromptAgent
 
 export function compactPromptPresetOverrides(overrides?: PromptPresetOverrides): PromptPresetOverrides {
     return {
+        decision_ai: compactAgentPromptPatch(decisionAgentSystemPromptGroups, overrides?.decision_ai),
         setup: compactAgentPromptPatch(setupAgentPromptGroups, overrides?.setup),
         battle: compactAgentPromptPatch(battleSystemPromptGroups, overrides?.battle),
     };
@@ -417,6 +436,9 @@ export function previewSystemPrompt(agentRole: PromptAgentRole, patch?: AgentPro
         const rules = buildSetupAgentRulesPrompt(sanitized);
         return `${rules}\n\n[程序运行时自动附加：可用地图、素材与内容目录 JSON]`;
     }
+    if (agentRole === 'decision_ai') {
+        return `${buildDecisionAgentRulesPrompt(sanitized)}\n\n[程序运行时自动附加：${DECISION_TAIL}]`;
+    }
     const rules = buildBattleRulesPrompt(sanitized);
     return `${rules}\n\n[程序运行时自动附加：本场遭遇 { title, scene, turnOrder, roster } JSON]`;
 }
@@ -427,7 +449,8 @@ export async function prepareBattle(description: string, options: Parameters<typ
     return prepareEncounter(description, { ...options, resolvedMods });
 }
 
-interface BattleRuntimeOptions {
+export interface BattleRuntimeOptions {
+    decisionAi?: { mode?: 'off' | 'auto' | 'all_npcs' };
     onActivity?: ActivityListener;
     promptOverrides?: PromptPresetOverrides;
     participants?: readonly SetupParticipant[];
@@ -438,7 +461,7 @@ export async function createBattleRuntime(
     description: string,
     settingsOrConfig: ModelSettings | BattleModelConfig,
     signal: AbortSignal,
-    { onActivity, promptOverrides, participants, pluginConfig }: BattleRuntimeOptions = {},
+    { onActivity, promptOverrides, participants, pluginConfig, decisionAi }: BattleRuntimeOptions = {},
 ) {
     signal.throwIfAborted();
     const config: BattleModelConfig = isBattleModelConfig(settingsOrConfig)
@@ -448,7 +471,12 @@ export async function createBattleRuntime(
     const battlePromptPatch = promptOverrides?.battle ? sanitizeAgentPromptPatch(promptOverrides.battle) : undefined;
     const createSetupAgent = createAgentFactory(config.setup, signal);
     const createBattleAgent = createAgentFactory(config.battle, signal);
-    const log = new BattleCallLog([config.setup.apiKey, config.battle.apiKey]);
+    const mode = decisionAi?.mode;
+    const createDecisionAgent = mode === 'auto' || mode === 'all_npcs'
+        ? createAgentFactory(config.decisionAi ?? config.battle, signal)
+        : undefined;
+    const decisionAiPromptPatch = sanitizeAgentPromptPatch(promptOverrides?.decision_ai);
+    const log = new BattleCallLog([config.setup.apiKey, config.battle.apiKey, config.decisionAi?.apiKey ?? '']);
     let stopSetupLogging: (() => void) | undefined;
     const encounter = await prepareBattle(description, {
         onActivity,
@@ -490,14 +518,30 @@ export async function createBattleRuntime(
             battleLogs.push({ round: activeOperationStartRound, text: narration.trim() });
         }
     });
+    const decisionLogSubscriptions: Array<() => void> = [];
     const session = new BattlePageSession(encounter, {
         agent,
+        decisionAi: createDecisionAgent && {
+            agentFactory: createDecisionAgent,
+            defaultMode: mode,
+            buildSystemPrompt: (battle, spec) => buildDecisionAgentSystemPrompt(battle, spec, decisionAiPromptPatch),
+            onAgentCreated(decisionAgent, spec) {
+                if (decisionAgent instanceof Agent) {
+                    decisionLogSubscriptions.push(log.trackAgent(decisionAgent, 'decision_ai', () => ({
+                        agentId: spec.id, agentName: spec.name,
+                        round: world.battleState.round, phase: world.battleState.phase,
+                    })));
+                }
+            },
+            recordSpeech: speech => log.write('decision_ai_speech', { agentRole: 'decision_ai', ...speech }),
+        },
         captureLogCursor: () => battleLogs.length,
         restoreLogCursor(cursor) { battleLogs.length = Math.min(battleLogs.length, cursor); },
         recordPlayerInput: text => log.write('player_input', { text }),
         async close() {
             unsubscribe();
             stopBattleLogging();
+            for (const stop of decisionLogSubscriptions.splice(0)) stop();
             log.write('session_end', { phase: world.battleState.phase, reason: world.battleState.endReason });
         },
     });
@@ -517,6 +561,7 @@ export async function createBattleRuntime(
                 openingUnits,
                 finalUnits: view.units,
                 logs,
+                speeches: view.speeches,
                 endReason: view.endReason,
             });
         },
@@ -531,8 +576,9 @@ export function createBattle(
     promptOverrides?: PromptPresetOverrides,
     participants?: readonly SetupParticipant[],
     pluginConfig?: PluginRuntimeConfig,
+    decisionAi?: BattleRuntimeOptions['decisionAi'],
 ) {
-    return createBattleRuntime(description, settingsOrConfig, signal, { onActivity, promptOverrides, participants, pluginConfig });
+    return createBattleRuntime(description, settingsOrConfig, signal, { onActivity, promptOverrides, participants, pluginConfig, decisionAi });
 }
 
 export async function boardRequest(session: BattlePageSession | undefined, path: string, options?: RequestInit) {

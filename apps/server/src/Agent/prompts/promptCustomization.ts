@@ -1,6 +1,6 @@
 import type { PromptEntry, PromptGroup } from './buildAgentPrompt.js';
 
-export type PromptAgentRole = 'setup' | 'battle';
+export type PromptAgentRole = 'setup' | 'battle' | 'decision_ai';
 export type PromptGroupTier = 'standard' | 'advanced';
 
 export interface PromptEntryOverride {
@@ -29,6 +29,7 @@ export interface AgentPromptPatch {
 export interface PromptPresetOverrides {
     setup?: AgentPromptPatch;
     battle?: AgentPromptPatch;
+    decision_ai?: AgentPromptPatch;
 }
 
 export interface PromptGroupTemplate extends PromptGroup {

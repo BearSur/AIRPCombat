@@ -1,7 +1,14 @@
 import type { Agent, AgentToolResult } from '@earendil-works/pi-agent-core';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 
-type AgentRole = 'setup' | 'battle';
+import type { PromptAgentRole } from '../server/src/Agent/prompts/promptCustomization.js';
+
+interface AgentLogContext {
+    round: number;
+    phase: string;
+    agentId?: string;
+    agentName?: string;
+}
 type ResponseContent =
     | { type: 'thinking'; thinking: string }
     | { type: 'text'; text: string };
@@ -36,7 +43,7 @@ export class BattleCallLog {
         }
     }
 
-    trackAgent(agent: Agent, agentRole: AgentRole, battleContext?: () => { round: number; phase: string }): () => void {
+    trackAgent(agent: Agent, agentRole: PromptAgentRole, battleContext?: () => AgentLogContext): () => void {
         const stream = agent.streamFunction;
         let currentModelCallId: number | undefined;
 
@@ -50,7 +57,7 @@ export class BattleCallLog {
             const startedAt = performance.now();
             const finish = (response?: AssistantMessage, error?: unknown) => {
                 this.write('model_call_end', {
-                    agentRole, modelCallId, durationMs: performance.now() - startedAt,
+                    agentRole, modelCallId, ...battleContext?.(), durationMs: performance.now() - startedAt,
                     stopReason: response?.stopReason ?? 'exception', usage: response?.usage,
                     error: response?.errorMessage ?? (error === undefined ? undefined : String(error)),
                 content: response?.content.flatMap<ResponseContent>(block => {
@@ -72,7 +79,7 @@ export class BattleCallLog {
             }
         };
 
-        return agent.subscribe(event => {
+        const unsubscribe = agent.subscribe(event => {
             if (event.type === 'agent_start') {
                 currentModelCallId = undefined;
                 this.write('task_start', { agentRole, ...battleContext?.() });
@@ -100,6 +107,10 @@ export class BattleCallLog {
                 });
             }
         });
+        return () => {
+            unsubscribe();
+            agent.streamFunction = stream;
+        };
     }
 
     toJsonl(): string {

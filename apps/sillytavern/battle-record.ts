@@ -35,6 +35,13 @@ export interface BattleRecordInput {
     openingUnits: readonly BattleRecordParticipant[];
     finalUnits: readonly BattleRecordUnit[];
     logs: readonly BattleLogEntry[];
+    speeches?: readonly {
+        round: number;
+        unitId: string;
+        unitName?: string;
+        text: string;
+        tone?: string;
+    }[];
     endReason: string | null | undefined;
 }
 
@@ -152,6 +159,24 @@ function formatLogsSection(
     return outputLines.join('\n');
 }
 
+function formatSpeechesSection(
+    speeches: BattleRecordInput['speeches'],
+    unitNamesById: ReadonlyMap<string, string>,
+): string | undefined {
+    if (!speeches?.length) return undefined;
+    const ordered = [...speeches].sort((a, b) => a.round - b.round);
+    const formatSpeech = (speech: typeof ordered[number]) => {
+        const speaker = speech.unitName ?? unitNamesById.get(speech.unitId) ?? speech.unitId;
+        return `- 第 ${speech.round} 轮｜${speaker}：「${replaceUnitReferences(speech.text, unitNamesById)}」`;
+    };
+    const lines = ordered.length <= 12 ? ordered.map(formatSpeech) : [
+        ...ordered.slice(0, 6).map(formatSpeech),
+        `（省略 ${ordered.length - 12} 条发言）`,
+        ...ordered.slice(-6).map(formatSpeech),
+    ];
+    return ['【战中关键发言】', ...lines].join('\n');
+}
+
 function injuryLabel(currentHp: number, maxHp: number): string {
     if (maxHp <= 0 || currentHp >= maxHp) return '完好';
     const ratio = currentHp / maxHp;
@@ -235,6 +260,7 @@ export function formatBattleRecord(input: BattleRecordInput): string {
         '请沿用当前聊天的角色和文风，把下列战斗经过写成剧情并接回后续发展。以记录中的经过和最终状态为准。',
         formatParticipantsLine(input.openingUnits, input.finalUnits, input.playerUnitIds),
         formatLogsSection(input.logs, unitNamesById),
+        formatSpeechesSection(input.speeches, unitNamesById),
         `战斗结果：${endReason}`,
         formatFinalStatusSection(input.finalUnits),
         replaceUnitReferences(appendixLines.join('\n'), unitNamesById),

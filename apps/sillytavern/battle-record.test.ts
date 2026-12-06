@@ -101,3 +101,46 @@ test('escapes SillyTavern macros and handles custom teams, injury tiers, and emp
     assert.match(output, /- 旅人：重伤（HP 5\/20，状态：中毒）/);
     assert.match(output, /- 守卫：中伤（HP 10\/20）/);
 });
+
+const speechFixture = {
+    title: '交锋',
+    playerUnitIds: ['hero'],
+    openingUnits: [
+        { id: 'hero', name: '青禾', teamId: 'player' },
+        { id: 'boss', name: '赤牙', teamId: 'enemy' },
+    ],
+    finalUnits: [],
+    logs: [{ round: 1, text: '[[hero]] 拔剑。' }],
+    endReason: '撤退',
+};
+
+test('缺省或空台词均逐字保留原有战报', () => {
+    const expected = [
+        '【AIRPCombat 战斗已结算】交锋',
+        '请沿用当前聊天的角色和文风，把下列战斗经过写成剧情并接回后续发展。以记录中的经过和最终状态为准。',
+        '参战方：己方（青禾） vs 敌方（赤牙）',
+        '战斗经过：\n第 1 回合：\n- 青禾拔剑。',
+        '战斗结果：撤退',
+    ].join('\n\n');
+    assert.equal(formatBattleRecord(speechFixture), expected);
+    assert.equal(formatBattleRecord({ ...speechFixture, speeches: [] }), expected);
+});
+
+test('按回合和同轮发言顺序收录台词，解析引用并优先使用发言时的姓名', () => {
+    const output = formatBattleRecord({ ...speechFixture, speeches: [
+        { round: 2, unitId: 'boss', text: '[[hero]]，回来！' },
+        { round: 1, unitId: 'hero', unitName: '旅人', text: '谁？' },
+        { round: 1, unitId: 'boss', text: '是我。' },
+    ] });
+    assert.ok(output.includes('【战中关键发言】\n- 第 1 轮｜旅人：「谁？」\n- 第 1 轮｜赤牙：「是我。」\n- 第 2 轮｜赤牙：「青禾，回来！」'));
+});
+
+test('12 条发言全部保留，超限时仅保留最早与最晚各 6 条', () => {
+    const speeches = Array.from({ length: 14 }, (_, i) => ({ round: i + 1, unitId: 'hero', text: '出招' }));
+    for (const count of [12, 13, 14]) {
+        const output = formatBattleRecord({ ...speechFixture, speeches: speeches.slice(0, count).reverse() });
+        const rounds = [...output.matchAll(/第 (\d+) 轮｜/g)].map(match => Number(match[1]));
+        assert.deepEqual(rounds, [1, 2, 3, 4, 5, 6, count - 5, count - 4, count - 3, count - 2, count - 1, count]);
+        assert.equal(output.includes(`（省略 ${count - 12} 条发言）`), count > 12);
+    }
+});
