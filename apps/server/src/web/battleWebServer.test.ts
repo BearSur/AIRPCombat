@@ -1093,3 +1093,59 @@ test('异步 Action 流支持 ask_player 弹窗恢复与反应策略切换（HTT
     assert.equal(final.units[2]?.resources.HP?.current, 14);
     assert.match(capturedAskToolResult, /发动借机攻击/);
 });
+
+test('开战模式与战中单单位、全局决策开关通过 HTTP 生效，缺少运行时时拒绝开启', async context => {
+    const server = createBattleWebServer({
+        prepareFromDescription: async () => {
+            const encounter = createTestEncounter();
+            const flow = new BattleFlow(encounter.world);
+            flow.startBattle(encounter.turnOrder);
+            flow.advancePhase('acting');
+            return encounter;
+        },
+        createRuntime: (_encounter, _patch, mode) => ({
+            agent: { state: {}, toolExecution: 'sequential', abort() {}, async prompt() {} },
+            decisionAi: mode && { defaultMode: mode, agentFactory() { throw new Error('尚未轮到 NPC'); } },
+        }),
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    context.after(async () => {
+        const closed = once(server, 'close');
+        server.close();
+        server.closeAllConnections();
+        await closed;
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const post = (path: string, payload: unknown) => fetch(`http://127.0.0.1:${address.port}/api/battle/${path}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    assert.equal((await post('start', { description: '测试', decisionAiMode: 'invalid' })).status, 400);
+    for (const mode of [undefined, 'all_npcs']) {
+        const start = await post('start', { description: '测试', decisionAiMode: mode });
+        assert.equal(start.status, 200);
+        let { battle }: { battle: BattleView } = await start.json();
+        const npcs = battle.units.filter(u => !battle.playerUnitIds.includes(u.id)).map(u => u.id);
+        assert.ok(npcs.length);
+        assert.equal(battle.decisionAiEnabled, Boolean(mode));
+        assert.deepEqual(battle.decisionAiUnitIds, mode ? npcs : []);
+        assert.deepEqual(battle.speeches, []);
+        for (const action of [
+            { kind: 'setAllDecisionAiControl', enabled: false },
+            { kind: 'setDecisionAiControl', unitId: npcs[0], enabled: true },
+            { kind: 'setAllDecisionAiControl', enabled: true },
+        ]) {
+            const response = await post('action', { battleId: battle.battleId, revision: battle.revision, action });
+            const result = await response.json();
+            if (action.enabled && !mode) {
+                assert.equal(response.status, 400);
+                assert.equal(result.error, '当前战斗未配置独立决策 AI 运行时');
+            } else {
+                assert.equal(response.status, 200);
+                battle = result.battle;
+                assert.deepEqual(battle.decisionAiUnitIds, !action.enabled ? [] : action.unitId ? [action.unitId] : npcs);
+            }
+        }
+    }
+});

@@ -1,3 +1,5 @@
+import { BattleSession } from '../Agent/BattleSession.js';
+import type { BattleStreamEvent } from './battleActivity.js';
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { compile } from '@earendil-works/pi-schema';
 import assert from 'node:assert/strict';
@@ -62,6 +64,12 @@ function createActionFixture(unitOverrides: Partial<UnitInput> = {}, extraUnits:
         return session.act(session.view.revision, { kind: 'skill', skillId: skill.id, target });
     };
     return { act, player, enemy, prompts, session, world: encounter.world };
+}
+
+function deferred() {
+    let resolve!: () => void;
+    const promise = new Promise<void>(complete => { resolve = complete; });
+    return { promise, resolve };
 }
 
 function badRequest(message: string) {
@@ -1178,11 +1186,6 @@ test('提问中回溯等待旧请求的清理写入，且旧结算不会推进�
     const flow = new BattleFlow(encounter.world);
     flow.startBattle(encounter.turnOrder);
     flow.advancePhase('acting');
-    function deferred() {
-        let resolve!: () => void;
-        const promise = new Promise<void>(complete => { resolve = complete; });
-        return { promise, resolve };
-    }
     const idle = deferred();
     const unwind = deferred();
     const asked = deferred();
@@ -1276,4 +1279,249 @@ test('检查点摘要保留当时的特殊地表，回溯后恢复普通格', as
     await session.startAction(0, { kind: 'rollback', checkpointId: anchor.id });
     await session.act(session.view.revision, { kind: 'endTurn' });
     assert.equal(session.view.checkpoints[1]?.hasHazardSurface, false);
+});
+
+type DecisionScript = (input: {
+    id: string;
+    prompt: string;
+    messages: unknown[];
+    signal: AbortSignal;
+    tool(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
+}) => Promise<void>;
+
+function decisionFixture(script: DecisionScript, options: { ask?: boolean; reject?: boolean; mode?: 'off' | 'auto' | 'all_npcs' } = {}) {
+    const encounter = createCustomEncounter(encounterInput({}, [
+        { name: '刺客', position: { x: 3, y: 1 } }, { name: '杂兵', position: { x: 4, y: 1 } },
+    ]));
+    const [player, boss, assassin, grunt] = encounter.turnOrder as [string, string, string, string];
+    encounter.decisionAgents = [
+        { id: 'boss', name: '头目', unitIds: [boss], profile: { persona: '谨慎' } },
+        { id: 'assassin', name: '刺客', unitIds: [assassin] },
+    ];
+    const flow = new BattleFlow(encounter.world);
+    flow.startBattle(encounter.turnOrder);
+    flow.advancePhase('acting');
+    const refereeTurns: string[] = [];
+    const speeches: string[] = [];
+    let emitReferee!: (event: AgentEvent) => void;
+    let refused = false;
+    const session = new BattlePageSession(encounter, {
+        agent: {
+            state: { tools: [] }, toolExecution: 'sequential', abort() {},
+            subscribe(listener) { emitReferee = listener; return () => {}; },
+            async prompt() {
+                const id = flow.currentUnitId!;
+                refereeTurns.push(id);
+                if (id === boss && options.reject && !refused) {
+                    refused = true;
+                    emitReferee({ type: 'tool_execution_end', toolName: 'execute_operations', toolCallId: 'reject',
+                        isError: true, result: { content: [], details: { error: '超出射程' } } });
+                    return;
+                }
+                if (id === boss && options.ask) {
+                    const answer = await this.state.tools!.find(t => t.name === 'ask_player')!.execute('ask', {
+                        question: '使用反应？', options: ['是', '否'],
+                    });
+                    assert.equal(answer.details.answer, '是');
+                }
+                emitReferee({ type: 'tool_execution_update', toolCallId: 'turn', toolName: 'execute_operations', args: {},
+                    partialResult: { content: [], details: { operationEvent: 'operation_committed', narration: id + '行动完毕' } } });
+                flow.advancePhase('turn_end');
+                flow.advancePhase('turn_start');
+                flow.advancePhase('acting');
+            },
+        },
+        decisionAi: {
+            defaultMode: options.mode ?? 'auto',
+            recordSpeech(speech) { speeches.push(speech.text); },
+            agentFactory(_prompt, tools, spec) {
+                let emit!: (event: AgentEvent) => void;
+                let controller: AbortController;
+                return {
+                    state: { tools, messages: [] }, toolExecution: 'sequential',
+                    abort() { controller?.abort(); },
+                    subscribe(listener) { emit = listener; return () => {}; },
+                    async prompt(prompt) {
+                        controller = new AbortController();
+                        await script({ id: spec.id, prompt, signal: controller.signal, messages: this.state.messages!,
+                            tool: async (name, args) => {
+                                const tool = this.state.tools!.find(candidate => candidate.name === name)!;
+                                emit({ type: 'tool_execution_start', toolCallId: name, toolName: name, args });
+                                const result = await tool.execute(name, args);
+                                emit({ type: 'tool_execution_end', toolCallId: name, toolName: name, result, isError: false });
+                                return result.details;
+                            },
+                        });
+                    },
+                };
+            },
+        },
+    });
+    return { session, speeches, player, boss, assassin, grunt, refereeTurns };
+}
+
+test('两个决策编组共享公开发言，裁判接手杂兵，整段只开启和结束一次战斗活动', async context => {
+    const dispatch = context.mock.method(BattleSession.prototype, 'stepDecisionAiCommand');
+    const prompts: string[] = [];
+    const results: Record<string, unknown>[] = [];
+    const { session, speeches, player, boss, assassin, grunt, refereeTurns } = decisionFixture(async ({ id, prompt, tool }) => {
+        prompts.push(prompt);
+        await tool('speak', { text: id + '喊话' });
+        results.push(await tool('issue_command', { instruction: '结束回合' }));
+    });
+    await session.start();
+    const events: BattleStreamEvent[] = [];
+    session.subscribe(event => events.push(event));
+    await session.act(session.view.revision, { kind: 'endTurn' });
+    assert.equal(session.view.error, undefined);
+    assert.deepEqual(refereeTurns, [player, boss, assassin, grunt]);
+    assert.deepEqual(dispatch.mock.calls.map(call => call.arguments[1]), [[boss], [assassin]]);
+    assert.match(prompts[1]!, /boss喊话/);
+    assert.deepEqual(speeches, ['boss喊话', 'assassin喊话']);
+    assert.deepEqual(events.filter(e => e.type === 'unit_spoke').map(e => e.speech), session.view.speeches);
+    assert.deepEqual(session.view.decisionAiUnitIds, [boss, assassin]);
+    assert.deepEqual(session.view.decisionAgents.map(s => [s.name, s.unitIds]), [['头目', [boss]], ['刺客', [assassin]]]);
+    assert.deepEqual(events.filter(e => e.type === 'tool_start' && e.scope === 'decision_ai')
+        .map(e => 'agentId' in e && [e.agentId, e.agentName]), [['boss', '头目'], ['boss', '头目'], ['assassin', '刺客'], ['assassin', '刺客']]);
+    assert.deepEqual(events.filter(e => e.type === 'activity_start' || e.type === 'activity_end').map(e => [e.type, e.scope]),
+        [['activity_start', 'battle'], ['activity_end', 'battle']]);
+    assert.equal(session.view.needsPlayerInput, true);
+    assert.equal(session.view.currentUnitId, player);
+    assert.deepEqual(results[0]?.narrations, [boss + '行动完毕']);
+    assert.deepEqual(results[0]?.unitPosition, { x: 2, y: 1 });
+    assert.ok(results[0]?.remainingResources);
+    assert.equal(results[0]?.unitStillActing, false);
+    await session.close();
+});
+
+test('裁判拒单可修正，嵌套提问保持 busy 并在玩家回答后返回指令结果', { timeout: 3000 }, async () => {
+    const results: Record<string, unknown>[] = [];
+    const { session } = decisionFixture(async ({ tool }) => {
+        const result = await tool('issue_command', { instruction: '攻击' });
+        results.push(result);
+        if (!result.ok) results.push(await tool('issue_command', { instruction: '就地防御' }));
+    }, { reject: true, ask: true });
+    await session.start();
+    const asked = deferred();
+    session.subscribe(e => { if (e.type === 'question_asked') asked.resolve(); });
+    const run = session.act(session.view.revision, { kind: 'endTurn' });
+    await asked.promise;
+    assert.equal(session.busy, true);
+    assert.equal(results.length, 1);
+    assert.equal(results[0]?.ok, false);
+    assert.match(String(results[0]?.error), /超出射程/);
+    await session.act(session.view.revision, { kind: 'answerQuestion', questionId: session.view.pendingQuestion!.questionId,
+        selectedOptions: ['是'] });
+    await run;
+    assert.deepEqual(results.map(r => r.ok), [false, true, true]);
+    assert.equal(session.view.needsPlayerInput, true);
+    await session.close();
+});
+
+test('独立决策 AI 单位和全局开关在空闲及结算期间生效并同步快照', async () => {
+    const waiting = deferred();
+    const resume = deferred();
+    const agents: string[] = [];
+    const { session, boss, assassin, grunt, player } = decisionFixture(async ({ id, tool }) => {
+        agents.push(id);
+        if (id === 'boss') { waiting.resolve(); await resume.promise; }
+        await tool('issue_command', { instruction: '结束回合' });
+    }, { mode: 'off' });
+    await session.start();
+    const sync: string[][] = [];
+    session.subscribe(e => { if (e.type === 'battle_sync') sync.push(e.battle.decisionAiUnitIds); });
+    assert.deepEqual(session.view.decisionAiUnitIds, []);
+    await session.act(0, { kind: 'setAllDecisionAiControl', enabled: true });
+    await session.act(0, { kind: 'setDecisionAiControl', unitId: assassin, enabled: false });
+    await assert.rejects(session.act(0, { kind: 'setDecisionAiControl', unitId: player, enabled: true }), WebBattleError);
+    const run = session.act(session.view.revision, { kind: 'endTurn' });
+    await waiting.promise;
+    await session.act(0, { kind: 'setAllDecisionAiControl', enabled: false });
+    await session.act(0, { kind: 'setDecisionAiControl', unitId: grunt, enabled: true });
+    assert.deepEqual(sync, [[boss, assassin], [boss], [], [grunt]]);
+    assert.equal(session.view.decisionAgents.at(-1)?.unitIds[0], grunt);
+    assert.equal(session.busy, true);
+    resume.resolve();
+    await run;
+    assert.equal(session.view.error, undefined);
+    assert.deepEqual(agents, ['boss', 'da_' + grunt]);
+    await session.close();
+});
+
+for (const interrupt of ['settle', 'close', 'rollback'] as const) {
+    test('决策 AI 挂起时 ' + interrupt + ' 中止并等待退出', { timeout: 3000 }, async () => {
+        const thinking = deferred();
+        const unwinding = deferred();
+        const unwind = deferred();
+        const { session } = decisionFixture(async ({ tool, signal }) => {
+            await tool('speak', { text: '思考中' });
+            thinking.resolve();
+            await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+            unwinding.resolve();
+            await unwind.promise;
+            await assert.rejects(tool('speak', { text: '过期的台词' }));
+        });
+        await session.start();
+        const checkpointId = session.view.checkpoints[0]!.id;
+        const activity: string[] = [];
+        session.subscribe(e => {
+            if (e.type === 'activity_start' || e.type === 'activity_end') activity.push(e.type);
+        });
+        const run = session.act(session.view.revision, { kind: 'endTurn' });
+        await thinking.promise;
+        assert.equal(session.view.speeches.length, 1);
+        const stop = interrupt === 'close' ? session.close() : session.act(session.view.revision,
+            interrupt === 'rollback' ? { kind: 'rollback', checkpointId } : { kind: 'settle' });
+        await unwinding.promise;
+        assert.equal(session.busy, true);
+        unwind.resolve();
+        await Promise.all([run, stop]);
+        assert.equal(session.busy, false);
+        assert.deepEqual(activity, ['activity_start', 'activity_end']);
+        assert.equal(session.view.speeches.length, interrupt === 'rollback' ? 0 : 1);
+        if (interrupt === 'settle') assert.equal(session.view.phase, 'finished');
+        if (interrupt === 'rollback') assert.equal(session.view.needsPlayerInput, true);
+        await session.close();
+    });
+}
+
+test('回档恢复已初始化决策 AI 的消息、公开发言与增量读取游标', async () => {
+    const seen: { prompt: string; messages: unknown[] }[] = [];
+    const { session } = decisionFixture(async ({ id, messages, prompt, tool }) => {
+        if (id === 'boss') seen.push({ prompt, messages: [...messages] });
+        messages.push(prompt);
+        await tool('speak', { text: id + messages.length });
+        await tool('issue_command', { instruction: '结束回合' });
+    });
+    await session.start();
+    await session.act(session.view.revision, { kind: 'endTurn' });
+    const speeches = session.view.speeches;
+    await session.act(session.view.revision, { kind: 'endTurn' });
+    const checkpointId = session.view.checkpoints.at(-1)!.id;
+    assert.equal(session.view.speeches.length, 4);
+    await session.act(0, { kind: 'rollback', checkpointId });
+    assert.deepEqual(session.view.speeches, speeches);
+    await session.act(session.view.revision, { kind: 'endTurn' });
+    assert.equal(seen.length, 3);
+    assert.deepEqual(seen[2], seen[1]);
+    assert.match(seen[2]!.prompt, /assassin1/);
+    await session.close();
+});
+
+test('百条发言窗口滚动后仍可回到检查点保存的完整窗口', async () => {
+    let line = 0;
+    const { session } = decisionFixture(async ({ tool }) => {
+        for (let i = 0; i < 3; i++) await tool('speak', { text: String(++line) });
+        await tool('issue_command', { instruction: '结束回合' });
+    });
+    await session.start();
+    for (let round = 0; round < 17; round++) await session.act(session.view.revision, { kind: 'endTurn' });
+    const saved = session.view.speeches;
+    assert.equal(saved.length, 100);
+    assert.equal(saved[0]?.text, '3');
+    await session.act(session.view.revision, { kind: 'endTurn' });
+    assert.equal(session.view.speeches[0]?.text, '9');
+    await session.act(0, { kind: 'rollback', checkpointId: session.view.checkpoints.at(-1)!.id });
+    assert.deepEqual(session.view.speeches, saved);
+    await session.close();
 });

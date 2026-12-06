@@ -7,7 +7,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Agent } from '@earendil-works/pi-agent-core';
+import { createDeepSeekAgent } from '../Agent/createDeepSeekAgent.js';
+import { Agent } from '@earendil-works/pi-agent-core';
 import { createWorldAgentWithPatch } from '../Agent/createWorldAgent.js';
 import { prepareEncounterWithPatch } from '../Agent/prepareEncounter.js';
 import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
@@ -16,7 +17,7 @@ import { BattleFlow } from '../Battle/BattleFlow.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
 import type { BattleStreamEvent } from './battleActivity.js';
 import { BattlePageSession, parseBattleAction, WebBattleError } from './battlePageSession.js';
-import type { BattleAction, BattleViewSnapshot, WebBattleRuntime } from './battlePageSession.js';
+import type { BattleAction, BattleViewSnapshot, WebBattleDecisionAiRuntime, WebBattleRuntime } from './battlePageSession.js';
 
 const defaultPublicDirectory = fileURLToPath(new URL('../../../battle-ui/', import.meta.url));
 const mediaTypes = new Map([
@@ -32,7 +33,9 @@ const mediaTypes = new Map([
     ['.svg', 'image/svg+xml'],
 ]);
 
-export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, logDirectory?: string): WebBattleRuntime {
+type DecisionAiMode = NonNullable<WebBattleDecisionAiRuntime['defaultMode']>;
+
+export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, logDirectory?: string, decisionAiMode?: DecisionAiMode): WebBattleRuntime {
     trackAgentMetrics(agent);
     const { world } = encounter;
     const flow = new BattleFlow(world);
@@ -41,21 +44,41 @@ export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, lo
         phase: world.battleState.phase,
         currentUnitId: flow.currentUnitId,
     }));
-    const stopLogging = setAgentLog(agent, log);
+    const subscriptions = new Map([[agent, setAgentLog(agent, log)]]);
+    const decisionAi: WebBattleDecisionAiRuntime | undefined = decisionAiMode === undefined ? undefined : {
+        defaultMode: decisionAiMode,
+        agentFactory: (prompt, tools) => trackAgentMetrics(createDeepSeekAgent(prompt, tools, process.env.DECISION_AI_MODEL)),
+        onAgentCreated(decisionAgent) {
+            if (decisionAgent instanceof Agent) subscriptions.set(decisionAgent, setAgentLog(decisionAgent, log));
+        },
+    };
     console.log('网页战斗日志：' + log.path);
     return {
         agent,
+        decisionAi,
         recordPlayerInput: text => log.recordPlayerInput(text),
         async close() {
-            stopLogging();
-            log.close(getAgentStats(agent));
+            const stats = getAgentStats(agent);
+            for (const [tracked, unsubscribe] of subscriptions) {
+                unsubscribe();
+                if (tracked === agent) continue;
+                const other = getAgentStats(tracked);
+                for (const field of ['calls', 'failedCalls', 'missingUsageCalls', 'totalTokens', 'outputTokens', 'totalDurationMs'] as const) {
+                    stats[field] += other[field];
+                }
+            }
+            stats.averageDurationMs = stats.calls ? stats.totalDurationMs / stats.calls : 0;
+            stats.outputTokensPerSecond = stats.totalDurationMs ? stats.outputTokens * 1000 / stats.totalDurationMs : 0;
+            subscriptions.clear();
+            log.close(stats);
         },
     };
 }
 
-function createLiveRuntime(encounter: Encounter, battlePromptPatch?: AgentPromptPatch): WebBattleRuntime {
+function createLiveRuntime(encounter: Encounter, battlePromptPatch?: AgentPromptPatch, mode?: DecisionAiMode): WebBattleRuntime {
     const agent = createWorldAgentWithPatch(encounter.world, encounter, battlePromptPatch);
-    return createLoggedBattleRuntime(encounter, agent);
+    const enabled = process.env.DECISION_AI_ENABLED === '1' || mode === 'auto' || mode === 'all_npcs';
+    return createLoggedBattleRuntime(encounter, agent, undefined, enabled ? mode ?? 'auto' : undefined);
 }
 
 export function createBattleWebServer({
@@ -73,6 +96,7 @@ export function createBattleWebServer({
     let battle: BattlePageSession | undefined;
     let unsubscribeBattle: (() => void) | undefined;
     let startingBattle = false;
+    let runningOpeningTurn = false;
     const streamClients = new Set<ServerResponse>();
     const keepaliveTimer = setInterval(() => {
         for (const client of streamClients) {
@@ -158,7 +182,7 @@ export function createBattleWebServer({
             request.on('close', () => {
                 streamClients.delete(response);
             });
-            if (startingBattle) {
+            if (startingBattle && !runningOpeningTurn) {
                 writeStreamEvent(response, { type: 'activity_start', scope: 'setup', label: '正在构建战场与角色…' });
             } else {
                 writeStreamEvent(response, { type: 'battle_sync', battle: battle?.view ?? null });
@@ -185,7 +209,7 @@ export function createBattleWebServer({
                         resolvedMods, setupPromptPatch,
                         onActivity: event => broadcastStreamEvent(event as BattleStreamEvent<BattleViewSnapshot | null>),
                     });
-                    const runtime = createRuntime(encounter, battlePromptPatch);
+                    const runtime = createRuntime(encounter, battlePromptPatch, input.decisionAiMode);
                     newBattle = new BattlePageSession(encounter, runtime);
                 } catch (error) {
                     throw new WebBattleError(503, error instanceof Error ? error.message : '无法创建战斗会话');
@@ -195,9 +219,11 @@ export function createBattleWebServer({
                 battle = newBattle;
                 unsubscribeBattle = newBattle.subscribe(event => broadcastStreamEvent(event));
                 void previousBattle?.close();
+                runningOpeningTurn = true;
                 await newBattle.start();
                 sendJson(response, 200, { battle: newBattle.view });
             } finally {
+                runningOpeningTurn = false;
                 startingBattle = false;
             }
             return;
@@ -205,7 +231,9 @@ export function createBattleWebServer({
         if (pathname === '/api/battle/action') {
             if (request.method !== 'POST') throw new WebBattleError(405, '此接口支持 POST');
             const { battleId, revision, action } = parseCommand(await readJson(request), battle?.pluginHost);
-            if (startingBattle && action.kind !== 'rollback' && action.kind !== 'toggleCheckpointPin') {
+            const handlesOpeningTurn = runningOpeningTurn
+                && ['answerQuestion', 'setDecisionAiControl', 'setAllDecisionAiControl', 'settle'].includes(action.kind);
+            if (startingBattle && !handlesOpeningTurn && action.kind !== 'rollback' && action.kind !== 'toggleCheckpointPin') {
                 throw new WebBattleError(409, '正在准备新战斗，请等待开局完成');
             }
             const activeBattle = battle;
@@ -296,7 +324,13 @@ async function readBattleStart(request: IncomingMessage) {
     if (!isRecord(input) || !isId(input.description)) {
         throw new WebBattleError(400, '开局需要非空的 description 文本');
     }
+    const mode = input.decisionAiMode;
+    if (mode !== undefined && mode !== 'off' && mode !== 'auto' && mode !== 'all_npcs') {
+        throw new WebBattleError(400, '无效的 decisionAiMode');
+    }
+    const decisionAiMode: DecisionAiMode | undefined = mode;
     return {
+        decisionAiMode,
         description: input.description,
         pluginConfig: input.pluginConfig,
         setupPromptPatch: input.setupPromptPatch === undefined ? undefined : sanitizeAgentPromptPatch(input.setupPromptPatch),

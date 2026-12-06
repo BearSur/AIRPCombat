@@ -1,5 +1,7 @@
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import type { MovementRecord } from '../Agent/tools/MoveUnitTool.js';
+import type { BattleSpeech } from '../Agent/decisionAi/types.js';
+export type { BattleSpeech, SpeechTone } from '../Agent/decisionAi/types.js';
 
 export type NarrationTone = 'normal' | 'dmg' | 'heal' | 'react' | 'death' | 'miss';
 
@@ -25,7 +27,9 @@ export interface BuffChangeRecord {
     name: string;
 }
 
-export type ActivityScope = 'setup' | 'battle';
+export type ActivityScope = 'setup' | 'battle' | 'decision_ai';
+
+type ActivityMeta = { agentId?: string; agentName?: string };
 
 export interface PendingPlayerQuestion {
     questionId: string;
@@ -37,7 +41,7 @@ export interface PendingPlayerQuestion {
     allowCustom: boolean;
 }
 
-export type BattleStreamEvent<TSnapshot = unknown> =
+type ScopedActivity =
     | { type: 'activity_start'; scope: ActivityScope; battleId?: string; actorId?: string | null; label?: string }
     | { type: 'activity_end'; scope: ActivityScope; battleId?: string; error?: string }
     | { type: 'thinking_delta'; scope: ActivityScope; battleId?: string; delta: string }
@@ -54,7 +58,11 @@ export type BattleStreamEvent<TSnapshot = unknown> =
         isError: boolean;
         summary?: string;
         durationMs?: number;
-    }
+    };
+
+export type BattleStreamEvent<TSnapshot = unknown> =
+    | (ScopedActivity & ActivityMeta)
+    | { type: 'unit_spoke'; battleId: string; speech: BattleSpeech }
     | {
         type: 'operation_committed';
         battleId: string;
@@ -166,6 +174,9 @@ export function formatToolLabel(toolName: string, args?: unknown, toolLabelResol
         return name ?? '执行战斗操作';
     }
     switch (toolName) {
+        case 'preview_move_path': return '预查移动路径';
+        case 'speak': return '角色发言';
+        case 'issue_command': return '下达战术指令';
         case 'roll_dice': return '掷骰判定';
         case 'get_world_state': return '读取战场状态';
         case 'get_map_region': return '查询地图地形';
@@ -184,6 +195,7 @@ export function formatToolLabel(toolName: string, args?: unknown, toolLabelResol
 
 export function summarizeToolResult(toolName: string, result: unknown, isError: boolean): string | undefined {
     const details = readRecord(readRecord(result)?.details);
+    if (toolName === 'issue_command' && details?.ok === false) return '裁判拒绝：' + (details.error ?? '原因未知');
     if (isError) {
         if (typeof details?.error === 'string' && details.error.trim()) return details.error;
         const content = readRecord(result)?.content;
@@ -196,6 +208,14 @@ export function summarizeToolResult(toolName: string, result: unknown, isError: 
             if (text) return text.slice(0, 140);
         }
         return '执行失败';
+    }
+    if (toolName === 'issue_command' && details?.ok === true) return '指令已执行';
+    if (toolName === 'speak') {
+        const text = readOptionalString(details?.speech, 'text');
+        return text && Array.from(text).slice(0, 60).join('');
+    }
+    if (toolName === 'preview_move_path' && details) {
+        return details.reachable ? `可达，消耗 ${details.moveCost} MOVE` : `不可达：${details.blockedReason ?? '路径受阻'}`;
     }
     if (toolName === 'roll_dice' && details) {
         if (Array.isArray(details.groups)) {
@@ -283,7 +303,9 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
     emit: ActivityListener<TSnapshot>,
     battleId?: string,
     toolLabelResolver?: ToolLabelResolver,
+    meta?: ActivityMeta,
 ): (event: AgentEvent) => void {
+    const context = { scope, battleId, ...(scope === 'decision_ai' && meta) };
     const labelFor = (name: string, args?: unknown) => formatToolLabel(name, args, toolLabelResolver);
     const streamingCalls = new Map<number, PendingStreamToolCall>();
     const knownLabels = new Map<string, string>();
@@ -292,7 +314,7 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
         if (call.emittedLabel === label) return;
         call.emittedLabel = label;
         knownLabels.set(call.toolCallId, label);
-        emit({ type: 'tool_plan', scope, battleId, toolCallId: call.toolCallId, toolName: call.toolName, label });
+        emit({ type: 'tool_plan', ...context, toolCallId: call.toolCallId, toolName: call.toolName, label });
     };
 
     return event => {
@@ -303,11 +325,11 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
         if (event.type === 'message_update') {
             const assistantEvent = event.assistantMessageEvent;
             if (assistantEvent.type === 'thinking_delta' && assistantEvent.delta) {
-                emit({ type: 'thinking_delta', scope, battleId, delta: assistantEvent.delta });
+                emit({ type: 'thinking_delta', ...context, delta: assistantEvent.delta });
                 return;
             }
             if (assistantEvent.type === 'text_delta' && assistantEvent.delta) {
-                emit({ type: 'text_delta', scope, battleId, delta: assistantEvent.delta });
+                emit({ type: 'text_delta', ...context, delta: assistantEvent.delta });
                 return;
             }
             if (assistantEvent.type === 'toolcall_start') {
@@ -373,7 +395,7 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
         if (event.type === 'tool_execution_start') {
             const label = labelFor(event.toolName, event.args);
             knownLabels.set(event.toolCallId, label);
-            emit({ type: 'tool_start', scope, battleId, toolCallId: event.toolCallId, toolName: event.toolName, label });
+            emit({ type: 'tool_start', ...context, toolCallId: event.toolCallId, toolName: event.toolName, label });
             return;
         }
         if (event.type === 'tool_execution_end') {
@@ -381,8 +403,7 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
             knownLabels.delete(event.toolCallId);
             emit({
                 type: 'tool_end',
-                scope,
-                battleId,
+                ...context,
                 toolCallId: event.toolCallId,
                 toolName: event.toolName,
                 label,

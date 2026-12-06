@@ -27,26 +27,26 @@ export interface CheckpointSummary {
 
 type CheckpointDetails = Omit<CheckpointSummary, 'id' | 'seq' | 'pinned'>;
 
-interface CheckpointState {
+interface CheckpointState<TExtras> {
     world: WorldSnapshot;
     session: BattleSessionSnapshot;
     narrations: BattleNarration[];
     logCursor?: number;
-    extras?: Record<string, unknown>;
+    extras?: TExtras;
 }
 
-interface BattleCheckpoint extends CheckpointState {
+interface BattleCheckpoint<TExtras> extends CheckpointState<TExtras> {
     summary: CheckpointSummary;
 }
 
-export class BattleCheckpointStore {
-    private readonly records: BattleCheckpoint[] = [];
+export class BattleCheckpointStore<TExtras = Record<string, unknown>> {
+    private readonly records: BattleCheckpoint<TExtras>[] = [];
     // 序号随分支重排，ID 不复用，旧客户端不能命中新分支的同序号节点。
     private nextId = 0;
 
     get empty(): boolean { return this.records.length === 0; }
 
-    record(details: CheckpointDetails, state: CheckpointState): void {
+    record(details: CheckpointDetails, state: CheckpointState<TExtras>): void {
         if (details.isAnchor !== this.empty) throw new Error('首个检查点必须是唯一的开战锚点');
         const summary = { ...details, seq: this.records.length, id: String(this.nextId++), pinned: false };
         this.records.push({ ...state, summary });

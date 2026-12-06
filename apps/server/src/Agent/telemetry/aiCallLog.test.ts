@@ -226,3 +226,21 @@ test('写入开始与结束日志的开销不计入 AI 耗时，日志目录无�
     writeFileSync(file, 'file');
     assert.throws(() => new AiCallLog(file));
 });
+
+test('嵌套裁判返回后 issue_command 工具结果仍归属外层决策请求', context => {
+    const directory = mkdtempSync(join(tmpdir(), 'airp-nested-log-'));
+    const log = new AiCallLog(directory);
+    context.after(() => { log.close(new AiMetrics().snapshot()); rmSync(directory, { recursive: true, force: true }); });
+    log.recordAgentEvent({ type: 'agent_start' });
+    const outer = log.startCall();
+    log.recordAgentEvent({ type: 'tool_execution_start', toolName: 'issue_command', toolCallId: 'command', args: {} });
+    log.recordAgentEvent({ type: 'agent_start' });
+    log.startCall();
+    log.recordAgentEvent({ type: 'agent_end', messages: [] });
+    log.recordAgentEvent({ type: 'tool_execution_end', toolName: 'issue_command', toolCallId: 'command',
+        result: { content: [], details: {} }, isError: false });
+    log.recordAgentEvent({ type: 'agent_end', messages: [] });
+    const rows = entries(log.path);
+    assert.deepEqual(rows.filter(r => r.type === 'task_end').map(r => r.taskId), [2, 1]);
+    assert.deepEqual(rows.filter(r => r.toolCallId === 'command').map(r => [r.taskId, r.callId]), [[1, outer], [1, outer]]);
+});

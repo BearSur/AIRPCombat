@@ -8,7 +8,8 @@ import { randomUUID } from 'node:crypto';
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { contentCatalog } from '../Battle/content/catalog.js';
-import type { Encounter } from '../Battle/encounters/Encounter.js';
+import { DecisionAgentManager, type BattleSpeech, type DecisionAgentManagerSnapshot, type DecisionAgentFactory, type DecisionPlayerAgent, type DecisionAiCommandResult } from '../Agent/decisionAi/index.js';
+import type { DecisionAgentSpec, Encounter } from '../Battle/encounters/Encounter.js';
 import type { BuffCategory } from '../Battle/Unit/BuffInstance.js';
 import { getMaxTargets, isDirectionalTargeting, resolveActionTargeting } from '../Battle/Unit/targeting.js';
 import type { ActionTargeting } from '../Battle/Unit/targeting.js';
@@ -67,6 +68,8 @@ export type BattleAction =
     | { kind: 'endTurn' }
     | { kind: 'delayTurn' }
     | { kind: 'continue' }
+    | { kind: 'setDecisionAiControl'; unitId: string; enabled: boolean }
+    | { kind: 'setAllDecisionAiControl'; enabled: boolean }
     | { kind: 'setAutoControl'; unitId: string; enabled: boolean }
     | { kind: 'setReactionPolicy'; unitId: string; reactionId: string; policy: ReactionPolicy }
     | { kind: 'answerQuestion'; questionId: string; selectedOptions?: string[]; customText?: string }
@@ -157,9 +160,13 @@ export function parseBattleAction(rawAction: unknown, host?: PluginHost): Battle
                 return { kind: 'equipment', equipmentId: rawAction.equipmentId, isEquipped: rawAction.isEquipped };
             }
             break;
+        case 'setAllDecisionAiControl':
+            if (typeof rawAction.enabled === 'boolean') return { kind: rawAction.kind, enabled: rawAction.enabled };
+            break;
+        case 'setDecisionAiControl':
         case 'setAutoControl':
             if (isNonEmptyId(rawAction.unitId) && typeof rawAction.enabled === 'boolean') {
-                return { kind: 'setAutoControl', unitId: rawAction.unitId, enabled: rawAction.enabled };
+                return { kind: rawAction.kind, unitId: rawAction.unitId, enabled: rawAction.enabled };
             }
             break;
         case 'setReactionPolicy':
@@ -220,7 +227,16 @@ export interface WebBattleAgent extends BattleAgent {
     subscribe?(listener: (event: AgentEvent) => void): () => void;
 }
 
+export interface WebBattleDecisionAiRuntime {
+    agentFactory: DecisionAgentFactory;
+    buildSystemPrompt?: (encounter: Encounter, spec: DecisionAgentSpec) => string;
+    defaultMode?: 'off' | 'auto' | 'all_npcs';
+    onAgentCreated?: (agent: DecisionPlayerAgent, spec: DecisionAgentSpec) => void;
+    recordSpeech?(speech: BattleSpeech): void;
+}
+
 export interface WebBattleRuntime {
+    decisionAi?: WebBattleDecisionAiRuntime;
     agent: WebBattleAgent;
     captureLogCursor?(): number;
     restoreLogCursor?(cursor: number): void;
@@ -616,7 +632,16 @@ export interface BattleCheckpointHooks {
 }
 
 export class BattlePageSession {
-    private readonly checkpoints = new BattleCheckpointStore();
+    private readonly checkpoints = new BattleCheckpointStore<{
+        hooks?: Record<string, unknown>;
+        decisionManager?: DecisionAgentManagerSnapshot;
+        speeches: BattleSpeech[];
+    }>();
+    private readonly speeches: BattleSpeech[] = [];
+    private readonly decisionManager?: DecisionAgentManager;
+    private readonly decisionSubscriptions = new Map<string, () => void>();
+    private decisionTurn?: AbortController;
+    private commandNarrations?: string[];
     private rollbackSeq = 0;
     private runGeneration = 0;
     private interrupting = false;
@@ -644,6 +669,32 @@ export class BattlePageSession {
             onAskPlayer: (request, signal) => this.askPlayer(request, signal),
         });
         this.flow = new BattleFlow(encounter.world);
+        const decisionAi = runtime.decisionAi;
+        if (decisionAi) {
+            this.decisionManager = new DecisionAgentManager({
+                ...decisionAi, encounter,
+                onSpeech: speech => {
+                    this.speeches.push(speech);
+                    if (this.speeches.length > 100) this.speeches.shift();
+                    if (this.pendingView) this.pendingView = { ...this.pendingView, speeches: this.speeches.map(s => ({ ...s })) };
+                    decisionAi.recordSpeech?.(speech);
+                    this.emit({ type: 'unit_spoke', battleId: this.id, speech });
+                },
+                onAgentCreated: (agent, spec) => {
+                    const forward = createAgentActivityForwarder<BattleViewSnapshot>('decision_ai', event => {
+                        if (!this.interrupting) this.emit(event);
+                    }, this.id, undefined, { agentId: spec.id, agentName: spec.name });
+                    const unsubscribe = agent.subscribe?.(forward);
+                    if (unsubscribe) this.decisionSubscriptions.set(spec.id, unsubscribe);
+                    decisionAi.onAgentCreated?.(agent, spec);
+                },
+            });
+            if (decisionAi.defaultMode === 'auto' || decisionAi.defaultMode === 'all_npcs') {
+                const ids = decisionAi.defaultMode === 'all_npcs' ? this.nonPlayerIds() : this.decisionManager.getManagedUnitIds();
+                for (const id of ids) this.decisionManager.ensureUnitSpec(id);
+                this.session.setAllDecisionAiControl(ids, true);
+            }
+        }
         const forwardActivity = createAgentActivityForwarder<BattleViewSnapshot>(
             'battle', event => this.emit(event), this.id,
             (name, args) => encounter.world.pluginHost.findToolActivityLabel(encounter.world, name, args),
@@ -736,6 +787,7 @@ export class BattlePageSession {
     }
 
     private pushNarration(entry: BattleNarration): void {
+        this.commandNarrations?.push(entry.text);
         this.narrations.push(entry);
         this.narrations.splice(0, Math.max(0, this.narrations.length - 100));
     }
@@ -779,6 +831,10 @@ export class BattlePageSession {
             this.emit({ type: 'battle_sync', battle: this.view });
             return { accepted: false };
         }
+        if (action.kind === 'setDecisionAiControl' || action.kind === 'setAllDecisionAiControl') {
+            this.setDecisionControl(action);
+            return { accepted: false };
+        }
         if (action.kind === 'setAutoControl') {
             return { accepted: this.setAutoControl(action.unitId, action.enabled) };
         }
@@ -792,7 +848,7 @@ export class BattlePageSession {
             this.answerQuestion(action);
             return { accepted: false };
         }
-        if (action.kind === 'settle' && this.busy && this.activeQuestion) {
+        if (action.kind === 'settle' && this.busy && (this.activeQuestion || this.decisionTurn)) {
             if (revision !== this.revision) throw new WebBattleError(409, '战斗状态已更新，请按最新状态操作');
             this.interrupting = true;
             try {
@@ -919,6 +975,45 @@ export class BattlePageSession {
         });
     }
 
+    private nonPlayerIds(): string[] {
+        const players = new Set(this.session.playerUnitIds);
+        return this.encounter.world.units.map(unit => unit.id).filter(id => !players.has(id));
+    }
+
+    private decisionControlView() {
+        return {
+            decisionAiEnabled: Boolean(this.runtime.decisionAi),
+            decisionAiUnitIds: this.session.getDecisionAiUnitIds(),
+            decisionAgents: this.decisionManager?.getSpecs().map(({ id, name, unitIds, profile }) =>
+                ({ id, name, unitIds: [...unitIds], ...(profile && { profile: structuredClone(profile) }) })) ?? [],
+        };
+    }
+
+    private setDecisionControl(action: Extract<BattleAction, { kind: 'setDecisionAiControl' | 'setAllDecisionAiControl' }>) {
+        const manager = this.decisionManager;
+        if (!manager) {
+            if (action.enabled) throw new WebBattleError(400, '当前战斗未配置独立决策 AI 运行时');
+            return;
+        }
+        const candidates = this.nonPlayerIds();
+        let ids: string[];
+        if (action.kind === 'setDecisionAiControl') {
+            if (!candidates.includes(action.unitId)) throw new WebBattleError(400, '独立决策 AI 仅可控制本场非玩家单位：' + action.unitId);
+            ids = [action.unitId];
+        } else if (!action.enabled) {
+            ids = this.session.getDecisionAiUnitIds();
+        } else if (this.runtime.decisionAi?.defaultMode === 'all_npcs' || !this.encounter.decisionAgents?.length) {
+            ids = candidates;
+        } else {
+            ids = candidates.filter(id => manager.hasAgentForUnit(id));
+        }
+        if (action.enabled) for (const id of ids) manager.ensureUnitSpec(id);
+        if (!this.session.setAllDecisionAiControl(ids, action.enabled)) return;
+        this.revision++;
+        if (this.pendingView) this.pendingView = { ...this.pendingView, revision: this.revision, ...this.decisionControlView() };
+        this.emit({ type: 'battle_sync', battle: this.view });
+    }
+
     // 托管按角色写入目标状态，允许在结算期间使用旧版本提交。
     private setAutoControl(unitId: string, enabled: boolean): boolean {
         const wasWaitingForUnit = this.flow.currentUnitId === unitId && this.session.needsPlayerInput;
@@ -970,6 +1065,7 @@ export class BattlePageSession {
         this.recordCheckpoint('提前结算', this.encounter.world.units.find(unit => unit.id === this.flow.currentUnitId));
         const reason = rawReason?.trim() || '战斗中途终止';
         this.error = undefined;
+        const interrupted = this.busy;
         this.pendingView = undefined;
         this.runtime.recordPlayerInput?.('/settle ' + reason);
         this.flow.finishBattle(reason);
@@ -979,6 +1075,7 @@ export class BattlePageSession {
             round: this.encounter.world.battleState.round,
         });
         this.revision += 1;
+        if (interrupted && this.decisionManager) this.endRunActivity();
         this.emit({ type: 'battle_sync', battle: this.view });
     }
 
@@ -1028,16 +1125,19 @@ export class BattlePageSession {
             })),
         }, {
             world: new WorldSnapshot(world), session: this.session.captureSessionState(),
-            narrations: this.narrations.slice(), extras: structuredClone(this.hooks.captureExtras?.()),
+            narrations: this.narrations.slice(), extras: structuredClone({
+                hooks: this.hooks.captureExtras?.(), decisionManager: this.decisionManager?.captureState(), speeches: this.speeches,
+            }),
             logCursor: this.runtime.captureLogCursor?.(),
         });
     }
 
     private async stopRun(reason: string): Promise<void> {
         this.runGeneration++;
+        this.decisionTurn?.abort();
         this.cancelActiveQuestion(reason);
         try {
-            await Promise.all([this.session.abortAndWaitIdle(), this.hooks.abortAndWaitIdle?.()]);
+            await Promise.all([this.session.abortAndWaitIdle(), this.decisionManager?.abortAllAndWaitIdle(), this.hooks.abortAndWaitIdle?.()]);
         } finally {
             // 即便提问订阅者在 prompt() 返回前立即回档，也要等该次应用层结算退出。
             await this.activeRunPromise;
@@ -1046,6 +1146,7 @@ export class BattlePageSession {
 
     private async rollback(checkpointId: string): Promise<void> {
         if (!this.checkpoints.get(checkpointId)) throw new WebBattleError(404, '检查点不存在');
+        const interrupted = this.busy;
         this.interrupting = true;
         try {
             await this.stopRun('战斗已回溯');
@@ -1053,7 +1154,18 @@ export class BattlePageSession {
             const target = this.checkpoints.rollbackTo(checkpointId)!;
             this.session.restoreSessionState(target.session);
             this.narrations.splice(0, this.narrations.length, ...target.narrations);
-            this.hooks.restoreExtras?.(structuredClone(target.extras));
+            const extras = structuredClone(target.extras);
+            if (extras?.decisionManager) {
+                const initialized = new Set(extras.decisionManager.instances.filter(i => i.state.initialized).map(i => i.spec.id));
+                for (const [id, unsubscribe] of this.decisionSubscriptions) {
+                    if (initialized.has(id)) continue;
+                    unsubscribe();
+                    this.decisionSubscriptions.delete(id);
+                }
+                this.decisionManager?.restoreState(extras.decisionManager);
+            }
+            this.speeches.splice(0, this.speeches.length, ...(extras?.speeches ?? []));
+            this.hooks.restoreExtras?.(extras?.hooks);
             if (target.logCursor !== undefined) this.runtime.restoreLogCursor?.(target.logCursor);
             try {
                 this.hooks.onRollback?.(structuredClone(target.summary));
@@ -1071,6 +1183,7 @@ export class BattlePageSession {
             this.pendingView = undefined;
             this.interrupting = false;
         }
+        if (interrupted && this.decisionManager) this.endRunActivity();
         this.emit({ type: 'battle_sync', battle: this.view });
     }
 
@@ -1080,14 +1193,16 @@ export class BattlePageSession {
 
     private async dispose(): Promise<void> {
         try {
-            this.runGeneration++;
-            this.cancelActiveQuestion('战斗会话已关闭');
+            this.interrupting = true;
             this.unsubscribe?.();
-            this.listeners.clear();
-            if (this.activeRunPromise) {
-                this.runtime.agent.abort();
-                await this.activeRunPromise;
+            for (const unsubscribe of this.decisionSubscriptions.values()) unsubscribe();
+            this.decisionSubscriptions.clear();
+            if (this.busy) {
+                await this.stopRun('战斗会话已关闭');
+                if (this.decisionManager) this.endRunActivity();
             }
+            this.listeners.clear();
+            this.decisionManager?.dispose();
             this.pendingView = undefined;
             this.checkpoints.clear();
             await this.runtime.close?.();
@@ -1120,6 +1235,8 @@ export class BattlePageSession {
             heights: battleMap.grids.map(row => row.map(grid => grid.height)),
             units: world.units.map(unit => unitView(unit, this.encounter, (unitId, reactionId) =>
                 this.session.getReactionPolicy(unitId, reactionId))),
+            ...this.decisionControlView(),
+            speeches: this.speeches.map(entry => ({ ...entry })),
             playerUnitIds: this.session.playerUnitIds,
             aiControlledPlayerUnitIds: this.session.getAiControlledPlayerUnitIds(),
             turnOrder: battleState.phase === 'preparing' ? [...turnOrder] : [...battleState.turnOrder],
@@ -1138,7 +1255,7 @@ export class BattlePageSession {
     }
 
     private playerInstruction(
-        action: Exclude<BattleAction, { kind: 'setAutoControl' | 'setReactionPolicy' | 'answerQuestion' | 'rollback' | 'toggleCheckpointPin' }>,
+        action: Exclude<BattleAction, { kind: 'setAutoControl' | 'setDecisionAiControl' | 'setAllDecisionAiControl' | 'setReactionPolicy' | 'answerQuestion' | 'rollback' | 'toggleCheckpointPin' }>,
     ): string | undefined {
         const { world } = this.encounter;
         const invalidActionStatus = action.kind === 'delayTurn' ? 400 : 409;
@@ -1413,6 +1530,7 @@ export class BattlePageSession {
         if (generation !== this.runGeneration) return;
         const runPromise = this.runPrepared(generation, playerInput).finally(() => {
             if (this.activeRunPromise === runPromise) this.activeRunPromise = undefined;
+            if (generation === this.runGeneration) this.finishRun();
         });
         this.activeRunPromise = runPromise;
     }
@@ -1422,7 +1540,10 @@ export class BattlePageSession {
             if (playerInput !== undefined) await this.step(playerInput);
             const maxAutomaticSteps = this.encounter.turnOrder.length * 3 + 1;
             for (let automaticSteps = 0; generation === this.runGeneration && !this.session.needsPlayerInput && this.encounter.world.battleState.phase !== 'finished'; automaticSteps++) {
-                if (automaticSteps === maxAutomaticSteps || (!await this.step() && !this.session.needsPlayerInput)) {
+                if (automaticSteps === maxAutomaticSteps) throw new Error('自动结算已暂停，可查看当前状态后继续');
+                if (this.session.needsDecisionAiInput && this.decisionManager) {
+                    await this.playDecisionTurn(this.decisionManager, this.flow.currentUnitId!);
+                } else if (!await this.step() && !this.session.needsPlayerInput && !this.session.needsDecisionAiInput) {
                     throw new Error('自动结算已暂停，可查看当前状态后继续');
                 }
             }
@@ -1431,27 +1552,77 @@ export class BattlePageSession {
                 this.error = error instanceof Error ? error.message : '本次战斗结算失败';
             }
         }
-        if (generation !== this.runGeneration) return;
-        if (this.checkpoints.empty && this.session.needsPlayerInput) this.recordCheckpoint('战斗开始', undefined, true);
-        this.cancelActiveQuestion('本次结算已结束');
-        this.revision += 1;
-        this.pendingView = undefined;
-        const settledView = this.view;
-        this.emit({
-            type: 'activity_end',
-            scope: 'battle',
-            battleId: this.id,
-            error: this.error,
-        });
-        this.emit({ type: 'battle_sync', battle: settledView });
     }
 
-    private async step(playerInput?: string): Promise<boolean> {
+    private finishRun() {
+        if (this.checkpoints.empty && this.session.needsPlayerInput) this.recordCheckpoint('战斗开始', undefined, true);
+        this.cancelActiveQuestion('本次结算已结束');
+        this.revision++;
+        this.endRunActivity();
+        this.emit({ type: 'battle_sync', battle: this.view });
+    }
+
+    private endRunActivity() {
+        this.pendingView = undefined;
+        this.emit({ type: 'activity_end', scope: 'battle', battleId: this.id, error: this.error });
+    }
+
+    private async playDecisionTurn(manager: DecisionAgentManager, unitId: string) {
+        const controller = new AbortController();
+        this.decisionTurn = controller;
+        try {
+            await manager.playTurn({
+                unitId, allNarrations: this.narrations.map(entry => entry.text), allSpeeches: this.speeches,
+                signal: controller.signal,
+                executeCommand: (instruction, allowedUnitIds, signal) =>
+                    this.stepDecisionAiCommand(instruction, allowedUnitIds, unitId, signal),
+            });
+        } catch (error) {
+            // 玩家在决策期间收回控制权时，由外层循环将本回合交还裁判。
+            if (controller.signal.aborted || this.session.getDecisionAiUnitIds().includes(unitId)) throw error;
+        } finally {
+            this.decisionTurn = undefined;
+        }
+    }
+
+    private async stepDecisionAiCommand(instruction: string, allowedUnitIds: readonly string[], unitId: string,
+        signal: AbortSignal): Promise<DecisionAiCommandResult> {
+        signal.throwIfAborted();
+        const { world } = this.encounter;
+        const startRound = world.battleState.round;
+        const narrations: string[] = [];
+        this.commandNarrations = narrations;
+        let failure: string | undefined;
+        try {
+            await this.captureStep(() => this.session.stepDecisionAiCommand(instruction, allowedUnitIds));
+        } catch (error) {
+            if (this.interrupting || this.closePromise || (error instanceof Error && error.name === 'AbortError')) throw error;
+            failure = error instanceof Error ? error.message : String(error);
+        } finally {
+            this.commandNarrations = undefined;
+        }
+        signal.throwIfAborted();
+        const { round, phase } = world.battleState;
+        const currentUnitId = this.flow.currentUnitId;
+        const unit = world.units.find(entry => entry.id === unitId);
+        return {
+            ok: failure === undefined, error: failure, narrations, round, phase, currentUnitId,
+            unitStillActing: phase === 'acting' && round === startRound && currentUnitId === unitId,
+            battleFinished: phase === 'finished',
+            ...(unit && { unitPosition: { ...unit.gridPosition }, remainingResources: structuredClone(unit.resources) }),
+        };
+    }
+
+    private step(playerInput?: string) {
+        return this.captureStep(() => this.session.step(playerInput));
+    }
+
+    private async captureStep<T>(run: () => Promise<T>): Promise<T> {
         this.stepCommittedNarrationCount = 0;
         this.finalReply = undefined;
         this.operationFailure = undefined;
         try {
-            const changed = await this.session.step(playerInput);
+            const changed = await run();
             if (this.operationFailure) throw new Error(this.operationFailure);
             return changed;
         } finally {

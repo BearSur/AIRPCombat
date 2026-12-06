@@ -28,6 +28,9 @@ export class AiCallLog {
     private writeFailed = false;
     private eventSequence = 0;
     private taskSequence = 0;
+    // issue_command 内会嵌套一次裁判任务，结束后恢复外层工具的日志归属。
+    private readonly tasks: { id: number; callId?: number }[] = [];
+    private get taskId() { return this.tasks.at(-1)?.id ?? this.taskSequence; }
     private currentCallId?: number;
     private pendingInputId?: number;
     private readonly messages = new Map<string, number>();
@@ -108,37 +111,41 @@ export class AiCallLog {
     // 订阅真实执行事件，区分实际运行与校验失败或被前置检查拦截的工具。
     recordAgentEvent(event: AgentEvent): void {
         if (event.type === 'agent_start') {
-            this.taskSequence += 1;
+            this.tasks.push({ id: ++this.taskSequence });
             this.currentCallId = undefined;
-            this.write('task_start', { taskId: this.taskSequence, inputEventId: this.pendingInputId, battle: this.context() });
+            this.write('task_start', { taskId: this.taskId, inputEventId: this.pendingInputId, battle: this.context() });
             this.pendingInputId = undefined;
         } else if (event.type === 'agent_end') {
-            this.write('task_end', { taskId: this.taskSequence, battle: this.context() });
+            this.write('task_end', { taskId: this.taskId, battle: this.context() });
+            this.tasks.pop();
+            this.currentCallId = this.tasks.at(-1)?.callId;
         } else if (event.type === 'tool_execution_start') {
-            this.write('tool_call', { taskId: this.taskSequence, callId: this.currentCallId, toolCallId: event.toolCallId, toolName: event.toolName, args: event.args, battle: this.context() });
+            this.write('tool_call', { taskId: this.taskId, callId: this.currentCallId, toolCallId: event.toolCallId, toolName: event.toolName, args: event.args, battle: this.context() });
         } else if (event.type === 'tool_execution_end') {
             this.write('tool_result', {
-                taskId: this.taskSequence, callId: this.currentCallId, toolCallId: event.toolCallId, toolName: event.toolName,
+                taskId: this.taskId, callId: this.currentCallId, toolCallId: event.toolCallId, toolName: event.toolName,
                 executed: event.durationMs !== undefined, isError: event.isError, durationMs: event.durationMs,
                 result: event.result, battle: this.context(),
             });
         } else if (event.type === 'tool_execution_update') {
-            this.write('tool_progress', { taskId: this.taskSequence, callId: this.currentCallId, toolCallId: event.toolCallId, partialResult: event.partialResult });
+            this.write('tool_progress', { taskId: this.taskId, callId: this.currentCallId, toolCallId: event.toolCallId, partialResult: event.partialResult });
         }
     }
 
     startCall(info?: AiRequestInfo, messages?: readonly Message[]): number {
         const callId = ++this.sequence;
         this.currentCallId = callId;
+        const task = this.tasks.at(-1);
+        if (task) task.callId = callId;
         if (messages) this.syncTranscript(messages);
-        this.write('model_call_start', { taskId: this.taskSequence, callId, ...info, transcriptLength: messages?.length, battle: this.context() });
+        this.write('model_call_start', { taskId: this.taskId, callId, ...info, transcriptLength: messages?.length, battle: this.context() });
         return callId;
     }
 
     finishCall(callId: number, record: AiCallRecord, message?: AssistantMessage, error?: unknown): void {
-        if (message) this.write('model_response', { taskId: this.taskSequence, callId, messageId: this.saveMessage(message).messageId });
+        if (message) this.write('model_response', { taskId: this.taskId, callId, messageId: this.saveMessage(message).messageId });
         this.write('model_call_end', {
-            taskId: this.taskSequence, callId, ...record,
+            taskId: this.taskId, callId, ...record,
             outputTokensPerSecond: record.durationMs > 0 ? record.outputTokens / (record.durationMs / 1000) : 0,
             stopReason: message?.stopReason ?? 'exception',
             responseId: message?.responseId,

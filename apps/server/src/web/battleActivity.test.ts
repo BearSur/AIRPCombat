@@ -13,6 +13,7 @@ import {
     deriveOperationActorId,
     extractClosedJsonStringField,
     formatToolLabel,
+    summarizeToolResult,
 } from './battleActivity.js';
 import type { BattleStreamEvent } from './battleActivity.js';
 import { BattlePageSession } from './battlePageSession.js';
@@ -203,4 +204,16 @@ test('BattlePageSession 实时发布思考流、增量操作名、结构化演�
 
     assert.equal(received.at(-2)?.type, 'activity_end');
     assert.equal(received.at(-1)?.type, 'battle_sync');
+});
+
+test('决策工具活动展示路径消耗或受阻原因、公开台词前 60 字及裁判结果', () => {
+    assert.equal(formatToolLabel('preview_move_path'), '预查移动路径');
+    assert.equal(formatToolLabel('speak'), '角色发言');
+    assert.equal(formatToolLabel('issue_command'), '下达战术指令');
+    const summary = (name: string, details: object) => summarizeToolResult(name, { details }, false);
+    assert.equal(summary('preview_move_path', { reachable: true, moveCost: 4 }), '可达，消耗 4 MOVE');
+    assert.equal(summary('preview_move_path', { reachable: false, blockedReason: '障碍' }), '不可达：障碍');
+    assert.equal(summary('speak', { speech: { text: '🐉'.repeat(61) } }), '🐉'.repeat(60));
+    assert.equal(summary('issue_command', { ok: true }), '指令已执行');
+    assert.equal(summary('issue_command', { ok: false, error: '距离不足' }), '裁判拒绝：距离不足');
 });
