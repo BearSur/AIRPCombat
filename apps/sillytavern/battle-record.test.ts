@@ -60,7 +60,7 @@ test('formats round logs, resolves unit references, and summarizes final status'
     assert.match(output, /参战方：己方（艾琳、莱昂） vs 敌方（哥布林斥候、哥布林弓手）/);
     assert.match(output, /战斗经过：\n第 1 回合：\n- 艾琳对哥布林斥候使用长剑攻击，造成 9 点物理伤害。\n- 莱昂施放火球术，击倒哥布林斥候。\n第 2 回合：\n- 艾琳追击哥布林弓手，将其击倒。/);
     assert.match(output, /战斗结果：艾琳一行击败所有敌人/);
-    assert.match(output, /- 艾琳：轻伤（HP 24\/30，状态：护盾）/);
+    assert.match(output, /- 艾琳：轻伤（HP 24\/30，状态：护盾（剩余1轮））/);
     assert.match(output, /- 莱昂：完好（HP 20\/20，MP 4\/10）/);
     assert.match(output, /- 哥布林斥候、哥布林弓手：已倒下/);
     assert.doesNotMatch(output, /ACTION|BONUS_ACTION|REACTION|MOVE|已过期|\[\[unit_/);
@@ -98,8 +98,33 @@ test('escapes SillyTavern macros and handles custom teams, injury tiers, and emp
     assert.match(output, /参战方：旅人（旅人） vs 城防军（守卫）/);
     assert.doesNotMatch(output, /战斗经过：/);
     assert.match(output, /战斗结果：战斗已结束/);
-    assert.match(output, /- 旅人：重伤（HP 5\/20，状态：中毒）/);
+    assert.match(output, /- 旅人：重伤（HP 5\/20，状态：中毒（剩余2轮））/);
     assert.match(output, /- 守卫：中伤（HP 10\/20）/);
+});
+
+test('outputs remaining item counts, skips passive buffs, and keeps fallen unit MP/SP/items', () => {
+    const output = formatBattleRecord({
+        title: '残局回写',
+        playerUnitIds: ['hero'],
+        openingUnits: [{ id: 'hero', name: '主角', teamId: 'player' }],
+        finalUnits: [
+            {
+                id: 'hero',
+                name: '主角',
+                teamId: 'player',
+                resources: { HP: { current: 0, max: 100 }, MP: { current: 18, max: 50 }, SP: { current: 10, max: 40 } },
+                buffs: [
+                    { name: '生命层级：三阶', remainingRounds: null, category: 'passive' },
+                    { name: '灼烧', remainingRounds: 3, category: 'debuff' },
+                ],
+                items: [{ name: '治疗药水', count: 2 }],
+            },
+        ],
+        logs: [],
+        endReason: '主角倒下',
+    });
+    assert.match(output, /- 主角：已倒下（MP 18\/50，SP 10\/40，状态：灼烧（剩余3轮），物品：治疗药水×2）/);
+    assert.doesNotMatch(output, /生命层级：三阶/);
 });
 
 const speechFixture = {

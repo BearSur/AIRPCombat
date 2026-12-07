@@ -2881,6 +2881,15 @@ async function launchBattle(setupDescription, messageId) {
                 },
             }
             : activePromptPreset.setup;
+        const effectiveBattlePatch = prepared?.participants && activePromptPreset.battle?.groupOverrides?.destiny_combat_compat === undefined
+            ? {
+                ...activePromptPreset.battle,
+                groupOverrides: {
+                    ...activePromptPreset.battle?.groupOverrides,
+                    destiny_combat_compat: { enabled: true },
+                },
+            }
+            : activePromptPreset.battle;
         const match = await runtime.createBattle(
             prepared?.description ?? setupDescription,
             {
@@ -2921,7 +2930,7 @@ async function launchBattle(setupDescription, messageId) {
             tracker.onActivity,
             {
                 setup: effectiveSetupPatch,
-                battle: activePromptPreset.battle,
+                battle: effectiveBattlePatch,
                 decision_ai: activePromptPreset.decision_ai,
                 assistant: activePromptPreset.assistant,
             },

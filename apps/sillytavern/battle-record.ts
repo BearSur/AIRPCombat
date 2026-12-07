@@ -16,11 +16,18 @@ export interface BattleRecordResource {
 export interface BattleRecordBuff {
     name: string;
     remainingRounds?: number | null;
+    category?: string;
+}
+
+export interface BattleRecordItem {
+    name: string;
+    count: number;
 }
 
 export interface BattleRecordUnit extends BattleRecordParticipant {
     resources: Readonly<Record<string, BattleRecordResource>>;
     buffs?: readonly BattleRecordBuff[];
+    items?: readonly BattleRecordItem[];
 }
 
 export interface BattleLogEntry {
@@ -185,17 +192,47 @@ function injuryLabel(currentHp: number, maxHp: number): string {
     return '重伤';
 }
 
-function activeBuffNames(buffs: readonly BattleRecordBuff[] | undefined): string[] {
+function activeBuffLabels(buffs: readonly BattleRecordBuff[] | undefined): string[] {
     if (!buffs || buffs.length === 0) return [];
     const seen = new Set<string>();
-    const names: string[] = [];
+    const labels: string[] = [];
     for (const buff of buffs) {
         const name = buff.name.trim();
-        if (!name || buff.remainingRounds === 0 || seen.has(name)) continue;
+        if (!name || buff.remainingRounds === 0 || buff.category === 'passive' || seen.has(name)) continue;
         seen.add(name);
-        names.push(name);
+        const rounds = typeof buff.remainingRounds === 'number' && buff.remainingRounds > 0
+            ? `（剩余${buff.remainingRounds}轮）`
+            : '';
+        labels.push(`${name}${rounds}`);
     }
-    return names;
+    return labels;
+}
+
+function collectUnitStatusDetails(unit: BattleRecordUnit, includeHp: boolean): string[] {
+    const details: string[] = [];
+    const hp = unit.resources.HP;
+    if (includeHp && hp) {
+        details.push(`HP ${hp.current}/${hp.max}`);
+    }
+    for (const [resourceKey, resource] of Object.entries(unit.resources)) {
+        if (resourceKey === 'HP' || TURN_RESOURCE_KEYS.has(resourceKey.toUpperCase())) continue;
+        if (resource.max <= 0 && resource.current === 0) continue;
+        details.push(`${resourceKey} ${resource.current}/${resource.max}`);
+    }
+
+    const buffs = activeBuffLabels(unit.buffs);
+    if (buffs.length > 0) {
+        details.push(`状态：${buffs.join('、')}`);
+    }
+
+    const items = (unit.items ?? [])
+        .map(item => ({ name: item.name.trim(), count: item.count }))
+        .filter(item => item.name.length > 0);
+    if (items.length > 0) {
+        details.push(`物品：${items.map(item => `${item.name}×${item.count}`).join('、')}`);
+    }
+
+    return details;
 }
 
 function formatFinalStatusSection(finalUnits: readonly BattleRecordUnit[]): string | undefined {
@@ -207,25 +244,16 @@ function formatFinalStatusSection(finalUnits: readonly BattleRecordUnit[]): stri
     for (const unit of finalUnits) {
         const hp = unit.resources.HP;
         if (hp && hp.current <= 0) {
-            fallenNames.push(unit.name);
+            const fallenDetails = collectUnitStatusDetails(unit, false);
+            if (fallenDetails.length > 0) {
+                statusLines.push(`- ${unit.name}：已倒下（${fallenDetails.join('，')}）`);
+            } else {
+                fallenNames.push(unit.name);
+            }
             continue;
         }
 
-        const details: string[] = [];
-        if (hp) {
-            details.push(`HP ${hp.current}/${hp.max}`);
-        }
-        for (const [resourceKey, resource] of Object.entries(unit.resources)) {
-            if (resourceKey === 'HP' || TURN_RESOURCE_KEYS.has(resourceKey.toUpperCase())) continue;
-            if (resource.max <= 0 && resource.current === 0) continue;
-            details.push(`${resourceKey} ${resource.current}/${resource.max}`);
-        }
-
-        const buffs = activeBuffNames(unit.buffs);
-        if (buffs.length > 0) {
-            details.push(`状态：${buffs.join('、')}`);
-        }
-
+        const details = collectUnitStatusDetails(unit, true);
         const summary = hp ? injuryLabel(hp.current, hp.max) : '存活';
         const suffix = details.length > 0 ? `（${details.join('，')}）` : '';
         statusLines.push(`- ${unit.name}：${summary}${suffix}`);
