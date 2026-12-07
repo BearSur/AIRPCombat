@@ -148,6 +148,9 @@ test('Setup 与 Battle 系统规则构造器均支持差量补丁', () => {
     const setupWithDestiny = buildSetupAgentRulesPrompt(destinyPreset.overrides.setup);
     assert.ok(setupWithDestiny.includes('<destiny_adapter>'));
     assert.ok(setupWithDestiny.includes('命定之诗'));
+    assert.ok(setupWithDestiny.includes('1 ACTION + 1 BONUS_ACTION'));
+    assert.ok(setupWithDestiny.includes('基础半径 + 生命层级'));
+    assert.ok(!setupPrompt.includes('基础半径 + 生命层级'));
 
     const defaultForgePrompt = buildForgeAgentPrompt();
     assert.ok(!defaultForgePrompt.includes('<destiny_adapter>'));
@@ -172,6 +175,8 @@ test('Setup 与 Battle 系统规则构造器均支持差量补丁', () => {
     assert.ok(destinyBattlePrompt.includes('命定之诗战斗兼容层'));
     assert.ok(destinyBattlePrompt.includes('7 档命中评级'));
     assert.ok(destinyBattlePrompt.includes('超暴击(2.0)'));
+    assert.ok(destinyBattlePrompt.includes('属性原值(1~20) + 1d20'));
+    assert.ok(destinyBattlePrompt.includes('简化 3 步伤害结算'));
 
     const rerollInitiativePrompt = buildBattleRulesPrompt({
         entryOverrides: {
@@ -248,11 +253,25 @@ test('玩家助手角色接受模板覆盖，附加本场遭遇标题与场景',
     assert.ok(defaultAssistantRules.includes('遇变故立刻停手汇报') || defaultAssistantRules.includes('立即停手'));
     assert.ok(defaultAssistantRules.includes('绝对隐身'));
     assert.ok(defaultAssistantRules.includes('受限零诱导'));
+    const forgeFilteredPrompt = buildForgeAgentPrompt({
+        entryOverrides: {
+            [makePromptEntryKey('character_setup', 'initial_content')]: { content: '自定义初始物品规则。' },
+        },
+        customEntries: [
+            { id: 'arrange_only', groupId: 'encounter_arrangement', name: '站位要求', enabled: true, content: '全部站到地图左上角。' },
+            { id: 'char_extra', groupId: 'character_setup', name: '角色补充', enabled: true, content: '自定义角色补充。' },
+        ],
+    });
+    assert.ok(forgeFilteredPrompt.includes('自定义初始物品规则。'));
+    assert.ok(forgeFilteredPrompt.includes('自定义角色补充。'));
+    assert.ok(!forgeFilteredPrompt.includes('全部站到地图左上角。'));
+    assert.ok(!forgeFilteredPrompt.includes('<custom_rules>'));
+
     const godStep = buildBattleStepPrompt({
         round: 2, phase: 'finished', currentUnitId: null,
         inputSource: 'god_override', playerInput: '复活艾琳并恢复满血',
     });
     assert.ok(godStep.includes('最高优先级上帝模式改局要求'));
     assert.ok(godStep.includes('严禁擅自顺手推进后续无关回合'));
-    assert.ok(!godStep.includes('按回合顺序处理本步及后续自动结算'));
+    assert.ok(!godStep.includes('按系统规则顺序处理本步及后续自动结算'));
 });

@@ -71,7 +71,7 @@ export function buildBattleStepPrompt({
     const reactionSummary = formatReactionPoliciesPrompt(reactionPolicies);
     const decisionAiSummary = formatDecisionAiUnitsPrompt(decisionAiUnits);
     const prefix = inputSource === 'decision_ai'
-        ? '独立决策 AI 指令（请严格按指令执行，未要求结束当前回合时不擅自结束）：'
+        ? '独立决策 AI 指令：'
         : '玩家消息：';
     const playerMessage = playerInput === undefined ? undefined : `${prefix}${playerInput}`;
     return [currentTurn, buildAgentPrompt(groups), reactionSummary, decisionAiSummary, playerMessage].filter(Boolean).join('\n\n');

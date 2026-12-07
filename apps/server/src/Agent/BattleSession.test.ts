@@ -476,7 +476,7 @@ for (const batch of [false, true]) {
         assert.deepEqual(result, { phaseChanged: true, phase: 'acting', round: 1, currentUnitId: batch ? 'unit_1' : 'unit_4' });
         assert.deepEqual(completed, batch ? ['unit_3', 'unit_4'] : ['unit_3']);
         assert.equal(session.pendingInputSource, batch ? 'player' : 'decision_ai');
-        assert.match(prompts[1]!, /独立决策 AI 指令（请严格按指令执行，未要求结束当前回合时不擅自结束）：结束回合$/);
+        assert.match(prompts[1]!, /独立决策 AI 指令：结束回合$/);
         if (batch) {
             await session.step('结束回合');
             assert.deepEqual(completed, ['unit_3', 'unit_4', 'unit_1']);
