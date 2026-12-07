@@ -222,6 +222,7 @@ export class BattleFlow {
             ['REACTION', unit.stats.reactionsPerRound ?? 1],
             ['MOVE', unit.stats.speedCells],
         ] as const) {
+            if (isDelayed && resource === 'REACTION') continue;
             const value = unit.resources[resource];
             if (!value || (value.current === max && value.max === max)) continue;
             const before = value.current;

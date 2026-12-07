@@ -390,7 +390,7 @@ test('延迟工具返回位置和下一位，允许缺少核心资源的单位�
     await assert.rejects(call('delay_turn', {}), { message: '当前角色本轮已经延迟过行动' });
 });
 
-test('延迟须有存活的后续顺位且未消耗核心资源，同轮回归只刷新资源', () => {
+test('延迟须有存活的后续顺位且未消耗核心资源，同轮回归不重复扣冷却也不重复刷新反应', () => {
     const { world, turnOrder } = createTestEncounter();
     const flow = new BattleFlow(world);
     const [player, next, ...later] = world.units;
@@ -427,7 +427,7 @@ test('延迟须有存活的后续顺位且未消耗核心资源，同轮回归�
     assert.equal(world.battleState.round, 1);
     flow.advancePhase('acting');
     assert.equal(skill.remainingCooldown, 2);
-    assert.equal(player.resources.REACTION!.current, 1);
+    assert.equal(player.resources.REACTION!.current, 0);
     flow.advancePhase('turn_end');
     flow.advancePhase('turn_start');
     assert.equal(world.battleState.round, 2);
@@ -435,6 +435,7 @@ test('延迟须有存活的后续顺位且未消耗核心资源，同轮回归�
     flow.setTurnOrder([next.id, player.id, ...later.map(unit => unit.id)]);
     for (const phase of ['acting', 'turn_end', 'turn_start', 'acting'] as const) flow.advancePhase(phase);
     assert.equal(skill.remainingCooldown, 1);
+    assert.equal(player.resources.REACTION!.current, 1);
     assert.equal(flow.delayCurrentTurn().unitId, player.id);
 });
 
