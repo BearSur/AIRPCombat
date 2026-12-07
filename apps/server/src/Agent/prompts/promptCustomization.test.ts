@@ -253,6 +253,14 @@ test('玩家助手角色接受模板覆盖，附加本场遭遇标题与场景',
     assert.ok(defaultAssistantRules.includes('遇变故立刻停手汇报') || defaultAssistantRules.includes('立即停手'));
     assert.ok(defaultAssistantRules.includes('绝对隐身'));
     assert.ok(defaultAssistantRules.includes('受限零诱导'));
+    const rerollOnlyPrompt = buildBattleRulesPrompt({
+        entryOverrides: {
+            [makePromptEntryKey('combat_rules', 'initiative_reroll')]: { enabled: true },
+        },
+    });
+    assert.ok(rerollOnlyPrompt.includes('先攻顺位（每轮重骰）'));
+    assert.ok(!rerollOnlyPrompt.includes('先攻顺位（固定顺序）'));
+
     const forgeFilteredPrompt = buildForgeAgentPrompt({
         entryOverrides: {
             [makePromptEntryKey('character_setup', 'initial_content')]: { content: '自定义初始物品规则。' },
@@ -266,6 +274,11 @@ test('玩家助手角色接受模板覆盖，附加本场遭遇标题与场景',
     assert.ok(forgeFilteredPrompt.includes('自定义角色补充。'));
     assert.ok(!forgeFilteredPrompt.includes('全部站到地图左上角。'));
     assert.ok(!forgeFilteredPrompt.includes('<custom_rules>'));
+
+    const previewWithPlugin = previewSystemPrompt('battle', undefined, [
+        { id: 'plugin_extra', name: '插件扩展', enabled: true, content: [{ id: 'p1', name: '规则', enabled: true, content: '插件测试规则。' }] },
+    ]);
+    assert.ok(previewWithPlugin.includes('插件测试规则。'));
 
     const godStep = buildBattleStepPrompt({
         round: 2, phase: 'finished', currentUnitId: null,

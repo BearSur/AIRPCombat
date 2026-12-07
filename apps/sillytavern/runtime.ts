@@ -1,4 +1,4 @@
-import { resolveModBundle, availableBuiltinIds, composePromptPatches, type PluginRuntimeConfig } from '../server/src/Battle/mods/index.js';
+import { resolveModBundle, availableBuiltinIds, createBuiltinPlugins, composePromptPatches, type PluginRuntimeConfig } from '../server/src/Battle/mods/index.js';
 export { BUILTIN_PLUGIN_DESCRIPTORS, validateModPackage, resolveModBundle, composePromptPatches } from '../server/src/Battle/mods/index.js';
 import { Agent } from '@earendil-works/pi-agent-core';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
@@ -15,7 +15,13 @@ import type { SetupParticipant } from '../server/src/Agent/prepareEncounter.js';
 import { buildBattleSystemPrompt } from '../server/src/Agent/prompts/battleSystemPrompt.js';
 import { buildDecisionAgentSystemPrompt } from '../server/src/Agent/prompts/decisionAgentSystemPrompt.js';
 import { buildAssistantSystemPrompt } from '../server/src/Agent/prompts/assistantSystemPrompt.js';
-import { sanitizeAgentPromptPatch, type PromptPresetOverrides } from '../server/src/Agent/prompts/promptCustomization.js';
+import {
+    sanitizeAgentPromptPatch,
+    previewSystemPrompt as previewBaseSystemPrompt,
+    type AgentPromptPatch,
+    type PromptAgentRole,
+    type PromptPresetOverrides,
+} from '../server/src/Agent/prompts/promptCustomization.js';
 import { createBattleTools } from '../server/src/Agent/tools/createBattleTools.js';
 import { createGetWorldStateTool } from '../server/src/Agent/tools/getWorldStateTool.js';
 import type { ActivityListener } from '../server/src/web/battleActivity.js';
@@ -359,9 +365,25 @@ export async function testModelConnection(
     };
 }
 
-export { getBuiltinPromptPresets, getDefaultPromptTemplates, compactPromptPresetOverrides, previewSystemPrompt }
+export { getBuiltinPromptPresets, getDefaultPromptTemplates, compactPromptPresetOverrides }
     from '../server/src/Agent/prompts/promptCustomization.js';
 export type { BuiltinPromptPreset, PromptAgentTemplate } from '../server/src/Agent/prompts/promptCustomization.js';
+
+export function previewSystemPrompt(
+    agentRole: PromptAgentRole,
+    patch?: AgentPromptPatch,
+    pluginConfig?: PluginRuntimeConfig,
+): string {
+    if (!pluginConfig || (agentRole !== 'setup' && agentRole !== 'battle')) {
+        return previewBaseSystemPrompt(agentRole, patch);
+    }
+    const resolved = resolveModBundle(pluginConfig, availableBuiltinIds);
+    const plugins = createBuiltinPlugins(resolved.enabledPluginIds, resolved);
+    const extraGroups = plugins.flatMap(plugin => plugin.getPromptGroups?.(agentRole) ?? []);
+    const modPatches = agentRole === 'setup' ? resolved.setupPromptPatches : resolved.battlePromptPatches;
+    const composedPatch = composePromptPatches(patch, modPatches);
+    return previewBaseSystemPrompt(agentRole, composedPatch, extraGroups);
+}
 
 export async function prepareBattle(description: string, options: Parameters<typeof prepareEncounter>[1] = {}, pluginConfig?: PluginRuntimeConfig) {
     if (!pluginConfig) return prepareEncounter(description, options);

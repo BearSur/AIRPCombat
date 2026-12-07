@@ -2293,7 +2293,7 @@ prPreviewBtn.addEventListener('click', async () => {
     try {
         const runtime = await getRuntime();
         const active = getActivePromptPreset();
-        const fullText = runtime.previewSystemPrompt(promptAgentTab, active[promptAgentTab]);
+        const fullText = runtime.previewSystemPrompt(promptAgentTab, active[promptAgentTab], getPluginRuntimeConfig());
         const roleLabel = promptAgentTab === 'setup'
             ? '开局组装 AI（Setup）'
             : promptAgentTab === 'decision_ai'

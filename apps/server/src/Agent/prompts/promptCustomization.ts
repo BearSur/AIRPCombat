@@ -101,6 +101,32 @@ export function sanitizeAgentPromptPatch(rawPatch: unknown): AgentPromptPatch {
     return { groupOverrides, entryOverrides, customEntries };
 }
 
+const MUTUALLY_EXCLUSIVE_ENTRY_PAIRS: readonly (readonly [string, string, string])[] = [
+    ['combat_rules', 'initiative_reroll', 'initiative_fixed'],
+];
+
+function resolveMutuallyExclusiveEntries(
+    groupId: string,
+    entries: PromptEntry[],
+    entryOverrides: Record<string, PromptEntryOverride>,
+): void {
+    for (const [targetGroupId, primaryId, fallbackId] of MUTUALLY_EXCLUSIVE_ENTRY_PAIRS) {
+        if (groupId !== targetGroupId) continue;
+        const primary = entries.find(entry => entry.id === primaryId);
+        const fallback = entries.find(entry => entry.id === fallbackId);
+        if (!primary?.enabled || !fallback?.enabled) continue;
+        const primaryOverride = entryOverrides[makePromptEntryKey(groupId, primaryId)]?.enabled;
+        const fallbackOverride = entryOverrides[makePromptEntryKey(groupId, fallbackId)]?.enabled;
+        if (primaryOverride === true && fallbackOverride !== true) {
+            fallback.enabled = false;
+        } else if (fallbackOverride === true && primaryOverride !== true) {
+            primary.enabled = false;
+        } else {
+            fallback.enabled = false;
+        }
+    }
+}
+
 export function applyPromptPatch(
     defaultGroups: readonly PromptGroup[],
     patch?: AgentPromptPatch,
@@ -128,6 +154,7 @@ export function applyPromptPatch(
                 content: entryOverride?.content ?? entry.content,
             };
         });
+        resolveMutuallyExclusiveEntries(group.id, resolvedEntries, entryOverrides);
 
         for (const customEntry of customEntries) {
             if (customEntry.groupId !== group.id) continue;
@@ -306,19 +333,25 @@ export function compactPromptPresetOverrides(overrides?: PromptPresetOverrides):
     };
 }
 
-export function previewSystemPrompt(agentRole: PromptAgentRole, patch?: AgentPromptPatch): string {
+export function previewSystemPrompt(
+    agentRole: PromptAgentRole,
+    patch?: AgentPromptPatch,
+    extraGroups: readonly PromptGroup[] = [],
+): string {
     if (!isPromptAgentRole(agentRole)) throw new Error('未知提示词角色');
     const sanitized = sanitizeAgentPromptPatch(patch);
     if (agentRole === 'assistant') {
         return `${buildAssistantRulesPrompt(sanitized)}\n\n[程序运行时自动附加：本场遭遇 { title, scene } JSON]`;
     }
     if (agentRole === 'setup') {
-        const rules = buildAgentPrompt(applyPromptPatch(setupAgentPromptGroups, sanitized));
+        const rules = buildAgentPrompt(applyPromptPatch([...setupAgentPromptGroups, ...extraGroups], sanitized));
         return `${rules}\n\n[程序运行时自动附加：可用地图、素材与内容目录 JSON]`;
     }
     if (agentRole === 'decision_ai') {
         return `${buildDecisionAgentRulesPrompt(sanitized)}\n\n[程序运行时自动附加：${DECISION_TAIL}]`;
     }
-    const rules = buildBattleRulesPrompt(sanitized);
+    const rules = extraGroups.length > 0
+        ? buildAgentPrompt(applyPromptPatch([...battleSystemPromptGroups, ...extraGroups], sanitized))
+        : buildBattleRulesPrompt(sanitized);
     return `${rules}\n\n[程序运行时自动附加：本场遭遇 { title, scene, turnOrder, roster } JSON]`;
 }
