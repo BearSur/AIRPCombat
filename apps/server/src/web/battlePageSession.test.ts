@@ -469,11 +469,12 @@ test('跳跃校验附赠动作、平面加爬升移动力、地形阻挡，并�
     await act('jump', { kind: 'cell', x: 3, y: 1 });
     assert.match(prompts[1] ?? '', /路径\/落点阻挡事实：跳跃直线路径被更高地形阻挡/);
 
-    // 模拟在高台高度 5 跳落至高度 1（落差 4，超出 2 级部分为 2d3）
+    // 模拟在高台高度 5 跳落至高度 1（落差 4，超出 2 级部分为 2 级）
     world.battleMap.grids[1]![1]!.height = 5;
     world.battleMap.grids[2]![1]!.height = 1;
     await act('jump', { kind: 'cell', x: 1, y: 2 });
-    assert.match(prompts[2] ?? '', /扣除 1 BONUS_ACTION 与 1 MOVE.*主动跳落高差 4 级.*掷 2d3 结算坠落伤害/);
+    assert.match(prompts[2] ?? '', /扣除 1 BONUS_ACTION 与 1 MOVE.*主动跳落高差 4 级.*超出 2 级.*相对刻度结算坠落伤害/);
+    assert.doesNotMatch(prompts[2] ?? '', /2d3/);
 });
 
 test('跳跃将不可站立地形、冰墙与落点陷阱作为事实附注给裁判裁定', async () => {
@@ -544,7 +545,8 @@ test('推挤校验附赠动作与相邻距离，按算法二计算击退格数�
     // 力量 18 -> 调整值 +4 -> 推挤格数 1 + floor(4 / 2) = 3 格
     player.resources.BONUS_ACTION!.current = 1;
     await act('shove', { kind: 'unit', unitId: enemy.id });
-    assert.match(prompts[0] ?? '', new RegExp(`${enemy.id}.*kind=shove.*扣除 1 BONUS_ACTION.*非石化的强控.*双方对抗.*强制位移 3 格.*style: 'forced'.*不触发借机攻击.*碰撞 1d4.*1d6`));
+    assert.match(prompts[0] ?? '', new RegExp(`${enemy.id}.*kind=shove.*扣除 1 BONUS_ACTION.*推挤对抗.*非石化的强控.*强制位移 3 格.*style: 'forced'.*不触发借机攻击.*规则刻度结算碰撞与坠落`));
+    assert.doesNotMatch(prompts[0] ?? '', /等级差 >= 4|1d4|1d6/);
 
     await act('shove', { kind: 'unit', unitId: nearAlly.id });
     assert.match(prompts[1] ?? '', new RegExp(`${nearAlly.id}.*kind=shove.*扣除 1 BONUS_ACTION.*友军免检定必成功.*强制位移至多 3 格.*style: 'forced'.*不触发借机攻击`));
@@ -1752,4 +1754,14 @@ test('已提交无 narration 的静默操作（如普通走位）时，不将多
     await session.act(session.view.revision, { kind: 'move', x: 1, y: 2 });
     assert.deepEqual(session.view.narrations, []);
     await session.close();
+});
+
+test('interact 允许在附赠动作为 0 时直达裁判，以便物件自定义免费或动作消耗生效', async () => {
+    const { session, player, world, prompts } = createActionFixture({}, [], ['builtin.terrain-props']);
+    loadMapSeeds(world, { props: [{ name: '免费拉杆', description: '免费拉动机关', gridPosition: { x: 1, y: 2 } }] });
+    const propId = terrainState(world)!.props.find(prop => prop.name === '免费拉杆')!.id;
+    const interactSkill = player.skills.find(skill => skill.kind === 'interact')!;
+    player.resources.BONUS_ACTION!.current = 0;
+    await session.act(session.view.revision, { kind: 'skill', skillId: interactSkill.id, target: { kind: 'prop', propId } });
+    assert.match(prompts[0] ?? '', /免费拉杆.*kind=interact/);
 });

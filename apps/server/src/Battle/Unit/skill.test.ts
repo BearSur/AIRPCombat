@@ -194,13 +194,13 @@ test('自定义开局补齐基础动作并按 kind 统一规则，保留角色�
     },
     {
       kind: 'interact', name: '交互', iconKey: 'gloves', target: '相邻场景物件', range: '1 格',
-      cost: '1 BONUS_ACTION，0 MP，0 SP', actionCost: 'BONUS_ACTION', targeting: { mode: 'unit' },
+      cost: '默认 1 BONUS_ACTION（或从物件规则）', actionCost: 'BONUS_ACTION', targeting: { mode: 'unit' },
       effect: /操作相邻场景物件/,
     },
     {
       kind: 'grab', name: '拾取', iconKey: 'hand', target: '相邻物件或角色', range: '1 格',
       cost: '1 BONUS_ACTION，0 MP，0 SP', actionCost: 'BONUS_ACTION', targeting: { mode: 'unit' },
-      effect: /搬起相邻物件.*抓举相邻敌人/,
+      effect: /搬起相邻物件.*抓举相邻角色/,
     },
     {
       kind: 'throw', name: '投掷', iconKey: 'target', target: '角色、物件或空地', range: '按力量与重量裁定',
@@ -251,7 +251,10 @@ test('自定义开局补齐基础动作并按 kind 统一规则，保留角色�
       assert.equal(skill.target, target);
       assert.equal(skill.range, range);
       assert.equal(skill.cost, cost);
-      assert.deepEqual(skill.costSpec, kind === 'improvise' ? { action: actionCost, conditional: true } : { action: actionCost });
+      assert.deepEqual(
+        skill.costSpec,
+        kind === 'improvise' || kind === 'interact' ? { action: actionCost, conditional: true } : { action: actionCost },
+      );
       assert.deepEqual(skill.targeting, targeting);
       assert.match(skill.effect.get('效果') ?? '', effect);
     }

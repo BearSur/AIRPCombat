@@ -1472,7 +1472,7 @@ export class BattlePageSession {
                     && (currentUnit.resources.ACTION?.current ?? 0) < 1) {
                     throw new WebBattleError(400, '本回合没有可用的动作');
                 }
-                if ((kind === 'jump' || kind === 'shove' || kind === 'interact' || kind === 'grab') && (currentUnit.resources.BONUS_ACTION?.current ?? 0) < 1) {
+                if ((kind === 'jump' || kind === 'shove' || kind === 'grab') && (currentUnit.resources.BONUS_ACTION?.current ?? 0) < 1) {
                     throw new WebBattleError(400, '本回合没有可用的附赠动作');
                 }
                 if (skill.costSpec && !skill.costSpec.conditional) {
@@ -1591,7 +1591,7 @@ export class BattlePageSession {
                             ? `路径/落点阻挡事实：${jump.blockedReason}（常规角色会被阻挡，若角色具备飞行、超凡跳跃或特殊手段可按爽快优先酌情裁定）。`
                             : '';
                         const fallClause = jump.fallDamageDice > 0
-                            ? `主动跳落高差 ${jump.dropHeight} 级（超过安全高度 2 级），落地需掷 ${jump.fallDamageDice}d3 结算坠落伤害。`
+                            ? `主动跳落高差 ${jump.dropHeight} 级（超过安全高度 2 级，超出 ${jump.fallDamageDice} 级），落地请按当前生效战斗规则的相对刻度结算坠落伤害。`
                             : '主动跳落高差不超过 2 级，安全落地无坠落伤害。';
                         return `${actor}使用「${skill.name}」（${skill.id}，kind=jump）从 (${actorCoord.x}, ${actorCoord.y})（高度 ${jump.fromHeight}）跃向空地 (${x}, ${y})（高度 ${jump.toHeight}）。`
                             + `扣除 1 BONUS_ACTION 与 ${jump.moveCost} MOVE（平面距离 ${jump.planarDistance} + 爬升 ${jump.climbCost}），用 move_unit（style: 'jump'）移动至 (${x}, ${y})。`
@@ -1626,8 +1626,8 @@ export class BattlePageSession {
                                 + "（move_unit 使用 style: 'forced'，不触发借机攻击，并按规则结算碰撞与坠落），保持当前回合。" + stateReminder;
                         }
                         return `${actor}对${formatReachNote(distance, '目标')}${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=shove）。`
-                            + '扣除 1 BONUS_ACTION；若目标处于非石化的强控状态则免检定必成功，否则进行双方对抗（推挤方 1d20 + 力量调整值 vs 目标 1d20 + max(力量调整值, 敏捷调整值)，推挤方总值严格大于目标才成功，等级差 >= 4 照常套用强弱压制）。'
-                            + `成功后将目标沿远离推挤者方向强制位移 ${pushCells} 格（move_unit 使用 style: 'forced'，不触发借机攻击，并按规则结算碰撞 1d4 与高差 >= 2 每级 1d6 坠落伤害），保持当前回合。` + stateReminder;
+                            + `扣除 1 BONUS_ACTION，按当前生效战斗规则判定推挤对抗（若目标处于非石化的强控状态则免检定必成功）；成功后将其沿远离推挤者方向强制位移 ${pushCells} 格`
+                            + "（move_unit 使用 style: 'forced'，不触发借机攻击，并按当前规则刻度结算碰撞与坠落），保持当前回合。" + stateReminder;
                     }
                     case 'interact': {
                         if (action.target.kind !== 'prop') {
@@ -1658,8 +1658,9 @@ export class BattlePageSession {
                                 + '扣除 1 BONUS_ACTION，按力量与物件重量裁定拾取或搬起（必要时进行力量检定），记录携带状态以便后续移动或【投掷】，保持当前回合。' + stateReminder;
                         }
                         const { targetUnit, distance } = resolveLivingTarget(skill.name);
-                        return `${actor}对${formatReachNote(distance, '角色')}${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=grab）。`
-                            + '扣除 1 BONUS_ACTION；对敌方进行力量/敏捷对抗（对友军或受强控目标免检定），成功后将其抓举/擒制（仍占相邻格，不重叠同格）并附加「被擒制/举起」状态（无法移动与常规攻击，受困者可在其回合过力量/敏捷对抗挣脱；举着敌人移动时自身 MOVE 消耗翻倍），保持当前回合。' + stateReminder;
+                        const relation = targetUnit.teamId === currentUnit.teamId ? '友军' : '敌方角色';
+                        return `${actor}对${formatReachNote(distance, relation)}${targetUnit.name}（${targetUnit.id}）使用「${skill.name}」（${skill.id}，kind=grab）。`
+                            + '扣除 1 BONUS_ACTION，按当前生效抓举规则判定并结算抓举/擒制状态，保持当前回合。' + stateReminder;
                     }
                     case 'throw': {
                         const { targetPhrase, radiusClause } = resolveActionTargetDescription(
