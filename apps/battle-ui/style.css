@@ -1,4 +1,6 @@
 :root {
+  color-scheme: dark;
+  color-scheme: only dark;
   --bone: #ebe1cb;
   --bone-2: rgba(235, 225, 203, .62);
   --bone-3: rgba(235, 225, 203, .36);
