@@ -292,8 +292,8 @@ function unitView(
     encounter: Encounter,
     getReactionPolicy?: (unitId: string, reactionId: string) => ReactionPolicy,
 ) {
-    const hasFormPortrait = unit.transformed && (unit.portraitKey || unit.portraitUrl);
-    const legacyPortrait = encounter.portraits?.get(unit.id) ?? assetFor(contentCatalog.units, unit.definitionId)?.portraitKey;
+    const hasFormPortrait = Boolean(unit.transformed && unit.portraitUrl);
+    const fallbackPortraitUrl = encounter.portraitUrls?.get(unit.id) ?? assetFor(contentCatalog.units, unit.definitionId)?.portraitUrl;
     const reactions = collectUnitReactions(
         unit,
         encounter.world,
@@ -308,8 +308,7 @@ function unitView(
         teamId: unit.teamId,
         controller: unit.controller ?? (encounter.playerUnitIds.includes(unit.id) ? 'player' : 'agent'),
         ...(unit.transformed && { transformed: true }),
-        portraitKey: hasFormPortrait || Object.hasOwn(unit, 'portraitKey') ? unit.portraitKey : legacyPortrait,
-        portraitUrl: hasFormPortrait || Object.hasOwn(unit, 'portraitUrl') ? unit.portraitUrl : encounter.portraitUrls?.get(unit.id),
+        portraitUrl: hasFormPortrait || Object.hasOwn(unit, 'portraitUrl') ? unit.portraitUrl : fallbackPortraitUrl,
         position: { x: unit.gridPosition.x, y: unit.gridPosition.y },
         stats: unit.stats,
         resources: Object.fromEntries(Object.entries(unit.resources).map(([key, resource]) => [key, { ...resource }])),

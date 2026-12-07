@@ -404,7 +404,6 @@
     mapHeight: 1620,
     cellHeight: 60,
     renderedHeightSignature: "",
-    portraitFiles: /* @__PURE__ */ new Map(),
     propIconFiles: /* @__PURE__ */ new Map(),
     playbackQueue: [],
     pendingFinalBattle: null,
@@ -609,15 +608,6 @@
     ui.multiTargets = [];
     ui.pendingJumpCell = null;
   }
-  async function loadPortraits() {
-    try {
-      const response = await apiFetch("assets/portraits/portraits.json");
-      if (!response.ok) return;
-      const entries = await response.json();
-      runtime.portraitFiles = new Map(entries.map(({ id, file }) => [id, file]));
-    } catch {
-    }
-  }
   async function loadPropIcons() {
     try {
       const response = await apiFetch("assets/props/props.json");
@@ -629,12 +619,18 @@
     } catch {
     }
   }
+  function portraitFraming(portraitUrl) {
+    if (typeof portraitUrl !== "string") return "";
+    const match = portraitUrl.match(/#framing=(full|bust|large)\b/);
+    return match ? match[1] : "";
+  }
   function portrait(unit) {
-    const file = runtime.portraitFiles.get(unit.portraitKey);
-    const url = file ? `assets/portraits/${encodeURIComponent(file)}` : "";
-    const style = url ? ` style="background-image:url(&quot;${html(url)}&quot;)"` : "";
-    const image = unit.portraitUrl ? `<img class="remote-portrait" src="${html(unit.portraitUrl)}" alt="" referrerpolicy="no-referrer">` : "";
-    return `<div class="por" data-portrait-key="${html(unit.portraitKey)}"${style}>${url ? "" : icon("helm")}${image}</div>`;
+    const url = typeof unit.portraitUrl === "string" ? unit.portraitUrl.trim() : "";
+    const framing = portraitFraming(url);
+    const framingAttr = framing ? ` data-framing="${framing}"` : "";
+    const cls = url ? "por has-portrait" : "por";
+    const image = url ? `<img class="remote-portrait" src="${html(url)}" alt="" referrerpolicy="no-referrer">` : "";
+    return `<div class="${cls}"${framingAttr}>${icon("helm")}${image}</div>`;
   }
   function buffIcons(unit, limit) {
     const visible = unit.buffs.slice(0, limit);
@@ -2531,7 +2527,7 @@
       const item = projections[index];
       const { unit, sx, sy, liftPx, tokenScale, world } = item;
       let token = existing.get(unit.id);
-      const expectedPortrait = JSON.stringify([unit.portraitUrl, runtime.portraitFiles.get(unit.portraitKey), unit.name]);
+      const expectedPortrait = JSON.stringify([unit.portraitUrl, unit.name]);
       if (!token) {
         token = document.createElement("div");
         token.dataset.unitId = unit.id;
@@ -9483,6 +9479,8 @@
     });
     addEventListener("error", (event) => {
       if (event.target instanceof HTMLImageElement && (event.target.classList.contains("remote-portrait") || event.target.classList.contains("prop-art-img"))) {
+        const container = event.target.closest(".por");
+        if (container) container.classList.remove("has-portrait");
         event.target.remove();
       }
     }, true);
@@ -9537,7 +9535,7 @@
       });
     }
     initStage();
-    Promise.all([loadPortraits(), loadPropIcons()]).then(() => {
+    loadPropIcons().then(() => {
       subscribeBattleStream(handleStreamEvent);
       return requestBattle();
     });

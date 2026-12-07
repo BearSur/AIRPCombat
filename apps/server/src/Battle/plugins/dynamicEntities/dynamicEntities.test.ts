@@ -106,13 +106,12 @@ test('无图形态继承头像，有图形态支持保留、替换与回滚，�
     await change('stone');
     assert.equal(page.view.units[0]?.transformed, true);
     assert.equal(actor.portraitUrl, '/mage.png');
-    assert.equal(Object.hasOwn(actor, 'portraitKey'), false);
-    state.blueprints.units.get('stone')!.portraitKey = 'stone-image';
+    state.blueprints.units.get('stone')!.portraitUrl = '/stone.webp';
     await change('stone', true);
     assert.equal(actor.portraitUrl, '/mage.png');
     await change('stone');
-    assert.equal(page.view.units[0]?.portraitUrl, undefined);
-    assert.equal(actor.portraitKey, 'stone-image');
+    assert.equal(page.view.units[0]?.portraitUrl, '/stone.webp');
+    assert.equal(actor.portraitUrl, '/stone.webp');
     await change('mage');
     assert.equal(Object.hasOwn(actor, 'transformed'), false);
     assert.equal(actor.portraitUrl, '/mage.png');
@@ -132,18 +131,28 @@ test('开局与 Forge 共用立绘解析器，失败时仍可锻造和变身', a
             const agent = new Agent({ streamFn() { throw new Error('离线测试'); } });
             agent.prompt = async () => {
                 await tools[0]!.execute('setup', { title: '立绘测试', mapId: 'camp', units: [
-                    { ...draftUnit, name: '旅人', teamId: '蓝', controller: 'player', position: { x: 0, y: 0 } },
-                    { ...draftUnit, name: '守卫', teamId: '红', controller: 'agent', position: { x: 1, y: 0 }, portraitKey: 'garion-0091' },
+                    { ...draftUnit, name: '旅人', unitKey: 'traveler', teamId: '蓝', controller: 'player', position: { x: 0, y: 0 },
+                        portraitTags: { 对象类型: '人形', 外表种族: '人类', 外表性别: '男性' } },
+                    { ...draftUnit, name: '守卫', unitKey: 'guard', teamId: '红', controller: 'agent', position: { x: 1, y: 0 } },
                 ] });
             };
             return agent;
         },
+        participants: [
+            { key: 'traveler', name: '旅人', teamId: '蓝', controller: 'player' },
+            { key: 'guard', name: '守卫', teamId: '红', controller: 'agent', portraitUrl: '/external-guard.png' },
+        ],
         ...mockForge(async submit => {
-            await submit.execute('forge', { units: [form, { ...form, name: '幻影', blueprintKey: 'shade' }] });
+            await submit.execute('forge', { units: [
+                { ...form, portraitTags: { 对象类型: '怪物', 怪物大类: '构装体', 身体形态: '人形', 具体物种: ['石像魔像'] } },
+                { ...form, name: '幻影', blueprintKey: 'shade' },
+            ] });
         }),
         portraitResolver: async (request, signal) => {
             assert.equal(request.kind, 'unit');
             assert.ok(signal);
+            if (request.name === '旅人') assert.equal(request.portraitTags?.外表种族, '人类');
+            if (request.name === '石像') assert.equal(request.portraitTags?.怪物大类, '构装体');
             names.push(request.name);
             if (request.name === '幻影') throw new Error('离线');
             return { portraitUrl: '/' + request.name + '.png' };
@@ -152,6 +161,7 @@ test('开局与 Forge 共用立绘解析器，失败时仍可锻造和变身', a
     const { world } = encounter;
     const actor = world.units[0]!;
     assert.equal(actor.portraitUrl, '/旅人.png');
+    assert.equal(world.units[1]?.portraitUrl, '/external-guard.png');
     const forge = world.pluginHost.collectExternalTools(world).find(entry => entry.tool.name === 'forge_blueprints')!;
     await forge.tool.execute('forge', { requests: [{ kind: 'unit', brief: '石像' }, { kind: 'unit', brief: '幻影' }] });
     const change = world.pluginHost.collectOperationTools(world).find(entry => entry.tool.name === 'transform_unit')!;
@@ -215,7 +225,7 @@ test('Forge 按批校验并自修，键冲突去重；世界快照回滚锻造�
     const basic = actor.skills[0]!;
     const icon = basic.iconKey;
     basic.iconKey = 'other';
-    actor.portraitKey = 'new';
+    actor.portraitUrl = '/temp-new.png';
     actor.controller = 'agent';
     await run('transform_unit', { unitId: actor.id, blueprintKey: 'stone' });
     await run('remove_unit', { unitId: actor.id, reason: '消散' });
@@ -228,7 +238,6 @@ test('Forge 按批校验并自修，键冲突去重；世界快照回滚锻造�
     assert.equal(world.units[0], actor);
     assert.equal(actor.stats, previousStats);
     assert.equal(actor.portraitUrl, '/mage.png');
-    assert.equal(Object.hasOwn(actor, 'portraitKey'), false);
     assert.equal(actor.controller, 'player');
     assert.equal(basic.iconKey, icon);
     assert.deepEqual([state.removedUnits, state.changesLog], [[], []]);

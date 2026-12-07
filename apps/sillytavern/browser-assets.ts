@@ -1,9 +1,7 @@
 import maps from '../battle-ui/assets/maps/maps.json' with { type: 'json' };
-import portraits from '../battle-ui/assets/portraits/portraits.json' with { type: 'json' };
 import propIcons from '../battle-ui/assets/props/props.json' with { type: 'json' };
 
 export const mapCatalogEntries = maps;
-export const portraitCatalog = portraits;
 export const propIconCatalog = propIcons;
 
 export function randomUUID(): string {

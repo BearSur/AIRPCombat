@@ -8,7 +8,7 @@ test('变身态单位在底栏头像勋章展示变身光环与角标，未变�
 
     const baseUnit = {
         id: 'u1', name: '德鲁伊', teamId: 'ally', level: 4,
-        portraitKey: 'garion-0058',
+        portraitUrl: 'https://portraits.superdogg.workers.dev/token2/portraits/test/druid.webp#framing=full',
         resources: { HP: { current: 24, max: 24 }, SHIELD: { current: 0, max: 0 } },
     };
 

@@ -91,10 +91,28 @@ const buffInstanceFields = {
 export const encounterBuff = obj({ ...customDefinition, kind: opt(lit('custom')), ...buffInstanceFields, effect: text });
 
 
+export const portraitTagsSchema = obj({
+    对象类型: opt(text),
+    外表种族: opt(text),
+    外表性别: opt(text),
+    外表年龄: opt(text),
+    外表气质: opt(text),
+    发型: opt(arr(text)),
+    发色: opt(text),
+    衣服着装: opt(arr(text)),
+    战斗定位: opt(arr(text)),
+    怪物大类: opt(text),
+    身体形态: opt(text),
+    具体物种: opt(arr(text)),
+    属性元素: opt(arr(text)),
+    体型: opt(text),
+    其他外貌: opt(arr(text)),
+}, { description: '内置立绘配图标签：人形填外表种族/外表性别/外表年龄/战斗定位/衣服着装等；怪物填怪物大类/身体形态/具体物种等。已有程序绑定立绘的角色可省略。' });
+
 export const unitFields = {
     name: text,
     level: opt(positive),
-    portraitKey: opt(text),
+    portraitTags: opt(portraitTagsSchema),
     stats: obj({
         strength: nonnegative, dexterity: nonnegative, constitution: nonnegative,
         intelligence: nonnegative, wisdom: nonnegative, charisma: nonnegative,

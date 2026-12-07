@@ -154,7 +154,7 @@ export function syncTokensDom(projections, scene) {
     const item = projections[index];
     const { unit, sx, sy, liftPx, tokenScale, world } = item;
     let token = existing.get(unit.id);
-    const expectedPortrait = JSON.stringify([unit.portraitUrl, runtime.portraitFiles.get(unit.portraitKey), unit.name]);
+    const expectedPortrait = JSON.stringify([unit.portraitUrl, unit.name]);
     if (!token) {
       token = document.createElement('div');
       token.dataset.unitId = unit.id;

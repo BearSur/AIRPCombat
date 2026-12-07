@@ -15,7 +15,8 @@ import { BattleFlow } from '../Battle/BattleFlow.js';
 import { Equipment } from '../Battle/Unit/equipment.js';
 import { Item } from '../Battle/Unit/item.js';
 import { Skill } from '../Battle/Unit/skill.js';
-import { portraitCatalog } from '../Battle/content/portraitCatalog.js';
+import { contentCatalog } from '../Battle/content/catalog.js';
+import { createNodePf2ePortraitResolver } from '../Battle/content/portraits/loadNodePf2eIndex.js';
 import { createTestEncounter } from '../test/fixtures/createTestEncounter.js';
 import { createBattleWebServer, createLoggedBattleRuntime } from './battleWebServer.js';
 import type { BattleAction, BattlePageSession } from './battlePageSession.js';
@@ -155,15 +156,13 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
     assert.equal(mainModule.status, 200);
     assert.match(mainModule.headers.get('content-type') ?? '', /^text\/javascript/);
     const portraitDirectory = url + '/assets/portraits/';
-    const manifest = await fetch(portraitDirectory + 'portraits.json');
+    const manifest = await fetch(portraitDirectory + 'pf2e-index.json');
     assert.equal(manifest.status, 200);
     assert.match(manifest.headers.get('content-type') ?? '', /^application\/json/);
-    assert.deepEqual(await manifest.json(), portraitCatalog);
-    for (const { file } of portraitCatalog) {
-        const image = await fetch(portraitDirectory + encodeURIComponent(file), { method: 'HEAD' });
-        assert.equal(image.status, 200, file);
-        assert.match(image.headers.get('content-type') ?? '', /^image\//);
-    }
+    const portraitIndex = await manifest.json() as { version: number; origin: string; humans: unknown[]; monsters: unknown[] };
+    assert.equal(portraitIndex.version, 1);
+    assert.ok(portraitIndex.humans.length > 1000);
+    assert.ok(portraitIndex.monsters.length > 2000);
     assert.deepEqual(await (await fetch(endpoint)).json(), { battle: null });
     assert.equal((await fetch(endpoint, { method: 'POST', headers: { Origin: 'https://example.com' } })).status, 403);
     assert.equal((await fetch(endpoint, { method: 'POST' })).status, 400);
@@ -181,7 +180,12 @@ test('战斗页接口接收开局描述并提交移动、技能与结束回合',
     assert.equal(initial.heights[0]?.length, 18);
     assert.equal(initial.currentUnitId, 'unit_1');
     assert.equal(initial.needsPlayerInput, true);
-    assert.deepEqual(initial.units.map(unit => unit.portraitKey), ['garion-0076', 'garion-0058', 'garion-0091', 'garion-0047']);
+    assert.deepEqual(initial.units.map(unit => unit.portraitUrl), [
+        contentCatalog.units.warrior.portraitUrl,
+        contentCatalog.units.mage.portraitUrl,
+        contentCatalog.units['goblin-bruiser'].portraitUrl,
+        contentCatalog.units['goblin-archer'].portraitUrl,
+    ]);
     assert.equal(initial.units[0]?.skills[0]?.iconKey, 'sword');
 
     const submit = (battle: BattleView, action: BattleAction) => fetch(endpoint + '/action', {
@@ -521,9 +525,6 @@ function offlineResponse(calls: ToolCall[], text?: string) {
 
 test('角色卡开局在 valley 装配技能、物品、装备和状态并进入战斗', { timeout: 5000 }, async context => {
     context.mock.method(Math, 'random', () => 0.5);
-    const portrait = portraitCatalog.find(({ id }) => id === 'garion-0032');
-    assert.ok(portrait);
-    const { id: portraitKey, name: portraitName, description: portraitDescription, tags } = portrait;
     const logDirectory = await mkdtemp(join(tmpdir(), 'airpcombat-setup-log-'));
     const models = createModels();
     models.setProvider(deepseekProvider());
@@ -546,7 +547,8 @@ test('角色卡开局在 valley 装配技能、物品、装备和状态并进入
                 title: '山谷决斗', mapId: 'valley',
                 units: [
                     {
-                        name: '伊芙', teamId: '旅人', controller: 'player', position: { x: 25, y: 29 }, portraitKey,
+                        name: '伊芙', teamId: '旅人', controller: 'player', position: { x: 25, y: 29 },
+                        portraitTags: { 对象类型: '人形', 外表种族: '精灵', 外表性别: '女性', 外表年龄: '青年', 战斗定位: ['战士'], 衣服着装: ['轻甲'] },
                         stats: { strength: 16, dexterity: 12, constitution: 14, intelligence: 10, wisdom: 11, charisma: 10,
                             armorClass: 15, speedCells: 4 },
                         hp: { max: 24 }, mp: { max: 6 },
@@ -576,7 +578,8 @@ test('角色卡开局在 valley 装配技能、物品、装备和状态并进入
                     },
                     {
                         name: '守卫', unitKey: 'guard', teamId: '守卫', controller: 'agent',
-                        position: { x: enemyX, y: 29 }, portraitKey: 'garion-0091',
+                        position: { x: enemyX, y: 29 },
+                        portraitTags: { 对象类型: '人形', 外表种族: '人类', 外表性别: '男性', 战斗定位: ['士兵卫兵'], 衣服着装: ['重甲'] },
                         stats: { strength: 14, dexterity: 10, constitution: 12, intelligence: 9, wisdom: 10, charisma: 9,
                             armorClass: 13, speedCells: 3 },
                         hp: { max: 18 },
@@ -588,13 +591,12 @@ test('角色卡开局在 valley 装配技能、物品、装备和状态并进入
             let submitted = false;
             return prepareEncounter(description, {
                 logDirectory,
+                portraitResolver: createNodePf2ePortraitResolver(),
                 createAgent: (systemPrompt, tools) => new Agent({
                     initialState: { model, systemPrompt, tools },
                     streamFn: (_model, modelContext) => {
                         assert.deepEqual(tools.map(tool => tool.name), ['submit_encounter']);
-                        assert.ok(systemPrompt.includes(JSON.stringify({
-                            id: portraitKey, name: portraitName, description: portraitDescription, tags,
-                        })));
+                        assert.match(systemPrompt, /portraitTags/);
                         assert.match(systemPrompt, /"healing-potion".*恢复饮用者20点HP/);
                         assert.doesNotMatch(systemPrompt, /"buffs":/);
                         const playerMessage = modelContext.messages.find(message => message.role === 'user');
@@ -679,7 +681,9 @@ test('角色卡开局在 valley 装配技能、物品、装备和状态并进入
     assert.deepEqual(initial.playerUnitIds, ['unit_1']);
     assert.deepEqual(initial.units[0]?.position, { x: 25, y: 29 });
     assert.equal(initial.units[0]?.stats.strength, 16);
-    assert.equal(initial.units[0]?.portraitKey, portraitKey);
+    assert.match(initial.units[0]?.portraitUrl ?? '', /^https:\/\/portraits\.superdogg\.workers\.dev\/token2\/portraits\/.*\.webp#framing=(full|bust|large)$/);
+    assert.match(initial.units[1]?.portraitUrl ?? '', /^https:\/\/portraits\.superdogg\.workers\.dev\/token2\/portraits\/.*\.webp#framing=(full|bust|large)$/);
+    assert.notEqual(initial.units[0]?.portraitUrl, initial.units[1]?.portraitUrl);
     assert.equal(initial.units[0]?.skills[0]?.iconKey, 'flame');
     assert.deepEqual(initial.units[0]?.skills[0]?.effect, { 效果: fireSlashEffect });
     assert.deepEqual(initial.units[0]?.items.map(({ name, count, iconKey }) => [name, count, iconKey]), [

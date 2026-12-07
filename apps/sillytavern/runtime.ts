@@ -24,6 +24,8 @@ import {
 } from '../server/src/Agent/prompts/promptCustomization.js';
 import { createBattleTools } from '../server/src/Agent/tools/createBattleTools.js';
 import { createGetWorldStateTool } from '../server/src/Agent/tools/getWorldStateTool.js';
+import { createPf2ePortraitResolver } from '../server/src/Battle/content/portraits/pf2ePortraitMatcher.js';
+import type { Pf2ePortraitIndex } from '../server/src/Battle/content/portraits/types.js';
 import type { ActivityListener } from '../server/src/web/battleActivity.js';
 import { BattlePageSession, parseBattleAction, WebBattleError } from '../server/src/web/battlePageSession.js';
 import type { BattleAction } from '../server/src/web/battlePageSession.js';
@@ -391,6 +393,32 @@ export async function prepareBattle(description: string, options: Parameters<typ
     return prepareEncounter(description, { ...options, resolvedMods });
 }
 
+const browserPortraitIndexCache = new Map<string, Promise<Pf2ePortraitIndex | null>>();
+
+function defaultBrowserPortraitIndexUrl(): string {
+    return new URL('../battle-ui/assets/portraits/pf2e-index.json', import.meta.url).href;
+}
+
+function loadBrowserPf2ePortraitIndex(url: string, signal?: AbortSignal): Promise<Pf2ePortraitIndex | null> {
+    const cached = browserPortraitIndexCache.get(url);
+    if (cached) return cached;
+    const task = fetch(url, { signal })
+        .then(response => (response.ok ? response.json() as Promise<Pf2ePortraitIndex> : null))
+        .then(data => {
+            if (!data || !Array.isArray(data.humans) || !Array.isArray(data.monsters)) {
+                browserPortraitIndexCache.delete(url);
+                return null;
+            }
+            return data;
+        })
+        .catch(() => {
+            browserPortraitIndexCache.delete(url);
+            return null;
+        });
+    browserPortraitIndexCache.set(url, task);
+    return task;
+}
+
 export interface BattleRuntimeOptions {
     assistantEnabled?: boolean;
     decisionAi?: { mode?: 'off' | 'auto' | 'all_npcs' };
@@ -398,13 +426,14 @@ export interface BattleRuntimeOptions {
     promptOverrides?: PromptPresetOverrides;
     participants?: readonly SetupParticipant[];
     pluginConfig?: PluginRuntimeConfig;
+    portraitIndexUrl?: string;
 }
 
 export async function createBattleRuntime(
     description: string,
     settingsOrConfig: ModelSettings | BattleModelConfig,
     signal: AbortSignal,
-    { onActivity, promptOverrides, participants, pluginConfig, decisionAi, assistantEnabled }: BattleRuntimeOptions = {},
+    { onActivity, promptOverrides, participants, pluginConfig, decisionAi, assistantEnabled, portraitIndexUrl }: BattleRuntimeOptions = {},
 ) {
     signal.throwIfAborted();
     const config = normalizeModelConfig(settingsOrConfig);
@@ -419,10 +448,14 @@ export async function createBattleRuntime(
     const decisionAiPromptPatch = sanitizeAgentPromptPatch(promptOverrides?.decision_ai);
     const log = new BattleCallLog([config.setup.apiKey, config.battle.apiKey, config.decisionAi.apiKey, config.assistant.apiKey]);
     let stopSetupLogging: (() => void) | undefined;
+    const resolvedPortraitIndexUrl = portraitIndexUrl ?? defaultBrowserPortraitIndexUrl();
+    const portraitResolver = createPf2ePortraitResolver(loadSignal =>
+        loadBrowserPf2ePortraitIndex(resolvedPortraitIndexUrl, loadSignal));
     const encounter = await prepareBattle(description, {
         onActivity,
         setupPromptPatch,
         participants,
+        portraitResolver,
         timeoutMs: SETUP_TIMEOUT_MS,
         forgeAgentFactory: createSetupAgent,
         createAgent(systemPrompt, tools) {

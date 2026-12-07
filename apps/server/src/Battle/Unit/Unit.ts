@@ -21,7 +21,6 @@ export interface Stats {
 
 export interface UnitOptions {
   id: string;
-  portraitKey?: string;
   portraitUrl?: string;
   controller?: 'player' | 'agent';
   definitionId?: string;
@@ -43,7 +42,6 @@ export class Unit {
   declare readonly definitionId?: string;
   declare initialBlueprintKey?: string;
   declare transformed?: boolean;
-  declare portraitKey?: string;
   declare portraitUrl?: string;
   declare controller?: 'player' | 'agent';
   teamId:string='';
@@ -81,7 +79,6 @@ export class Unit {
     }
 
     this.id = options.id;
-    if (options.portraitKey !== undefined) this.portraitKey = options.portraitKey;
     if (options.portraitUrl !== undefined) this.portraitUrl = options.portraitUrl;
     if (options.controller !== undefined) this.controller = options.controller;
     if (options.definitionId !== undefined) this.definitionId = options.definitionId;

@@ -106,9 +106,16 @@ export function forgeTool(state: DynamicEntitiesState, options: ForgeOptions, ge
             const batch = await runForge(args.requests, options, signal, getBalanceScale?.());
             signal?.throwIfAborted();
             const unitRequests = args.requests.filter(request => request.kind === 'unit');
-            await Promise.all((batch.units ?? []).map((unit, index) => resolveMissingPortrait(unit, {
-                name: unit.name, kind: 'unit', description: unitRequests[index]?.brief,
-            }, options.portraitResolver, signal)));
+            const forgedUnits = batch.units ?? [];
+            for (let index = 0; index < forgedUnits.length; index++) {
+                const unit = forgedUnits[index]!;
+                await resolveMissingPortrait(unit, {
+                    name: unit.name,
+                    kind: 'unit',
+                    description: unitRequests[index]?.brief,
+                    portraitTags: unit.portraitTags,
+                }, options.portraitResolver, signal);
+            }
             signal?.throwIfAborted();
             return jsonResult({ blueprints: storeBatch(state, batch) });
         },

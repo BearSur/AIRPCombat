@@ -3,17 +3,18 @@ import {
     text, unitFields, skillFields, catalogEquipmentFields, customEquipmentFields, catalogItemFields, customItemFields,
 } from '../../encounters/entitySchemas.js';
 import type { Unit } from '../../Unit/Unit.js';
+import type { PortraitTags } from '../../content/portraits/types.js';
 
 export interface PortraitResolveRequest {
     name: string;
     description?: string;
     tags?: readonly string[];
+    portraitTags?: PortraitTags;
     kind: 'unit' | 'transform' | 'summon';
 }
 
 export interface PortraitResolveResult {
     portraitUrl?: string;
-    portraitKey?: string;
 }
 
 export type PortraitResolver = (request: PortraitResolveRequest, signal?: AbortSignal) => Promise<PortraitResolveResult | null>;

@@ -82,12 +82,8 @@ export function applyTransformFromBlueprint(world: FactoryWorld, unit: Unit, blu
     unit.skills = form.skills;
     if (blueprint.blueprintKey === unit.initialBlueprintKey) delete unit.transformed;
     else unit.transformed = true;
-    const key = blueprint.portraitKey?.trim();
     const url = blueprint.portraitUrl?.trim();
-    if (!options.keepPortrait && (key || url)) {
-        if (key) unit.portraitKey = key;
-        else delete unit.portraitKey;
-        if (url) unit.portraitUrl = url;
-        else delete unit.portraitUrl;
+    if (!options.keepPortrait && url) {
+        unit.portraitUrl = url;
     }
 }

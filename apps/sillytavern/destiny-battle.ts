@@ -202,7 +202,7 @@ export async function prepareDestinyBattle(
             input: {
                 unitKey: key, 姓名: name, 阵营: team, teamId, controller,
                 战斗资料: combatData && Object.keys(combatData).length ? combatData : undefined,
-                外貌: appearance, 头像: portraitUrl ? '由程序绑定' : '从本地素材选取',
+                外貌: appearance, 头像: portraitUrl ? '由程序绑定' : '由内置配图器按 portraitTags 匹配',
             },
         };
     }));

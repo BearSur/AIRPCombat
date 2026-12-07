@@ -204,7 +204,6 @@ export const runtime = {
   mapHeight: 1620,
   cellHeight: 60,
   renderedHeightSignature: '',
-  portraitFiles: new Map(),
   propIconFiles: new Map(),
   playbackQueue: [],
   pendingFinalBattle: null,
@@ -393,17 +392,6 @@ export function resetSelectedAction() {
   ui.pendingJumpCell = null;
 }
 
-export async function loadPortraits() {
-  try {
-    const response = await apiFetch('assets/portraits/portraits.json');
-    if (!response.ok) return;
-    const entries = await response.json();
-    runtime.portraitFiles = new Map(entries.map(({ id, file }) => [id, file]));
-  } catch {
-    // 清单加载失败时，战斗仍可使用头盔图标。
-  }
-}
-
 export async function loadPropIcons() {
   try {
     const response = await apiFetch('assets/props/props.json');
@@ -417,14 +405,21 @@ export async function loadPropIcons() {
   }
 }
 
+function portraitFraming(portraitUrl) {
+  if (typeof portraitUrl !== 'string') return '';
+  const match = portraitUrl.match(/#framing=(full|bust|large)\b/);
+  return match ? match[1] : '';
+}
+
 export function portrait(unit) {
-  const file = runtime.portraitFiles.get(unit.portraitKey);
-  const url = file ? `assets/portraits/${encodeURIComponent(file)}` : '';
-  const style = url ? ` style="background-image:url(&quot;${html(url)}&quot;)"` : '';
-  const image = unit.portraitUrl
-    ? `<img class="remote-portrait" src="${html(unit.portraitUrl)}" alt="" referrerpolicy="no-referrer">`
+  const url = typeof unit.portraitUrl === 'string' ? unit.portraitUrl.trim() : '';
+  const framing = portraitFraming(url);
+  const framingAttr = framing ? ` data-framing="${framing}"` : '';
+  const cls = url ? 'por has-portrait' : 'por';
+  const image = url
+    ? `<img class="remote-portrait" src="${html(url)}" alt="" referrerpolicy="no-referrer">`
     : '';
-  return `<div class="por" data-portrait-key="${html(unit.portraitKey)}"${style}>${url ? '' : icon('helm')}${image}</div>`;
+  return `<div class="${cls}"${framingAttr}>${icon('helm')}${image}</div>`;
 }
 
 export function buffIcons(unit, limit) {

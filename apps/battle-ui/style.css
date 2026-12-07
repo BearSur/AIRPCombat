@@ -921,8 +921,13 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 #hud .chip { background: #29221d; }
 .chip .por, .face .por { position: absolute; inset: 0; border-radius: inherit; }
 .por { position: relative; overflow: hidden; background-color: #29221d; display: grid; place-items: center; }
+.por.has-portrait { background: radial-gradient(circle at 50% 28%, rgba(84, 67, 54, .92) 0%, #241d18 76%, #181310 100%); }
+.por.has-portrait > .ic { display: none; }
 .por > .ic { width: 52%; height: 52%; color: var(--bone-2); }
-.por > .remote-portrait { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.por > .remote-portrait { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; border-radius: inherit; }
+.por[data-framing="full"] > .remote-portrait { object-position: 50% 15%; }
+.por[data-framing="bust"] > .remote-portrait { object-position: 50% 24%; }
+.por[data-framing="large"] > .remote-portrait { object-position: 50% 35%; }
 #hud .log-h, #hud .tab, #hud .pg-btn { background: transparent; }
 #hud .log-h { width: 100%; }
 #hud .pg-btn:disabled { color: var(--bone-3); cursor: default; }

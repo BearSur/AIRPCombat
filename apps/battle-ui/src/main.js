@@ -7,7 +7,6 @@ import {
   hasPlayedBattleIntro,
   hooks,
   inMap,
-  loadPortraits,
   loadPropIcons,
   markBattleIntroPlayed,
   resetSelectedAction,
@@ -1062,6 +1061,8 @@ function boot() {
       event.target.classList.contains('remote-portrait')
       || event.target.classList.contains('prop-art-img')
     )) {
+      const container = event.target.closest('.por');
+      if (container) container.classList.remove('has-portrait');
       event.target.remove();
     }
   }, true);
@@ -1121,7 +1122,7 @@ function boot() {
   }
 
   initStage();
-  Promise.all([loadPortraits(), loadPropIcons()]).then(() => {
+  loadPropIcons().then(() => {
     subscribeBattleStream(handleStreamEvent);
     return requestBattle();
   });

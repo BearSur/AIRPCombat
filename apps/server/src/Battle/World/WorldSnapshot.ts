@@ -87,7 +87,7 @@ function captureUnit(unit: Unit): RestoreAction {
     const restoreEquipments = captureArray(unit.equipments, captureRuleEntity);
     const restoreBuffs = captureArray(unit.buffInstance, captureRuleEntity);
     return () => {
-        for (const key of ['transformed', 'portraitKey', 'portraitUrl', 'controller', 'level'] as const) {
+        for (const key of ['transformed', 'portraitUrl', 'controller', 'level'] as const) {
             if (!Object.hasOwn(savedFields, key)) delete unit[key];
         }
         Object.assign(unit, savedFields);

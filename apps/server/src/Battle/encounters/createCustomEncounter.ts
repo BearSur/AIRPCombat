@@ -4,7 +4,6 @@ import type { ResolvedModBundle } from '../mods/types.js';
 import { arr, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import type { Static } from '@earendil-works/pi-schema';
 import { unitFields, nonnegative, text, iconKeys } from './entitySchemas.js';
-import { portraitCatalog } from '../content/portraitCatalog.js';
 import { buildUnit } from './entityFactory.js';
 import { blueprintPoolSchema } from '../plugins/dynamicEntities/types.js';
 import { dynamicState, seedBlueprints } from '../plugins/dynamicEntities/state.js';
@@ -16,7 +15,6 @@ export const encounterOptions = {
     maps: Object.entries(mapCatalog).map(([id, { title, description, width, height }]) => ({
         id, title, description, width, height,
     })),
-    portraits: portraitCatalog.map(({ id, name, description, tags }) => ({ id, name, description, tags })),
     iconKeys,
 };
 
@@ -46,7 +44,6 @@ const encounterFields = {
     mapId: oneOf(Object.keys(mapCatalog)),
     units: arr(obj({
         ...unitFields,
-        portraitKey: opt(oneOf(portraitCatalog.map(({ id }) => id))),
         unitKey: opt(str({ pattern: '\\S', description: '本次提交中唯一的角色引用键，供状态来源引用。' })),
         teamId: text,
         controller: oneOf(['player', 'agent']),
@@ -103,7 +100,6 @@ export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?
     if (input.balanceScale) world.balanceScale = { ...input.balanceScale };
     loadMapSeeds(world, seeds);
     const playerUnitIds: string[] = [];
-    const portraits = new Map<string, string>();
     const portraitUrls = new Map<string, string>();
     const skillIcons = new Map<string, string>();
     const occupiedCells = new Set<string>();
@@ -139,7 +135,6 @@ export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?
         }
         unit.teamId = definition.teamId;
         if (definition.controller === 'player') playerUnitIds.push(unit.id);
-        if (definition.portraitKey) portraits.set(unit.id, definition.portraitKey);
         const portraitUrl = definition.unitKey && portraitUrlsByKey?.get(definition.unitKey);
         if (portraitUrl) portraitUrls.set(unit.id, portraitUrl);
         if (portraitUrl) unit.portraitUrl = portraitUrl;
@@ -161,6 +156,6 @@ export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?
     return {
         ...(decisionAgents.length ? { decisionAgents } : {}),
         title: input.title, scene: input.scene, world, map: presentation, playerUnitIds,
-        turnOrder: world.units.map(unit => unit.id), portraits, portraitUrls, skillIcons,
+        turnOrder: world.units.map(unit => unit.id), portraitUrls, skillIcons,
     };
 }

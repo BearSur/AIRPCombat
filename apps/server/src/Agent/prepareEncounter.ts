@@ -109,21 +109,29 @@ export async function prepareEncounterWithPatch(description: string, {
             const prepared = createCustomEncounter(input, portraitUrls, plugins, resolvedMods);
             if (portraitResolver) {
                 const blueprints = dynamicState(prepared.world)?.blueprints.units;
-                await Promise.all(prepared.world.units.map(async unit => {
-                    await resolveMissingPortrait(unit, { name: unit.name, kind: 'unit' }, portraitResolver, signal);
+                const resolvedPortraitUrls = new Map(prepared.portraitUrls ?? []);
+                for (let index = 0; index < prepared.world.units.length; index++) {
+                    const unit = prepared.world.units[index]!;
+                    const unitInput = input.units[index];
+                    await resolveMissingPortrait(unit, {
+                        name: unit.name,
+                        kind: 'unit',
+                        portraitTags: unitInput?.portraitTags,
+                    }, portraitResolver, signal);
+                    if (unit.portraitUrl) resolvedPortraitUrls.set(unit.id, unit.portraitUrl);
                     const original = unit.initialBlueprintKey && blueprints?.get(unit.initialBlueprintKey);
-                    if (original && unit.portraitKey) original.portraitKey = unit.portraitKey;
                     if (original && unit.portraitUrl) original.portraitUrl = unit.portraitUrl;
-                }));
+                }
+                prepared.portraitUrls = resolvedPortraitUrls;
                 signal?.throwIfAborted();
             }
             encounter = prepared;
             return jsonResult({ accepted: true });
         },
     };
-    const needsLocalPortraits = !participants || participants.some(person => !person.portraitUrl);
+    const needsPortraitTags = !participants || participants.some(person => !person.portraitUrl);
     const groups = plugins.flatMap(plugin => plugin.getPromptGroups?.('setup') ?? []);
-    const agent = trackAgentMetrics(createAgent(buildSetupAgentPrompt(setupPromptPatch, needsLocalPortraits, groups), [submitEncounter]));
+    const agent = trackAgentMetrics(createAgent(buildSetupAgentPrompt(setupPromptPatch, needsPortraitTags, groups), [submitEncounter]));
     let setupError: string | null = null;
     const log = new AiCallLog(logDirectory, () => ({
         agentRole: 'setup',

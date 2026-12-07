@@ -10,11 +10,11 @@ export function buildSetupAgentRulesPrompt(promptPatch?: AgentPromptPatch): stri
     return buildAgentPrompt(applyPromptPatch(setupAgentPromptGroups, promptPatch));
 }
 
-export function buildSetupAgentPrompt(promptPatch?: AgentPromptPatch, needsLocalPortraits = true, groups: readonly PromptGroup[] = []): string {
+export function buildSetupAgentPrompt(promptPatch?: AgentPromptPatch, _needsPortraitTags = true, groups: readonly PromptGroup[] = []): string {
     const rules = buildAgentPrompt(applyPromptPatch([...setupAgentPromptGroups, ...groups], promptPatch));
     const { items, equipments } = contentCatalog;
-    const { maps, portraits, iconKeys } = encounterOptions;
+    const { maps, iconKeys } = encounterOptions;
     return `${rules}\n\n可用地图、素材与内容目录：\n${JSON.stringify({
-        maps, portraits: needsLocalPortraits ? portraits : undefined, iconKeys, content: { items, equipments },
+        maps, iconKeys, content: { items, equipments },
     })}`;
 }

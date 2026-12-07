@@ -13,6 +13,7 @@ import { createDeepSeekAgent } from '../Agent/createDeepSeekAgent.js';
 import { Agent } from '@earendil-works/pi-agent-core';
 import { createWorldAgentWithPatch } from '../Agent/createWorldAgent.js';
 import { prepareEncounterWithPatch } from '../Agent/prepareEncounter.js';
+import { createNodePf2ePortraitResolver } from '../Battle/content/portraits/loadNodePf2eIndex.js';
 import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
 import { getAgentStats, setAgentLog, trackAgentMetrics } from '../Agent/telemetry/aiMetrics.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
@@ -227,6 +228,7 @@ export function createBattleWebServer({
                 try {
                     const encounter = await prepareFromDescription(input.description, {
                         resolvedMods, setupPromptPatch,
+                        portraitResolver: createNodePf2ePortraitResolver(),
                         onActivity: event => broadcastStreamEvent(event as BattleStreamEvent<BattleViewSnapshot | null>),
                     });
                     const runtime = createRuntime(encounter, battlePromptPatch, input.decisionAiMode, input.assistantPromptPatch);
@@ -299,7 +301,7 @@ async function sendAsset(response: ServerResponse, pathname: string, directory: 
     } catch {
         throw new WebBattleError(400, '资源路径无效');
     }
-    const contentType = assetPath === 'assets/portraits/portraits.json' || assetPath === 'assets/props/props.json'
+    const contentType = assetPath === 'assets/portraits/pf2e-index.json' || assetPath === 'assets/props/props.json'
         ? 'application/json; charset=utf-8'
         : mediaTypes.get(extname(assetPath).toLowerCase());
     if (!contentType || assetPath.includes('\\') || assetPath.includes('\0')
