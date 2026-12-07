@@ -1765,3 +1765,41 @@ test('interact 允许在附赠动作为 0 时直达裁判，以便物件自定�
     await session.act(session.view.revision, { kind: 'skill', skillId: interactSkill.id, target: { kind: 'prop', propId } });
     assert.match(prompts[0] ?? '', /免费拉杆.*kind=interact/);
 });
+
+test('裁判以纯文本拒单且未提交任何 operation 时，向独立决策 AI 返回 ok: false 与错误原因', async () => {
+    const encounter = createTestEncounter();
+    const flow = new BattleFlow(encounter.world);
+    const enemy = encounter.world.units[2]!;
+    flow.startBattle([enemy.id, encounter.world.units[0]!.id]);
+    flow.advancePhase('acting');
+    let emit: (event: AgentEvent) => void;
+    const session = new BattlePageSession(encounter, {
+        agent: {
+            state: {},
+            toolExecution: 'sequential',
+            subscribe(listener) { emit = listener; return () => {}; },
+            async prompt() {
+                emit({
+                    type: 'message_end',
+                    message: {
+                        role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'offline', timestamp: 0,
+                        stopReason: 'stop', content: [{ type: 'text', text: `[[${enemy.id}]] 攻击失败：目标超出射程。` }],
+                        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+                            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+                    },
+                });
+            },
+            abort() {},
+        },
+    });
+    const internal = session as unknown as {
+        session: BattleSession;
+        stepDecisionAiCommand(instruction: string, allowed: readonly string[], unitId: string, signal: AbortSignal): Promise<{ ok: boolean; error?: string; narrations: string[] }>;
+    };
+    internal.session.setUnitDecisionAiControl(enemy.id, true);
+    const result = await internal.stepDecisionAiCommand('攻击远处的玩家', [enemy.id], enemy.id, new AbortController().signal);
+    assert.equal(result.ok, false);
+    assert.match(result.error ?? '', /目标超出射程/);
+    assert.equal(result.narrations.length, 1);
+    await session.close();
+});

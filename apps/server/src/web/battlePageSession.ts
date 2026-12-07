@@ -1844,6 +1844,9 @@ export class BattlePageSession {
         let failure: string | undefined;
         try {
             await this.captureStep(() => this.session.stepDecisionAiCommand(instruction, allowedUnitIds));
+            if (this.stepCommittedOperationCount === 0 && this.finalReply) {
+                failure = this.finalReply;
+            }
         } catch (error) {
             if (this.interrupting || this.closePromise || (error instanceof Error && error.name === 'AbortError')) throw error;
             failure = error instanceof Error ? error.message : String(error);
