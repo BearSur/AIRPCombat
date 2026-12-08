@@ -1,0 +1,9 @@
+{
+  "enabledPluginIds": [
+    "builtin.terrain-props",
+    "builtin.dynamic-entities"
+  ],
+  "modOrder": [],
+  "disabledModIds": [],
+  "importedMods": []
+}
