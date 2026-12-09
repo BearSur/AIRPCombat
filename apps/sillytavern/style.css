@@ -598,6 +598,16 @@
     gap: 0.85rem;
 }
 
+.airp-preparing-hint {
+    padding: 0.6rem 0.8rem;
+    border-radius: 8px;
+    border: 1px solid rgb(217 181 108 / 52%);
+    background: rgb(217 181 108 / 12%);
+    color: #f3dfb3;
+    font-size: 0.86rem;
+    line-height: 1.48;
+}
+
 .airp-preparing-error {
     padding: 0.6rem 0.8rem;
     border-radius: 8px;

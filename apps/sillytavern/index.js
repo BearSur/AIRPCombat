@@ -71,7 +71,7 @@ async function submitHostTextarea() {
             }
             resolve();
         };
-        const timer = setTimeout(done, 120_000);
+        const timer = setTimeout(done, 1_200_000);
         if (eventSource?.on) {
             if (eventTypes.GENERATION_ENDED) eventSource.on(eventTypes.GENERATION_ENDED, done);
             if (eventTypes.GENERATION_STOPPED) eventSource.on(eventTypes.GENERATION_STOPPED, done);
@@ -429,7 +429,7 @@ settingsDialog.innerHTML = `
             </div>
             <div class="airp-st-header-actions">
                 <button type="button" class="menu_button" data-st-open-board hidden>
-                    <i class="fa-solid fa-chess-board"></i> 返回棋盘
+                    <i class="fa-solid fa-chess-board"></i> 返回战斗
                 </button>
                 <button type="button" class="menu_button" data-st-close aria-label="关闭设置">
                     <i class="fa-solid fa-xmark"></i>
@@ -563,7 +563,7 @@ settingsDialog.innerHTML = `
                 </div>
                 <div class="airp-st-btn-row">
                     <button type="button" class="menu_button" data-st-resume-board>
-                        <i class="fa-solid fa-chess-board"></i> 返回棋盘
+                        <i class="fa-solid fa-chess-board"></i> 返回战斗
                     </button>
                     <button type="button" class="menu_button" data-st-download-log>
                         <i class="fa-solid fa-download"></i> 下载战斗日志
@@ -737,14 +737,14 @@ battleDialog.innerHTML = `
         <span data-status role="status" aria-live="polite"></span>
         <button type="button" data-window-mode class="menu_button" hidden>窗口模式</button>
         <button type="button" data-open-settings class="menu_button">设置</button>
-        <button type="button" data-close class="menu_button" aria-label="收起战斗面板">收起</button>
+        <button type="button" data-close class="menu_button" aria-label="返回酒馆">返回酒馆</button>
     </header>
     <div data-preparing class="airp-preparing" hidden>
         <div class="airp-setup-activity">
             <button type="button" data-setup-activity-toggle class="airp-setup-activity-head" aria-expanded="true">
                 <span class="airp-setup-dot" aria-hidden="true"></span>
                 <span data-setup-stage class="airp-setup-stage">开局 Agent 正在组装战斗…</span>
-                <span data-setup-time class="airp-setup-time">0.0s</span>
+                <span data-setup-time class="airp-setup-time">0s</span>
                 <span data-setup-arrow aria-hidden="true">▴</span>
             </button>
             <div data-setup-body class="airp-setup-activity-body">
@@ -752,9 +752,10 @@ battleDialog.innerHTML = `
                 <div data-setup-think></div>
             </div>
         </div>
+        <div class="airp-preparing-hint" data-preparing-hint hidden></div>
         <div class="airp-preparing-error" data-preparing-error hidden></div>
         <div class="airp-buttons">
-            <button type="button" class="menu_button" data-cancel-setup>取消</button>
+            <button type="button" class="menu_button airp-st-danger" data-cancel-setup>中止开战</button>
             <button type="button" class="menu_button" data-retry-setup hidden>重试开战</button>
             <button type="button" class="menu_button" data-setup-open-settings hidden>打开 API 设置</button>
         </div>
@@ -777,7 +778,7 @@ battleDialog.innerHTML = `
                     <button type="button" role="menuitem" data-fs-settings>⚙ API 预设设置</button>
                     <button type="button" role="menuitem" data-fs-decision-ai hidden>♞ 独立决策 AI</button>
                     <button type="button" role="menuitem" data-fs-download>⬇ 下载战斗日志</button>
-                    <button type="button" role="menuitem" data-fs-close>✕ 收起面板</button>
+                    <button type="button" role="menuitem" data-fs-close>✕ 返回酒馆</button>
                     <div class="airp-fs-sep" role="separator"></div>
                     <button type="button" role="menuitem" data-fs-reset class="danger">🗑 丢弃本地战斗</button>
                 </div>
@@ -842,6 +843,7 @@ edProvider.innerHTML = PROVIDERS.map(p => `<option value="${p.id}">${p.label}</o
 edThinking.innerHTML = THINKING_LEVELS.map(t => `<option value="${t.id}">${t.label}</option>`).join('');
 
 const preparing = battleDialog.querySelector('[data-preparing]');
+const preparingHint = battleDialog.querySelector('[data-preparing-hint]');
 const preparingError = battleDialog.querySelector('[data-preparing-error]');
 const cancelSetupBtn = battleDialog.querySelector('[data-cancel-setup]');
 const retrySetupBtn = battleDialog.querySelector('[data-retry-setup]');
@@ -871,9 +873,13 @@ const setupBody = battleDialog.querySelector('[data-setup-body]');
 const setupSteps = battleDialog.querySelector('[data-setup-steps]');
 const setupThink = battleDialog.querySelector('[data-setup-think]');
 
+const SETUP_SLOW_HINT_MS = 600_000;
+const SETUP_RENDER_THROTTLE_MS = 90;
 let fsMenuOpen = false;
 let setupActivityOpen = true;
 let lastLaunch;
+let setupFailed = false;
+let activeSetupTracker;
 
 function setFsMenuOpen(open) {
     fsMenuOpen = Boolean(open);
@@ -959,7 +965,7 @@ function renderSettings() {
     const current = getPresetById(selectedPresetId) ?? settings.presets[0];
     selectedPresetId = current.id;
 
-    stOpenBoardBtn.hidden = !battle;
+    stOpenBoardBtn.hidden = !(battle || job || setupFailed);
     stActiveBattleBox.hidden = !battle;
 
     for (const btn of settingsDialog.querySelectorAll('[data-st-tab]')) {
@@ -1056,11 +1062,11 @@ for (const btn of settingsDialog.querySelectorAll('[data-st-tab]')) {
 settingsDialog.querySelector('[data-st-close]').addEventListener('click', () => settingsDialog.close());
 stOpenBoardBtn.addEventListener('click', () => {
     settingsDialog.close();
-    if (battle && !battleDialog.open) battleDialog.showModal();
+    openBattleDialog();
 });
 settingsDialog.querySelector('[data-st-resume-board]').addEventListener('click', () => {
     settingsDialog.close();
-    if (battle && !battleDialog.open) battleDialog.showModal();
+    openBattleDialog();
 });
 settingsDialog.querySelector('[data-st-download-log]').addEventListener('click', () => downloadBattleLog());
 settingsDialog.querySelector('[data-st-reset-battle]').addEventListener('click', () => {
@@ -2623,7 +2629,15 @@ setupActivityToggle.addEventListener('click', () => {
     setupActivityToggle.setAttribute('aria-expanded', String(setupActivityOpen));
     setupBody.hidden = !setupActivityOpen;
     setupArrow.textContent = setupActivityOpen ? '▴' : '▾';
+    if (setupActivityOpen) activeSetupTracker?.flush();
 });
+
+function openBattleDialog() {
+    if (!battle && !job && !setupFailed) return;
+    renderBattleDialog();
+    if (!battleDialog.open) battleDialog.showModal();
+    activeSetupTracker?.flush();
+}
 
 function renderBattleDialog() {
     const isBoardVisible = Boolean(battle && !job);
@@ -2678,6 +2692,9 @@ function renderBattleDialog() {
 }
 
 function clearBattle() {
+    activeSetupTracker?.stop();
+    activeSetupTracker = undefined;
+    setupFailed = false;
     job?.abort();
     job = undefined;
     if (battle) {
@@ -2762,51 +2779,143 @@ function mountBattle(runtime, match, controller) {
     renderBattleDialog();
 }
 
+function formatSetupElapsed(ms) {
+    const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+    if (totalSeconds < 60) return `${totalSeconds}s`;
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = String(totalSeconds % 60).padStart(2, '0');
+    return `${minutes}m ${seconds}s`;
+}
+
 function createSetupActivityTracker() {
     const startedAt = performance.now();
     const steps = new Map();
     let thinking = '';
-    setupStage.textContent = '开局 Agent 正在组装战斗…';
-    setupTime.textContent = '0.0s';
+    let stageText = '开局 Agent 正在组装战斗…';
+    let renderedStageText = stageText;
+    let dirtyThinking = false;
+    let dirtySteps = false;
+    let slowHintShown = false;
+    let stopped = false;
+    let renderTimer = null;
+    let renderFrame = null;
+    let lastFlushAt = 0;
+
+    setupStage.textContent = stageText;
+    setupTime.textContent = '0s';
     setupSteps.replaceChildren();
     setupThink.textContent = '';
+    preparingHint.hidden = true;
+    preparingHint.textContent = '';
     preparingError.hidden = true;
     preparingError.textContent = '';
     retrySetupBtn.hidden = true;
     setupOpenSettingsBtn.hidden = true;
-    cancelSetupBtn.textContent = '取消';
+    cancelSetupBtn.textContent = '中止开战';
+    cancelSetupBtn.classList.add('airp-st-danger');
+
+    const updateSlowHint = elapsedMs => {
+        if (slowHintShown || elapsedMs < SETUP_SLOW_HINT_MS) return;
+        slowHintShown = true;
+        preparingHint.textContent = '已等待超过 10 分钟，慢模型仍在推理中，请继续耐心等待；若确认无响应，可点击「中止开战」后重试。';
+        preparingHint.hidden = false;
+    };
+
+    const flush = () => {
+        if (renderTimer !== null) {
+            clearTimeout(renderTimer);
+            renderTimer = null;
+        }
+        if (renderFrame !== null) {
+            cancelAnimationFrame(renderFrame);
+            renderFrame = null;
+        }
+        const elapsedMs = performance.now() - startedAt;
+        updateSlowHint(elapsedMs);
+        if (!battleDialog.open) return;
+        lastFlushAt = performance.now();
+        setupTime.textContent = formatSetupElapsed(elapsedMs);
+        if (stageText !== renderedStageText) {
+            setupStage.textContent = stageText;
+            renderedStageText = stageText;
+        }
+        if (dirtySteps) {
+            dirtySteps = false;
+            setupSteps.replaceChildren(...[...steps.values()].map(step => {
+                const el = document.createElement('span');
+                el.className = 'airp-setup-step' + (step.state ? ' ' + step.state : '');
+                el.textContent = (step.state === 'done' ? '✓ ' : step.state === 'err' ? '✕ ' : '⟳ ') + step.label;
+                return el;
+            }));
+        }
+        if (dirtyThinking && setupActivityOpen) {
+            dirtyThinking = false;
+            setupThink.textContent = thinking.slice(-1600);
+            setupBody.scrollTop = setupBody.scrollHeight;
+        }
+    };
+
+    const scheduleFlush = () => {
+        if (stopped || !battleDialog.open) return;
+        if (renderFrame !== null || renderTimer !== null) return;
+        const waitMs = Math.max(0, SETUP_RENDER_THROTTLE_MS - (performance.now() - lastFlushAt));
+        const runFrame = () => {
+            renderTimer = null;
+            if (stopped || !battleDialog.open) return;
+            renderFrame = requestAnimationFrame(() => {
+                renderFrame = null;
+                flush();
+            });
+        };
+        if (waitMs === 0) {
+            runFrame();
+        } else {
+            renderTimer = setTimeout(runFrame, waitMs);
+        }
+    };
 
     const timer = setInterval(() => {
-        setupTime.textContent = ((performance.now() - startedAt) / 1000).toFixed(1) + 's';
-    }, 100);
-
-    const renderSteps = () => {
-        setupSteps.replaceChildren(...[...steps.values()].map(step => {
-            const el = document.createElement('span');
-            el.className = 'airp-setup-step' + (step.state ? ' ' + step.state : '');
-            el.textContent = (step.state === 'done' ? '✓ ' : step.state === 'err' ? '✕ ' : '⟳ ') + step.label;
-            return el;
-        }));
-    };
+        const elapsedMs = performance.now() - startedAt;
+        updateSlowHint(elapsedMs);
+        if (battleDialog.open) {
+            setupTime.textContent = formatSetupElapsed(elapsedMs);
+        }
+    }, 500);
 
     return {
         onActivity(event) {
+            if (stopped) return;
             if (event.type === 'thinking_delta') {
                 thinking += event.delta;
-                setupThink.textContent = thinking.slice(-1600);
-                setupBody.scrollTop = setupBody.scrollHeight;
-                setupStage.textContent = 'AI 正在构思战场与数值…';
+                if (thinking.length > 4800) thinking = thinking.slice(-2400);
+                stageText = 'AI 正在构思战场与数值…';
+                dirtyThinking = true;
+                scheduleFlush();
             } else if (event.type === 'tool_plan' || event.type === 'tool_start') {
                 steps.set(event.toolCallId, { label: event.label, state: '' });
-                setupStage.textContent = event.label;
-                renderSteps();
+                stageText = event.label;
+                dirtySteps = true;
+                scheduleFlush();
             } else if (event.type === 'tool_end') {
                 steps.set(event.toolCallId, { label: event.label, state: event.isError ? 'err' : 'done' });
-                renderSteps();
+                dirtySteps = true;
+                scheduleFlush();
             }
         },
+        flush,
         stop() {
+            if (stopped) return;
+            stopped = true;
             clearInterval(timer);
+            if (renderTimer !== null) {
+                clearTimeout(renderTimer);
+                renderTimer = null;
+            }
+            if (renderFrame !== null) {
+                cancelAnimationFrame(renderFrame);
+                renderFrame = null;
+            }
+            flush();
         },
     };
 }
@@ -2860,6 +2969,7 @@ async function launchBattle(setupDescription, messageId) {
     job = controller;
     setStatusText('开局 Agent 正在组装战斗…');
     const tracker = createSetupActivityTracker();
+    activeSetupTracker = tracker;
     renderBattleDialog();
     if (!battleDialog.open) battleDialog.showModal();
 
@@ -2943,22 +3053,28 @@ async function launchBattle(setupDescription, messageId) {
             return;
         }
         tracker.stop();
+        if (activeSetupTracker === tracker) activeSetupTracker = undefined;
         job = undefined;
+        setupFailed = false;
         setStatusText('正在推进到玩家回合…');
         mountBattle(runtime, match, controller);
         await match.session.start();
         if (battle?.session === match.session) setStatusText('');
     } catch (error) {
         tracker.stop();
+        if (activeSetupTracker === tracker) activeSetupTracker = undefined;
         if (job === controller) {
             job = undefined;
+            setupFailed = true;
             const message = error instanceof Error ? error.message : '开战失败';
             setStatusText('开战失败');
+            preparingHint.hidden = true;
             preparingError.textContent = message;
             preparingError.hidden = false;
             retrySetupBtn.hidden = false;
             setupOpenSettingsBtn.hidden = false;
             cancelSetupBtn.textContent = '关闭';
+            cancelSetupBtn.classList.remove('airp-st-danger');
             renderBattleDialog();
         }
     }
@@ -3069,9 +3185,15 @@ windowModeButton.addEventListener('click', () => {
 });
 cancelSetupBtn.addEventListener('click', () => {
     if (job) {
+        if (!window.confirm('开局 AI 正在组装战斗，确定中止开战吗？\n\n若只是暂时返回酒馆，请点击右上角「返回酒馆」，开局会在后台继续运行。')) {
+            return;
+        }
+        activeSetupTracker?.stop();
+        activeSetupTracker = undefined;
         job.abort();
         job = undefined;
     }
+    setupFailed = false;
     battleDialog.close();
 });
 retrySetupBtn.addEventListener('click', () => {
