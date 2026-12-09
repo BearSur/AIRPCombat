@@ -532,6 +532,127 @@
     background: rgb(0 0 0 / 65%);
 }
 
+/* 确认弹窗（酒馆原生风格，左侧低饱和危险警示 + 右侧暖金主操作 + 右上角关闭） */
+.airp-confirm-dialog {
+    box-sizing: border-box;
+    width: min(26rem, 92vw);
+    max-width: 94vw;
+    padding: 0;
+    color: var(--SmartThemeBodyColor, #eee9df);
+    border: 1px solid var(--SmartThemeBorderColor, rgb(217 181 108 / 36%));
+    border-radius: 12px;
+    background: var(--SmartThemeBlurTintColor, #1e1b18);
+    box-shadow: 0 20px 54px rgb(0 0 0 / 68%);
+    overflow: hidden;
+}
+
+.airp-confirm-dialog::backdrop {
+    background: rgb(0 0 0 / 64%);
+    backdrop-filter: blur(2px);
+}
+
+.airp-confirm-dialog [hidden] {
+    display: none !important;
+}
+
+.airp-confirm-shell {
+    display: flex;
+    flex-direction: column;
+}
+
+.airp-confirm-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.78rem 0.95rem;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 14%));
+}
+
+.airp-confirm-title {
+    font-size: 0.98rem;
+    font-weight: 600;
+}
+
+.airp-confirm-close {
+    width: 30px;
+    min-width: 30px;
+    height: 30px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 7px;
+}
+
+.airp-confirm-body {
+    padding: 1rem 1rem 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.airp-confirm-message {
+    margin: 0;
+    font-size: 0.95rem;
+    line-height: 1.5;
+}
+
+.airp-confirm-note {
+    margin: 0;
+    font-size: 0.83rem;
+    line-height: 1.45;
+    opacity: 0.76;
+}
+
+.airp-confirm-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.78rem 1rem 0.95rem;
+    border-top: 1px solid var(--SmartThemeBorderColor, rgb(255 255 255 / 12%));
+}
+
+.airp-confirm-actions .menu_button {
+    width: auto;
+    min-width: max-content;
+    height: auto;
+    padding: 0.46rem 0.95rem;
+    white-space: nowrap;
+}
+
+.airp-confirm-left.is-danger {
+    border-color: rgb(225 98 86 / 58%);
+    background: rgb(196 74 63 / 13%);
+    color: #f4b2a8;
+}
+
+.airp-confirm-left.is-danger:hover:not(:disabled) {
+    border-color: rgb(235 112 98 / 85%);
+    background: rgb(196 74 63 / 28%);
+    color: #ffd6cf;
+}
+
+.airp-confirm-right.is-primary {
+    border-color: rgb(217 181 108 / 82%);
+    background: linear-gradient(180deg, rgb(217 181 108 / 34%), rgb(186 142 64 / 28%));
+    color: #fff4d6;
+    font-weight: 600;
+    box-shadow: 0 0 0 1px rgb(217 181 108 / 22%);
+}
+
+.airp-confirm-right.is-primary:hover:not(:disabled) {
+    border-color: rgb(238 205 134 / 95%);
+    background: linear-gradient(180deg, rgb(228 194 122 / 44%), rgb(196 150 70 / 38%));
+    color: #fffaf0;
+}
+
+.airp-confirm-right.is-primary:focus-visible {
+    outline: 2px solid #f0cf8e;
+    outline-offset: 2px;
+}
+
 .airp-dialog[open][data-board-mode] {
     display: flex;
     flex-direction: column;

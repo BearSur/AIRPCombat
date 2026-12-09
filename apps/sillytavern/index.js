@@ -790,6 +790,82 @@ battleDialog.innerHTML = `
 `;
 document.body.append(battleDialog);
 
+/* ==================== 2.5 酒馆风格确认弹窗（防误触） ==================== */
+const confirmDialog = document.createElement('dialog');
+confirmDialog.className = 'airp-confirm-dialog';
+confirmDialog.setAttribute('aria-modal', 'true');
+confirmDialog.innerHTML = `
+    <div class="airp-confirm-shell">
+        <header class="airp-confirm-header">
+            <strong class="airp-confirm-title" data-confirm-title></strong>
+            <button type="button" class="menu_button airp-confirm-close" data-confirm-close aria-label="关闭弹窗">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </header>
+        <div class="airp-confirm-body">
+            <p class="airp-confirm-message" data-confirm-message></p>
+            <p class="airp-confirm-note" data-confirm-note hidden></p>
+        </div>
+        <footer class="airp-confirm-actions">
+            <button type="button" class="menu_button airp-confirm-left" data-confirm-left></button>
+            <button type="button" class="menu_button airp-confirm-right" data-confirm-right></button>
+        </footer>
+    </div>
+`;
+document.body.append(confirmDialog);
+
+const confirmTitleEl = confirmDialog.querySelector('[data-confirm-title]');
+const confirmMessageEl = confirmDialog.querySelector('[data-confirm-message]');
+const confirmNoteEl = confirmDialog.querySelector('[data-confirm-note]');
+const confirmLeftBtn = confirmDialog.querySelector('[data-confirm-left]');
+const confirmRightBtn = confirmDialog.querySelector('[data-confirm-right]');
+const confirmCloseBtn = confirmDialog.querySelector('[data-confirm-close]');
+let confirmResolver = null;
+
+function resolveConfirmDialog(result) {
+    const finish = confirmResolver;
+    confirmResolver = null;
+    if (confirmDialog.open) confirmDialog.close();
+    finish?.(result);
+}
+
+confirmLeftBtn.addEventListener('click', () => resolveConfirmDialog('left'));
+confirmRightBtn.addEventListener('click', () => resolveConfirmDialog('right'));
+confirmCloseBtn.addEventListener('click', () => resolveConfirmDialog('close'));
+confirmDialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    resolveConfirmDialog('close');
+});
+confirmDialog.addEventListener('click', event => {
+    if (event.target === confirmDialog) resolveConfirmDialog('close');
+});
+
+function openChoiceDialog({
+    title,
+    message,
+    note = '',
+    leftLabel,
+    rightLabel,
+    leftDanger = true,
+    rightPrimary = true,
+}) {
+    if (confirmResolver) resolveConfirmDialog('close');
+    confirmTitleEl.textContent = title;
+    confirmMessageEl.textContent = message;
+    confirmNoteEl.textContent = note;
+    confirmNoteEl.hidden = !note;
+    confirmLeftBtn.textContent = leftLabel;
+    confirmLeftBtn.classList.toggle('is-danger', Boolean(leftDanger));
+    confirmRightBtn.textContent = rightLabel;
+    confirmRightBtn.classList.toggle('is-primary', Boolean(rightPrimary));
+    return new Promise(resolve => {
+        confirmResolver = resolve;
+        if (!confirmDialog.open) confirmDialog.showModal();
+        confirmRightBtn.focus();
+    });
+}
+
 /* ==================== 元素引用 ==================== */
 const stNotice = settingsDialog.querySelector('[data-st-notice]');
 const stOpenBoardBtn = settingsDialog.querySelector('[data-st-open-board]');
@@ -2612,7 +2688,7 @@ if (chatElement) {
 
     chatElement.addEventListener('click', event => {
         const button = event.target.closest('[data-airp-start-battle]');
-        if (!button || job) return;
+        if (!button) return;
         const card = button.closest('[data-airp-battle-card]');
         const mes = button.closest('.mes[mesid]');
         const textarea = card?.querySelector('.airp-card-textarea');
@@ -2942,7 +3018,7 @@ function readSetupChatVariables() {
 }
 
 async function launchBattle(setupDescription, messageId) {
-    if (job) return;
+    if (battle && job) return;
     const currentChat = chatKey();
     if (!currentChat) {
         openSettings('tools', '请先打开一个酒馆聊天再开始战斗', true);
@@ -2959,8 +3035,34 @@ async function launchBattle(setupDescription, messageId) {
         clearBattle();
         owner = currentChat;
     }
-    if (battle && battle.handoff !== 'done' && !window.confirm('开始新的战斗会清除当前未结算的战斗记录，继续吗？')) {
-        return;
+    const hasRunningSetup = Boolean(!battle && job);
+    const hasOngoingBattle = Boolean(battle && battle.handoff !== 'done');
+    if (hasRunningSetup || hasOngoingBattle) {
+        const choice = await openChoiceDialog(hasRunningSetup
+            ? {
+                title: '已有战斗正在准备中',
+                message: '已经存在一场战斗了，要返回该场战斗吗？',
+                note: '当前开局 AI 仍在组装战场；选择「重新开始新战斗」将中止当前开局进度。',
+                leftLabel: '重新开始新战斗',
+                rightLabel: '返回战斗',
+                leftDanger: true,
+                rightPrimary: true,
+            }
+            : {
+                title: '已有进行中的战斗',
+                message: '已经存在一场战斗了，要返回该场战斗吗？',
+                note: '选择「重新开始新战斗」会清除当前未结算的战斗记录。',
+                leftLabel: '重新开始新战斗',
+                rightLabel: '返回战斗',
+                leftDanger: true,
+                rightPrimary: true,
+            });
+        if (choice === 'right') {
+            openBattleDialog();
+            return;
+        }
+        if (choice !== 'left') return;
+        if (chatKey() !== currentChat) return;
     }
     clearBattle();
     const setupFloor = messageId ?? context().chat.length - 1;
@@ -3183,14 +3285,22 @@ windowModeButton.addEventListener('click', () => {
     battle.boardMode = battle.boardMode === 'fullscreen' ? 'window' : 'fullscreen';
     renderBattleDialog();
 });
-cancelSetupBtn.addEventListener('click', () => {
-    if (job) {
-        if (!window.confirm('开局 AI 正在组装战斗，确定中止开战吗？\n\n若只是暂时返回酒馆，请点击右上角「返回酒馆」，开局会在后台继续运行。')) {
-            return;
-        }
+cancelSetupBtn.addEventListener('click', async () => {
+    const activeJob = job;
+    if (activeJob) {
+        const choice = await openChoiceDialog({
+            title: '中止当前开战？',
+            message: '开局 AI 正在组装战斗，确定中止开战吗？',
+            note: '若只是暂时返回酒馆，请点击右上角「返回酒馆」，开局会在后台继续运行。',
+            leftLabel: '确认中止',
+            rightLabel: '继续等待',
+            leftDanger: true,
+            rightPrimary: true,
+        });
+        if (choice !== 'left' || job !== activeJob) return;
         activeSetupTracker?.stop();
         activeSetupTracker = undefined;
-        job.abort();
+        activeJob.abort();
         job = undefined;
     }
     setupFailed = false;
