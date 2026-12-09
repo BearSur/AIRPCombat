@@ -2713,6 +2713,7 @@ function openBattleDialog() {
     renderBattleDialog();
     if (!battleDialog.open) battleDialog.showModal();
     activeSetupTracker?.flush();
+    syncReturnBear();
 }
 
 function renderBattleDialog() {
@@ -2785,6 +2786,7 @@ function clearBattle() {
     fsHud.style.removeProperty('--airp-fs-right');
     setStatusText('');
     renderBattleDialog();
+    syncReturnBear();
 }
 
 eventSource.on(eventTypes.CHAT_CHANGED, () => {
@@ -2794,6 +2796,7 @@ eventSource.on(eventTypes.CHAT_CHANGED, () => {
     lastLaunch = undefined;
     owner = activeChat;
     if (battleDialog.open) battleDialog.close();
+    syncReturnBear();
 });
 
 function mountBattle(runtime, match, controller) {
@@ -2802,6 +2805,8 @@ function mountBattle(runtime, match, controller) {
     frame.title = 'AIRPCombat 棋盘';
     const bufferedEvents = [];
     let frameListener;
+    let prevPhase = match.session.view?.phase;
+    let prevBusy = Boolean(match.session.view?.busy);
     const unsubscribe = match.session.subscribe?.(event => {
         if (frameListener) {
             frameListener(event);
@@ -2810,7 +2815,20 @@ function mountBattle(runtime, match, controller) {
             if (bufferedEvents.length > 200) bufferedEvents.shift();
         }
         if (event?.type === 'battle_sync' && battle?.frame === frame) {
+            const nextPhase = match.session.view?.phase;
+            const nextBusy = Boolean(match.session.view?.busy);
             renderBattleDialog();
+            if (!battleDialog.open && battle?.handoff !== 'done') {
+                if (prevPhase !== 'finished' && nextPhase === 'finished') {
+                    syncReturnBear({ announce: 'finished' });
+                } else if (prevBusy && !nextBusy && nextPhase === 'acting') {
+                    syncReturnBear({ announce: 'your_turn' });
+                } else {
+                    syncReturnBear();
+                }
+            }
+            prevPhase = nextPhase;
+            prevBusy = nextBusy;
         }
     });
     frame.airpBattle = {
@@ -3074,6 +3092,7 @@ async function launchBattle(setupDescription, messageId) {
     activeSetupTracker = tracker;
     renderBattleDialog();
     if (!battleDialog.open) battleDialog.showModal();
+    syncReturnBear();
 
     try {
         const runtime = await getRuntime();
@@ -3161,7 +3180,15 @@ async function launchBattle(setupDescription, messageId) {
         setStatusText('正在推进到玩家回合…');
         mountBattle(runtime, match, controller);
         await match.session.start();
-        if (battle?.session === match.session) setStatusText('');
+        if (battle?.session === match.session) {
+            setStatusText('');
+            if (!battleDialog.open) {
+                const isDone = match.session.view?.phase === 'finished';
+                syncReturnBear({ announce: isDone ? 'finished' : 'ready' });
+            } else {
+                syncReturnBear();
+            }
+        }
     } catch (error) {
         tracker.stop();
         if (activeSetupTracker === tracker) activeSetupTracker = undefined;
@@ -3178,6 +3205,7 @@ async function launchBattle(setupDescription, messageId) {
             cancelSetupBtn.textContent = '关闭';
             cancelSetupBtn.classList.remove('airp-st-danger');
             renderBattleDialog();
+            syncReturnBear({ announce: !battleDialog.open ? 'failed' : undefined });
         }
     }
 }
@@ -3254,6 +3282,7 @@ sendButton.addEventListener('click', async () => {
         setStatusText(match.handoff === 'done' ? '战斗描述已生成' : '生成未完成，可以重试');
         renderBattleDialog();
         if (match.handoff !== 'done' && !battleDialog.open) battleDialog.showModal();
+        syncReturnBear();
     }
 });
 
@@ -3305,6 +3334,7 @@ cancelSetupBtn.addEventListener('click', async () => {
     }
     setupFailed = false;
     battleDialog.close();
+    syncReturnBear();
 });
 retrySetupBtn.addEventListener('click', () => {
     if (lastLaunch) void launchBattle(lastLaunch.description, lastLaunch.messageId);
@@ -3375,4 +3405,484 @@ window.addEventListener('beforeunload', event => {
 
 window.addEventListener('blur', () => {
     if (fsMenuOpen) setFsMenuOpen(false);
+});
+
+/* ==================== 7. 酒馆返回战斗小熊悬浮窗（无框原生 128px 像素桌宠） ==================== */
+const TAVERN_BEAR_POS_KEY = 'airpcombat.tavernBear.pos.v1';
+const TAVERN_BEAR_MUTE_KEY = 'airpcombat.tavernBear.tipsMuted';
+const TAVERN_BEAR_SHEET_COLS = 16;
+const TAVERN_BEAR_MOBILE_BP = 680;
+const TAVERN_BEAR_DESKTOP_SIZE = 128;
+const TAVERN_BEAR_MOBILE_SIZE = 88;
+const TAVERN_BEAR_TIP_MIN_MS = 30_000;
+const TAVERN_BEAR_TIP_MAX_MS = 45_000;
+const TAVERN_BEAR_TIP_SHOW_MS = 5_200;
+const TAVERN_BEAR_SLEEP_MS = 120_000;
+const TAVERN_BEAR_FRAMES = {
+    idle: { start: 0, end: 2, fps: 2, loop: true },
+    tip: { start: 3, end: 4, fps: 3, loop: true },
+    think: { start: 5, end: 6, fps: 2, loop: true },
+    notice: { start: 9, end: 10, fps: 3, loop: false },
+    happy: { start: 11, end: 12, fps: 3, loop: true },
+    sleep: { start: 13, end: 14, fps: 1, loop: true },
+    sorry: { start: 15, end: 15, fps: 1, loop: false },
+};
+const TAVERN_BEAR_TIPS = {
+    battle: [
+        '点我返回战斗~',
+        '前线还在等你指挥呢，点我返回战斗！',
+        '别忘了还有一场架没打完哦，点我回去~',
+        '随时点我就能切回战场！',
+        '战场先帮你看着呢，点我返回战斗~',
+    ],
+    preparing: [
+        '开局 AI 正在搭建战场，点我可以看进度~',
+        '战场还在准备中，建好后我会叫你哦~',
+    ],
+    finished: [
+        '战斗打完啦！点我回去生成战斗描述~',
+        '战报还没发回酒馆呢，点我回去确认~',
+    ],
+    setup_failed: [
+        '开战出了点状况，点我查看或重试~',
+    ],
+};
+const TAVERN_BEAR_ANNOUNCEMENTS = {
+    ready: { text: '战场建好啦！点我进入战斗~', mood: 'happy', holdMs: 6500 },
+    your_turn: { text: '轮到你行动啦！点我返回战斗~', mood: 'notice', holdMs: 5500 },
+    finished: { text: '战斗打完啦！点我回去生成战斗描述~', mood: 'happy', holdMs: 6500 },
+    failed: { text: '开战出了点状况，点我查看或重试~', mood: 'sorry', holdMs: 7000 },
+};
+
+const returnBearDock = document.createElement('div');
+returnBearDock.className = 'airp-return-bear';
+returnBearDock.hidden = true;
+returnBearDock.style.setProperty(
+    '--airp-bear-sheet-url',
+    `url("${asset('../battle-ui/assets/assistant/sitting-bear/bear-sheet.png').href}")`,
+);
+returnBearDock.innerHTML = `
+    <div class="airp-return-bear-tip" data-return-bear-tip hidden></div>
+    <button type="button" class="airp-return-bear-btn" data-return-bear-btn title="点击返回战斗 · 拖动调整位置 · 右键静音冒泡" aria-label="返回战斗">
+        <span class="airp-return-bear-pill" data-return-bear-pill hidden><span class="dot"></span><span data-return-bear-pill-text></span></span>
+        <span class="airp-return-bear-sprite" data-return-bear-sprite aria-hidden="true"></span>
+        <span class="airp-return-bear-mute" data-return-bear-mute hidden>静音</span>
+    </button>
+`;
+document.body.append(returnBearDock);
+
+const returnBearBtn = returnBearDock.querySelector('[data-return-bear-btn]');
+const returnBearSprite = returnBearDock.querySelector('[data-return-bear-sprite]');
+const returnBearTip = returnBearDock.querySelector('[data-return-bear-tip]');
+const returnBearPill = returnBearDock.querySelector('[data-return-bear-pill]');
+const returnBearPillText = returnBearDock.querySelector('[data-return-bear-pill-text]');
+const returnBearMuteTag = returnBearDock.querySelector('[data-return-bear-mute]');
+
+const returnBearState = {
+    mode: null,
+    pos: loadTavernBearPos(),
+    tipsMuted: loadTavernBearMuted(),
+    tipText: '',
+    tipCursor: { battle: 0, preparing: 0, finished: 0, setup_failed: 0 },
+    tempMood: null,
+    spriteMood: null,
+    frameOffset: 0,
+    lastActiveAt: Date.now(),
+    dragging: false,
+    suppressClick: false,
+    spriteTimer: null,
+    tipLoopTimer: null,
+    tipHideTimer: null,
+    greetTimer: null,
+    moodTimer: null,
+    sleepTimer: null,
+};
+
+function loadTavernBearPos() {
+    try {
+        const raw = localStorage.getItem(TAVERN_BEAR_POS_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number') {
+            return { x: parsed.x, y: parsed.y };
+        }
+    } catch {
+        // 忽略存储读取异常。
+    }
+    return null;
+}
+
+function saveTavernBearPos(pos) {
+    try {
+        if (pos) localStorage.setItem(TAVERN_BEAR_POS_KEY, JSON.stringify(pos));
+    } catch {
+        // 忽略存储写入异常。
+    }
+}
+
+function loadTavernBearMuted() {
+    try {
+        return localStorage.getItem(TAVERN_BEAR_MUTE_KEY) === '1';
+    } catch {
+        return false;
+    }
+}
+
+function saveTavernBearMuted(muted) {
+    try {
+        localStorage.setItem(TAVERN_BEAR_MUTE_KEY, muted ? '1' : '0');
+    } catch {
+        // 忽略存储写入异常。
+    }
+}
+
+function getTavernBearSize() {
+    return window.innerWidth <= TAVERN_BEAR_MOBILE_BP ? TAVERN_BEAR_MOBILE_SIZE : TAVERN_BEAR_DESKTOP_SIZE;
+}
+
+function clampTavernBearPos(x, y) {
+    const size = getTavernBearSize();
+    const pad = 8;
+    const vw = window.visualViewport?.width || window.innerWidth || 1280;
+    const vh = window.visualViewport?.height || window.innerHeight || 800;
+    return {
+        x: Math.max(pad, Math.min(Math.max(pad, vw - size - pad), Math.round(x))),
+        y: Math.max(pad, Math.min(Math.max(pad, vh - size - pad), Math.round(y))),
+    };
+}
+
+function getDefaultTavernBearPos() {
+    const size = getTavernBearSize();
+    const vw = window.visualViewport?.width || window.innerWidth || 1280;
+    const vh = window.visualViewport?.height || window.innerHeight || 800;
+    const sendForm = document.querySelector('#send_form');
+    const formRect = sendForm?.getBoundingClientRect?.();
+    const bottomAnchor = formRect && formRect.height > 0 && formRect.top > size + 24
+        ? formRect.top - size - 8
+        : vh - size - 96;
+    return clampTavernBearPos(vw - size - 18, bottomAnchor);
+}
+
+function applyTavernBearPosition() {
+    const pos = returnBearState.pos
+        ? clampTavernBearPos(returnBearState.pos.x, returnBearState.pos.y)
+        : getDefaultTavernBearPos();
+    returnBearState.pos = pos;
+    returnBearDock.style.left = `${pos.x}px`;
+    returnBearDock.style.top = `${pos.y}px`;
+    positionTavernBearTip(pos);
+}
+
+function positionTavernBearTip(pos) {
+    const size = getTavernBearSize();
+    const vw = window.visualViewport?.width || window.innerWidth || 1280;
+    const center = pos.x + size / 2;
+    returnBearTip.classList.toggle('align-right', center > vw - 150);
+    returnBearTip.classList.toggle('align-left', center < 150);
+    returnBearTip.classList.toggle('below', pos.y < 86);
+}
+
+function getReturnBearMode() {
+    if (battleDialog.open) return null;
+    if (battle && battle.handoff === 'done') return null;
+    if (battle && battle.handoff !== 'done') {
+        if (job) return null;
+        return battle.session.view?.phase === 'finished' ? 'finished' : 'battle';
+    }
+    if (!battle && job) return 'preparing';
+    if (!battle && !job && setupFailed) return 'setup_failed';
+    return null;
+}
+
+function resolveTavernBearMood() {
+    if (returnBearState.tempMood) return returnBearState.tempMood;
+    if (returnBearState.mode === 'setup_failed') return 'sorry';
+    if (returnBearState.mode === 'preparing') return 'think';
+    if (returnBearState.tipText) return 'tip';
+    if (returnBearState.mode === 'finished') return 'happy';
+    if (Date.now() - returnBearState.lastActiveAt >= TAVERN_BEAR_SLEEP_MS) return 'sleep';
+    return 'idle';
+}
+
+function paintTavernBearFrame(frameIndex) {
+    const pct = (frameIndex / (TAVERN_BEAR_SHEET_COLS - 1)) * 100;
+    returnBearSprite.style.backgroundPosition = `${pct}% 0%`;
+}
+
+function stopTavernBearSprite() {
+    if (returnBearState.spriteTimer !== null) {
+        clearInterval(returnBearState.spriteTimer);
+        returnBearState.spriteTimer = null;
+    }
+    returnBearState.spriteMood = null;
+}
+
+function syncTavernBearSprite() {
+    if (!returnBearState.mode || document.hidden) {
+        stopTavernBearSprite();
+        return;
+    }
+    const mood = resolveTavernBearMood();
+    if (returnBearState.spriteMood === mood && returnBearState.spriteTimer !== null) return;
+    stopTavernBearSprite();
+    returnBearState.spriteMood = mood;
+    returnBearState.frameOffset = 0;
+    const spec = TAVERN_BEAR_FRAMES[mood] ?? TAVERN_BEAR_FRAMES.idle;
+    paintTavernBearFrame(spec.start);
+    const count = spec.end - spec.start + 1;
+    if (count <= 1 || spec.fps <= 0) return;
+    returnBearState.spriteTimer = setInterval(() => {
+        if (!returnBearState.mode || document.hidden) {
+            stopTavernBearSprite();
+            return;
+        }
+        returnBearState.frameOffset += 1;
+        if (returnBearState.frameOffset >= count) {
+            if (spec.loop) {
+                returnBearState.frameOffset = 0;
+            } else {
+                returnBearState.frameOffset = count - 1;
+                clearInterval(returnBearState.spriteTimer);
+                returnBearState.spriteTimer = null;
+                return;
+            }
+        }
+        paintTavernBearFrame(spec.start + returnBearState.frameOffset);
+    }, Math.round(1000 / spec.fps));
+}
+
+function setTavernBearTempMood(mood, durationMs = 2600) {
+    clearTimeout(returnBearState.moodTimer);
+    returnBearState.tempMood = mood;
+    returnBearState.lastActiveAt = Date.now();
+    syncTavernBearSprite();
+    if (durationMs > 0) {
+        returnBearState.moodTimer = setTimeout(() => {
+            returnBearState.tempMood = null;
+            syncTavernBearSprite();
+        }, durationMs);
+    }
+}
+
+function hideTavernBearTip() {
+    clearTimeout(returnBearState.tipHideTimer);
+    returnBearState.tipHideTimer = null;
+    returnBearState.tipText = '';
+    returnBearTip.hidden = true;
+    returnBearTip.textContent = '';
+    syncTavernBearSprite();
+}
+
+function showTavernBearTip(text, { durationMs = TAVERN_BEAR_TIP_SHOW_MS, force = false } = {}) {
+    if (!returnBearState.mode || !text) return;
+    if (returnBearState.tipsMuted && !force) return;
+    clearTimeout(returnBearState.tipHideTimer);
+    returnBearState.tipText = text;
+    returnBearState.lastActiveAt = Date.now();
+    returnBearTip.textContent = text;
+    returnBearTip.hidden = false;
+    if (returnBearState.pos) positionTavernBearTip(returnBearState.pos);
+    syncTavernBearSprite();
+    returnBearState.tipHideTimer = setTimeout(hideTavernBearTip, durationMs);
+}
+
+function pickTavernBearTip(mode) {
+    const list = TAVERN_BEAR_TIPS[mode] ?? TAVERN_BEAR_TIPS.battle;
+    if (!list.length) return '';
+    const idx = returnBearState.tipCursor[mode] ?? 0;
+    returnBearState.tipCursor[mode] = (idx + 1) % list.length;
+    return list[idx];
+}
+
+function scheduleTavernBearTipLoop() {
+    clearTimeout(returnBearState.tipLoopTimer);
+    returnBearState.tipLoopTimer = null;
+    if (!returnBearState.mode || returnBearState.tipsMuted) return;
+    const delay = TAVERN_BEAR_TIP_MIN_MS + Math.floor(Math.random() * (TAVERN_BEAR_TIP_MAX_MS - TAVERN_BEAR_TIP_MIN_MS));
+    returnBearState.tipLoopTimer = setTimeout(() => {
+        returnBearState.tipLoopTimer = null;
+        if (!returnBearState.mode) return;
+        if (!document.hidden && !settingsDialog.open && !confirmDialog.open && !returnBearState.dragging && !returnBearState.tipText) {
+            showTavernBearTip(pickTavernBearTip(returnBearState.mode));
+        }
+        scheduleTavernBearTipLoop();
+    }, delay);
+}
+
+function stopAllTavernBearTimers() {
+    stopTavernBearSprite();
+    clearTimeout(returnBearState.tipLoopTimer);
+    clearTimeout(returnBearState.tipHideTimer);
+    clearTimeout(returnBearState.greetTimer);
+    clearTimeout(returnBearState.moodTimer);
+    clearInterval(returnBearState.sleepTimer);
+    returnBearState.tipLoopTimer = null;
+    returnBearState.tipHideTimer = null;
+    returnBearState.greetTimer = null;
+    returnBearState.moodTimer = null;
+    returnBearState.sleepTimer = null;
+    returnBearState.tempMood = null;
+    returnBearState.tipText = '';
+    returnBearTip.hidden = true;
+    returnBearTip.textContent = '';
+}
+
+function renderTavernBearStatusPill(mode) {
+    returnBearPill.classList.remove('is-err', 'is-ready');
+    if (mode === 'preparing') {
+        returnBearPillText.textContent = '搭建战场中';
+        returnBearPill.hidden = false;
+    } else if (mode === 'setup_failed') {
+        returnBearPillText.textContent = '开战失败';
+        returnBearPill.classList.add('is-err');
+        returnBearPill.hidden = false;
+    } else if (mode === 'finished') {
+        returnBearPillText.textContent = '待生成战报';
+        returnBearPill.classList.add('is-ready');
+        returnBearPill.hidden = false;
+    } else {
+        returnBearPill.hidden = true;
+        returnBearPillText.textContent = '';
+    }
+}
+
+function syncReturnBear({ justReturned = false, announce } = {}) {
+    const nextMode = getReturnBearMode();
+    const prevMode = returnBearState.mode;
+    returnBearState.mode = nextMode;
+
+    if (!nextMode) {
+        returnBearDock.hidden = true;
+        stopAllTavernBearTimers();
+        return;
+    }
+
+    const becameVisible = returnBearDock.hidden || !prevMode;
+    returnBearDock.hidden = false;
+    returnBearBtn.classList.toggle('muted', returnBearState.tipsMuted);
+    returnBearMuteTag.hidden = !returnBearState.tipsMuted;
+    renderTavernBearStatusPill(nextMode);
+    applyTavernBearPosition();
+
+    if (becameVisible) {
+        returnBearState.lastActiveAt = Date.now();
+        clearInterval(returnBearState.sleepTimer);
+        returnBearState.sleepTimer = setInterval(() => {
+            if (returnBearState.mode && !document.hidden) syncTavernBearSprite();
+        }, 15_000);
+    }
+
+    if (announce && TAVERN_BEAR_ANNOUNCEMENTS[announce]) {
+        const { text, mood, holdMs } = TAVERN_BEAR_ANNOUNCEMENTS[announce];
+        clearTimeout(returnBearState.greetTimer);
+        returnBearState.greetTimer = null;
+        setTavernBearTempMood(mood, holdMs);
+        showTavernBearTip(text, { durationMs: holdMs, force: true });
+    } else if ((justReturned || becameVisible) && !settingsDialog.open && !confirmDialog.open) {
+        clearTimeout(returnBearState.greetTimer);
+        returnBearState.greetTimer = setTimeout(() => {
+            returnBearState.greetTimer = null;
+            if (!returnBearState.mode || settingsDialog.open || confirmDialog.open || returnBearState.tipText) return;
+            showTavernBearTip(pickTavernBearTip(returnBearState.mode));
+        }, 700);
+    }
+
+    syncTavernBearSprite();
+    if (!returnBearState.tipLoopTimer && !returnBearState.tipsMuted) {
+        scheduleTavernBearTipLoop();
+    }
+}
+
+returnBearTip.addEventListener('click', () => {
+    openBattleDialog();
+});
+
+returnBearBtn.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    returnBearState.tipsMuted = !returnBearState.tipsMuted;
+    saveTavernBearMuted(returnBearState.tipsMuted);
+    returnBearBtn.classList.toggle('muted', returnBearState.tipsMuted);
+    returnBearMuteTag.hidden = !returnBearState.tipsMuted;
+    if (returnBearState.tipsMuted) {
+        clearTimeout(returnBearState.tipLoopTimer);
+        clearTimeout(returnBearState.greetTimer);
+        returnBearState.tipLoopTimer = null;
+        returnBearState.greetTimer = null;
+        hideTavernBearTip();
+    } else {
+        showTavernBearTip('小熊冒泡提醒已恢复，点我随时返回战斗~', { durationMs: 3200, force: true });
+        scheduleTavernBearTipLoop();
+    }
+});
+
+returnBearBtn.addEventListener('click', () => {
+    if (returnBearState.suppressClick) {
+        returnBearState.suppressClick = false;
+        return;
+    }
+    openBattleDialog();
+});
+
+returnBearBtn.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    const rect = returnBearDock.getBoundingClientRect();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const originX = rect.left;
+    const originY = rect.top;
+    let moved = false;
+
+    try { returnBearBtn.setPointerCapture(event.pointerId); } catch {}
+
+    const onMove = moveEvent => {
+        const dx = moveEvent.clientX - startX;
+        const dy = moveEvent.clientY - startY;
+        if (!moved && Math.hypot(dx, dy) > 6) {
+            moved = true;
+            returnBearState.dragging = true;
+            returnBearDock.classList.add('dragging');
+            hideTavernBearTip();
+        }
+        if (!moved) return;
+        const next = clampTavernBearPos(originX + dx, originY + dy);
+        returnBearState.pos = next;
+        returnBearDock.style.left = `${next.x}px`;
+        returnBearDock.style.top = `${next.y}px`;
+    };
+
+    const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        try { returnBearBtn.releasePointerCapture(event.pointerId); } catch {}
+        if (moved) {
+            returnBearState.dragging = false;
+            returnBearState.suppressClick = true;
+            returnBearDock.classList.remove('dragging');
+            applyTavernBearPosition();
+            saveTavernBearPos(returnBearState.pos);
+        }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+});
+
+battleDialog.addEventListener('close', () => {
+    syncReturnBear({ justReturned: true });
+});
+
+settingsDialog.addEventListener('close', () => {
+    if (returnBearState.mode && !returnBearState.tipText && !returnBearState.tipsMuted) {
+        syncReturnBear({ justReturned: true });
+    }
+});
+
+window.addEventListener('resize', () => {
+    if (returnBearState.mode) applyTavernBearPosition();
+});
+
+document.addEventListener('visibilitychange', () => {
+    if (returnBearState.mode) syncTavernBearSprite();
 });
