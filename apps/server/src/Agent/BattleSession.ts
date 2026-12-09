@@ -59,7 +59,7 @@ export interface BattleSessionOptions {
     onDecisionAiReaction?: DecisionAiReactionHandler;
 }
 
-const DEFAULT_REQUEST_TIMEOUT_MS = 600_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 1_200_000;
 const MIN_REQUEST_TOOL_CALL_LIMIT = 80;
 const MAX_REQUEST_TOOL_CALL_LIMIT = 160;
 const TOOL_CALLS_PER_UNIT = 20;

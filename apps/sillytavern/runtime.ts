@@ -38,7 +38,7 @@ export { prepareDestinyBattle } from './destiny-battle.js';
 export type ProviderType = 'openai-compat' | 'deepseek' | 'anthropic' | 'google' | 'openrouter' | 'openai';
 export type PresetThinkingLevel = 'off' | 'low' | 'medium' | 'high';
 
-const SETUP_TIMEOUT_MS = 300_000;
+const SETUP_TIMEOUT_MS = 1_200_000;
 
 export interface ModelSettings {
     provider?: ProviderType;
@@ -337,7 +337,7 @@ export async function testModelConnection(
 ): Promise<{ latencyMs: number; reply: string }> {
     const models = createRegisteredModels();
     const { model, apiKey, thinkingLevel } = buildModelFromSettings(models, settings);
-    const timeoutSignal = AbortSignal.timeout(25_000);
+    const timeoutSignal = AbortSignal.timeout(60_000);
     const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
     const startedAt = performance.now();
     const stream = await models.streamSimple(

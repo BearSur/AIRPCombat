@@ -67,7 +67,7 @@ async function runForge(requests: ForgeRequest[], options: ForgeOptions, parent?
     agent.finishTurn = () => ({ action: 'end' });
 
     const clock = new AbortController();
-    const timer = setTimeout(() => clock.abort(new Error('Forge Agent 锻造超时')), options.timeoutMs ?? 45_000);
+    const timer = setTimeout(() => clock.abort(new Error('Forge Agent 锻造超时')), options.timeoutMs ?? 1_200_000);
     const stop = parent ? AbortSignal.any([parent, clock.signal]) : clock.signal;
     let rejectRun!: (reason: unknown) => void;
     const cancelled = new Promise<never>((_, reject) => { rejectRun = reject; });

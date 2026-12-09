@@ -236,3 +236,25 @@ test('助手工具事件保留独立 scope 与战斗标识', () => {
         assert.deepEqual(events.at(-1), { type, scope: 'assistant', battleId: 'battle-1', delta: '当前局势' });
     }
 });
+
+test('submit_encounter 流式大 JSON 提取标题后不再重复发送或扫描后续分片', () => {
+    const events: BattleStreamEvent[] = [];
+    const forward = createAgentActivityForwarder('setup', event => events.push(event));
+    const toolCall: ToolCall = { type: 'toolCall', id: 'setup-1', name: 'submit_encounter', arguments: { title: '酒馆巷战' } };
+    const partial: AssistantMessage = {
+        role: 'assistant', api: 'openai-completions', provider: 'deepseek', model: 'offline',
+        stopReason: 'toolUse', timestamp: 0, content: [toolCall],
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    };
+    forward({ type: 'message_update', message: partial,
+        assistantMessageEvent: { type: 'toolcall_start', contentIndex: 0, partial } });
+    for (const delta of ['{"map":{"width":12},', '"ti', 'tle":"酒馆', '巷战",', '"units":[{"name":"守卫"}]}']) {
+        forward({ type: 'message_update', message: partial,
+            assistantMessageEvent: { type: 'toolcall_delta', contentIndex: 0, delta, partial } });
+    }
+    forward({ type: 'message_update', message: partial,
+        assistantMessageEvent: { type: 'toolcall_end', contentIndex: 0, toolCall, partial } });
+    const plans = events.filter(event => event.type === 'tool_plan');
+    assert.deepEqual(plans.map(plan => plan.label), ['生成战场：酒馆巷战']);
+});

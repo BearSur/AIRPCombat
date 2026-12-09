@@ -101,7 +101,7 @@ export class DecisionAgentInstance {
 
     private async runReaction(params: DecisionReactionParams, external: AbortSignal): Promise<DecisionReactionOutcome> {
         external.throwIfAborted();
-        const { encounter, reactionTimeoutMs = 45_000 } = this.options;
+        const { encounter, reactionTimeoutMs = 1_200_000 } = this.options;
         const world = encounter.world;
         const targetUnits = params.targetUnitIds
             .filter(id => this.spec.unitIds.includes(id))
@@ -185,7 +185,7 @@ export class DecisionAgentInstance {
 
     private async runTurn(params: DecisionTurnParams, external: AbortSignal): Promise<DecisionTurnOutcome> {
         external.throwIfAborted();
-        const { encounter, turnTimeoutMs = 180_000 } = this.options;
+        const { encounter, turnTimeoutMs = 1_200_000 } = this.options;
         const world = encounter.world;
         const flow = new BattleFlow(world);
         const unit = findUnit(world, params.unitId);

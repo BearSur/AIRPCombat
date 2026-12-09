@@ -51,7 +51,7 @@ export class PlayerAssistantSession {
         const status = this.host.getBattleStatus();
         this.append('user', playerText, status.round);
         signal.throwIfAborted();
-        let remaining = this.options.timeoutMs ?? 180_000;
+        let remaining = this.options.timeoutMs ?? 1_200_000;
         let started = 0;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const turn = {

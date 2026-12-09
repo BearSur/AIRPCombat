@@ -299,6 +299,7 @@ interface PendingStreamToolCall {
     toolCallId: string;
     toolName: string;
     argumentsBuffer: string;
+    keyTokenSeen: boolean;
     emittedLabel: string | undefined;
 }
 
@@ -344,6 +345,7 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
                     toolCallId: block.id || `${scope}-call-${assistantEvent.contentIndex}`,
                     toolName: block.name,
                     argumentsBuffer: '',
+                    keyTokenSeen: false,
                     emittedLabel: undefined,
                 };
                 streamingCalls.set(assistantEvent.contentIndex, pending);
@@ -360,6 +362,7 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
                         toolCallId: block.id || `${scope}-call-${assistantEvent.contentIndex}`,
                         toolName: block.name,
                         argumentsBuffer: '',
+                        keyTokenSeen: false,
                         emittedLabel: undefined,
                     };
                     streamingCalls.set(assistantEvent.contentIndex, pending);
@@ -369,14 +372,33 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
                     if (block.id) pending.toolCallId = block.id;
                     if (block.name) pending.toolName = block.name;
                 }
+                if (pending.emittedLabel) return;
+                const prevLength = pending.argumentsBuffer.length;
                 pending.argumentsBuffer += assistantEvent.delta;
-                if (pending.toolName === 'execute_operations') {
-                    const extractedName = extractClosedJsonStringField(pending.argumentsBuffer, 'name', 2);
-                    if (extractedName) emitPlan(pending, extractedName);
-                } else if (pending.toolName === 'submit_encounter') {
-                    const extractedTitle = extractClosedJsonStringField(pending.argumentsBuffer, 'title');
-                    if (extractedTitle) emitPlan(pending, `生成战场：${extractedTitle}`);
-                } else if (pending.toolName && !pending.emittedLabel) {
+                if (pending.toolName === 'execute_operations' || pending.toolName === 'submit_encounter') {
+                    const keyToken = pending.toolName === 'execute_operations' ? '"name"' : '"title"';
+                    if (!pending.keyTokenSeen) {
+                        const searchStart = Math.max(0, prevLength - keyToken.length);
+                        if (pending.argumentsBuffer.indexOf(keyToken, searchStart) !== -1) {
+                            pending.keyTokenSeen = true;
+                        }
+                    }
+                    if (!pending.keyTokenSeen || !assistantEvent.delta.includes('"')) return;
+                    if (pending.toolName === 'execute_operations') {
+                        const extractedName = extractClosedJsonStringField(pending.argumentsBuffer, 'name', 2);
+                        if (extractedName) {
+                            pending.argumentsBuffer = '';
+                            emitPlan(pending, extractedName);
+                        }
+                    } else {
+                        const extractedTitle = extractClosedJsonStringField(pending.argumentsBuffer, 'title');
+                        if (extractedTitle) {
+                            pending.argumentsBuffer = '';
+                            emitPlan(pending, `生成战场：${extractedTitle}`);
+                        }
+                    }
+                } else if (pending.toolName) {
+                    pending.argumentsBuffer = '';
                     emitPlan(pending, labelFor(pending.toolName));
                 }
                 return;
@@ -387,6 +409,7 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
                     toolCallId: toolCall.id,
                     toolName: toolCall.name,
                     argumentsBuffer: '',
+                    keyTokenSeen: false,
                     emittedLabel: undefined,
                 };
                 pending.toolCallId = toolCall.id;

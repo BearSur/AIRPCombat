@@ -155,6 +155,7 @@ export function createBattleWebServer({
             sendJson(response, requestError.status, { error: requestError.message, battle: battle?.view ?? null });
         });
     });
+    server.requestTimeout = 0;
     server.on('close', () => {
         clearInterval(keepaliveTimer);
         for (const client of streamClients) {

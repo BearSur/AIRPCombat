@@ -62,7 +62,7 @@ export async function prepareEncounterWithPatch(description: string, {
             portraitResolver,
         })
         : [],
-    timeoutMs = 120_000,
+    timeoutMs = 1_200_000,
 }: SetupOptions = {}): Promise<Encounter> {
     if (!description.trim()) throw new Error('战斗描述不能为空');
     let encounter: Encounter | undefined;
