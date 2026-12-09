@@ -847,8 +847,9 @@ function openChoiceDialog({
     note = '',
     leftLabel,
     rightLabel,
-    leftDanger = true,
+    leftDanger = false,
     rightPrimary = true,
+    rightVariant = 'primary',
 }) {
     if (confirmResolver) resolveConfirmDialog('close');
     confirmTitleEl.textContent = title;
@@ -857,8 +858,10 @@ function openChoiceDialog({
     confirmNoteEl.hidden = !note;
     confirmLeftBtn.textContent = leftLabel;
     confirmLeftBtn.classList.toggle('is-danger', Boolean(leftDanger));
+    confirmLeftBtn.classList.toggle('is-muted', !leftDanger);
     confirmRightBtn.textContent = rightLabel;
-    confirmRightBtn.classList.toggle('is-primary', Boolean(rightPrimary));
+    confirmRightBtn.classList.toggle('is-primary', Boolean(rightPrimary) && rightVariant === 'primary');
+    confirmRightBtn.classList.toggle('is-red-primary', Boolean(rightPrimary) && rightVariant === 'red');
     return new Promise(resolve => {
         confirmResolver = resolve;
         if (!confirmDialog.open) confirmDialog.showModal();
@@ -3063,8 +3066,9 @@ async function launchBattle(setupDescription, messageId) {
                 note: '当前开局 AI 仍在组装战场；选择「重新开始新战斗」将中止当前开局进度。',
                 leftLabel: '重新开始新战斗',
                 rightLabel: '返回战斗',
-                leftDanger: true,
+                leftDanger: false,
                 rightPrimary: true,
+                rightVariant: 'red',
             }
             : {
                 title: '已有进行中的战斗',
@@ -3072,8 +3076,9 @@ async function launchBattle(setupDescription, messageId) {
                 note: '选择「重新开始新战斗」会清除当前未结算的战斗记录。',
                 leftLabel: '重新开始新战斗',
                 rightLabel: '返回战斗',
-                leftDanger: true,
+                leftDanger: false,
                 rightPrimary: true,
+                rightVariant: 'red',
             });
         if (choice === 'right') {
             openBattleDialog();

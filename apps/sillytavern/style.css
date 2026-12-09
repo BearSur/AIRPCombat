@@ -622,6 +622,18 @@
     white-space: nowrap;
 }
 
+.airp-confirm-left.is-muted {
+    border-color: var(--SmartThemeBorderColor, rgb(255 255 255 / 22%));
+    background: rgb(255 255 255 / 7%);
+    color: var(--SmartThemeBodyColor, #d8d3ca);
+}
+
+.airp-confirm-left.is-muted:hover:not(:disabled) {
+    border-color: rgb(255 255 255 / 38%);
+    background: rgb(255 255 255 / 14%);
+    color: #fff;
+}
+
 .airp-confirm-left.is-danger {
     border-color: rgb(225 98 86 / 58%);
     background: rgb(196 74 63 / 13%);
@@ -650,6 +662,25 @@
 
 .airp-confirm-right.is-primary:focus-visible {
     outline: 2px solid #f0cf8e;
+    outline-offset: 2px;
+}
+
+.airp-confirm-right.is-red-primary {
+    border-color: rgb(232 96 86 / 92%);
+    background: linear-gradient(180deg, #cf3f37, #a82b24);
+    color: #fff;
+    font-weight: 600;
+    box-shadow: 0 4px 14px rgb(196 52 44 / 38%);
+}
+
+.airp-confirm-right.is-red-primary:hover:not(:disabled) {
+    border-color: rgb(246 122 112 / 98%);
+    background: linear-gradient(180deg, #df4b42, #bd342c);
+    color: #fff;
+}
+
+.airp-confirm-right.is-red-primary:focus-visible {
+    outline: 2px solid #ff9a92;
     outline-offset: 2px;
 }
 
