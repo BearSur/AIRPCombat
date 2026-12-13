@@ -1,11 +1,11 @@
-import { loadMapSeeds } from '../plugins/terrainProps/index.js';
-import type { BattlePlugin } from '../plugins/types.js';
+import { loadMapSeeds } from '../terrain/state.js';
 import { arr, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import type { Static } from '@earendil-works/pi-schema';
 import { unitFields, nonnegative, text, iconKeys } from './entitySchemas.js';
 import { buildUnit } from './entityFactory.js';
-import { blueprintPoolSchema } from '../plugins/dynamicEntities/types.js';
-import { dynamicState, seedBlueprints } from '../plugins/dynamicEntities/state.js';
+import type { ForgeOptions } from '../dynamicEntities/forgeRunner.js';
+import { seedBlueprints } from '../dynamicEntities/state.js';
+import { blueprintPoolSchema } from '../dynamicEntities/types.js';
 import { loadBattleMap, mapCatalog } from '../World/mapCatalog.js';
 import { World } from '../World/World.js';
 import type { DecisionAgentProfile, DecisionAgentSpec, Encounter } from './Encounter.js';
@@ -49,7 +49,6 @@ const encounterFields = {
         position: obj({ x: nonnegative, y: nonnegative }),
     }), { minItems: 2, description: '按行动顺序列出所有参战单位。' }),
 };
-export const baseEncounterSchema = obj(encounterFields);
 export const customEncounterSchema = obj({ ...encounterFields, blueprints: opt(blueprintPoolSchema) });
 
 type CustomEncounter = Static<typeof customEncounterSchema>;
@@ -93,9 +92,9 @@ function resolveDecisionAgents(groups: NonNullable<CustomEncounter['decisionAgen
 
 // 调用方先通过开局工具的参数 schema 校验，本函数检查跨字段约束并创建运行时对象。
 export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?: ReadonlyMap<string, string>,
-    plugins?: readonly BattlePlugin[]): Encounter {
+    forgeOptions?: ForgeOptions): Encounter {
     const { battleMap, presentation, seeds } = loadBattleMap(input.mapId);
-    const world = new World(battleMap, undefined, plugins);
+    const world = new World(battleMap, undefined, forgeOptions);
     if (input.balanceScale) world.balanceScale = { ...input.balanceScale };
     loadMapSeeds(world, seeds);
     const playerUnitIds: string[] = [];
@@ -146,11 +145,8 @@ export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?
     }
 
     const decisionAgents = resolveDecisionAgents(input.decisionAgents ?? [], world, unitIdsByKey, playerUnitIds);
-    const state = dynamicState(world);
-    if (state) {
-        const opening = unitsWithIds.map(({ definition }, index) => ({ definition, unit: world.units[index]! }));
-        seedBlueprints(state, opening, input.blueprints, portraitUrlsByKey);
-    }
+    const opening = unitsWithIds.map(({ definition }, index) => ({ definition, unit: world.units[index]! }));
+    seedBlueprints(world.dynamicEntities, opening, input.blueprints, portraitUrlsByKey);
 
     return {
         ...(decisionAgents.length ? { decisionAgents } : {}),

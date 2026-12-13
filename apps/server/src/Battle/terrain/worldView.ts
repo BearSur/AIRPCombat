@@ -1,4 +1,4 @@
-import type { MapProp, SurfaceEffect, TerrainPropsState } from './types.js';
+import type { MapProp, SurfaceEffect, TerrainState } from './types.js';
 
 export function serializeEntity(entity: MapProp | SurfaceEffect, includeHidden = true) {
     const { hiddenRules, ...rest } = entity;
@@ -11,14 +11,14 @@ export function serializeEntity(entity: MapProp | SurfaceEffect, includeHidden =
     });
 }
 
-export function serializeClientState(state: TerrainPropsState) {
+export function serializeTerrainClientState(state: TerrainState) {
     return {
         surfaceEffects: state.surfaceEffects.map(entity => serializeEntity(entity, false)),
         props: state.props.map(entity => serializeEntity(entity, false)),
     };
 }
 
-export function contributeWorldView(state: TerrainPropsState, view: Record<string, unknown>) {
+export function contributeTerrainWorldView(state: TerrainState, view: Record<string, unknown>) {
     if (state.surfaceEffects.length) view.surfaceEffects = state.surfaceEffects.map(entity => serializeEntity(entity, true));
     if (state.props.length) view.props = state.props.map(entity => serializeEntity(entity, true));
 }

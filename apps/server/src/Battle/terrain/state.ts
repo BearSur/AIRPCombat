@@ -1,9 +1,39 @@
-import type { World } from '../../World/World.js';
-import type { GridCoord2D } from '../../World/radiusHelper.js';
-import { pluginId, type MapProp, type MapPropSeed, type SurfaceEffect, type SurfaceSeed, type TerrainPropsState } from './types.js';
+import type { World } from '../World/World.js';
+import type { GridCoord2D } from '../World/radiusHelper.js';
+import type { MapProp, MapPropSeed, StepHazard, StepRuleContribution, SurfaceEffect, SurfaceSeed, TerrainState } from './types.js';
 
-export function terrainState(world: World) {
-    return world.pluginHost.getState<TerrainPropsState>(world, pluginId);
+export function createTerrainState(): TerrainState {
+    return { surfaceEffects: [], props: [] };
+}
+
+export function describeProp(prop: MapProp): string {
+    const { x, y } = prop.gridPosition;
+    const hp = prop.hp ? `HP ${prop.hp.current}/${prop.hp.max}` : '无耐久值';
+    const rules = [prop.description, ...prop.effect.values(), ...prop.specialRules.values()];
+    if (prop.blocksMovement) rules.push('阻挡移动');
+    if (prop.blocksLineOfSight) rules.push('阻挡视线');
+    if (prop.hazardLabel) rules.push(prop.hazardLabel);
+    return `${prop.name}（${prop.id}，位置 (${x}, ${y})，${hp}）。${rules.filter(Boolean).join('，')}`;
+}
+
+export function evaluateTerrainMoveStep(state: TerrainState, to: GridCoord2D): StepRuleContribution {
+    const hazards: StepHazard[] = [];
+    let blocked = false;
+    let extraMoveCost = 0;
+    for (const surface of state.surfaceEffects) {
+        if (!surface.cells.some(cell => cell.x === to.x && cell.y === to.y)) continue;
+        if (surface.passable === false) blocked = true;
+        extraMoveCost += surface.extraMoveCost ?? 0;
+        if (!surface.fromMap || surface.hazardLabel || surface.extraMoveCost) {
+            hazards.push({ kind: 'surface', label: surface.hazardLabel ?? surface.name, detail: surface.description });
+        }
+    }
+    for (const prop of state.props) {
+        if (prop.gridPosition.x !== to.x || prop.gridPosition.y !== to.y) continue;
+        if (prop.blocksMovement) blocked = true;
+        else hazards.push({ kind: 'prop', label: prop.hazardLabel ?? prop.name, detail: describeProp(prop) });
+    }
+    return { blocked, extraMoveCost, hazards };
 }
 
 export function cellKey({ x, y }: GridCoord2D) { return x + ',' + y; }
@@ -29,7 +59,7 @@ export function createSurface(world: World, seed: Pick<SurfaceSeed, 'name' | 'ce
     };
 }
 
-export function spawnProp(world: World, state: TerrainPropsState, seed: MapPropSeed): MapProp {
+export function spawnProp(world: World, state: TerrainState, seed: MapPropSeed): MapProp {
     const { gridPosition, effect, specialRules, hiddenRules, ...fields } = seed;
     const prop = {
         category: 'obstacle', pushable: false, blocksMovement: false, description: '', remainingRounds: null,
@@ -51,8 +81,7 @@ export function checkHp(hp: MapProp['hp']) {
 export function loadMapSeeds(world: World, seeds: {
     surfaces?: SurfaceSeed[]; props?: MapPropSeed[];
 }) {
-    const state = terrainState(world);
-    if (!state) return;
+    const state = world.terrain;
     for (const seed of seeds.surfaces ?? []) state.surfaceEffects.push({ ...createSurface(world, seed), fromMap: true });
     for (const seed of seeds.props ?? []) spawnProp(world, state, seed);
 }
@@ -102,14 +131,13 @@ function captureEntity(entity: MapProp | SurfaceEffect) {
     return () => { for (const restore of restores) restore(); };
 }
 
-export function captureSnapshot(state: TerrainPropsState) {
+export function captureTerrainSnapshot(state: TerrainState) {
     const restores = [captureFields(state),
-        captureArray(state.departures.removedUnits), captureArray(state.departures.changesLog),
         captureArray(state.props, captureEntity), captureArray(state.surfaceEffects, captureEntity)];
     return () => { for (const restore of restores) restore(); };
 }
 
-export function tickDuration(state: TerrainPropsState, matches: (source?: string) => boolean, extras: Record<string, unknown>) {
+export function tickTerrainDuration(state: TerrainState, matches: (source?: string) => boolean, extras: Record<string, unknown>) {
     function tick(entries: Array<MapProp | SurfaceEffect>, key: string) {
         const expired = [];
         for (let i = entries.length - 1; i >= 0; i--) {
@@ -127,4 +155,13 @@ export function tickDuration(state: TerrainPropsState, matches: (source?: string
     }
     tick(state.props, 'expiredProps');
     tick(state.surfaceEffects, 'expiredSurfaces');
+}
+
+export function tickTerrainOnTurnStart(world: World, unitId: string, isDelayed: boolean, extras: Record<string, unknown>) {
+    if (!isDelayed) tickTerrainDuration(world.terrain, source => source === unitId, extras);
+}
+
+export function tickTerrainOnRoundEnd(world: World, extras: Record<string, unknown>) {
+    const living = new Set(world.units.filter(unit => (unit.resources.HP?.current ?? 0) > 0).map(unit => unit.id));
+    tickTerrainDuration(world.terrain, source => !source || !living.has(source), extras);
 }

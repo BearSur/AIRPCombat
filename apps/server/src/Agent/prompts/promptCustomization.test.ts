@@ -275,10 +275,11 @@ test('玩家助手角色接受模板覆盖，附加本场遭遇标题与场景',
     assert.ok(!forgeFilteredPrompt.includes('全部站到地图左上角。'));
     assert.ok(!forgeFilteredPrompt.includes('<custom_rules>'));
 
-    const previewWithPlugin = previewSystemPrompt('battle', undefined, [
-        { id: 'plugin_extra', name: '插件扩展', enabled: true, content: [{ id: 'p1', name: '规则', enabled: true, content: '插件测试规则。' }] },
-    ]);
-    assert.ok(previewWithPlugin.includes('插件测试规则。'));
+    const previewBattle = previewSystemPrompt('battle');
+    assert.ok(previewBattle.includes('set_surface_effect'));
+    assert.ok(previewBattle.includes('forge_blueprints'));
+    const previewSetup = previewSystemPrompt('setup');
+    assert.ok(previewSetup.includes('blueprints'));
 
     const godStep = buildBattleStepPrompt({
         round: 2, phase: 'finished', currentUnitId: null,

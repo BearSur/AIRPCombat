@@ -1,16 +1,21 @@
 import { Agent, type AgentTool, type AgentEvent } from '@earendil-works/pi-agent-core';
-import { assert, test } from '../../../test/testApi.js';
-import { prepareEncounter } from '../../../Agent/prepareEncounter.js';
-import { BattlePageSession } from '../../../web/battlePageSession.js';
-import { ExecuteOperationsTool } from '../../../Agent/tools/ExecuteOperationsTool.js';
-import { Skill } from '../../Unit/skill.js';
-import { BattleFlow } from '../../BattleFlow.js';
-import { createCustomEncounter } from '../../encounters/createCustomEncounter.js';
-import { createDynamicEntitiesPlugin } from './index.js';
-import { WorldSnapshot } from '../../World/WorldSnapshot.js';
-import { dynamicState } from './state.js';
-import { pluginId } from './types.js';
-import type { ForgeOptions } from './forgeRunner.js';
+import { assert, test } from '../../test/testApi.js';
+import { prepareEncounter } from '../../Agent/prepareEncounter.js';
+import { BattlePageSession } from '../../web/battlePageSession.js';
+import { ExecuteOperationsTool } from '../../Agent/tools/ExecuteOperationsTool.js';
+import { Skill } from '../Unit/skill.js';
+import { BattleFlow } from '../BattleFlow.js';
+import { createCustomEncounter } from '../encounters/createCustomEncounter.js';
+import { WorldSnapshot } from '../World/WorldSnapshot.js';
+import {
+    appendDepartureRecord,
+    contributeDynamicEntitiesWorldView,
+    createDynamicEntityOperationTools,
+    createForgeBlueprintsTool,
+    serializeDynamicEntitiesClientState,
+    type BattleRecordAppendixInput,
+    type ForgeOptions,
+} from './index.js';
 
 const stats = { strength: 4, dexterity: 5, constitution: 6, intelligence: 7, wisdom: 8, charisma: 9,
     armorClass: 10, speedCells: 6 };
@@ -21,25 +26,23 @@ const skill = { blueprintKey: 'beam', name: '光束', type: '主动', descriptio
 const item = { kind: 'custom' as const, blueprintKey: 'potion', name: '药瓶', description: '治疗' };
 const equipment = { kind: 'custom' as const, blueprintKey: 'robe', name: '法袍', description: '长袍', type: '护甲', slot: '身体' };
 
-function fixture(options: ForgeOptions = {}, enabled = true) {
-    const plugins = enabled ? [createDynamicEntitiesPlugin(options)] : [];
+function fixture(options: ForgeOptions = {}) {
     const base = { stats, skills: [], hp: { max: 10 } };
     const encounter = createCustomEncounter({ title: '试炼', mapId: 'camp', units: [
         { ...base, name: '术士', teamId: 'blue', controller: 'player', unitKey: 'mage', position: { x: 0, y: 0 } },
         { ...base, name: '对手', teamId: 'red', controller: 'agent', position: { x: 1, y: 0 } },
     ], blueprints: { units: [form], skills: [skill], items: [item], equipments: [equipment] } },
-    new Map([['mage', '/mage.png']]), plugins);
+    new Map([['mage', '/mage.png']]), options);
     const { world } = encounter;
-    const host = world.pluginHost;
     const flow = new BattleFlow(world);
     flow.startBattle(encounter.turnOrder);
-    const operations = host.collectOperationTools(world);
-    const external = host.collectExternalTools(world);
+    const operations = createDynamicEntityOperationTools(world);
+    const external = [createForgeBlueprintsTool(world, world.forgeOptions)];
     async function run(name: string, args: Record<string, unknown>, signal?: AbortSignal) {
-        const entry = [...operations, ...external].find(entry => entry.tool.name === name)!;
-        return (await entry.tool.execute('test', args, signal)).details;
+        const entry = [...operations, ...external].find(tool => tool.name === name)!;
+        return (await entry.execute('test', args, signal)).details;
     }
-    return { world, flow, encounter, operations, external, run, state: dynamicState(world)!, actor: world.units[0]! };
+    return { world, flow, encounter, operations, external, run, state: world.dynamicEntities, actor: world.units[0]! };
 }
 
 test('顺位追加与退场保留当前指针，轮末跨轮并重置延迟状态', async () => {
@@ -159,14 +162,14 @@ test('开局与 Forge 共用立绘解析器，失败时仍可锻造和变身', a
     const actor = world.units[0]!;
     assert.equal(actor.portraitUrl, '/旅人.png');
     assert.equal(world.units[1]?.portraitUrl, '/external-guard.png');
-    const forge = world.pluginHost.collectExternalTools(world).find(entry => entry.tool.name === 'forge_blueprints')!;
-    await forge.tool.execute('forge', { requests: [{ kind: 'unit', brief: '石像' }, { kind: 'unit', brief: '幻影' }] });
-    const change = world.pluginHost.collectOperationTools(world).find(entry => entry.tool.name === 'transform_unit')!;
-    await change.tool.execute('change', { unitId: actor.id, blueprintKey: 'stone' });
+    const forge = createForgeBlueprintsTool(world, world.forgeOptions);
+    await forge.execute('forge', { requests: [{ kind: 'unit', brief: '石像' }, { kind: 'unit', brief: '幻影' }] });
+    const change = createDynamicEntityOperationTools(world).find(tool => tool.name === 'transform_unit')!;
+    await change.execute('change', { unitId: actor.id, blueprintKey: 'stone' });
     assert.equal(actor.portraitUrl, '/石像.png');
-    await change.tool.execute('change', { unitId: actor.id, blueprintKey: 'shade' });
+    await change.execute('change', { unitId: actor.id, blueprintKey: 'shade' });
     assert.equal(actor.portraitUrl, '/石像.png');
-    await change.tool.execute('change', { unitId: actor.id, blueprintKey: actor.initialBlueprintKey });
+    await change.execute('change', { unitId: actor.id, blueprintKey: actor.initialBlueprintKey });
     assert.equal(actor.portraitUrl, '/旅人.png');
     assert.deepEqual(names, ['旅人', '石像', '幻影']);
 });
@@ -174,7 +177,6 @@ test('开局与 Forge 共用立绘解析器，失败时仍可锻造和变身', a
 test('蓝图赋予和移除使用实例 ID，禁止删除基础动作', async () => {
     const { actor, run, operations } = fixture();
     assert.equal(operations.length, 5);
-    assert.ok(operations.every(entry => entry.isActionEffect === true && entry.activityLabel));
     const unitId = actor.id;
     for (const definitionId of ['focus', 'retreat']) {
         actor.skills.push(new Skill({ ...skill, id: definitionId + '_1', definitionId, effect: new Map() }));
@@ -316,15 +318,6 @@ for (const mode of ['超时', '主动取消']) {
     });
 }
 
-test('关闭插件时没有工具、状态槽、视野和快照扩展', () => {
-    const { world, operations, external } = fixture({}, false);
-    const view = {};
-    new WorldSnapshot(world).restore();
-    world.pluginHost.contributeWorldView(world, view);
-    assert.deepEqual([external, operations, world.pluginStates.size, view], [[], [], 0, {}]);
-    assert.deepEqual(world.pluginHost.serializeClientState(world), {});
-});
-
 test('实际 operation 提交新增与退场，网页视图更新控制权，战报还原退场者名称', async () => {
     const { world, encounter, actor } = fixture();
     let listener!: (event: AgentEvent) => void;
@@ -348,15 +341,15 @@ test('实际 operation 提交新增与退场，网页视图更新控制权，战
     assert.ok(!page.view.playerUnitIds.includes(clone.id));
     assert.ok(!page.view.aiControlledPlayerUnitIds.includes(clone.id));
     const view: { blueprints?: { units: object[] } } = {};
-    world.pluginHost.contributeWorldView(world, view);
+    contributeDynamicEntitiesWorldView(world.dynamicEntities, view);
     assert.deepEqual(Object.keys(view.blueprints!.units[0]!).sort(), ['key', 'name', 'summary']);
-    const extension = world.pluginHost.serializeClientState(world)[pluginId];
-    assert.deepEqual(extension, { removedUnitIds: [clone.id], blueprintCounts: { units: 3, skills: 1, equipments: 1, items: 1 } });
-    const recordModule = new URL('../../../../../sillytavern/battle-record.ts', import.meta.url);
+    const clientState = serializeDynamicEntitiesClientState(world.dynamicEntities);
+    assert.deepEqual(clientState, { removedUnitIds: [clone.id], blueprintCounts: { units: 3, skills: 1, equipments: 1, items: 1 } });
+    const recordModule = new URL('../../../../sillytavern/battle-record.ts', import.meta.url);
     const { formatBattleRecord } = await import(recordModule.href);
     const record = formatBattleRecord({ title: '试炼', openingUnits: [], finalUnits: page.view.units,
         playerUnitIds: page.view.playerUnitIds, logs: [{ round: 1, text: `[[${clone.id}]]挥手` }],
-        onFormatBattleRecord: (input: import('../types.js').BattleRecordHookInput) => world.pluginHost.emitFormatBattleRecord(world, input) });
+        onFormatBattleRecord: (input: BattleRecordAppendixInput) => appendDepartureRecord(world.dynamicEntities, input) });
     assert.match(record, /分身挥手/);
     assert.match(record, /战中变动[\s\S]*分身退场：法术到期/);
 });

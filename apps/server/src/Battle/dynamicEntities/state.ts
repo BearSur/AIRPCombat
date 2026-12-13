@@ -1,18 +1,14 @@
-import type { Unit } from '../../Unit/Unit.js';
-import type { World } from '../../World/World.js';
-import type { customEncounterSchema } from '../../encounters/createCustomEncounter.js';
+import type { Unit } from '../Unit/Unit.js';
+import type { customEncounterSchema } from '../encounters/createCustomEncounter.js';
 import { compile, type Static } from '@earendil-works/pi-schema';
-import { IdGenerator } from '../../IdGenerator.js';
-import { buildUnit } from '../../encounters/entityFactory.js';
+import { IdGenerator } from '../IdGenerator.js';
+import { buildUnit } from '../encounters/entityFactory.js';
 import { instantiateEquipmentFromBlueprint, instantiateItemFromBlueprint, instantiateSkillFromBlueprint } from './blueprints.js';
-import { blueprintPoolSchema, pluginId, type BlueprintPoolInput, type DynamicEntitiesState } from './types.js';
+import { blueprintPoolSchema, type BlueprintPoolInput, type DynamicEntitiesState } from './types.js';
 
-export function createState(): DynamicEntitiesState {
+export function createDynamicEntitiesState(): DynamicEntitiesState {
     return { blueprints: { units: new Map(), skills: new Map(), items: new Map(), equipments: new Map() },
         removedUnits: [], changesLog: [], forgeCallCount: 0 };
-}
-export function dynamicState(world: World) {
-    return world.pluginStates.get(pluginId) as DynamicEntitiesState | undefined;
 }
 function captureBlueprintMap<T>(pool: Map<string, T>) {
     const saved = structuredClone(pool);
@@ -22,7 +18,7 @@ function captureBlueprintMap<T>(pool: Map<string, T>) {
     };
 }
 
-export function captureSnapshot(state: DynamicEntitiesState) {
+export function captureDynamicEntitiesSnapshot(state: DynamicEntitiesState) {
     const { units, skills, items, equipments } = state.blueprints;
     const restoreBlueprints = [captureBlueprintMap(units), captureBlueprintMap(skills),
         captureBlueprintMap(items), captureBlueprintMap(equipments)];

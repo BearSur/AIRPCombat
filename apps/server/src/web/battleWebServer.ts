@@ -1,7 +1,6 @@
 import { buildAssistantSystemPrompt } from '../Agent/prompts/assistantSystemPrompt.js';
 import { sanitizeAgentPromptPatch, type AgentPromptPatch } from '../Agent/prompts/promptCustomization.js';
 import { buildDecisionAgentSystemPrompt } from '../Agent/prompts/decisionAgentSystemPrompt.js';
-import type { PluginHost } from '../Battle/plugins/index.js';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
@@ -224,7 +223,7 @@ export function createBattleWebServer({
         }
         if (pathname === '/api/battle/action') {
             if (request.method !== 'POST') throw new WebBattleError(405, '此接口支持 POST');
-            const { battleId, revision, action } = parseCommand(await readJson(request), battle?.pluginHost);
+            const { battleId, revision, action } = parseCommand(await readJson(request));
             const handlesOpeningTurn = runningOpeningTurn
                 && ['assistantChat', 'assistantAbort', 'assistantClear', 'answerQuestion', 'setDecisionAiControl', 'setAllDecisionAiControl', 'settle'].includes(action.kind);
             if (startingBattle && !handlesOpeningTurn && action.kind !== 'rollback' && action.kind !== 'toggleCheckpointPin') {
@@ -365,12 +364,12 @@ function isId(value: unknown): value is string {
     return typeof value === 'string' && value.trim().length > 0;
 }
 
-function parseCommand(value: unknown, host?: PluginHost): { battleId: string; revision: number | undefined; action: BattleAction } {
+function parseCommand(value: unknown): { battleId: string; revision: number | undefined; action: BattleAction } {
     if (!isRecord(value) || !isId(value.battleId) || !isRecord(value.action)) {
         throw new WebBattleError(400, '战斗操作需要 battleId、revision 和 action');
     }
     const { battleId, revision, action } = value;
-    const parsed = parseBattleAction(action, host);
+    const parsed = parseBattleAction(action);
     if (parsed.kind === 'rollback') return { battleId, revision: undefined, action: parsed };
     if (!isInteger(revision) || revision < 0) throw new WebBattleError(400, '战斗操作需要有效的 revision');
     return { battleId, revision, action: parsed };

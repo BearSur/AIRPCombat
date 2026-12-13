@@ -1,5 +1,5 @@
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
-import { collectAreaTerrainFacts } from '../../Battle/plugins/terrainProps/areaQuery.js';
+import { collectAreaTerrainFacts } from '../../Battle/terrain/areaQuery.js';
 import { areaOrigins, areaShapes, isDirectionalTargeting } from '../../Battle/Unit/targeting.js';
 import type { ActionTargeting } from '../../Battle/Unit/targeting.js';
 import type { Unit } from '../../Battle/Unit/Unit.js';

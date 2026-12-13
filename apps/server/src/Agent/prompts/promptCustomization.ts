@@ -1,7 +1,7 @@
 import { assistantSystemPromptGroups, buildAssistantRulesPrompt } from './assistantSystemPrompt.js';
 import { battleSystemPromptGroups, buildBattleRulesPrompt } from './battleSystemPrompt.js';
 import { decisionAgentSystemPromptGroups, buildDecisionAgentRulesPrompt } from './decisionAgentSystemPrompt.js';
-import { setupAgentPromptGroups } from './definitions/setupAgentPromptGroups.js';
+import { setupSystemPromptGroups, buildSetupAgentRulesPrompt } from './setupAgentPrompt.js';
 import { buildAgentPrompt } from './buildAgentPrompt.js';
 import type { PromptEntry, PromptGroup } from './buildAgentPrompt.js';
 
@@ -305,7 +305,7 @@ export function getDefaultPromptTemplates(): Record<PromptAgentRole, PromptAgent
             role: 'setup',
             label: '开局组装 AI（Setup Agent）',
             dynamicTailHint: '开战时由程序自动附加：可用地图、头像素材与物品/装备目录 JSON',
-            groups: setupAgentPromptGroups.map(group => ({
+            groups: setupSystemPromptGroups.map(group => ({
                 ...group,
                 content: group.content.map(entry => ({ ...entry })),
                 tier: SETUP_ADVANCED_GROUPS.has(group.id) ? 'advanced' : 'standard',
@@ -328,7 +328,7 @@ export function compactPromptPresetOverrides(overrides?: PromptPresetOverrides):
     return {
         assistant: compactAgentPromptPatch(assistantSystemPromptGroups, overrides?.assistant),
         decision_ai: compactAgentPromptPatch(decisionAgentSystemPromptGroups, overrides?.decision_ai),
-        setup: compactAgentPromptPatch(setupAgentPromptGroups, overrides?.setup),
+        setup: compactAgentPromptPatch(setupSystemPromptGroups, overrides?.setup),
         battle: compactAgentPromptPatch(battleSystemPromptGroups, overrides?.battle),
     };
 }
@@ -336,7 +336,6 @@ export function compactPromptPresetOverrides(overrides?: PromptPresetOverrides):
 export function previewSystemPrompt(
     agentRole: PromptAgentRole,
     patch?: AgentPromptPatch,
-    extraGroups: readonly PromptGroup[] = [],
 ): string {
     if (!isPromptAgentRole(agentRole)) throw new Error('未知提示词角色');
     const sanitized = sanitizeAgentPromptPatch(patch);
@@ -344,14 +343,10 @@ export function previewSystemPrompt(
         return `${buildAssistantRulesPrompt(sanitized)}\n\n[程序运行时自动附加：本场遭遇 { title, scene } JSON]`;
     }
     if (agentRole === 'setup') {
-        const rules = buildAgentPrompt(applyPromptPatch([...setupAgentPromptGroups, ...extraGroups], sanitized));
-        return `${rules}\n\n[程序运行时自动附加：可用地图、素材与内容目录 JSON]`;
+        return `${buildSetupAgentRulesPrompt(sanitized)}\n\n[程序运行时自动附加：可用地图、素材与内容目录 JSON]`;
     }
     if (agentRole === 'decision_ai') {
         return `${buildDecisionAgentRulesPrompt(sanitized)}\n\n[程序运行时自动附加：${DECISION_TAIL}]`;
     }
-    const rules = extraGroups.length > 0
-        ? buildAgentPrompt(applyPromptPatch([...battleSystemPromptGroups, ...extraGroups], sanitized))
-        : buildBattleRulesPrompt(sanitized);
-    return `${rules}\n\n[程序运行时自动附加：本场遭遇 { title, scene, turnOrder, roster } JSON]`;
+    return `${buildBattleRulesPrompt(sanitized)}\n\n[程序运行时自动附加：本场遭遇 { title, scene, turnOrder, roster } JSON]`;
 }

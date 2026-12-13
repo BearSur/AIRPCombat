@@ -7,6 +7,8 @@ import type { Skill } from '../Unit/skill.js';
 import type { Item } from '../Unit/item.js';
 import type { Equipment } from '../Unit/equipment.js';
 import type { BuffInstance } from '../Unit/BuffInstance.js';
+import { captureDynamicEntitiesSnapshot } from '../dynamicEntities/state.js';
+import { captureTerrainSnapshot } from '../terrain/state.js';
 import type { BattleMap } from './BattleMap.js';
 import type { Grid } from './Grid.js';
 import type { World } from './World.js';
@@ -157,7 +159,8 @@ export class WorldSnapshot {
         const restoreUnits = captureArray(originalUnits, captureUnit);
         const restoreBattleMap = captureMap(originalBattleMap);
         const restoreBattleState = captureBattleState(originalBattleState);
-        const restorePlugins = world.pluginHost.captureSnapshot(world);
+        const restoreTerrain = captureTerrainSnapshot(world.terrain);
+        const restoreDynamicEntities = captureDynamicEntitiesSnapshot(world.dynamicEntities);
         this.#restoreData = () => {
             world.units = originalUnits;
             world.battleMap = originalBattleMap;
@@ -165,7 +168,8 @@ export class WorldSnapshot {
             restoreUnits();
             restoreBattleMap();
             restoreBattleState();
-            restorePlugins();
+            restoreTerrain();
+            restoreDynamicEntities();
         };
     }
 

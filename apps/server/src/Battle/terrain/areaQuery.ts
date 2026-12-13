@@ -1,6 +1,6 @@
-import type { GridCoord2D } from '../../World/radiusHelper.js';
-import type { World } from '../../World/World.js';
-import { cellKey, terrainState } from './state.js';
+import type { GridCoord2D } from '../World/radiusHelper.js';
+import type { World } from '../World/World.js';
+import { cellKey } from './state.js';
 import type { MapProp, SurfaceEffect } from './types.js';
 
 function summarizeRules(entity: MapProp | SurfaceEffect) {
@@ -8,9 +8,7 @@ function summarizeRules(entity: MapProp | SurfaceEffect) {
 }
 
 export function collectAreaTerrainFacts(world: World, cells: readonly GridCoord2D[], includeHidden = false) {
-    const state = terrainState(world);
-    if (!state) return { coveredProps: [], coveredSurfaces: [] };
-
+    const state = world.terrain;
     const keys = new Set(cells.map(cellKey));
     const coveredProps = state.props.filter(prop => keys.has(cellKey(prop.gridPosition))).map(prop => ({
         id: prop.id, name: prop.name, category: prop.category, position: { ...prop.gridPosition },

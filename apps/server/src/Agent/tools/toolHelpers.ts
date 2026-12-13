@@ -60,3 +60,11 @@ export function jsonResult(value: unknown): AgentToolResult {
 }
 
 export const stringParameter = { type: 'string', minLength: 1 };
+
+export function assertUniqueToolNames(toolNames: readonly string[]): void {
+    const names = new Set<string>();
+    for (const name of toolNames) {
+        if (names.has(name)) throw new Error('工具名重复：' + name);
+        names.add(name);
+    }
+}

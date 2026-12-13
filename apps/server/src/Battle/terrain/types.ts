@@ -1,10 +1,21 @@
-import type { MapPropSeed, SurfaceSeed } from '../../World/mapCatalogSchema.js';
-import type { DepartureState } from '../dynamicEntities/types.js';
-import type { GridCoord2D } from '../../World/radiusHelper.js';
+import type { MapPropSeed, SurfaceSeed } from '../World/mapCatalogSchema.js';
+import type { GridCoord2D } from '../World/radiusHelper.js';
 
-export const pluginId = 'builtin.terrain-props';
-export { cellSchema, propFields, propSeedSchema, surfaceFields, surfaceSeedSchema, text } from '../../World/mapCatalogSchema.js';
-export type { MapPropSeed, SurfaceSeed } from '../../World/mapCatalogSchema.js';
+export { cellSchema, propFields, propSeedSchema, surfaceFields, surfaceSeedSchema, text } from '../World/mapCatalogSchema.js';
+export type { MapPropSeed, SurfaceSeed } from '../World/mapCatalogSchema.js';
+
+export interface StepHazard {
+    kind: string;
+    label: string;
+    detail?: string;
+}
+
+export interface StepRuleContribution {
+    blocked: boolean;
+    extraMoveCost: number;
+    hazards: StepHazard[];
+}
+
 interface MapEntity {
     id: string;
     name: string;
@@ -45,8 +56,7 @@ export function isEvacuationPoint(prop: MapProp): boolean {
     return prop.category === 'evacuation' || prop.visual.iconKey === 'exit';
 }
 
-export interface TerrainPropsState {
-    departures: DepartureState;
+export interface TerrainState {
     surfaceEffects: SurfaceEffect[];
     props: MapProp[];
 }

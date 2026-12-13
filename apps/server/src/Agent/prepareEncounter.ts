@@ -1,11 +1,8 @@
-import { resolveMissingPortrait } from '../Battle/plugins/dynamicEntities/portraitResolver.js';
-import { dynamicState } from '../Battle/plugins/dynamicEntities/state.js';
-import type { ForgeOptions } from '../Battle/plugins/dynamicEntities/index.js';
-import { createDefaultPlugins, type BattlePlugin } from '../Battle/plugins/index.js';
+import { resolveMissingPortrait, type ForgeOptions } from '../Battle/dynamicEntities/index.js';
 import type { AgentEvent, AgentTool } from '@earendil-works/pi-agent-core';
 import type { TextContent, ImageContent } from '@earendil-works/pi-ai';
 import { BattleFlow } from '../Battle/BattleFlow.js';
-import { createCustomEncounter, baseEncounterSchema, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
+import { createCustomEncounter, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
 import type { Encounter } from '../Battle/encounters/Encounter.js';
 import { createAgentActivityForwarder } from '../web/battleActivity.js';
 import type { ActivityListener } from '../web/battleActivity.js';
@@ -31,7 +28,6 @@ interface SetupOptions extends Pick<ForgeOptions, 'forgeAgentFactory' | 'forgeSy
     onActivity?: ActivityListener;
     onAgentEvent?: (event: AgentEvent) => void;
     setupPromptPatch?: AgentPromptPatch;
-    plugins?: readonly BattlePlugin[];
     participants?: readonly SetupParticipant[];
     timeoutMs?: number;
 }
@@ -46,21 +42,21 @@ export async function prepareEncounter(description: string, {
     forgeAgentFactory = createAgent,
     forgeSystemPrompt,
     portraitResolver,
-    plugins = createDefaultPlugins({
-        forgeAgentFactory,
-        forgeSystemPrompt: forgeSystemPrompt ?? buildForgeAgentPrompt(setupPromptPatch),
-        portraitResolver,
-    }),
     timeoutMs = 1_200_000,
 }: SetupOptions = {}): Promise<Encounter> {
     if (!description.trim()) throw new Error('战斗描述不能为空');
+    const forgeOptions: ForgeOptions = {
+        forgeAgentFactory,
+        forgeSystemPrompt: forgeSystemPrompt ?? buildForgeAgentPrompt(setupPromptPatch),
+        portraitResolver,
+    };
     let encounter: Encounter | undefined;
     let lastToolError: string | undefined;
     const submitEncounter: AgentTool<typeof customEncounterSchema> = {
         name: 'submit_encounter',
         label: '提交开战配置',
         description: '提交地图、角色、技能和开局的物品、装备与状态，每个单位按行动顺序出现一次。',
-        parameters: plugins.some(plugin => plugin.id === 'builtin.dynamic-entities') ? customEncounterSchema : baseEncounterSchema,
+        parameters: customEncounterSchema,
         async execute(_toolCallId, input, signal) {
             signal?.throwIfAborted();
             if (encounter) throw new Error('开战配置已提交');
@@ -95,9 +91,9 @@ export async function prepareEncounter(description: string, {
             for (const person of participants ?? []) {
                 if (person.portraitUrl) portraitUrls.set(person.key, person.portraitUrl);
             }
-            const prepared = createCustomEncounter(input, portraitUrls, plugins);
+            const prepared = createCustomEncounter(input, portraitUrls, forgeOptions);
             if (portraitResolver) {
-                const blueprints = dynamicState(prepared.world)?.blueprints.units;
+                const blueprints = prepared.world.dynamicEntities.blueprints.units;
                 const resolvedPortraitUrls = new Map(prepared.portraitUrls ?? []);
                 for (let index = 0; index < prepared.world.units.length; index++) {
                     const unit = prepared.world.units[index]!;
@@ -108,7 +104,7 @@ export async function prepareEncounter(description: string, {
                         portraitTags: unitInput?.portraitTags,
                     }, portraitResolver, signal);
                     if (unit.portraitUrl) resolvedPortraitUrls.set(unit.id, unit.portraitUrl);
-                    const original = unit.initialBlueprintKey && blueprints?.get(unit.initialBlueprintKey);
+                    const original = unit.initialBlueprintKey && blueprints.get(unit.initialBlueprintKey);
                     if (original && unit.portraitUrl) original.portraitUrl = unit.portraitUrl;
                 }
                 prepared.portraitUrls = resolvedPortraitUrls;
@@ -119,8 +115,7 @@ export async function prepareEncounter(description: string, {
         },
     };
     const needsPortraitTags = !participants || participants.some(person => !person.portraitUrl);
-    const groups = plugins.flatMap(plugin => plugin.getPromptGroups?.('setup') ?? []);
-    const agent = trackAgentMetrics(createAgent(buildSetupAgentPrompt(setupPromptPatch, needsPortraitTags, groups), [submitEncounter]));
+    const agent = trackAgentMetrics(createAgent(buildSetupAgentPrompt(setupPromptPatch, needsPortraitTags), [submitEncounter]));
     let setupError: string | null = null;
     const log = new AiCallLog(logDirectory, () => ({
         agentRole: 'setup',

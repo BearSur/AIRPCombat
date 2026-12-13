@@ -1,4 +1,5 @@
 import type { BattlePhase } from './BattleState.js';
+import { tickTerrainOnRoundEnd, tickTerrainOnTurnStart } from './terrain/state.js';
 import type { World } from './World/World.js';
 
 const nextTurnPhase = {
@@ -195,7 +196,7 @@ export class BattleFlow {
 
     private startNextRound(extras: Record<string, unknown>): void {
         const state = this.world.battleState;
-        this.world.pluginHost.emitRoundEnd({ world: this.world, round: state.round, extras });
+        tickTerrainOnRoundEnd(this.world, extras);
         state.turnIndex = 0;
         state.round += 1;
         delete state.delayedUnitIds;
@@ -231,7 +232,7 @@ export class BattleFlow {
             value.max = max;
             resourceChanges.push({ unitId: unit.id, resource, before, current: max, actualDelta: max - before, previousMax, max });
         }
-        this.world.pluginHost.emitTurnStart({ world: this.world, unitId: unit.id, isDelayed, extras });
+        tickTerrainOnTurnStart(this.world, unit.id, isDelayed, extras);
         return resourceChanges;
     }
 

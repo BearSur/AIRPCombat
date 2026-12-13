@@ -1,26 +1,24 @@
+import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { bool, compile, int, lit, obj, oneOf, opt, union, type Schema } from '@earendil-works/pi-schema';
-import { findUnit, jsonResult } from '../../../Agent/tools/toolHelpers.js';
-import { isEvacuationPoint } from '../terrainProps/types.js';
-import { terrainState } from '../terrainProps/state.js';
-import { BattleFlow } from '../../BattleFlow.js';
-import { text, nonnegative } from '../../encounters/entitySchemas.js';
-import { Skill, basicSkillKinds } from '../../Unit/skill.js';
-import type { World } from '../../World/World.js';
-import type { PluginOperationTool } from '../types.js';
+import { findUnit, jsonResult } from '../../Agent/tools/toolHelpers.js';
+import { isEvacuationPoint } from '../terrain/types.js';
+import { BattleFlow } from '../BattleFlow.js';
+import { text, nonnegative } from '../encounters/entitySchemas.js';
+import { Skill, basicSkillKinds } from '../Unit/skill.js';
+import type { World } from '../World/World.js';
 import { applyTransformFromBlueprint, instantiateUnitFromBlueprint, instantiateSkillFromBlueprint,
     instantiateEquipmentFromBlueprint, instantiateItemFromBlueprint } from './blueprints.js';
-import { dynamicState } from './state.js';
 import { controllerSchema, type DepartureState, type DynamicEntitiesState } from './types.js';
 
-function operation<T>(name: string, label: string, parameters: Schema<T>, run: (args: T) => unknown): PluginOperationTool {
+function operation<T>(name: string, label: string, parameters: Schema<T>, run: (args: T) => unknown): AgentTool {
     const validator = compile(parameters);
-    return { activityLabel: label, isActionEffect: true, tool: {
+    return {
         name, label, description: label, parameters,
         async execute(_, args) {
             if (!validator.check(args)) throw new Error(name + ' 参数无效：' + JSON.stringify(validator.errors(args)));
             return jsonResult(run(args));
         },
-    } };
+    };
 }
 
 function requireBlueprint<T>(pool: Map<string, T>, key: string): T {
@@ -68,13 +66,12 @@ function spawnTool(world: World, state: DynamicEntitiesState) {
     });
 }
 
-export function removeTool(world: World, state: DepartureState, evacuationOnly = false) {
+function removeTool(world: World, state: DepartureState) {
     return operation('remove_unit', '单位退场', obj({ unitId, reason: text, reasonKind: opt(oneOf(['evacuated', 'removed'])) }), args => {
         const reasonKind = args.reasonKind ?? 'removed';
-        if (evacuationOnly && reasonKind !== 'evacuated') throw new Error('此操作仅支持撤离离场');
         const unit = findUnit(world, args.unitId);
         if (reasonKind === 'evacuated') {
-            const onExit = terrainState(world)?.props.some(prop => isEvacuationPoint(prop)
+            const onExit = world.terrain.props.some(prop => isEvacuationPoint(prop)
                 && prop.gridPosition.x === unit.gridPosition.x && prop.gridPosition.y === unit.gridPosition.y);
             if (!onExit || (unit.resources.HP?.current ?? 0) <= 0) throw new Error('仅可从撤离点撤离存活单位');
         }
@@ -144,8 +141,8 @@ function eraseTool(world: World, state: DynamicEntitiesState) {
     });
 }
 
-export function operationTools(world: World) {
-    const state = dynamicState(world)!;
+export function createDynamicEntityOperationTools(world: World): AgentTool[] {
+    const state = world.dynamicEntities;
     return [spawnTool(world, state), removeTool(world, state), transformTool(world, state),
         grantTool(world, state), eraseTool(world, state)];
 }

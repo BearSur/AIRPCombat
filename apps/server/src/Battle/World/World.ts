@@ -2,8 +2,12 @@ import { IdGenerator } from '../IdGenerator.js';
 import type { IdCounters } from '../IdGenerator.js';
 import type { Unit } from '../Unit/Unit.js';
 import type { BattleState } from '../BattleState.js';
-import {BattleMap} from "./BattleMap.js";
-import { PluginHost, type BattlePlugin } from '../plugins/index.js';
+import { createDynamicEntitiesState } from '../dynamicEntities/state.js';
+import type { ForgeOptions } from '../dynamicEntities/forgeRunner.js';
+import type { DynamicEntitiesState } from '../dynamicEntities/types.js';
+import { createTerrainState } from '../terrain/state.js';
+import type { TerrainState } from '../terrain/types.js';
+import { BattleMap } from './BattleMap.js';
 
 export interface BalanceScale {
   baseHp: number;
@@ -13,21 +17,26 @@ export interface BalanceScale {
 }
 
 export class World {
-  readonly #pluginHost: PluginHost;
-  readonly #pluginStates = new Map<string, unknown>();
-  get pluginHost() { return this.#pluginHost; }
-  get pluginStates() { return this.#pluginStates; }
+  #forgeOptions?: ForgeOptions;
+  get forgeOptions(): ForgeOptions | undefined { return this.#forgeOptions; }
+  set forgeOptions(options: ForgeOptions | undefined) { this.#forgeOptions = options; }
 
   readonly idGenerator: IdGenerator;
+  readonly terrain: TerrainState;
+  readonly dynamicEntities: DynamicEntitiesState;
   // 开局 Agent 设定的本场全局动态数值参考标尺（纯透传，不强制覆盖既有角色卡数值）。
   balanceScale?: BalanceScale;
   // 世界中的所有单位，不随行动顺序变化而移除。
   units: Unit[];
   battleMap: BattleMap;
   battleState: BattleState;
+
   // 新战斗从 1 分配 ID；恢复战斗时传入快照中的计数。
-  constructor(battleMap: BattleMap, idCounters?: Partial<IdCounters>, plugins?: readonly BattlePlugin[]) {
+  constructor(battleMap: BattleMap, idCounters?: Partial<IdCounters>, forgeOptions?: ForgeOptions) {
     this.idGenerator = new IdGenerator(idCounters);
+    this.terrain = createTerrainState();
+    this.dynamicEntities = createDynamicEntitiesState();
+    this.#forgeOptions = forgeOptions;
     this.battleMap = battleMap;
     this.units = [];
     this.battleState = {
@@ -37,7 +46,5 @@ export class World {
       turnIndex: null,
       endReason: null,
     };
-    this.#pluginHost = new PluginHost(plugins);
-    this.pluginHost.attachWorld(this);
   }
 }

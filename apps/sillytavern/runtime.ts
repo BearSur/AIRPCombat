@@ -1,4 +1,4 @@
-import { createDefaultPlugins } from '../server/src/Battle/plugins/index.js';
+import { appendDepartureRecord } from '../server/src/Battle/dynamicEntities/summaries.js';
 import { Agent } from '@earendil-works/pi-agent-core';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { createModels } from '@earendil-works/pi-ai';
@@ -16,9 +16,6 @@ import { buildDecisionAgentSystemPrompt } from '../server/src/Agent/prompts/deci
 import { buildAssistantSystemPrompt } from '../server/src/Agent/prompts/assistantSystemPrompt.js';
 import {
     sanitizeAgentPromptPatch,
-    previewSystemPrompt as previewBaseSystemPrompt,
-    type AgentPromptPatch,
-    type PromptAgentRole,
     type PromptPresetOverrides,
 } from '../server/src/Agent/prompts/promptCustomization.js';
 import { createBattleTools } from '../server/src/Agent/tools/createBattleTools.js';
@@ -366,20 +363,9 @@ export async function testModelConnection(
     };
 }
 
-export { getBuiltinPromptPresets, getDefaultPromptTemplates, compactPromptPresetOverrides }
+export { getBuiltinPromptPresets, getDefaultPromptTemplates, compactPromptPresetOverrides, previewSystemPrompt }
     from '../server/src/Agent/prompts/promptCustomization.js';
 export type { BuiltinPromptPreset, PromptAgentTemplate } from '../server/src/Agent/prompts/promptCustomization.js';
-
-export function previewSystemPrompt(
-    agentRole: PromptAgentRole,
-    patch?: AgentPromptPatch,
-): string {
-    if (agentRole !== 'setup' && agentRole !== 'battle') {
-        return previewBaseSystemPrompt(agentRole, patch);
-    }
-    const extraGroups = createDefaultPlugins().flatMap(plugin => plugin.getPromptGroups?.(agentRole) ?? []);
-    return previewBaseSystemPrompt(agentRole, patch, extraGroups);
-}
 
 export async function prepareBattle(description: string, options: Parameters<typeof prepareEncounter>[1] = {}) {
     return prepareEncounter(description, options);
@@ -459,7 +445,7 @@ export async function createBattleRuntime(
 
     const { world } = encounter;
     const agent = attachOperationScheduling(createBattleAgent(
-        buildBattleSystemPrompt(encounter, battlePromptPatch, world.pluginHost.getPromptGroups('battle')),
+        buildBattleSystemPrompt(encounter, battlePromptPatch),
         [createGetWorldStateTool(world), ...createBattleTools(world)],
     ));
     const stopBattleLogging = log.trackAgent(agent, 'battle', () => ({
@@ -528,7 +514,7 @@ export async function createBattleRuntime(
                 : view.narrations.map(entry => ({ round: 0, text: entry.text }));
             return formatBattleRecord({
                 title: encounter.title,
-                onFormatBattleRecord: record => world.pluginHost.emitFormatBattleRecord(world, record),
+                onFormatBattleRecord: record => appendDepartureRecord(world.dynamicEntities, record),
                 playerUnitIds: view.playerUnitIds,
                 openingUnits,
                 finalUnits: view.units,
@@ -562,7 +548,7 @@ export async function boardRequest(session: BattlePageSession | undefined, path:
             || !('action' in command)) {
             throw new WebBattleError(409, '战斗状态已更换，请查看当前棋盘');
         }
-        const action = parseBattleAction(command.action, session.pluginHost);
+        const action = parseBattleAction(command.action);
         const revision = 'revision' in command && typeof command.revision === 'number' ? command.revision : undefined;
         if (action.kind !== 'rollback' && revision === undefined) throw new WebBattleError(409, '战斗操作需要有效的 revision');
         const { accepted } = await session.startAction(revision, action);

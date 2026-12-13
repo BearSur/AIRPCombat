@@ -1,5 +1,6 @@
 import type { Unit } from '../Unit/Unit.js';
-import type { StepHazard } from '../plugins/types.js';
+import { evaluateTerrainMoveStep } from '../terrain/state.js';
+import type { StepHazard } from '../terrain/types.js';
 import { getCellHeight, gridDistance3D121 } from './radiusHelper.js';
 import type { GridCoord2D } from './radiusHelper.js';
 import type { World } from './World.js';
@@ -106,7 +107,7 @@ export function findFastestPath(world: World, unit: Unit, destination: GridCoord
         if (!onMap(to) || occupied.has(cellKey(to))) return;
         const rise = getCellHeight(map, to.x, to.y) - getCellHeight(map, from.x, from.y);
         if (Math.abs(rise) > 1) return;
-        const rule = world.pluginHost.evaluateMoveStep({ world, unit, from, to });
+        const rule = evaluateTerrainMoveStep(world.terrain, to);
         if (!rule.blocked) return { extra: rule.extraMoveCost + Number(rise > 0), hazards: rule.hazards };
     }
 

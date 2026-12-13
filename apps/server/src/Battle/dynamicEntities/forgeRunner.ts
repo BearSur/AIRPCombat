@@ -1,9 +1,10 @@
 import type { Agent, AgentTool } from '@earendil-works/pi-agent-core';
 import { arr, compile, obj, oneOf, opt, type Static } from '@earendil-works/pi-schema';
-import { text } from '../../encounters/entitySchemas.js';
-import { jsonResult } from '../../../Agent/tools/toolHelpers.js';
-import type { BalanceScale } from '../../World/World.js';
-import { forgeFallbackPrompt, forgeRetryPrompt } from '../../../Agent/prompts/forgeFallbackPrompt.js';
+import { text } from '../encounters/entitySchemas.js';
+import { jsonResult } from '../../Agent/tools/toolHelpers.js';
+import { buildForgeAgentPrompt } from '../../Agent/prompts/forgeAgentPrompt.js';
+import type { BalanceScale, World } from '../World/World.js';
+import { forgeFallbackPrompt, forgeRetryPrompt } from '../../Agent/prompts/forgeFallbackPrompt.js';
 import { resolveMissingPortrait } from './portraitResolver.js';
 import type { PortraitResolver } from './types.js';
 import { registerBlueprint, validateBlueprints } from './state.js';
@@ -94,16 +95,21 @@ async function runForge(requests: ForgeRequest[], options: ForgeOptions, parent?
     }
 }
 
-export function forgeTool(state: DynamicEntitiesState, options: ForgeOptions, getBalanceScale?: () => BalanceScale | undefined) {
+export function createForgeBlueprintsTool(world: World, options: ForgeOptions = {}): AgentTool {
+    const state = world.dynamicEntities;
+    const resolvedOptions: ForgeOptions = {
+        ...options,
+        forgeSystemPrompt: options.forgeSystemPrompt ?? buildForgeAgentPrompt(),
+    };
     const tool: AgentTool<typeof requestsSchema> = {
         name: 'forge_blueprints', label: '锻造蓝图', description: '批量锻造本场可用的实体蓝图', parameters: requestsSchema,
         async execute(_, args, signal) {
             signal?.throwIfAborted();
             if (!validator.check(args)) throw new Error('蓝图请求必须包含 1～4 项有效描述');
-            if (!options.forgeAgentFactory) throw new Error('缺少 Forge Agent 工厂');
+            if (!resolvedOptions.forgeAgentFactory) throw new Error('缺少 Forge Agent 工厂');
             if (state.forgeCallCount >= 12) throw new Error('本局锻造已达 12 次上限');
             state.forgeCallCount++;
-            const batch = await runForge(args.requests, options, signal, getBalanceScale?.());
+            const batch = await runForge(args.requests, resolvedOptions, signal, world.balanceScale);
             signal?.throwIfAborted();
             const unitRequests = args.requests.filter(request => request.kind === 'unit');
             const forgedUnits = batch.units ?? [];
@@ -114,13 +120,17 @@ export function forgeTool(state: DynamicEntitiesState, options: ForgeOptions, ge
                     kind: 'unit',
                     description: unitRequests[index]?.brief,
                     portraitTags: unit.portraitTags,
-                }, options.portraitResolver, signal);
+                }, resolvedOptions.portraitResolver, signal);
             }
             signal?.throwIfAborted();
             return jsonResult({ blueprints: storeBatch(state, batch) });
         },
     };
-    return { tool, activityLabel(args: unknown) {
-        return validator.check(args) ? '锻造蓝图：' + args.requests.map(request => request.brief.slice(0, 24)).join('、') : '锻造蓝图';
-    } };
+    return tool;
+}
+
+export function formatForgeBlueprintsLabel(args: unknown): string {
+    return validator.check(args)
+        ? '锻造蓝图：' + args.requests.map(request => request.brief.slice(0, 24)).join('、')
+        : '锻造蓝图';
 }

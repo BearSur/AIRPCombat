@@ -1,7 +1,6 @@
 import type { Unit } from '../Unit/Unit.js';
 import type { World } from '../World/World.js';
-import { terrainState } from '../plugins/terrainProps/state.js';
-import { isEvacuationPoint } from '../plugins/terrainProps/types.js';
+import { isEvacuationPoint } from '../terrain/types.js';
 import { Skill, cloneSkillCostSpec } from '../Unit/skill.js';
 import type { Static } from '@earendil-works/pi-schema';
 import type { skill } from './entitySchemas.js';
@@ -163,7 +162,7 @@ const defaultImprovise = {
 
 export function availableSkills(unit: Unit, world: World) {
     const skills = unit.skills.filter(skill => skill.kind !== 'evacuate');
-    if (terrainState(world)?.props.some(isEvacuationPoint)) skills.push(evacuationSkill(unit.id));
+    if (world.terrain.props.some(isEvacuationPoint)) skills.push(evacuationSkill(unit.id));
     return skills;
 }
 

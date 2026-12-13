@@ -1,9 +1,9 @@
 import { arr, obj, oneOf, opt, union, type Static } from '@earendil-works/pi-schema';
 import {
     text, unitFields, skillFields, catalogEquipmentFields, customEquipmentFields, catalogItemFields, customItemFields,
-} from '../../encounters/entitySchemas.js';
-import type { Unit } from '../../Unit/Unit.js';
-import type { PortraitTags } from '../../content/portraits/types.js';
+} from '../encounters/entitySchemas.js';
+import type { Unit } from '../Unit/Unit.js';
+import type { PortraitTags } from '../content/portraits/types.js';
 
 export interface PortraitResolveRequest {
     name: string;
@@ -19,7 +19,11 @@ export interface PortraitResolveResult {
 
 export type PortraitResolver = (request: PortraitResolveRequest, signal?: AbortSignal) => Promise<PortraitResolveResult | null>;
 
-export const pluginId = 'builtin.dynamic-entities';
+export interface BattleRecordAppendixInput {
+    unitNames: Map<string, string>;
+    appendixLines: string[];
+}
+
 export const controllerSchema = oneOf(['player', 'agent']);
 const key = { blueprintKey: text };
 export const unitBlueprintSchema = obj({ ...key, ...unitFields, portraitUrl: opt(text),

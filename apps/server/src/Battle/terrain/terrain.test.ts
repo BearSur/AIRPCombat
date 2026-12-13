@@ -1,39 +1,40 @@
-import { assert, test } from '../../../test/testApi.js';
-import { createTestEncounter } from '../../../test/fixtures/createTestEncounter.js';
-import { createBattleTools } from '../../../Agent/tools/createBattleTools.js';
-import { createGetWorldStateTool } from '../../../Agent/tools/getWorldStateTool.js';
-import { parsePropIconCatalog, propIconCatalog } from '../../content/propIconCatalog.js';
-import { BattlePageSession, parseBattleAction, WebBattleError } from '../../../web/battlePageSession.js';
-import { Item } from '../../Unit/item.js';
-import { Skill } from '../../Unit/skill.js';
-import { createBattleFlowTools } from '../../../Agent/tools/battleFlowTools.js';
-import { BattleFlow } from '../../BattleFlow.js';
-import { createTerrainPropsPlugin } from './index.js';
-import { World } from '../../World/World.js';
-import { WorldSnapshot } from '../../World/WorldSnapshot.js';
-import { BattleMap } from '../../World/BattleMap.js';
-import { loadBattleMap } from '../../World/mapCatalog.js';
-import { findFastestPath } from '../../World/pathfinding.js';
-import { evaluateJumpInWorld } from '../../World/radiusHelper.js';
-import { collectAreaTerrainFacts } from './areaQuery.js';
-import { loadMapSeeds, terrainState } from './state.js';
-import { pluginId } from './types.js';
+import { assert, test } from '../../test/testApi.js';
+import { createTestEncounter } from '../../test/fixtures/createTestEncounter.js';
+import { createBattleTools } from '../../Agent/tools/createBattleTools.js';
+import { createGetWorldStateTool } from '../../Agent/tools/getWorldStateTool.js';
+import { parsePropIconCatalog } from '../content/propIconCatalog.js';
+import { BattlePageSession, parseBattleAction, WebBattleError } from '../../web/battlePageSession.js';
+import { Item } from '../Unit/item.js';
+import { Skill } from '../Unit/skill.js';
+import { createBattleFlowTools } from '../../Agent/tools/battleFlowTools.js';
+import { BattleFlow } from '../BattleFlow.js';
+import { World } from '../World/World.js';
+import { WorldSnapshot } from '../World/WorldSnapshot.js';
+import { BattleMap } from '../World/BattleMap.js';
+import { loadBattleMap } from '../World/mapCatalog.js';
+import { findFastestPath } from '../World/pathfinding.js';
+import { evaluateJumpInWorld } from '../World/radiusHelper.js';
+import {
+    collectAreaTerrainFacts,
+    createPreviewMovePathTool,
+    createTerrainOperationTools,
+    loadMapSeeds,
+    serializeTerrainClientState,
+} from './index.js';
 
 const a = { x: 0, y: 0 }, b = { x: 1, y: 0 }, c = { x: 2, y: 0 };
 
-function fixture(enabled = true, map = new BattleMap(6, 1)) {
+function fixture(map = new BattleMap(6, 1)) {
     const encounter = createTestEncounter();
-    const plugins = enabled ? [createTerrainPropsPlugin()] : [];
-    const world = new World(map, undefined, plugins);
+    const world = new World(map);
     const actor = encounter.world.units[0]!;
     Object.assign(actor.gridPosition, a);
     world.units.push(actor);
-    const host = world.pluginHost;
-    const external = host.collectExternalTools(world);
-    const operations = host.collectOperationTools(world);
+    const external = [createPreviewMovePathTool(world)];
+    const operations = createTerrainOperationTools(world);
     async function run(name: string, args: Record<string, unknown>) {
-        const entry = [...external, ...operations].find(entry => entry.tool.name === name)!;
-        return (await entry.tool.execute('test', args)).details;
+        const tool = [...external, ...operations].find(candidate => candidate.name === name)!;
+        return (await tool.execute('test', args)).details;
     }
     return { world, actor, external, operations, run, encounter: { ...encounter, world, turnOrder: [actor.id] } };
 }
@@ -49,34 +50,27 @@ test('图标清单允许空数组，校验 ID、图片文件名、名称与标�
     }
 });
 
-test('插件默认关闭，地图种子、工具与快照按局隔离', () => {
-    const off = fixture(false);
-    const on = fixture();
+test('地图种子、工具与地形状态按局隔离', () => {
+    const first = fixture();
+    const second = fixture();
     const seeds = { surfaces: [{ name: '木地板', description: '可燃', cells: [a], visual: {} }], props: [{ name: '冰墙', blocksMovement: true, gridPosition: b }] };
-    loadMapSeeds(off.world, seeds);
-    loadMapSeeds(on.world, seeds);
-    assert.deepEqual(off.external, []);
-    assert.deepEqual(off.operations, []);
-    assert.deepEqual(off.world.pluginHost.serializeCatalog(off.world), {});
-    assert.deepEqual(off.world.pluginHost.serializeClientState(off.world), {});
-    assert.equal(off.world.pluginStates.size, 0);
-    assert.deepEqual(on.external.map(entry => entry.tool.name), ['preview_move_path']);
-    assert.equal(on.external[0]?.activityLabel, '规划移动路径');
-    assert.deepEqual(on.operations.map(({ tool }) => tool.name), [
-        'set_surface_effect', 'remove_surface_effect', 'spawn_prop', 'update_prop', 'remove_prop', 'remove_unit',
+    loadMapSeeds(first.world, seeds);
+    assert.deepEqual(first.external.map(tool => tool.name), ['preview_move_path']);
+    assert.deepEqual(first.operations.map(tool => tool.name), [
+        'set_surface_effect', 'remove_surface_effect', 'spawn_prop', 'update_prop', 'remove_prop',
     ]);
-    assert.ok(on.operations.every(entry => entry.isActionEffect === true && entry.activityLabel));
-    assert.equal(terrainState(on.world)!.surfaceEffects[0]?.fromMap, true);
-    assert.equal(findFastestPath(on.world, on.actor, c).reachable, false);
-    assert.equal(findFastestPath(off.world, off.actor, c).reachable, true);
+    assert.equal(first.world.terrain.surfaceEffects[0]?.fromMap, true);
+    assert.equal(second.world.terrain.surfaceEffects.length, 0);
+    assert.equal(findFastestPath(first.world, first.actor, c).reachable, false);
+    assert.equal(findFastestPath(second.world, second.actor, c).reachable, true);
 });
 
 test('正式地图按清单载入地表与物件，且沙盒测试地图已移除', () => {
     assert.throws(() => loadBattleMap('sandbox_lab'));
     const { battleMap, seeds } = loadBattleMap('torchlit-goblin-warrens');
-    const { world } = fixture(true, battleMap);
+    const { world } = fixture(battleMap);
     loadMapSeeds(world, seeds);
-    const { surfaceEffects, props } = terrainState(world)!;
+    const { surfaceEffects, props } = world.terrain;
     assert.ok(surfaceEffects.length > 0);
     assert.ok(surfaceEffects.every(surface => surface.fromMap && surface.remainingRounds === null));
     assert.ok(props.length > 0);
@@ -84,8 +78,7 @@ test('正式地图按清单载入地表与物件，且沙盒测试地图已移�
 });
 
 test('地图地表与新建地表共同参与寻路并下发给 AI 和前端', async () => {
-    const { world, actor, run } = fixture(true, new BattleMap(300, 1));
-    const host = world.pluginHost;
+    const { world, actor, run } = fixture(new BattleMap(300, 1));
     loadMapSeeds(world, { surfaces: [{
         name: '流沙', description: '缓慢通行', extraMoveCost: 2, hazardLabel: '流沙下陷', visual: {}, cells: [a, b, b],
     }] });
@@ -106,8 +99,7 @@ test('地图地表与新建地表共同参与寻路并下发给 AI 和前端', a
     assert.deepEqual(view.surfaceEffects[0].cells, [a, b]);
     assert.deepEqual(view.surfaceEffects[1].cells, [b, far]);
     assert.equal(view.props[0].name, '沼泽图腾');
-    assert.deepEqual(host.serializeCatalog(world)[pluginId], { propIcons: propIconCatalog });
-    const snapshot = JSON.parse(JSON.stringify(host.serializeClientState(world)))[pluginId];
+    const snapshot = JSON.parse(JSON.stringify(serializeTerrainClientState(world.terrain)));
     assert.ok(!('terrains' in snapshot));
     assert.equal(snapshot.surfaceEffects[0].fromMap, true);
     assert.ok(!snapshot.surfaceEffects[1].fromMap);
@@ -117,7 +109,7 @@ test('地图地表与新建地表共同参与寻路并下发给 AI 和前端', a
 
 test('工具校验参数，叠加地表消耗，支持局部擦除和成组移除', async () => {
     const { run, world, actor } = fixture();
-    const state = terrainState(world)!;
+    const state = world.terrain;
     await assert.rejects(run('preview_move_path', { unitId: actor.id, targets: [a, b, c, a, b] }));
     await assert.rejects(run('set_surface_effect', { cells: [a] }), /name/);
     await assert.rejects(run('set_surface_effect', { type: 'wrong', name: '非法字段', cells: [a] }));
@@ -151,7 +143,7 @@ test('工具校验参数，叠加地表消耗，支持局部擦除和成组移�
 
 test('同一 operation 中途失败，完整恢复实体、双 Map、坐标、HP 和 ID 序列', async () => {
     const { run, world } = fixture();
-    const state = terrainState(world)!;
+    const state = world.terrain;
     await run('set_surface_effect', { name: '冰面', cells: [a], specialRules: { 行走: '检定' } });
     await run('spawn_prop', { name: '滚石', pushable: true, hp: { current: 25, max: 25 }, positions: [b], effect: { 撞击: '伤害' } });
     const prop = state.props[0]!, surface = state.surfaceEffects[0]!;
@@ -169,7 +161,7 @@ test('同一 operation 中途失败，完整恢复实体、双 Map、坐标、HP
     assert.equal(gridPosition.x, 1);
     assert.deepEqual(cells, [a]);
     assert.equal(specialRules.get('行走'), '检定');
-    const before = world.pluginHost.serializeClientState(world);
+    const before = serializeTerrainClientState(world.terrain);
     const call = (tool: string, args: object) => ({ tool, arguments: args });
     const execute = createBattleTools(world).find(tool => tool.name === 'execute_operations')!;
     const result = await execute.execute('batch', { operations: [{ name: '改变战场', calls: [
@@ -182,7 +174,7 @@ test('同一 operation 中途失败，完整恢复实体、双 Map、坐标、HP
     ] }] });
     assert.equal(result.details.status, 'rolled_back');
     assert.match(result.details.error, /没有匹配的物件/);
-    assert.deepEqual(world.pluginHost.serializeClientState(world), before);
+    assert.deepEqual(serializeTerrainClientState(world.terrain), before);
     assert.equal(state.props[0], prop);
     assert.equal(prop.hp, hp);
     assert.equal(prop.gridPosition, gridPosition);
@@ -220,11 +212,11 @@ test('延迟回合跳过倒计时；无主、离场和阵亡来源跨轮到期�
     const { details: start } = await advance.execute('start', { toPhase: 'acting' });
     assert.deepEqual(start.expiredProps, [prop(1)]);
     assert.deepEqual(start.expiredSurfaces, [surface(1)]);
-    assert.equal(terrainState(world)!.surfaceEffects.length, 0);
-    assert.deepEqual(terrainState(world)!.props.map(prop => prop.remainingRounds), [null]);
+    assert.equal(world.terrain.surfaceEffects.length, 0);
+    assert.deepEqual(world.terrain.props.map(prop => prop.remainingRounds), [null]);
 });
 
-test('网页物件选靶、相邻交互、不可达移动和路径附注使用本局插件状态', async () => {
+test('网页物件选靶、相邻交互、不可达移动和路径附注使用本局地形状态', async () => {
     const { world, actor, encounter, run } = fixture();
     const flow = new BattleFlow(world);
     flow.startBattle([actor.id]);
@@ -242,7 +234,7 @@ test('网页物件选靶、相邻交互、不可达移动和路径附注使用�
         recordPlayerInput: text => prompts.push(text),
         agent: { state: {}, toolExecution: 'sequential', abort() {}, async prompt() {} },
     });
-    const act = (action: object) => session.act(session.view.revision, parseBattleAction(action, world.pluginHost));
+    const act = (action: object) => session.act(session.view.revision, parseBattleAction(action));
     const bad = (err: unknown) => err instanceof WebBattleError && err.status === 400;
     await assert.rejects(act({ kind: 'move', ...c }), bad);
     await act({ kind: 'skill', skillId: interact.id, target: { kind: 'prop', propId: far.id } });
@@ -273,7 +265,7 @@ test('地图地表更新和擦除保留来源，移动同时报告危险与借�
     Object.assign(enemy.gridPosition, a);
     world.units.push(actor, enemy);
     loadMapSeeds(world, { surfaces: [{ name: '木质地面', description: '', cells: [c], visual: {} }] });
-    const wood = terrainState(world)!.surfaceEffects[0]!;
+    const wood = world.terrain.surfaceEffects[0]!;
     const updated = await run('set_surface_effect', {
         surfaceId: wood.id, cells: [c], extraMoveCost: 3, hazardLabel: '木质地面', visual: { color: '#abcdef' },
     });
@@ -343,7 +335,7 @@ test('推挤读取物件实例的可推动属性并附注三维距离交由裁�
         await push(prop.id);
         assert.match(prompts.at(-1)!, /默认标为不易推动/);
     }
-    const snapshot = JSON.parse(JSON.stringify(session.view.extensions))[pluginId];
+    const snapshot = JSON.parse(JSON.stringify(session.view.extensions))['builtin.terrain-props'];
     assert.deepEqual(snapshot.props.map((prop: { pushable: boolean }) => prop.pushable),
         [true, true, true, false, false, false]);
     await assert.rejects(push('missing'), bad('目标物件不存在'));
@@ -358,7 +350,7 @@ test('推挤读取物件实例的可推动属性并附注三维距离交由裁�
 });
 
 test('地表 blocksLineOfSight 支持地图种子、工具写入、跳跃阻挡与范围查询', async () => {
-    const { world, actor, run } = fixture(true, new BattleMap(6, 1));
+    const { world, actor, run } = fixture(new BattleMap(6, 1));
     loadMapSeeds(world, {
         surfaces: [{
             name: '实心岩壁', badge: '岩壁', description: '整块天然洞壁',
@@ -374,11 +366,11 @@ test('地表 blocksLineOfSight 支持地图种子、工具写入、跳跃阻挡�
         name: '黑雾帷幕', cells: [{ x: 4, y: 0 }], blocksLineOfSight: true,
     });
     assert.equal(fog.blocksLineOfSight, true);
-    assert.equal(terrainState(world)?.surfaceEffects.find(s => s.id === fog.id)?.blocksLineOfSight, true);
+    assert.equal(world.terrain.surfaceEffects.find(s => s.id === fog.id)?.blocksLineOfSight, true);
 });
 
 test('hiddenRules 仅对裁判视角和到期摘要可见，对前端与阵营观测者完全隔离且支持快照回滚', async () => {
-    const { world, actor, run } = fixture(true, new BattleMap(6, 1));
+    const { world, actor, run } = fixture(new BattleMap(6, 1));
     const flow = new BattleFlow(world);
     flow.startBattle([actor.id]);
 
@@ -396,7 +388,7 @@ test('hiddenRules 仅对裁判视角和到期摘要可见，对前端与阵营�
         }],
     });
 
-    const state = terrainState(world)!;
+    const state = world.terrain;
     const prop = state.props[0]!;
     const surface = state.surfaceEffects[0]!;
     assert.equal(prop.hiddenRules.get('真相'), secretProp.真相);
@@ -414,7 +406,7 @@ test('hiddenRules 仅对裁判视角和到期摘要可见，对前端与阵营�
     assert.equal('hiddenRules' in teamView.surfaceEffects[0], false);
 
     // 3. 前端客户端状态不可见 hiddenRules
-    const clientState = JSON.parse(JSON.stringify(world.pluginHost.serializeClientState(world)))[pluginId];
+    const clientState = JSON.parse(JSON.stringify(serializeTerrainClientState(world.terrain)));
     assert.equal('hiddenRules' in clientState.props[0], false);
     assert.equal('hiddenRules' in clientState.surfaceEffects[0], false);
 

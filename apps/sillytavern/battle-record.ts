@@ -1,4 +1,4 @@
-import type { BattleRecordHookInput } from '../server/src/Battle/plugins/types.js';
+import type { BattleRecordAppendixInput } from '../server/src/Battle/dynamicEntities/types.js';
 
 export const RECORD_HEADER = '【AIRPCombat 战斗已结算】';
 
@@ -36,7 +36,7 @@ export interface BattleLogEntry {
 }
 
 export interface BattleRecordInput {
-    onFormatBattleRecord?: (record: BattleRecordHookInput) => void;
+    onFormatBattleRecord?: (record: BattleRecordAppendixInput) => void;
     title: string;
     playerUnitIds: readonly string[];
     openingUnits: readonly BattleRecordParticipant[];

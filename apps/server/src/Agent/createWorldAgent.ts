@@ -10,7 +10,7 @@ import { trackAgentMetrics } from './telemetry/aiMetrics.js';
 import { attachOperationScheduling } from './attachOperationScheduling.js';
 
 export function createWorldAgent(world: World, battleContext: Encounter | string = '', battlePromptPatch?: AgentPromptPatch): Agent {
-    const systemPrompt = buildBattleSystemPrompt(battleContext, battlePromptPatch, world.pluginHost.getPromptGroups('battle'));
+    const systemPrompt = buildBattleSystemPrompt(battleContext, battlePromptPatch);
     const agent = createDeepSeekAgent(systemPrompt, [createGetWorldStateTool(world), ...createBattleTools(world)]);
     return trackAgentMetrics(attachOperationScheduling(agent));
 }

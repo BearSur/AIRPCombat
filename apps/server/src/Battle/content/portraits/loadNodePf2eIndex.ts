@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { PortraitResolver } from '../../plugins/dynamicEntities/types.js';
+import type { PortraitResolver } from '../../dynamicEntities/types.js';
 import { createPf2ePortraitResolver } from './pf2ePortraitMatcher.js';
 import type { Pf2ePortraitIndex } from './types.js';
 

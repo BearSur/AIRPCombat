@@ -6,9 +6,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MoveUnitTool } from '../Agent/tools/MoveUnitTool.js';
 import { ExecuteOperationsTool } from '../Agent/tools/ExecuteOperationsTool.js';
-import { createDynamicEntitiesPlugin } from '../Battle/plugins/dynamicEntities/index.js';
-import { createTerrainPropsPlugin } from '../Battle/plugins/terrainProps/index.js';
-import { loadMapSeeds, terrainState } from '../Battle/plugins/terrainProps/state.js';
+import { appendDepartureRecord, createDynamicEntityOperationTools } from '../Battle/dynamicEntities/index.js';
+import { createTerrainOperationTools, loadMapSeeds } from '../Battle/terrain/index.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createCustomEncounter, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
 import { getMaxTargets } from '../Battle/Unit/targeting.js';
@@ -40,9 +39,8 @@ function createEncounter(unitOverrides: Partial<UnitInput> = {}) {
     return createCustomEncounter(encounterInput(unitOverrides));
 }
 
-function createActionFixture(unitOverrides: Partial<UnitInput> = {}, extraUnits: ExtraUnit[] = [], pluginIds: string[] = []) {
-    const plugins = pluginIds.map(id => (id === 'builtin.terrain-props' ? createTerrainPropsPlugin() : createDynamicEntitiesPlugin()));
-    const encounter = createCustomEncounter(encounterInput(unitOverrides, extraUnits), undefined, plugins);
+function createActionFixture(unitOverrides: Partial<UnitInput> = {}, extraUnits: ExtraUnit[] = []) {
+    const encounter = createCustomEncounter(encounterInput(unitOverrides, extraUnits));
     const [player, enemy] = encounter.world.units;
     assert.ok(player && enemy);
     const flow = new BattleFlow(encounter.world);
@@ -479,14 +477,14 @@ test('跳跃校验附赠动作、平面加爬升移动力、地形阻挡，并�
 });
 
 test('跳跃将不可站立地形、冰墙与落点陷阱作为事实附注给裁判裁定', async () => {
-    const { act, world, prompts } = createActionFixture({}, [], ['builtin.terrain-props']);
+    const { act, world, prompts } = createActionFixture();
     const to = { kind: 'cell', x: 1, y: 3 } as const;
     for (const row of world.battleMap.grids) for (const cell of row) cell.height = 0;
     loadMapSeeds(world, { surfaces: [{ cells: [to], name: '深水', description: '', passable: false, visual: {} }] });
     await act('jump', to);
     assert.match(prompts[0]!, /路径\/落点阻挡事实：目标格深水无法立足/);
-    const erase = world.pluginHost.collectOperationTools(world).find(({ tool }) => tool.name === 'remove_surface_effect')!;
-    await erase.tool.execute('erase', { cells: [{ x: to.x, y: to.y }] });
+    const erase = createTerrainOperationTools(world).find(tool => tool.name === 'remove_surface_effect')!;
+    await erase.execute('erase', { cells: [{ x: to.x, y: to.y }] });
     loadMapSeeds(world, { props: [
         { name: '捕兽夹', description: '踩踏触发', hazardLabel: '陷阱', gridPosition: to },
     ] });
@@ -497,33 +495,31 @@ test('跳跃将不可站立地形、冰墙与落点陷阱作为事实附注给�
     assert.match(prompts[2]!, /路径\/落点阻挡事实：跳跃直线路径被冰墙阻挡/);
 });
 
-for (const plugins of [['builtin.terrain-props'], ['builtin.terrain-props', 'builtin.dynamic-entities']]) {
-    test('撤离点按地图提供技能并记录安全离场：' + plugins.join(', '), async () => {
-        const { session, player, world, prompts } = createActionFixture({}, [], plugins);
-        terrainState(world)!.props.length = 0;
-        const skill = () => session.view.units[0]?.skills.find(skill => skill.kind === 'evacuate');
-        assert.equal(skill(), undefined);
-        loadMapSeeds(world, { props: [{ name: '撤离点', category: 'evacuation', gridPosition: { x: 1, y: 2 } }] });
-        const skillId = skill()!.id;
-        const act = () => session.act(session.view.revision, { kind: 'skill', skillId, target: { kind: 'self' } });
-        await assert.rejects(act(), badRequest('撤离需要站在撤离点格上'));
-        player.gridPosition.y = 2;
-        player.resources.ACTION!.current = 0;
-        await assert.rejects(act(), badRequest('本回合没有可用的动作'));
-        player.resources.ACTION!.current = 1;
-        player.resources.BONUS_ACTION!.current = 0;
-        await assert.rejects(act(), badRequest('「撤离」需要 1 BONUS_ACTION，当前仅剩 0'));
-        player.resources.BONUS_ACTION!.current = 1;
-        await act();
-        assert.match(prompts[0]!, /1 ACTION 与 1 BONUS_ACTION.*remove_unit.*evacuated.*finish_battle.*撤离成功/);
-        const remove = world.pluginHost.collectOperationTools(world).find(entry => entry.tool.name === 'remove_unit')!;
-        await remove.tool.execute('test', { unitId: player.id, reasonKind: 'evacuated', reason: '穿过出口' });
-        assert.ok(!world.units.includes(player));
-        const appendixLines: string[] = [];
-        world.pluginHost.emitFormatBattleRecord(world, { unitNames: new Map(), appendixLines });
-        assert.match(appendixLines.join(' '), /旅人 成功撤离/);
-    });
-}
+test('撤离点按地图提供技能并记录安全离场', async () => {
+    const { session, player, world, prompts } = createActionFixture();
+    world.terrain.props.length = 0;
+    const skill = () => session.view.units[0]?.skills.find(skill => skill.kind === 'evacuate');
+    assert.equal(skill(), undefined);
+    loadMapSeeds(world, { props: [{ name: '撤离点', category: 'evacuation', gridPosition: { x: 1, y: 2 } }] });
+    const skillId = skill()!.id;
+    const act = () => session.act(session.view.revision, { kind: 'skill', skillId, target: { kind: 'self' } });
+    await assert.rejects(act(), badRequest('撤离需要站在撤离点格上'));
+    player.gridPosition.y = 2;
+    player.resources.ACTION!.current = 0;
+    await assert.rejects(act(), badRequest('本回合没有可用的动作'));
+    player.resources.ACTION!.current = 1;
+    player.resources.BONUS_ACTION!.current = 0;
+    await assert.rejects(act(), badRequest('「撤离」需要 1 BONUS_ACTION，当前仅剩 0'));
+    player.resources.BONUS_ACTION!.current = 1;
+    await act();
+    assert.match(prompts[0]!, /1 ACTION 与 1 BONUS_ACTION.*remove_unit.*evacuated.*finish_battle.*撤离成功/);
+    const remove = createDynamicEntityOperationTools(world).find(tool => tool.name === 'remove_unit')!;
+    await remove.execute('test', { unitId: player.id, reasonKind: 'evacuated', reason: '穿过出口' });
+    assert.ok(!world.units.includes(player));
+    const appendixLines: string[] = [];
+    appendDepartureRecord(world.dynamicEntities, { unitNames: new Map(), appendixLines });
+    assert.match(appendixLines.join(' '), /旅人 成功撤离/);
+});
 
 test('推挤校验附赠动作与相邻距离，按算法二计算击退格数并区分友军免检定与敌方对抗', async () => {
     const { act, player, enemy, prompts, world } = createActionFixture(
@@ -1140,7 +1136,7 @@ test('检查点钉住、日志、会话历史和扩展数据随回溯走出新�
     assert.ok(anchor);
     assert.deepEqual(anchor, {
         id: anchor.id, seq: 0, round: 1, actorId: null, actorName: '', title: '战斗开始',
-        actionLabel: '战斗开始', narration: '', isAnchor: true, pinned: false, hasHazardSurface: false,
+        actionLabel: '战斗开始', narration: '', isAnchor: true, pinned: false, hasHazardSurface: true,
         units: encounter.world.units.map(unit => ({
             id: unit.id, name: unit.name, teamId: unit.teamId, hp: 10, maxHp: 10,
         })),
@@ -1283,8 +1279,8 @@ test('开局自动推进报错后可回到准备就绪的锚点重试', async ()
 });
 
 test('检查点摘要保留当时的特殊地表，回溯后恢复普通格', async () => {
-    const { world, session } = createActionFixture({}, [], ['builtin.terrain-props']);
-    terrainState(world)!.surfaceEffects.length = 0;
+    const { world, session } = createActionFixture();
+    world.terrain.surfaceEffects.length = 0;
     await session.start();
     const anchor = session.view.checkpoints[0]!;
     assert.equal(anchor.hasHazardSurface, false);
@@ -1758,9 +1754,9 @@ test('已提交无 narration 的静默操作（如普通走位）时，不将多
 });
 
 test('interact 允许在附赠动作为 0 时直达裁判，以便物件自定义免费或动作消耗生效', async () => {
-    const { session, player, world, prompts } = createActionFixture({}, [], ['builtin.terrain-props']);
+    const { session, player, world, prompts } = createActionFixture();
     loadMapSeeds(world, { props: [{ name: '免费拉杆', description: '免费拉动机关', gridPosition: { x: 1, y: 2 } }] });
-    const propId = terrainState(world)!.props.find(prop => prop.name === '免费拉杆')!.id;
+    const propId = world.terrain.props.find(prop => prop.name === '免费拉杆')!.id;
     const interactSkill = player.skills.find(skill => skill.kind === 'interact')!;
     player.resources.BONUS_ACTION!.current = 0;
     await session.act(session.view.revision, { kind: 'skill', skillId: interactSkill.id, target: { kind: 'prop', propId } });

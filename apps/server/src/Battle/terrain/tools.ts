@@ -1,9 +1,9 @@
 import { arr, compile, obj, opt, type Schema } from '@earendil-works/pi-schema';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import { jsonResult, findUnit } from '../../../Agent/tools/toolHelpers.js';
-import type { World } from '../../World/World.js';
-import { findFastestPath } from '../../World/pathfinding.js';
-import { cellKey, checkedCells, checkHp, createSurface, spawnProp, terrainState } from './state.js';
+import { jsonResult, findUnit } from '../../Agent/tools/toolHelpers.js';
+import type { World } from '../World/World.js';
+import { findFastestPath } from '../World/pathfinding.js';
+import { cellKey, checkedCells, checkHp, createSurface, spawnProp } from './state.js';
 import { cellSchema, surfaceFields, propFields, text } from './types.js';
 import { serializeEntity } from './worldView.js';
 
@@ -20,21 +20,18 @@ function tool<T>(name: string, description: string, parameters: Schema<T>, run: 
     };
 }
 
-export function previewTool(world: World) {
+export function createPreviewMovePathTool(world: World): AgentTool {
     const parameters = obj({ unitId: text, from: opt(cellSchema), targets: arr(cellSchema, { minItems: 1, maxItems: 4 }) });
-    return [{
-        activityLabel: '规划移动路径',
-        tool: tool('preview_move_path', '预览各目的地的最速路径、MOVE、沿途危险与潜在借机者', parameters, args => {
-            const unit = findUnit(world, args.unitId);
-            if (args.from) checkedCells(world, [args.from]);
-            checkedCells(world, args.targets);
-            return args.targets.map(target => ({ target, ...findFastestPath(world, unit, target, args.from) }));
-        }),
-    }];
+    return tool('preview_move_path', '预览各目的地的最速路径、MOVE、沿途危险与潜在借机者', parameters, args => {
+        const unit = findUnit(world, args.unitId);
+        if (args.from) checkedCells(world, [args.from]);
+        checkedCells(world, args.targets);
+        return args.targets.map(target => ({ target, ...findFastestPath(world, unit, target, args.from) }));
+    });
 }
 
-export function operationTools(world: World) {
-    const state = terrainState(world)!;
+export function createTerrainOperationTools(world: World): AgentTool[] {
+    const state = world.terrain;
     const surface = tool('set_surface_effect', '新增地表，或按 surfaceId 更新覆盖格和属性', obj({
         ...surfaceFields, surfaceId: opt(text), cells,
     }), args => {
@@ -107,9 +104,5 @@ export function operationTools(world: World) {
         return { removed: removed.map(prop => prop.id) };
     });
 
-    return [
-        { tool: surface, activityLabel: '设置地表' },
-        { tool: erase, activityLabel: '擦除地表' }, { tool: spawn, activityLabel: '生成物件' },
-        { tool: update, activityLabel: '更新物件' }, { tool: remove, activityLabel: '移除物件' },
-    ].map(entry => ({ ...entry, isActionEffect: true }));
+    return [surface, erase, spawn, update, remove];
 }

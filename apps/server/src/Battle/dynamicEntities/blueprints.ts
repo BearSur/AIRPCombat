@@ -1,6 +1,6 @@
-import { buildUnit, createInitialEquipment, createInitialItem, createSkill } from '../../encounters/entityFactory.js';
-import type { World } from '../../World/World.js';
-import type { Unit } from '../../Unit/Unit.js';
+import { buildUnit, createInitialEquipment, createInitialItem, createSkill } from '../encounters/entityFactory.js';
+import type { World } from '../World/World.js';
+import type { Unit } from '../Unit/Unit.js';
 import type { UnitBlueprint, SkillBlueprint, EquipmentBlueprint, ItemBlueprint } from './types.js';
 
 type FactoryWorld = Pick<World, 'idGenerator'>;

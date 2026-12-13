@@ -1,11 +1,10 @@
 import { PlayerAssistantSession, type AssistantAgentLike, type AssistantHost } from '../Agent/assistant/index.js';
 import { buildAssistantSystemPrompt } from '../Agent/prompts/assistantSystemPrompt.js';
-import { collectAreaTerrainFacts } from '../Battle/plugins/terrainProps/areaQuery.js';
+import { propIconCatalog } from '../Battle/content/propIconCatalog.js';
+import { serializeDynamicEntitiesClientState } from '../Battle/dynamicEntities/summaries.js';
+import { collectAreaTerrainFacts, describeProp, isEvacuationPoint, serializeTerrainClientState } from '../Battle/terrain/index.js';
 import { availableSkills } from '../Battle/encounters/basicSkills.js';
-import { isEvacuationPoint } from '../Battle/plugins/terrainProps/types.js';
-import { describeProp, terrainState } from '../Battle/plugins/terrainProps/index.js';
 import { findFastestPath } from '../Battle/World/pathfinding.js';
-import type { PluginHost, PluginPlayerAction } from '../Battle/plugins/index.js';
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../Battle/BattleFlow.js';
@@ -66,7 +65,6 @@ export type BattleAction =
     | { kind: 'assistantAbort' }
     | { kind: 'rollback'; checkpointId: string }
     | { kind: 'toggleCheckpointPin'; checkpointId: string }
-    | PluginPlayerAction
     | { kind: 'move'; x: number; y: number }
     | { kind: 'skill'; skillId: string; target: ActionTarget }
     | { kind: 'item'; itemId: string; target: ActionTarget }
@@ -131,7 +129,7 @@ function parseActionTarget(rawTarget: unknown): ActionTarget {
     throw new WebBattleError(400, '目标参数 target 类型或字段无效');
 }
 
-export function parseBattleAction(rawAction: unknown, host?: PluginHost): BattleAction {
+export function parseBattleAction(rawAction: unknown): BattleAction {
     if (!isActionRecord(rawAction)) {
         throw new WebBattleError(400, '无法识别战斗操作');
     }
@@ -146,12 +144,6 @@ export function parseBattleAction(rawAction: unknown, host?: PluginHost): Battle
         case 'toggleCheckpointPin':
             if (isNonEmptyId(rawAction.checkpointId)) return { kind: rawAction.kind, checkpointId: rawAction.checkpointId };
             break;
-        case 'pluginAction': {
-            const { pluginId, action, payload } = rawAction;
-            if (!isNonEmptyId(pluginId) || !isNonEmptyId(action)) break;
-            if (payload !== undefined && !isActionRecord(payload)) break;
-            return { kind: 'pluginAction', pluginId, action, ...(payload && { payload }) };
-        }
         case 'move':
             if (isSafeInt(rawAction.x) && isSafeInt(rawAction.y)) {
                 return { kind: 'move', x: rawAction.x, y: rawAction.y };
@@ -226,10 +218,6 @@ export function parseBattleAction(rawAction: unknown, host?: PluginHost): Battle
             }
             const trimmedReason = rawAction.reason?.trim().slice(0, 120);
             return trimmedReason ? { kind: 'settle', reason: trimmedReason } : { kind: 'settle' };
-        }
-        default: {
-            const pluginAction = host?.parsePlayerAction(rawAction);
-            if (pluginAction) return pluginAction;
         }
     }
     throw new WebBattleError(400, '战斗操作类型或参数无效');
@@ -547,7 +535,7 @@ function resolveActionTargetDescription(
     }
 
     if (target.kind === 'prop') {
-        const prop = terrainState(world)?.props.find(entry => entry.id === target.propId);
+        const prop = world.terrain.props.find(entry => entry.id === target.propId);
         if (!prop) throw new WebBattleError(400, '目标物件不存在');
         if (targeting.mode === 'cell') throw new WebBattleError(400, '该技能或物品必须指定一个空地格子');
         const pos = prop.gridPosition;
@@ -713,7 +701,7 @@ export class BattlePageSession {
                 onAgentCreated: (agent, spec) => {
                     const forward = createAgentActivityForwarder<BattleViewSnapshot>('decision_ai', event => {
                         if (!this.interrupting) this.emit(event);
-                    }, this.id, undefined, { agentId: spec.id, agentName: spec.name });
+                    }, this.id, { agentId: spec.id, agentName: spec.name });
                     const unsubscribe = agent.subscribe?.(forward);
                     if (unsubscribe) this.decisionSubscriptions.set(spec.id, unsubscribe);
                     decisionAi.onAgentCreated?.(agent, spec);
@@ -727,7 +715,6 @@ export class BattlePageSession {
         }
         const forwardActivity = createAgentActivityForwarder<BattleViewSnapshot>(
             'battle', event => this.emit(event), this.id,
-            (name, args) => encounter.world.pluginHost.findToolActivityLabel(encounter.world, name, args),
         );
         this.unsubscribe = runtime.agent.subscribe?.(event => {
             if (this.interrupting) return;
@@ -1217,7 +1204,7 @@ export class BattlePageSession {
     }
 
     private recordActionCheckpoint(action: Extract<BattleAction, {
-        kind: 'move' | 'skill' | 'item' | 'equipment' | 'endTurn' | 'delayTurn' | 'pluginAction';
+        kind: 'move' | 'skill' | 'item' | 'equipment' | 'endTurn' | 'delayTurn';
     }>): void {
         const { world } = this.encounter;
         // playerInstruction 已校验当前角色、技能和物品。
@@ -1242,7 +1229,6 @@ export class BattlePageSession {
             }
             case 'endTurn': title = '结束回合'; break;
             case 'delayTurn': title = '延迟行动'; break;
-            case 'pluginAction': title = `执行「${action.action}」`; break;
         }
         this.recordCheckpoint(title, actor);
     }
@@ -1256,7 +1242,7 @@ export class BattlePageSession {
             actionLabel: actor ? `${actor.name} · ${title}` : title,
             narration: this.narrations.at(-1)?.text ?? '',
             // 普通格只存于 battleMap；特殊静态地形和动态地表都在 surfaceEffects 中。
-            hasHazardSurface: !!terrainState(world)?.surfaceEffects.some(surface => surface.cells.length > 0),
+            hasHazardSurface: world.terrain.surfaceEffects.some(surface => surface.cells.length > 0),
             units: world.units.map(({ id, name, teamId, resources }) => ({
                 id, name, teamId, hp: resources.HP?.current ?? 0, maxHp: resources.HP?.max ?? 0,
             })),
@@ -1358,18 +1344,17 @@ export class BattlePageSession {
         }
     }
 
-    get pluginHost() { return this.encounter.world.pluginHost; }
-
     snapshot(busy: boolean) {
         const { world, title, turnOrder, map } = this.encounter;
-        const { battleMap, battleState, pluginHost } = world;
-        const enabled = [...pluginHost.pluginIds];
-        const catalog = pluginHost.serializeCatalog(world);
-        const extensions = pluginHost.serializeClientState(world);
+        const { battleMap, battleState } = world;
+        const catalog = { 'builtin.terrain-props': { propIcons: propIconCatalog } };
+        const extensions = {
+            'builtin.terrain-props': serializeTerrainClientState(world.terrain),
+            'builtin.dynamic-entities': serializeDynamicEntitiesClientState(world.dynamicEntities),
+        };
         return {
-            ...(enabled.length ? { plugins: { enabled, mods: [] } } : {}),
-            ...(Object.keys(catalog).length ? { catalog } : {}),
-            ...(Object.keys(extensions).length ? { extensions } : {}),
+            catalog,
+            extensions,
             battleId: this.id,
             revision: this.revision,
             ...this.assistantView(),
@@ -1419,11 +1404,6 @@ export class BattlePageSession {
         const actor = currentUnit.name + '（' + currentUnit.id + '）';
 
         switch (action.kind) {
-            case 'pluginAction': {
-                const instruction = world.pluginHost.handlePlayerAction(world, currentUnit, action);
-                if (instruction === undefined) throw new WebBattleError(400, '插件未注册或不支持玩家行动：' + action.pluginId);
-                return instruction;
-            }
             case 'move': {
                 const { x, y } = action;
                 if (x < 0 || y < 0 || x >= world.battleMap.width || y >= world.battleMap.height) {
@@ -1555,7 +1535,7 @@ export class BattlePageSession {
                             + '不可解除石化、冻结、麻痹、眩晕、变形、中毒、流血、诅咒、沉默、致盲及 HP 归 0 的倒下状态。保持当前回合。' + stateReminder;
                     }
                     case 'evacuate': {
-                        const onExit = terrainState(world)?.props.some(prop => isEvacuationPoint(prop)
+                        const onExit = world.terrain.props.some(prop => isEvacuationPoint(prop)
                             && prop.gridPosition.x === actorCoord.x && prop.gridPosition.y === actorCoord.y);
                         if (!onExit) throw new WebBattleError(400, '撤离需要站在撤离点格上');
                         return instruction + '先判定定身、束缚等状态是否允许脱战。允许时在 execute_operations 中扣除 1 ACTION 与 1 BONUS_ACTION，'
@@ -1603,7 +1583,7 @@ export class BattlePageSession {
                         const pushCells = 1 + Math.max(0, Math.floor(strengthMod / 2));
                         if (action.target.kind === 'prop') {
                             const { propId } = action.target;
-                            const prop = terrainState(world)?.props.find(entry => entry.id === propId);
+                            const prop = world.terrain.props.find(entry => entry.id === propId);
                             if (!prop) throw new WebBattleError(400, '目标物件不存在');
                             const { x, y } = prop.gridPosition;
                             const height = getCellHeight(world.battleMap, x, y);
@@ -1632,7 +1612,7 @@ export class BattlePageSession {
                             throw new WebBattleError(400, '交互必须指定一个场景物件');
                         }
                         const { propId } = action.target;
-                        const prop = terrainState(world)?.props.find(entry => entry.id === propId);
+                        const prop = world.terrain.props.find(entry => entry.id === propId);
                         if (!prop || isEvacuationPoint(prop)) {
                             throw new WebBattleError(400, '目标物件不存在或不可交互');
                         }
@@ -1645,7 +1625,7 @@ export class BattlePageSession {
                     case 'grab': {
                         if (action.target.kind === 'prop') {
                             const { propId } = action.target;
-                            const prop = terrainState(world)?.props.find(entry => entry.id === propId);
+                            const prop = world.terrain.props.find(entry => entry.id === propId);
                             if (!prop || isEvacuationPoint(prop)) {
                                 throw new WebBattleError(400, '目标物件不存在或不可拾取');
                             }

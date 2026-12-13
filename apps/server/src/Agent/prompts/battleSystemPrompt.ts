@@ -3,7 +3,9 @@ import { buildAgentPrompt } from './buildAgentPrompt.js';
 import type { PromptGroup } from './buildAgentPrompt.js';
 import { battleAgentPromptGroups } from './definitions/battleAgentPromptGroups.js';
 import { combatRulesPromptGroups } from './definitions/combatRulesPromptGroups.js';
+import { dynamicEntitiesBattlePromptGroups } from './definitions/dynamicEntitiesPromptGroups.js';
 import { encounterPromptGroups } from './definitions/encounterPromptGroups.js';
+import { terrainPropsPromptGroups } from './definitions/terrainPropsPromptGroups.js';
 import { applyPromptPatch } from './promptCustomization.js';
 import type { AgentPromptPatch } from './promptCustomization.js';
 
@@ -11,6 +13,8 @@ export const battleSystemPromptGroups: readonly PromptGroup[] = [
     ...battleAgentPromptGroups,
     ...combatRulesPromptGroups,
     ...encounterPromptGroups,
+    ...terrainPropsPromptGroups,
+    ...dynamicEntitiesBattlePromptGroups,
 ];
 
 export function buildBattleRulesPrompt(promptPatch?: AgentPromptPatch): string {
@@ -20,10 +24,16 @@ export function buildBattleRulesPrompt(promptPatch?: AgentPromptPatch): string {
 export function buildBattleSystemPrompt(
     battleContext: Encounter | string = '',
     promptPatch?: AgentPromptPatch,
-    groups: readonly PromptGroup[] = [],
 ): string {
     if (typeof battleContext === 'string') {
-        return [buildAgentPrompt(applyPromptPatch([...battleAgentPromptGroups, ...groups], promptPatch)), battleContext]
+        return [
+            buildAgentPrompt(applyPromptPatch([
+                ...battleAgentPromptGroups,
+                ...terrainPropsPromptGroups,
+                ...dynamicEntitiesBattlePromptGroups,
+            ], promptPatch)),
+            battleContext,
+        ]
             .filter(Boolean)
             .join('\n\n');
     }
@@ -34,6 +44,6 @@ export function buildBattleSystemPrompt(
         teamId: unit.teamId,
         controller: playerUnitIds.includes(unit.id) ? 'player' : 'agent',
     }));
-    const rules = buildAgentPrompt(applyPromptPatch([...battleSystemPromptGroups, ...groups], promptPatch));
+    const rules = buildAgentPrompt(applyPromptPatch(battleSystemPromptGroups, promptPatch));
     return `${rules}\n\n${JSON.stringify({ title, scene, turnOrder, roster })}`;
 }

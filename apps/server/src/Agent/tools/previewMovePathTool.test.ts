@@ -3,6 +3,8 @@ import test from 'node:test';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { BuffInstance } from '../../Battle/Unit/BuffInstance.js';
 import { Equipment } from '../../Battle/Unit/equipment.js';
+import { loadMapSeeds } from '../../Battle/terrain/index.js';
+import { registerBlueprint } from '../../Battle/dynamicEntities/index.js';
 import { World } from '../../Battle/World/World.js';
 import { BattleMap } from '../../Battle/World/BattleMap.js';
 import { createTestEncounter } from '../../test/fixtures/createTestEncounter.js';
@@ -11,10 +13,8 @@ import { createObserverTools } from './createObserverTools.js';
 import { PreviewMovePathTool } from './previewMovePathTool.js';
 
 test('预查返回真实路径、代价、借机者与危险格，不消耗 MOVE', async () => {
-    const hazard = { kind: 'fire', label: '火焰' };
-    const world = new World(new BattleMap(5, 2), undefined, [{
-        id: 'fire', version: '1', evaluateMoveStep: (_, { to }) => to.x === 2 ? { hazards: [hazard] } : undefined,
-    }]);
+    const world = new World(new BattleMap(5, 2));
+    loadMapSeeds(world, { surfaces: [{ name: '火焰', description: '灼伤', hazardLabel: '火焰', visual: {}, cells: [{ x: 2, y: 0 }, { x: 2, y: 1 }] }] });
     const [actor, , enemy] = createTestEncounter().world.units;
     assert.ok(actor && enemy);
     Object.assign(actor.gridPosition, { x: 0, y: 0 });
@@ -30,7 +30,7 @@ test('预查返回真实路径、代价、借机者与危险格，不消耗 MOVE
     assert.equal(route.moveCost, 2);
     assert.equal(route.remainingMove, 2);
     assert.deepEqual(route.path, [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }]);
-    assert.deepEqual(route.hazards, [{ x: 2, y: 0, items: [hazard] }]);
+    assert.deepEqual(route.hazards, [{ x: 2, y: 0, items: [{ kind: 'surface', label: '火焰', detail: '灼伤' }] }]);
     assert.deepEqual(route.opportunityAttackers, [{ unitId: enemy.id, unitName: enemy.name, triggerFrom: { x: 1, y: 0 } }]);
     const farther = await preview(3, 0);
     assert.equal(farther.reachable, true);
@@ -75,7 +75,7 @@ test('观测工具完整且寻路工具独立，三种视图仅公开敌方外�
     const scoped = createObserverTools(world, { viewerTeamId: ally.teamId });
     assert.deepEqual(open.map(tool => tool.name), ['get_world_state', 'get_battle_state', 'get_units',
         'get_map_region', 'query_area_targets', 'preview_move_path']);
-    assert.ok(!createBattleTools(world).some(tool => tool.name === 'preview_move_path'));
+    assert.ok(createBattleTools(world).some(tool => tool.name === 'preview_move_path'));
     for (const name of ['get_world_state', 'get_battle_state', 'get_units']) {
         const full = await read(open, name);
         const view = await read(scoped, name);
@@ -102,13 +102,12 @@ test('观测工具完整且寻路工具独立，三种视图仅公开敌方外�
     await assert.rejects(read(scoped, 'query_area_targets', { actorId: enemy.id, skillId: 'secret' }), /己方/);
 });
 
-test('阵营世界视图仅转发公共地形插件字段，排除实体蓝图', async () => {
-    const world = new World(new BattleMap(2, 2), undefined, [{
-        id: 'views', version: '1', contributeWorldView(_, __, view) {
-            view.blueprints = { skills: ['秘密招式'] };
-            view.props = [{ name: '掩体' }];
-        },
-    }]);
+test('阵营世界视图仅转发公共地形字段，排除实体蓝图', async () => {
+    const world = new World(new BattleMap(2, 2));
+    registerBlueprint(world.dynamicEntities.blueprints.skills, {
+        blueprintKey: 'secret', name: '秘密招式', type: '主动', description: '秘密', target: '敌方', range: '1', cost: '动作', effect: '造成伤害',
+    });
+    loadMapSeeds(world, { props: [{ name: '掩体', gridPosition: { x: 1, y: 0 } }] });
     const open = await read(createObserverTools(world), 'get_world_state');
     assert.ok(open.blueprints);
     const scoped = await read(createObserverTools(world, { viewerTeamId: 'A' }), 'get_world_state');

@@ -1,4 +1,3 @@
-import { terrainState } from '../plugins/terrainProps/state.js';
 import type { Unit } from '../Unit/Unit.js';
 import { isDirectionalTargeting } from '../Unit/targeting.js';
 import type { ActionTargeting } from '../Unit/targeting.js';
@@ -106,16 +105,16 @@ export function evaluateJump(battleMap: BattleMap, from: GridCoord2D, to: GridCo
 }
 
 export function evaluateJumpInWorld(world: World, unit: Unit, to: GridCoord2D) {
-    const state = terrainState(world);
+    const state = world.terrain;
     const matches = (a: GridCoord2D, b: GridCoord2D) => a.x === b.x && a.y === b.y;
     const jump = evaluateJump(world.battleMap, unit.gridPosition, to, cell => {
-        const wall = state?.props.find(prop => prop.blocksLineOfSight && matches(prop.gridPosition, cell));
+        const wall = state.props.find(prop => prop.blocksLineOfSight && matches(prop.gridPosition, cell));
         if (wall) return `跳跃直线路径被${wall.name}阻挡`;
-        const barrier = state?.surfaceEffects.find(surface => surface.blocksLineOfSight && surface.cells.some(c => matches(c, cell)));
+        const barrier = state.surfaceEffects.find(surface => surface.blocksLineOfSight && surface.cells.some(c => matches(c, cell)));
         return barrier && `跳跃直线路径被${barrier.name}阻挡`;
     });
-    const props = state?.props.filter(prop => matches(prop.gridPosition, to)) ?? [];
-    const surfaces = state?.surfaceEffects.filter(surface => surface.cells.some(cell => matches(cell, to))) ?? [];
+    const props = state.props.filter(prop => matches(prop.gridPosition, to));
+    const surfaces = state.surfaceEffects.filter(surface => surface.cells.some(cell => matches(cell, to)));
     const landingHazards = [
         ...surfaces.map(surface => `地表 ${surface.name}：${surface.hazardLabel ?? ''} ${surface.description} ${[...surface.effect.values(), ...surface.specialRules.values()].join('；')}`),
         ...props.filter(prop => prop.hazardLabel)

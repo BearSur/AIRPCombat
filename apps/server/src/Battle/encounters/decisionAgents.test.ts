@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compile } from '@earendil-works/pi-schema';
-import { baseEncounterSchema, createCustomEncounter, customEncounterSchema } from './createCustomEncounter.js';
+import { createCustomEncounter, customEncounterSchema } from './createCustomEncounter.js';
 import { createGetWorldStateTool } from '../../Agent/tools/getWorldStateTool.js';
-import { createDynamicEntitiesPlugin } from '../plugins/dynamicEntities/index.js';
+import { createForgeBlueprintsTool } from '../dynamicEntities/index.js';
 
 type Input = Parameters<typeof createCustomEncounter>[0];
 const stats = { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10,
@@ -52,34 +52,30 @@ test('拒绝超限、玩家、重复归属、重名、未知引用与重复 AI �
     assert.throws(() => createCustomEncounter({ ...setup, decisionAgents: [{ ...spec, unitKeys: ['卫兵'] }] }), /重名/);
 });
 
-test('两种开局 schema 均约束编组、标识、引用及档案列表', () => {
+test('开局 schema 约束编组、标识、引用及档案列表', () => {
     const setup = input();
-    for (const schema of [baseEncounterSchema, customEncounterSchema]) {
-        const { check } = compile(schema);
-        assert.ok(check({ ...setup, decisionAgents: [spec] }));
-        for (const groups of [Array(4).fill(spec), [{ ...spec, name: ' ' }], [{ ...spec, agentKey: '' }],
-            [{ ...spec, unitKeys: [] }], [{ ...spec, unitKeys: [' '] }], [{ ...spec, relationships: Array(7).fill('a') }],
-            [{ ...spec, catchphrases: Array(7).fill('a') }]]) {
-            assert.equal(check({ ...setup, decisionAgents: groups }), false);
-        }
+    const { check } = compile(customEncounterSchema);
+    assert.ok(check({ ...setup, decisionAgents: [spec] }));
+    for (const groups of [Array(4).fill(spec), [{ ...spec, name: ' ' }], [{ ...spec, agentKey: '' }],
+        [{ ...spec, unitKeys: [] }], [{ ...spec, unitKeys: [' '] }], [{ ...spec, relationships: Array(7).fill('a') }],
+        [{ ...spec, catchphrases: Array(7).fill('a') }]]) {
+        assert.equal(check({ ...setup, decisionAgents: groups }), false);
     }
 });
 
 test('开局 balanceScale 原样透传到世界状态与动态实体锻造器', async () => {
     const scale = { baseHp: 24, expectedDamage: 8, baseDC: 13, note: '低魔 3 级遭遇' };
-    for (const schema of [baseEncounterSchema, customEncounterSchema]) {
-        const { check } = compile(schema);
-        assert.ok(check({ ...input(), balanceScale: scale }));
-        assert.equal(check({ ...input(), balanceScale: { ...scale, expectedDamage: 0 } }), false);
-    }
+    const { check } = compile(customEncounterSchema);
+    assert.ok(check({ ...input(), balanceScale: scale }));
+    assert.equal(check({ ...input(), balanceScale: { ...scale, expectedDamage: 0 } }), false);
 
     let forgePrompt = '';
-    const plugin = createDynamicEntitiesPlugin({
-        forgeAgentFactory: (_sys, tools) => ({
-            toolExecution: 'sequential',
+    const forgeOptions = {
+        forgeAgentFactory: (_sys: string, tools: { execute: (id: string, args: unknown) => Promise<unknown> }[]) => ({
+            toolExecution: 'sequential' as const,
             abort() {},
-            finishTurn: () => ({ action: 'end' }),
-            async prompt(message) {
+            finishTurn: () => ({ action: 'end' as const }),
+            async prompt(message: unknown) {
                 forgePrompt = String(message);
                 await tools[0]!.execute('submit', {
                     units: [{
@@ -88,16 +84,16 @@ test('开局 balanceScale 原样透传到世界状态与动态实体锻造器', 
                 });
             },
         }),
-    });
+    };
 
-    const encounter = createCustomEncounter({ ...input(), balanceScale: scale }, undefined, [plugin]);
+    const encounter = createCustomEncounter({ ...input(), balanceScale: scale }, undefined, forgeOptions);
     assert.deepEqual(encounter.world.balanceScale, scale);
 
     const viewText = (await createGetWorldStateTool(encounter.world).execute('gm', {})).content[0] as { text: string };
     assert.deepEqual(JSON.parse(viewText.text).balanceScale, scale);
 
-    const forge = encounter.world.pluginHost.collectExternalTools(encounter.world).find(t => t.tool.name === 'forge_blueprints')!;
-    await forge.tool.execute('forge', { requests: [{ kind: 'unit', brief: '宝箱怪', powerHint: '主力级' }] });
+    const forge = createForgeBlueprintsTool(encounter.world, encounter.world.forgeOptions);
+    await forge.execute('forge', { requests: [{ kind: 'unit', brief: '宝箱怪', powerHint: '主力级' }] });
     const parsedForge = JSON.parse(forgePrompt);
     assert.deepEqual(parsedForge.balanceScale, scale);
     assert.equal(parsedForge.requests[0].brief, '宝箱怪');

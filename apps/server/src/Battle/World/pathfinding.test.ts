@@ -3,14 +3,14 @@ import test from 'node:test';
 import { MoveUnitTool, type MoveStyle } from '../../Agent/tools/MoveUnitTool.js';
 import { createTestEncounter } from '../../test/fixtures/createTestEncounter.js';
 import { BuffInstance } from '../Unit/BuffInstance.js';
-import type { BattlePlugin } from '../plugins/index.js';
+import { loadMapSeeds } from '../terrain/index.js';
 import { BattleMap } from './BattleMap.js';
 import { World } from './World.js';
 import { WorldSnapshot } from './WorldSnapshot.js';
 import { findFastestPath } from './pathfinding.js';
 
-function fixture(width: number, height: number, plugins: BattlePlugin[] = []) {
-    const world = new World(new BattleMap(width, height), undefined, plugins);
+function fixture(width: number, height: number) {
+    const world = new World(new BattleMap(width, height));
     const [unit] = createTestEncounter().world.units;
     assert.ok(unit);
     Object.assign(unit.gridPosition, { x: 0, y: 0 });
@@ -63,27 +63,29 @@ test('上坡加耗，高墙可绕行；越界、封闭墙角和活人占格不�
     assert.deepEqual(preview(0, 0).path, [{ ...unit.gridPosition }]);
 });
 
-test('插件叠加移动消耗，阻挡参与切角，最短路线保留沿途和终点危险', () => {
-    const hazard = { kind: 'fire', label: '火焰' };
-    const fire: BattlePlugin = {
-        id: 'fire', version: '1',
-        evaluateMoveStep: (_, { to }) => to.y === 1 ? { hazards: [hazard] } : undefined,
-    };
-    const toll: BattlePlugin = {
-        id: 'toll', version: '1',
-        evaluateMoveStep: (_, { to }) => ({ extraMoveCost: to.x === 2 ? 1 : 0 }),
-    };
-    const { unit, preview } = fixture(3, 3, [fire, toll, { ...toll, id: 'second-toll' }]);
+test('地表叠加移动消耗，阻挡参与切角，最短路线保留沿途和终点危险', () => {
+    const { world, unit, preview } = fixture(3, 3);
+    loadMapSeeds(world, {
+        surfaces: [
+            { name: '火焰', description: '灼伤', hazardLabel: '火焰', visual: {}, cells: [{ x: 0, y: 1 }, { x: 1, y: 1 }, { x: 2, y: 1 }] },
+            { name: '碎石', description: '滞缓', extraMoveCost: 1, visual: {}, cells: [{ x: 2, y: 1 }] },
+            { name: '淤泥', description: '黏滞', extraMoveCost: 1, visual: {}, cells: [{ x: 2, y: 1 }] },
+        ],
+    });
     unit.gridPosition.y = 1;
     const route = preview(2, 1);
     assert.equal(route.moveCost, 4);
-    assert.deepEqual(route.hazards, [
-        { x: 1, y: 1, items: [hazard] }, { x: 2, y: 1, items: [hazard] },
-    ]);
-    const walls = fixture(2, 2, [{ ...fire, evaluateMoveStep: (_, { to }) => ({ blocked: to.x !== to.y }) }]);
+    assert.deepEqual(route.hazards[0], { x: 1, y: 1, items: [{ kind: 'surface', label: '火焰', detail: '灼伤' }] });
+    assert.equal(route.hazards[1]?.x, 2);
+    assert.equal(route.hazards[1]?.items.length, 3);
+    const walls = fixture(2, 2);
+    loadMapSeeds(walls.world, {
+        props: [
+            { name: '墙1', blocksMovement: true, gridPosition: { x: 1, y: 0 } },
+            { name: '墙2', blocksMovement: true, gridPosition: { x: 0, y: 1 } },
+        ],
+    });
     assert.equal(walls.preview(1, 1).reachable, false);
-    const invalid = fixture(2, 1, [{ ...fire, evaluateMoveStep: () => ({ extraMoveCost: -1 }) }]);
-    assert.throws(() => invalid.preview(1, 0), /非负整数/);
 });
 
 test('只有离开三维相邻范围才记录借机者，排除友军、倒下和强控', () => {
@@ -109,25 +111,18 @@ test('只有离开三维相邻范围才记录借机者，排除友军、倒下�
     assert.equal(unit.gridPosition.x, 0);
 });
 
-test('特殊移动与不可达步行照常落点，钩子看到新坐标且不增加斜步', async () => {
-    const events: MoveStyle[] = [];
-    const { world, unit } = fixture(2, 2, [{
-        id: 'observer', version: '1', evaluateMoveStep: () => ({ blocked: true }),
-        onUnitMoved(_, input) {
-            assert.deepEqual({ ...input.world.units[0]!.gridPosition }, input.to);
-            assert.equal(input.path, undefined);
-            events.push(input.style as MoveStyle);
-        },
-    }]);
+test('特殊移动与不可达步行照常落点，且不增加斜步', async () => {
+    const { world, unit } = fixture(2, 2);
+    loadMapSeeds(world, { props: [{ name: '石壁', blocksMovement: true, gridPosition: { x: 1, y: 1 } }] });
     world.battleState.turnDiagonalSteps = { [unit.id]: 3 };
     const snapshot = new WorldSnapshot(world);
     const tool = new MoveUnitTool(world);
     for (const style of ['jump', 'teleport', 'forced', 'walk'] as const) {
         const result = await tool.execute('move', { unitId: unit.id, x: 1, y: 1, style });
+        assert.deepEqual({ ...unit.gridPosition }, { x: 1, y: 1 });
         assert.ok(!('path' in result.details));
         assert.equal(world.battleState.turnDiagonalSteps[unit.id], 3);
         snapshot.restore();
         assert.equal(unit.gridPosition.x, 0);
     }
-    assert.deepEqual(events, ['jump', 'teleport', 'forced', 'walk']);
 });

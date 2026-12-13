@@ -1,4 +1,5 @@
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
+import { formatForgeBlueprintsLabel } from '../Battle/dynamicEntities/forgeRunner.js';
 import type { MovementRecord } from '../Agent/tools/MoveUnitTool.js';
 import type { BattleSpeech } from '../Agent/decisionAi/types.js';
 export type { BattleSpeech, SpeechTone } from '../Agent/decisionAi/types.js';
@@ -158,11 +159,7 @@ function readClosedJsonString(source: string, openQuoteIndex: number): string | 
     return undefined;
 }
 
-type ToolLabelResolver = (toolName: string, args: unknown) => string | undefined;
-
-export function formatToolLabel(toolName: string, args?: unknown, toolLabelResolver?: ToolLabelResolver): string {
-    const pluginLabel = toolLabelResolver?.(toolName, args);
-    if (pluginLabel !== undefined) return pluginLabel;
+export function formatToolLabel(toolName: string, args?: unknown): string {
     if (toolName === 'execute_operations') {
         const record = readRecord(args);
         if (Array.isArray(record?.operations) && record.operations.length > 0) {
@@ -175,6 +172,17 @@ export function formatToolLabel(toolName: string, args?: unknown, toolLabelResol
     }
     switch (toolName) {
         case 'preview_move_path': return '预查移动路径';
+        case 'forge_blueprints': return formatForgeBlueprintsLabel(args);
+        case 'set_surface_effect': return '设置地表';
+        case 'remove_surface_effect': return '擦除地表';
+        case 'spawn_prop': return '生成物件';
+        case 'update_prop': return '更新物件';
+        case 'remove_prop': return '移除物件';
+        case 'spawn_unit': return '召唤单位';
+        case 'remove_unit': return '单位退场';
+        case 'transform_unit': return '切换形态';
+        case 'grant_from_blueprint': return '赋予技能或物件';
+        case 'remove_unit_entity': return '移除技能或物件';
         case 'speak': return '角色发言';
         case 'issue_command': return '下达战术指令';
         case 'trigger_decision_ai_reaction': return '唤醒决策 AI 回话';
@@ -308,11 +316,10 @@ export function createAgentActivityForwarder<TSnapshot = unknown>(
     scope: ActivityScope,
     emit: ActivityListener<TSnapshot>,
     battleId?: string,
-    toolLabelResolver?: ToolLabelResolver,
     meta?: ActivityMeta,
 ): (event: AgentEvent) => void {
     const context = { scope, battleId, ...(scope === 'decision_ai' && meta) };
-    const labelFor = (name: string, args?: unknown) => formatToolLabel(name, args, toolLabelResolver);
+    const labelFor = (name: string, args?: unknown) => formatToolLabel(name, args);
     const streamingCalls = new Map<number, PendingStreamToolCall>();
     const knownLabels = new Map<string, string>();
 

@@ -1,4 +1,4 @@
-import type { PortraitResolver } from '../../plugins/dynamicEntities/types.js';
+import type { PortraitResolver } from '../../dynamicEntities/types.js';
 import { createHumanMatcher } from './humanMatcher.js';
 import { createMonsterMatcher, isMonsterTags } from './monsterMatcher.js';
 import {

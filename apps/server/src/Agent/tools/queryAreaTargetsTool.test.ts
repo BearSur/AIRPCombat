@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateToolArguments } from '@earendil-works/pi-ai';
 import type { ToolCall } from '@earendil-works/pi-ai';
-import { createTerrainPropsPlugin } from '../../Battle/plugins/terrainProps/index.js';
-import { loadMapSeeds } from '../../Battle/plugins/terrainProps/state.js';
-import type { BattlePlugin } from '../../Battle/plugins/types.js';
+import { createTerrainOperationTools, loadMapSeeds } from '../../Battle/terrain/index.js';
 import { Item } from '../../Battle/Unit/item.js';
 import { Skill } from '../../Battle/Unit/skill.js';
 import type { ActionTargeting } from '../../Battle/Unit/targeting.js';
@@ -32,8 +30,8 @@ function unitAt(id: string, x: number, y: number, teamId: string, hp = 10): Unit
     return unit;
 }
 
-function fixture(plugins: BattlePlugin[] = []) {
-    const world = new World(new BattleMap(8, 8), undefined, plugins);
+function fixture() {
+    const world = new World(new BattleMap(8, 8));
     const actor = unitAt(actorId, start.x, start.y, 'red');
     const skills: Record<string, ActionTargeting> = {
         circle: { mode: 'area', shape: 'circle', radius: 1 },
@@ -237,14 +235,14 @@ test('拒绝非法参数、缺失 ID 和适用不到范围的技能物品', asyn
 });
 
 test('从预演位置查询圆形和直线时逐候选返回环境交集', async () => {
-    const { query, world } = fixture([createTerrainPropsPlugin()]);
+    const { query, world } = fixture();
     const from = { x: 3, y: 1 }, target = { x: 4, y: 1 }, next = { x: 5, y: 1 };
     loadMapSeeds(world, {
         surfaces: [{ name: '草丛', description: '可燃', visual: {}, cells: [target, next] }],
         props: [{ name: '黑火药桶', category: 'explosive', description: '被引燃时爆炸', blocksMovement: true, hp: { current: 10, max: 10 }, gridPosition: next }, { name: '拉杆', gridPosition: start }],
     });
-    const surfaceTool = world.pluginHost.collectOperationTools(world).find(entry => entry.tool.name === 'set_surface_effect')!;
-    const { details: oil } = await surfaceTool.tool.execute('oil', { name: '油渍', description: '遇火点燃', cells: [next, start] });
+    const surfaceTool = createTerrainOperationTools(world).find(tool => tool.name === 'set_surface_effect')!;
+    const { details: oil } = await surfaceTool.execute('oil', { name: '油渍', description: '遇火点燃', cells: [next, start] });
     for (const skillId of ['circle', 'line']) {
         const { results: [hit, miss] } = await query({ from, skillId, targets: [target, { x: 0, y: 0 }] });
         assert.deepEqual(hit.coveredProps, [{

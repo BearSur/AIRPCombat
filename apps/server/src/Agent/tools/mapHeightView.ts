@@ -1,4 +1,6 @@
 import { availableSkills } from '../../Battle/encounters/basicSkills.js';
+import { contributeDynamicEntitiesWorldView } from '../../Battle/dynamicEntities/summaries.js';
+import { contributeTerrainWorldView } from '../../Battle/terrain/worldView.js';
 import type { BattleMap } from '../../Battle/World/BattleMap.js';
 import { getCellHeight } from '../../Battle/World/radiusHelper.js';
 import type { World } from '../../Battle/World/World.js';
@@ -186,6 +188,7 @@ export function buildCompactWorldState(
             };
         }),
     };
-    world.pluginHost.contributeWorldView(world, result);
+    contributeTerrainWorldView(world.terrain, result);
+    contributeDynamicEntitiesWorldView(world.dynamicEntities, result);
     return result;
 }

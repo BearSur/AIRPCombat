@@ -123,7 +123,6 @@ export class MoveUnitTool implements AgentTool {
         }
         unit.gridPosition.x = destinationX;
         unit.gridPosition.y = destinationY;
-        this.world.pluginHost.emitUnitMoved({ world: this.world, ...movement });
 
         const result: AgentToolResult<MovementRecord> = {
             content: content,
