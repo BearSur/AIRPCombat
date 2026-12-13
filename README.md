@@ -177,7 +177,7 @@ npm test
 
 - `apps/sillytavern/`：SillyTavern 扩展源码、世界书 `AIRPCombat-世界书.json`、命定之诗适配（`destiny-battle.ts`）与构建产物（`runtime.bundle.js`、`board-app.js` 等）。
 - `apps/battle-ui/`：本地网页与酒馆共用的 2.5D 战棋棋盘、38 张地图、131 个场景物件、小熊助手素材与样式。
-- `apps/server/src/Battle/`：核心世界模型、地图与 3D 1-2-1 距离/半径计算、回合状态机、原子快照回滚、内置插件（`plugins/terrainProps/`、`plugins/dynamicEntities/`）与 PF2E 立绘配图器（`content/portraits/`）。
+- `apps/server/src/Battle/`：核心世界模型、地图与 3D 1-2-1 距离/半径计算、回合状态机、原子快照回滚、地形与场景物件（`terrain/`）、动态实体与蓝图锻造（`dynamicEntities/`）与 PF2E 立绘配图器（`content/portraits/`）。
 - `apps/server/src/Agent/`：开局 Agent（`prepareEncounter.ts`）、战斗会话调度（`BattleSession.ts`）、独立决策 AI（`decisionAi/`）、玩家小熊助手（`assistant/`）、反应策略（`reactionPolicies.ts`）、操作批处理与工具集（`tools/`）、模块化提示词定义（`prompts/`）与日志遥测（`telemetry/`）。工具参数边界详见 [apps/server/src/Agent/README.md](apps/server/src/Agent/README.md)。
 - `apps/server/src/web/`：本地 HTTP/SSE 服务、活动流广播、局内检查点回溯与前端会话适配。
 - `tools/`：地形刷与地图 CLI（`terrain-brush/`）、本地提示词编辑器（`prompt-editor/`）、图标预览（`icon-preview/`）与立绘索引构建脚本。
