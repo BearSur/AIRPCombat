@@ -1,6 +1,6 @@
 import { SETTLE_REASON_PRESETS, buffIconKey, escapeRegExp, html, icon } from '../icons.js';
 import { onMapTextureReady } from '../board/boardStage.js';
-import { hasTerrainTintData, isTerrainLayerEnabled, toggleTerrainLayer } from '../board/pluginLayers.js';
+import { hasTerrainTintData, isTerrainLayerEnabled, toggleTerrainLayer } from '../board/terrainLayers.js';
 import {
   downloadHostBattleLog,
   getHostHandoffState,

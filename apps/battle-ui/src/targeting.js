@@ -99,7 +99,7 @@ export function isEvacuationProp(prop) {
 
 export function isUnitOnEvacuationPoint(unit, battle = ui.battle) {
   if (!unit || !alive(unit) || !battle) return false;
-  const props = battle.extensions?.['builtin.terrain-props']?.props;
+  const props = battle.terrain?.props;
   if (!Array.isArray(props) || !props.length) return false;
   return props.some(prop => isEvacuationProp(prop)
     && prop.gridPosition?.x === unit.position?.x
@@ -264,9 +264,9 @@ export function previewFastestPath(from, to, unitId, battle = ui.battle) {
     battle.units.filter(u => u.id !== unitId && alive(u)).map(u => key(u.position.x, u.position.y)),
   );
 
-  const ext = battle.extensions?.['builtin.terrain-props'] ?? null;
+  const terrain = battle.terrain ?? null;
   const surfaceCells = new Map();
-  for (const surface of ext?.surfaceEffects ?? []) {
+  for (const surface of terrain?.surfaceEffects ?? []) {
     for (const cell of surface.cells ?? []) {
       const ck = key(cell.x, cell.y);
       const list = surfaceCells.get(ck) ?? [];
@@ -275,7 +275,7 @@ export function previewFastestPath(from, to, unitId, battle = ui.battle) {
     }
   }
   const propCells = new Map();
-  for (const prop of ext?.props ?? []) {
+  for (const prop of terrain?.props ?? []) {
     const ck = key(prop.gridPosition.x, prop.gridPosition.y);
     const list = propCells.get(ck) ?? [];
     list.push(prop);
@@ -527,9 +527,9 @@ export function resolveJumpPreview(actor, targetCell, battle = ui.battle) {
   const occupied = new Set(
     battle.units.filter(u => u.id !== actor.id && alive(u)).map(u => key(u.position.x, u.position.y)),
   );
-  const ext = battle.extensions?.['builtin.terrain-props'] ?? null;
+  const terrain = battle.terrain ?? null;
   const surfaceCells = new Map();
-  for (const surface of ext?.surfaceEffects ?? []) {
+  for (const surface of terrain?.surfaceEffects ?? []) {
     for (const cell of surface.cells ?? []) {
       const ck = key(cell.x, cell.y);
       const list = surfaceCells.get(ck) ?? [];
@@ -538,7 +538,7 @@ export function resolveJumpPreview(actor, targetCell, battle = ui.battle) {
     }
   }
   const propCells = new Map();
-  for (const prop of ext?.props ?? []) {
+  for (const prop of terrain?.props ?? []) {
     const ck = key(prop.gridPosition.x, prop.gridPosition.y);
     const list = propCells.get(ck) ?? [];
     list.push(prop);

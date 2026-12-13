@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 const targetingUrl = new URL('../../../battle-ui/src/targeting.js', import.meta.url).href;
-const layersUrl = new URL('../../../battle-ui/src/board/pluginLayers.js', import.meta.url).href;
+const layersUrl = new URL('../../../battle-ui/src/board/terrainLayers.js', import.meta.url).href;
 const overlayUrl = new URL('../../../battle-ui/src/board/overlay.js', import.meta.url).href;
 const dockUrl = new URL('../../../battle-ui/src/hud/dock.js', import.meta.url).href;
 
@@ -44,8 +44,8 @@ const { previewFastestPath, resolveMovePreview } = await import(targetingUrl) as
     };
 };
 
-const { buildPluginOverlayShapes, hasTerrainTintData, resolvePropIconUrl } = await import(layersUrl) as {
-    buildPluginOverlayShapes: (
+const { buildTerrainOverlayShapes, hasTerrainTintData, resolvePropIconUrl } = await import(layersUrl) as {
+    buildTerrainOverlayShapes: (
         board: { width: number; height: number; tiles: Array<{ renderLevel: number }> },
         scene: { heightScale: number; project: (x: number, y: number, z: number) => [number, number, number] },
         battle: unknown,
@@ -81,33 +81,27 @@ test('前端最速寻路与通用图层纯数据驱动识别统一地表区域�
             { id: 'unit_1', name: '旅人', teamId: 'ally', position: { x: 0, y: 1 }, resources: { HP: { current: 20, max: 20 } }, buffs: [] },
             { id: 'unit_2', name: '守卫', teamId: 'enemy', position: { x: 0, y: 0 }, resources: { HP: { current: 18, max: 18 } }, buffs: [] },
         ],
-        catalog: {
-            'builtin.terrain-props': {
-                propIcons: [{ id: 'barricade', file: 'barricade.png', name: '木质路障', tags: ['路障'] }],
-            },
-        },
-        extensions: {
-            'builtin.terrain-props': {
-                surfaceEffects: [
-                    {
-                        id: 'map_quicksand', name: '流沙', description: '每格额外消耗 2 MOVE',
-                        fromMap: true, passable: true, extraMoveCost: 2, hazardLabel: '流沙下陷',
-                        cells: [{ x: 1, y: 1 }], visual: { color: '#c2a25d', opacity: 0.55 },
-                    },
-                    {
-                        id: 'surface_1', name: '毒瘴', description: '进入时结算抗毒检定',
-                        hazardLabel: '毒瘴侵蚀', cells: [{ x: 2, y: 1 }], visual: { color: '#877399', opacity: 0.5 },
-                    },
-                ],
-                props: [
-                    { id: 'prop_1', name: '路障', gridPosition: { x: 1, y: 2 }, blocksMovement: true, visual: { iconKey: 'barricade' } },
-                ],
-            },
+        propIcons: [{ id: 'barricade', file: 'barricade.png', name: '木质路障', tags: ['路障'] }],
+        terrain: {
+            surfaceEffects: [
+                {
+                    id: 'map_quicksand', name: '流沙', description: '每格额外消耗 2 MOVE',
+                    fromMap: true, passable: true, extraMoveCost: 2, hazardLabel: '流沙下陷',
+                    cells: [{ x: 1, y: 1 }], visual: { color: '#c2a25d', opacity: 0.55 },
+                },
+                {
+                    id: 'surface_1', name: '毒瘴', description: '进入时结算抗毒检定',
+                    hazardLabel: '毒瘴侵蚀', cells: [{ x: 2, y: 1 }], visual: { color: '#877399', opacity: 0.5 },
+                },
+            ],
+            props: [
+                { id: 'prop_1', name: '路障', gridPosition: { x: 1, y: 2 }, blocksMovement: true, visual: { iconKey: 'barricade' } },
+            ],
         },
     };
 
     assert.equal(hasTerrainTintData(battle), true);
-    assert.equal(resolvePropIconUrl(battle.extensions['builtin.terrain-props'].props[0], battle), 'assets/props/barricade.png');
+    assert.equal(resolvePropIconUrl(battle.terrain.props[0], battle), 'assets/props/barricade.png');
     assert.equal(resolvePropIconUrl({ visual: { imageUrl: 'https://example.com/barrel.png' } }, battle), 'https://example.com/barrel.png');
     assert.equal(resolvePropIconUrl({ name: '神秘箱子', visual: {} }, battle), '');
 
@@ -128,7 +122,7 @@ test('前端最速寻路与通用图层纯数据驱动识别统一地表区域�
     // 通用图层读取流沙颜色 #c2a25d 与毒瘴颜色 #877399，零硬编码
     const board = { width: 4, height: 3, tiles: Array.from({ length: 12 }, () => ({ renderLevel: 0 })) };
     const scene = { heightScale: 1, project: (x: number, y: number) => [x * 60, y * 60, 60] as [number, number, number] };
-    const shapes = buildPluginOverlayShapes(board, scene, battle).join('\n');
+    const shapes = buildTerrainOverlayShapes(board, scene, battle).join('\n');
     assert.match(shapes, /#c2a25d/);
     assert.match(shapes, /#877399/);
 
@@ -168,15 +162,13 @@ test('前端最速寻路与通用图层纯数据驱动识别统一地表区域�
         height: 3,
         heights: Array.from({ length: 3 }, () => Array(12).fill(0)),
         units: [longActor],
-        catalog: battle.catalog,
-        extensions: {
-            'builtin.terrain-props': {
-                surfaceEffects: [{
-                    id: 'map_quicksand', name: '流沙', fromMap: true, passable: true, extraMoveCost: 2,
-                    hazardLabel: '流沙下陷', cells: [{ x: 7, y: 0 }], visual: { color: '#c2a25d', opacity: 0.55 },
-                }],
-                props: [],
-            },
+        propIcons: battle.propIcons,
+        terrain: {
+            surfaceEffects: [{
+                id: 'map_quicksand', name: '流沙', fromMap: true, passable: true, extraMoveCost: 2,
+                hazardLabel: '流沙下陷', cells: [{ x: 7, y: 0 }], visual: { color: '#c2a25d', opacity: 0.55 },
+            }],
+            props: [],
         },
     };
     const clipped = resolveMovePreview(longActor, { x: 10, y: 0 }, longBattle);

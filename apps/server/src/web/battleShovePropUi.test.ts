@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 test('选中推挤时仅高亮相邻可推物件，选中交互时高亮相邻任意非撤离点物件', async () => {
-    const layers = await import(new URL('../../../battle-ui/src/board/pluginLayers.js', import.meta.url).href) as {
+    const layers = await import(new URL('../../../battle-ui/src/board/terrainLayers.js', import.meta.url).href) as {
         canInteractProp: (prop: unknown, actor: unknown, battle: unknown, state?: unknown) => boolean;
         canShoveProp: (prop: unknown, actor: unknown, battle: unknown, state?: unknown) => boolean;
         isPropTargetableByAction: (prop: unknown, selected: unknown, actor: unknown, battle: unknown, state?: unknown) => boolean;

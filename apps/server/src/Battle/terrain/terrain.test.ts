@@ -335,7 +335,7 @@ test('推挤读取物件实例的可推动属性并附注三维距离交由裁�
         await push(prop.id);
         assert.match(prompts.at(-1)!, /默认标为不易推动/);
     }
-    const snapshot = JSON.parse(JSON.stringify(session.view.extensions))['builtin.terrain-props'];
+    const snapshot = JSON.parse(JSON.stringify(session.view.terrain));
     assert.deepEqual(snapshot.props.map((prop: { pushable: boolean }) => prop.pushable),
         [true, true, true, false, false, false]);
     await assert.rejects(push('missing'), bad('目标物件不存在'));

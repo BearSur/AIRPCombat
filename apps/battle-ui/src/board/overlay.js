@@ -21,7 +21,7 @@ import {
   targetMarkerLabel,
 } from '../targeting.js';
 import { quad, toRenderLevel } from './camera.js';
-import { buildPluginOverlayShapes, surfacesAt } from './pluginLayers.js';
+import { buildTerrainOverlayShapes, surfacesAt } from './terrainLayers.js';
 import { applyTokenTargetingClasses } from './tokens.js';
 
 function cellPolygon(board, scene, x, y, cls, inset = 0.08, battle = ui.battle) {
@@ -231,7 +231,7 @@ export function renderProjectedOverlay(board, scene) {
   const hoveredUnit = cell && unitAt(cell);
   const actor = currentUnit();
   const selected = canAct() ? resolveSelectedAction(actor) : null;
-  const shapes = buildPluginOverlayShapes(board, scene, ui.battle);
+  const shapes = buildTerrainOverlayShapes(board, scene, ui.battle);
   const coveredCellKeys = new Set();
   const markers = selectedTargetMarkers(selected?.targeting);
 

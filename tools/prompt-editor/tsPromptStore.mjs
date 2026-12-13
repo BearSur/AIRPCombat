@@ -35,7 +35,7 @@ export const PROMPT_SOURCES = [
         symbol: 'dynamicEntitiesSetupPromptGroups',
         kind: 'groups',
         roles: ['setup'],
-        plugin: 'builtin.dynamic-entities',
+        plugin: null,
         description: 'Setup 阶段按需预埋召唤/变身/装备蓝图池',
     },
     {
@@ -75,7 +75,7 @@ export const PROMPT_SOURCES = [
         symbol: 'terrainPropsPromptGroups',
         kind: 'groups',
         roles: ['battle'],
-        plugin: 'builtin.terrain-props',
+        plugin: null,
         description: '地表元素联动、场景物件、推挤、撤离点、外观图库插值',
     },
     {
@@ -85,7 +85,7 @@ export const PROMPT_SOURCES = [
         symbol: 'dynamicEntitiesBattlePromptGroups',
         kind: 'groups',
         roles: ['battle'],
-        plugin: 'builtin.dynamic-entities',
+        plugin: null,
         description: '战局中蓝图落盘、外部锻造、退场与变身规范',
     },
     {
@@ -105,7 +105,7 @@ export const PROMPT_SOURCES = [
         symbol: 'FORGE_HEADER_GROUP',
         kind: 'single-group',
         roles: ['forge'],
-        plugin: 'builtin.dynamic-entities',
+        plugin: null,
         description: 'Forge Agent 专属职责说明（后续自动复用 setup 的 character_setup 与 destiny_adapter）',
     },
     {
@@ -115,7 +115,7 @@ export const PROMPT_SOURCES = [
         symbol: ['forgeFallbackPrompt', 'forgeRetryPrompt'],
         kind: 'strings',
         roles: ['forge'],
-        plugin: 'builtin.dynamic-entities',
+        plugin: null,
         description: '未提供完整 Forge 系统提示词时的兜底句与提交重试提示',
     },
 ];

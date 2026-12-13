@@ -7,20 +7,18 @@ import { EVACUATION_SIGN_SVG } from './evacuationSign.js';
 
 export { EVACUATION_SIGN_SVG, isEvacuationProp, isUnitOnEvacuationPoint };
 
-export const TERRAIN_PLUGIN_ID = 'builtin.terrain-props';
-
 let terrainLayerOn = true;
 
-export function getTerrainCatalog(battle = ui.battle) {
-  return battle?.catalog?.[TERRAIN_PLUGIN_ID] ?? null;
+export function getPropIcons(battle = ui.battle) {
+  return battle?.propIcons ?? [];
 }
 
-export function getTerrainExtension(battle = ui.battle) {
-  return battle?.extensions?.[TERRAIN_PLUGIN_ID] ?? null;
+export function getTerrainData(battle = ui.battle) {
+  return battle?.terrain ?? null;
 }
 
 export function hasTerrainTintData(battle = ui.battle) {
-  return Boolean(getTerrainExtension(battle)?.surfaceEffects?.length);
+  return Boolean(getTerrainData(battle)?.surfaceEffects?.length);
 }
 
 export function isTerrainLayerEnabled() {
@@ -34,15 +32,15 @@ export function toggleTerrainLayer() {
 }
 
 export function surfacesAt(x, y, battle = ui.battle) {
-  const ext = getTerrainExtension(battle);
-  if (!ext?.surfaceEffects?.length) return [];
-  return ext.surfaceEffects.filter(surface => surface.cells?.some(cell => cell.x === x && cell.y === y));
+  const terrain = getTerrainData(battle);
+  if (!terrain?.surfaceEffects?.length) return [];
+  return terrain.surfaceEffects.filter(surface => surface.cells?.some(cell => cell.x === x && cell.y === y));
 }
 
 export function propsAt(x, y, battle = ui.battle) {
-  const ext = getTerrainExtension(battle);
-  if (!ext?.props?.length) return [];
-  return ext.props.filter(prop => prop.gridPosition?.x === x && prop.gridPosition?.y === y);
+  const terrain = getTerrainData(battle);
+  if (!terrain?.props?.length) return [];
+  return terrain.props.filter(prop => prop.gridPosition?.x === x && prop.gridPosition?.y === y);
 }
 
 /**
@@ -398,12 +396,12 @@ function buildComponentOutlineShapes(component, color, board, scene) {
 }
 
 /** 统一地表着色（每片 4 邻接连通块仅中心 1 个标签；点击时淡外轮廓框选同连通块；关闭地表图层时全部隐藏）+ 撤离点高亮框 */
-export function buildPluginOverlayShapes(board, scene, battle = ui.battle) {
-  const ext = getTerrainExtension(battle);
-  if (!ext) return [];
+export function buildTerrainOverlayShapes(board, scene, battle = ui.battle) {
+  const terrain = getTerrainData(battle);
+  if (!terrain) return [];
   const shapes = [];
 
-  if (terrainLayerOn && Array.isArray(ext.surfaceEffects)) {
+  if (terrainLayerOn && Array.isArray(terrain.surfaceEffects)) {
     const actor = currentUnit(battle);
     const selected = canAct() ? resolveSelectedAction(actor) : null;
     const activeCell = selected ? null : (ui.pendingMoveCell ?? ui.selectedMapCell);
@@ -413,7 +411,7 @@ export function buildPluginOverlayShapes(board, scene, battle = ui.battle) {
     for (const unit of battle?.units ?? []) {
       if (alive(unit) && unit.position) occupiedKeys.add(`${unit.position.x},${unit.position.y}`);
     }
-    for (const prop of ext.props ?? []) {
+    for (const prop of terrain.props ?? []) {
       if (prop.blocksMovement && prop.gridPosition) occupiedKeys.add(`${prop.gridPosition.x},${prop.gridPosition.y}`);
     }
 
@@ -421,7 +419,7 @@ export function buildPluginOverlayShapes(board, scene, battle = ui.battle) {
     const labelShapes = [];
     const usedAnchorCounts = new Map();
 
-    for (const surface of ext.surfaceEffects) {
+    for (const surface of terrain.surfaceEffects) {
       const color = surface.visual?.color ?? (surface.fromMap ? '#9c7848' : '#e08b3b');
       const opacity = surface.visual?.opacity ?? (surface.fromMap ? 0.42 : 0.48);
       const badge = (surface.badge || surface.name || '').trim().slice(0, 2);
@@ -457,8 +455,8 @@ export function buildPluginOverlayShapes(board, scene, battle = ui.battle) {
     shapes.push(...outlineShapes, ...labelShapes);
   }
 
-  if (Array.isArray(ext.props)) {
-    for (const prop of ext.props) {
+  if (Array.isArray(terrain.props)) {
+    for (const prop of terrain.props) {
       if (!isEvacuationProp(prop) || !prop.gridPosition) continue;
       const pts = projectedQuadPoints(board, scene, prop.gridPosition.x, prop.gridPosition.y, 0.05);
       shapes.push(`<polygon class="evac-zone-poly" points="${pts}"/>`);
@@ -474,7 +472,7 @@ export function resolvePropIconUrl(prop, battle = ui.battle) {
   const iconKey = typeof prop?.visual?.iconKey === 'string' ? prop.visual.iconKey.trim() : '';
   if (!iconKey) return '';
   const file = runtime.propIconFiles.get(iconKey)
-    ?? getTerrainCatalog(battle)?.propIcons?.find(entry => entry.id === iconKey)?.file;
+    ?? getPropIcons(battle).find(entry => entry.id === iconKey)?.file;
   return file ? `assets/props/${encodeURIComponent(file)}` : '';
 }
 
@@ -540,8 +538,8 @@ const propMetaMap = new WeakMap();
 export function renderProjectedProps(board, scene, battle = ui.battle) {
   const layer = $('#props');
   if (!layer) return;
-  const ext = getTerrainExtension(battle);
-  const props = ext?.props ?? [];
+  const terrain = getTerrainData(battle);
+  const props = terrain?.props ?? [];
   if (!board || !scene || !props.length) {
     layer.replaceChildren();
     return;

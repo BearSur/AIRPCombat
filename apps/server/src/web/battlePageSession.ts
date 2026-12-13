@@ -1347,14 +1347,10 @@ export class BattlePageSession {
     snapshot(busy: boolean) {
         const { world, title, turnOrder, map } = this.encounter;
         const { battleMap, battleState } = world;
-        const catalog = { 'builtin.terrain-props': { propIcons: propIconCatalog } };
-        const extensions = {
-            'builtin.terrain-props': serializeTerrainClientState(world.terrain),
-            'builtin.dynamic-entities': serializeDynamicEntitiesClientState(world.dynamicEntities),
-        };
         return {
-            catalog,
-            extensions,
+            propIcons: propIconCatalog,
+            terrain: serializeTerrainClientState(world.terrain),
+            dynamicEntities: serializeDynamicEntitiesClientState(world.dynamicEntities),
             battleId: this.id,
             revision: this.revision,
             ...this.assistantView(),

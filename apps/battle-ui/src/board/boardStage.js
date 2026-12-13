@@ -30,7 +30,7 @@ import {
   syncTokensDom,
 } from './tokens.js';
 import { renderProjectedHeightLabels, renderProjectedOverlay } from './overlay.js';
-import { renderProjectedCellTip, renderProjectedProps } from './pluginLayers.js';
+import { renderProjectedCellTip, renderProjectedProps } from './terrainLayers.js';
 
 const WALL_SIDES = [
   { dx: 1, dy: 0, edge: [1, 2], dark: true },

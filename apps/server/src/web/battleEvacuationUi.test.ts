@@ -10,9 +10,9 @@ test('撤离点绘制绿色逃生区，角色站上撤离点且双动作充足�
         isUnitOnEvacuationPoint: (unit: unknown, battle: unknown) => boolean;
         actionUnavailableReason: (unit: unknown, kind: string, entry: unknown, battle?: unknown) => string;
     };
-    const layers = await import(new URL('../../../battle-ui/src/board/pluginLayers.js', import.meta.url).href) as {
+    const layers = await import(new URL('../../../battle-ui/src/board/terrainLayers.js', import.meta.url).href) as {
         EVACUATION_SIGN_SVG: string;
-        buildPluginOverlayShapes: (
+        buildTerrainOverlayShapes: (
             board: { width: number; height: number; tiles: Array<{ renderLevel: number }> },
             scene: { heightScale: number; project: (x: number, y: number, z: number) => [number, number, number] },
             battle: unknown,
@@ -39,8 +39,8 @@ test('撤离点绘制绿色逃生区，角色站上撤离点且双动作充足�
     const battle = {
         width: 6, height: 3, heights: Array.from({ length: 3 }, () => Array(6).fill(0)),
         units: [unit], playerUnitIds: ['u1'], currentUnitId: 'u1', needsPlayerInput: true, busy: false,
-        catalog: { 'builtin.terrain-props': { propIcons: [] } },
-        extensions: { 'builtin.terrain-props': { surfaceEffects: [], props: [evacProp] } },
+        propIcons: [],
+        terrain: { surfaceEffects: [], props: [evacProp] },
     };
 
     assert.equal(targeting.isEvacuationProp(evacProp), true);
@@ -85,7 +85,7 @@ test('撤离点绘制绿色逃生区，角色站上撤离点且双动作充足�
     // 棋盘覆盖层为撤离点绘制绿色逃生区多边形
     const board = { width: 6, height: 3, tiles: Array.from({ length: 18 }, () => ({ renderLevel: 0 })) };
     const scene = { heightScale: 0.5, project: (x: number, y: number): [number, number, number] => [x * 50, y * 50, 50] };
-    const shapes = layers.buildPluginOverlayShapes(board, scene, battle);
+    const shapes = layers.buildTerrainOverlayShapes(board, scene, battle);
     assert.ok(shapes.some(shape => shape.includes('evac-zone-poly')));
 
     // 默认撤离点（无自定义贴图）渲染逃生通道 SVG 标志而非单字回退；指定了自定义贴图的撤离点保留贴图

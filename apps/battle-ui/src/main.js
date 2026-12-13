@@ -39,7 +39,7 @@ import {
   toggleHeightMap,
   toggleViewMode,
 } from './board/boardStage.js';
-import { hasTerrainTintData, toggleTerrainLayer } from './board/pluginLayers.js';
+import { hasTerrainTintData, toggleTerrainLayer } from './board/terrainLayers.js';
 import {
   clearSelectedAction,
   computeDockCols,

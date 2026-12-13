@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 test('选中格合并物件与地表为单一详情数据，关地表图层隐藏全部地表并支持 2 字角标', async () => {
-    const layers = await import(new URL('../../../battle-ui/src/board/pluginLayers.js', import.meta.url).href) as {
+    const layers = await import(new URL('../../../battle-ui/src/board/terrainLayers.js', import.meta.url).href) as {
         buildSelectedCellTerrainInfo: (cell: { x: number; y: number } | null, battle: unknown) => {
             chipLabel: string;
             hasDanger: boolean;
             entries: Array<{ kind: string; name: string; tags: string[]; rules: string }>;
         } | null;
-        buildPluginOverlayShapes: (
+        buildTerrainOverlayShapes: (
             board: { width: number; height: number; tiles: Array<{ renderLevel: number }> },
             scene: { heightScale: number; project: (x: number, y: number, z: number) => [number, number, number] },
             battle: unknown,
@@ -36,30 +36,28 @@ test('选中格合并物件与地表为单一详情数据，关地表图层隐�
         currentUnitId: 'u1',
         needsPlayerInput: true,
         busy: false,
-        catalog: { 'builtin.terrain-props': { propIcons: [] } },
-        extensions: {
-            'builtin.terrain-props': {
-                surfaceEffects: [
-                    {
-                        id: 'map_water', name: '浅水', badge: '浅水', description: '潮湿，易导电、可冻结',
-                        fromMap: true, passable: true, hazardLabel: '潮湿浅水',
-                        visual: { color: '#4ea8de', opacity: 0.44 },
-                        remainingRounds: null, cells: [{ x: 1, y: 1 }],
-                    },
-                    {
-                        id: 'surface_1', name: '剧毒迷雾', badge: '毒雾', description: '踏入结算毒素',
-                        hazardLabel: '剧毒迷雾', visual: { color: '#895cac', opacity: 0.5 },
-                        remainingRounds: 2, cells: [{ x: 1, y: 1 }, { x: 2, y: 1 }],
-                    },
-                ],
-                props: [
-                    {
-                        id: 'prop_1', name: '黑火药桶', description: '被引燃时爆炸',
-                        gridPosition: { x: 1, y: 1 }, blocksMovement: true, pushable: true,
-                        hp: { current: 10, max: 10 }, visual: { iconKey: 'barrel-bomb', color: '#d9534f' },
-                    },
-                ],
-            },
+        propIcons: [],
+        terrain: {
+            surfaceEffects: [
+                {
+                    id: 'map_water', name: '浅水', badge: '浅水', description: '潮湿，易导电、可冻结',
+                    fromMap: true, passable: true, hazardLabel: '潮湿浅水',
+                    visual: { color: '#4ea8de', opacity: 0.44 },
+                    remainingRounds: null, cells: [{ x: 1, y: 1 }],
+                },
+                {
+                    id: 'surface_1', name: '剧毒迷雾', badge: '毒雾', description: '踏入结算毒素',
+                    hazardLabel: '剧毒迷雾', visual: { color: '#895cac', opacity: 0.5 },
+                    remainingRounds: 2, cells: [{ x: 1, y: 1 }, { x: 2, y: 1 }],
+                },
+            ],
+            props: [
+                {
+                    id: 'prop_1', name: '黑火药桶', description: '被引燃时爆炸',
+                    gridPosition: { x: 1, y: 1 }, blocksMovement: true, pushable: true,
+                    hp: { current: 10, max: 10 }, visual: { iconKey: 'barrel-bomb', color: '#d9534f' },
+                },
+            ],
         },
     };
 
@@ -87,15 +85,13 @@ test('选中格合并物件与地表为单一详情数据，关地表图层隐�
     // 阻挡视线的不可达地表展示「不可步行」与「阻挡视线」标签
     const wallBattle = {
         ...battle,
-        extensions: {
-            'builtin.terrain-props': {
-                surfaceEffects: [{
-                    id: 'map_wall', name: '实心岩壁', badge: '岩壁', description: '天然洞壁',
-                    fromMap: true, passable: false, blocksLineOfSight: true,
-                    visual: { color: '#2b303a', opacity: 0.2 }, remainingRounds: null, cells: [{ x: 3, y: 3 }],
-                }],
-                props: [],
-            },
+        terrain: {
+            surfaceEffects: [{
+                id: 'map_wall', name: '实心岩壁', badge: '岩壁', description: '天然洞壁',
+                fromMap: true, passable: false, blocksLineOfSight: true,
+                visual: { color: '#2b303a', opacity: 0.2 }, remainingRounds: null, cells: [{ x: 3, y: 3 }],
+            }],
+            props: [],
         },
     };
     const wallInfo = layers.buildSelectedCellTerrainInfo({ x: 3, y: 3 }, wallBattle);
@@ -106,13 +102,13 @@ test('选中格合并物件与地表为单一详情数据，关地表图层隐�
     // 2 字角标渲染，且关闭地表图层时所有地表与角标一并隐藏
     const board = { width: 5, height: 5, tiles: Array.from({ length: 25 }, () => ({ renderLevel: 0 })) };
     const scene = { heightScale: 1, project: (x: number, y: number): [number, number, number] => [x * 60, y * 60, 60] };
-    const shapesOn = layers.buildPluginOverlayShapes(board, scene, battle).join('\n');
+    const shapesOn = layers.buildTerrainOverlayShapes(board, scene, battle).join('\n');
     assert.match(shapesOn, />浅水</);
     assert.match(shapesOn, />毒雾</);
     layers.toggleTerrainLayer();
     try {
         assert.equal(layers.isTerrainLayerEnabled(), false);
-        const shapesOff = layers.buildPluginOverlayShapes(board, scene, battle);
+        const shapesOff = layers.buildTerrainOverlayShapes(board, scene, battle);
         assert.equal(shapesOff.length, 0);
     } finally {
         layers.toggleTerrainLayer();
@@ -142,9 +138,9 @@ test('连续地表按 4 邻接分块仅在中心显示 1 个标签，点击时�
     const stateMod = await import(new URL('../../../battle-ui/src/state.js', import.meta.url).href) as {
         ui: Record<string, any>;
     };
-    const layers = await import(new URL('../../../battle-ui/src/board/pluginLayers.js', import.meta.url).href) as {
+    const layers = await import(new URL('../../../battle-ui/src/board/terrainLayers.js', import.meta.url).href) as {
         splitSurfaceComponents: (cells: Array<{ x: number; y: number }>) => Array<{ cells: Array<{ x: number; y: number }> }>;
-        buildPluginOverlayShapes: (
+        buildTerrainOverlayShapes: (
             board: { width: number; height: number; tiles: Array<{ renderLevel: number }> },
             scene: { heightScale: number; project: (x: number, y: number, z: number) => [number, number, number] },
             battle: unknown,
@@ -166,14 +162,12 @@ test('连续地表按 4 邻接分块仅在中心显示 1 个标签，点击时�
         height: 5,
         heights: Array.from({ length: 5 }, () => Array(5).fill(0)),
         units: [],
-        extensions: {
-            'builtin.terrain-props': {
-                surfaceEffects: [{
-                    id: 'water_1', name: '浅水', badge: '浅水', fromMap: true,
-                    visual: { color: '#4ea8de', opacity: 0.44 }, cells,
-                }],
-                props: [],
-            },
+        terrain: {
+            surfaceEffects: [{
+                id: 'water_1', name: '浅水', badge: '浅水', fromMap: true,
+                visual: { color: '#4ea8de', opacity: 0.44 }, cells,
+            }],
+            props: [],
         },
     };
     const board = { width: 5, height: 5, tiles: Array.from({ length: 25 }, () => ({ renderLevel: 0 })) };
@@ -187,7 +181,7 @@ test('连续地表按 4 邻接分块仅在中心显示 1 个标签，点击时�
         stateMod.ui.pendingMoveCell = null;
         stateMod.ui.selectedMapCell = { x: 1, y: 1 };
 
-        const shapes = layers.buildPluginOverlayShapes(board, scene, battle);
+        const shapes = layers.buildTerrainOverlayShapes(board, scene, battle);
         const badges = shapes.filter(s => s.includes('surface-badge'));
         const washes = shapes.filter(s => s.includes('surface-region-wash'));
         const edges = shapes.filter(s => s.includes('surface-region-edge'));

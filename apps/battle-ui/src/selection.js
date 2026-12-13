@@ -186,7 +186,7 @@ export function handleEmptyOrUnitCellClick(cell, hitUnit = null, state = ui) {
 
   const actor = currentUnit(state.battle);
   const hasBlockingProp = Boolean(
-    state.battle?.extensions?.['builtin.terrain-props']?.props?.some(
+    state.battle?.terrain?.props?.some(
       prop => prop.blocksMovement && prop.gridPosition?.x === cell.x && prop.gridPosition?.y === cell.y,
     ),
   );

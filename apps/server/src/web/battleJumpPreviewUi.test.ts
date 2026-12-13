@@ -49,18 +49,16 @@ test('跳跃本地预判支持抛物线、高墙/障碍/预算截断、坠伤与
         height: 4,
         heights,
         units: [actor, enemy],
-        catalog: { 'builtin.terrain-props': { propIcons: [] } },
-        extensions: {
-            'builtin.terrain-props': {
-                surfaceEffects: [
-                    { id: 'map_chasm', name: '裂谷', fromMap: true, passable: false, cells: [{ x: 2, y: 2 }] },
-                    { id: 's_mid', name: '中间火海', hazardLabel: '火焰灼烧', cells: [{ x: 3, y: 2 }] },
-                    { id: 's_end', name: '落点火海', hazardLabel: '火焰灼烧', cells: [{ x: 4, y: 2 }] },
-                ],
-                props: [
-                    { id: 'wall', name: '冰墙', gridPosition: { x: 3, y: 3 }, blocksMovement: true, blocksLineOfSight: true },
-                ],
-            },
+        propIcons: [],
+        terrain: {
+            surfaceEffects: [
+                { id: 'map_chasm', name: '裂谷', fromMap: true, passable: false, cells: [{ x: 2, y: 2 }] },
+                { id: 's_mid', name: '中间火海', hazardLabel: '火焰灼烧', cells: [{ x: 3, y: 2 }] },
+                { id: 's_end', name: '落点火海', hazardLabel: '火焰灼烧', cells: [{ x: 4, y: 2 }] },
+            ],
+            props: [
+                { id: 'wall', name: '冰墙', gridPosition: { x: 3, y: 3 }, blocksMovement: true, blocksLineOfSight: true },
+            ],
         },
     };
 
@@ -122,13 +120,11 @@ test('跳跃本地预判支持抛物线、高墙/障碍/预算截断、坠伤与
     const caveBattle = {
         ...battle,
         heights: Array.from({ length: 4 }, () => Array(7).fill(0)),
-        extensions: {
-            'builtin.terrain-props': {
-                surfaceEffects: [
-                    { id: 'cave_wall', name: '实心岩壁', fromMap: true, passable: false, blocksLineOfSight: true, cells: [{ x: 3, y: 1 }] },
-                ],
-                props: [],
-            },
+        terrain: {
+            surfaceEffects: [
+                { id: 'cave_wall', name: '实心岩壁', fromMap: true, passable: false, blocksLineOfSight: true, cells: [{ x: 3, y: 1 }] },
+            ],
+            props: [],
         },
     };
     const caveJump = targeting.resolveJumpPreview(actor, { x: 5, y: 1 }, caveBattle);
