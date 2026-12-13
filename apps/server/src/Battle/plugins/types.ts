@@ -1,4 +1,3 @@
-import type { ResolvedModBundle } from '../mods/types.js';
 import type { PromptGroup } from '../../Agent/prompts/buildAgentPrompt.js';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { Unit } from '../Unit/Unit.js';
@@ -64,7 +63,6 @@ export interface BattlePlugin<TState = unknown> {
     readonly version: string;
     readonly name?: string;
     readonly description?: string;
-    applyModBundle?(state: TState, bundle: ResolvedModBundle): void;
     getPromptGroups?(role: 'setup' | 'battle'): PromptGroup[];
     parsePlayerAction?(rawAction: unknown): PluginPlayerAction | null;
     handlePlayerAction?(state: TState, input: { world: World; actorUnit: Unit; action: string; payload?: Record<string, unknown> }): string;

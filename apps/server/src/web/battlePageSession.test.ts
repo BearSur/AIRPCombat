@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MoveUnitTool } from '../Agent/tools/MoveUnitTool.js';
 import { ExecuteOperationsTool } from '../Agent/tools/ExecuteOperationsTool.js';
-import { availableBuiltinIds, createBuiltinPlugins, resolveModBundle } from '../Battle/mods/index.js';
+import { createDynamicEntitiesPlugin } from '../Battle/plugins/dynamicEntities/index.js';
+import { createTerrainPropsPlugin } from '../Battle/plugins/terrainProps/index.js';
 import { loadMapSeeds, terrainState } from '../Battle/plugins/terrainProps/state.js';
 import { BattleFlow } from '../Battle/BattleFlow.js';
 import { createCustomEncounter, customEncounterSchema } from '../Battle/encounters/createCustomEncounter.js';
@@ -40,8 +41,8 @@ function createEncounter(unitOverrides: Partial<UnitInput> = {}) {
 }
 
 function createActionFixture(unitOverrides: Partial<UnitInput> = {}, extraUnits: ExtraUnit[] = [], pluginIds: string[] = []) {
-    const bundle = resolveModBundle({ enabledPluginIds: pluginIds, mods: [] }, availableBuiltinIds);
-    const encounter = createCustomEncounter(encounterInput(unitOverrides, extraUnits), undefined, createBuiltinPlugins(pluginIds, bundle));
+    const plugins = pluginIds.map(id => (id === 'builtin.terrain-props' ? createTerrainPropsPlugin() : createDynamicEntitiesPlugin()));
+    const encounter = createCustomEncounter(encounterInput(unitOverrides, extraUnits), undefined, plugins);
     const [player, enemy] = encounter.world.units;
     assert.ok(player && enemy);
     const flow = new BattleFlow(encounter.world);

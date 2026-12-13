@@ -6,7 +6,7 @@ import { ExecuteOperationsTool } from '../../../Agent/tools/ExecuteOperationsToo
 import { Skill } from '../../Unit/skill.js';
 import { BattleFlow } from '../../BattleFlow.js';
 import { createCustomEncounter } from '../../encounters/createCustomEncounter.js';
-import { availableBuiltinIds, createBuiltinPlugins, resolveModBundle } from '../../mods/index.js';
+import { createDynamicEntitiesPlugin } from './index.js';
 import { WorldSnapshot } from '../../World/WorldSnapshot.js';
 import { dynamicState } from './state.js';
 import { pluginId } from './types.js';
@@ -22,14 +22,13 @@ const item = { kind: 'custom' as const, blueprintKey: 'potion', name: '药瓶', 
 const equipment = { kind: 'custom' as const, blueprintKey: 'robe', name: '法袍', description: '长袍', type: '护甲', slot: '身体' };
 
 function fixture(options: ForgeOptions = {}, enabled = true) {
-    const bundle = resolveModBundle({ enabledPluginIds: enabled ? [pluginId] : [] }, availableBuiltinIds);
-    const plugins = createBuiltinPlugins(bundle.enabledPluginIds, bundle, options);
+    const plugins = enabled ? [createDynamicEntitiesPlugin(options)] : [];
     const base = { stats, skills: [], hp: { max: 10 } };
     const encounter = createCustomEncounter({ title: '试炼', mapId: 'camp', units: [
         { ...base, name: '术士', teamId: 'blue', controller: 'player', unitKey: 'mage', position: { x: 0, y: 0 } },
         { ...base, name: '对手', teamId: 'red', controller: 'agent', position: { x: 1, y: 0 } },
     ], blueprints: { units: [form], skills: [skill], items: [item], equipments: [equipment] } },
-    new Map([['mage', '/mage.png']]), plugins, bundle);
+    new Map([['mage', '/mage.png']]), plugins);
     const { world } = encounter;
     const host = world.pluginHost;
     const flow = new BattleFlow(world);
@@ -123,10 +122,8 @@ test('无图形态继承头像，有图形态支持保留、替换与回滚，�
 
 test('开局与 Forge 共用立绘解析器，失败时仍可锻造和变身', async () => {
     const names: string[] = [];
-    const bundle = resolveModBundle({ enabledPluginIds: [pluginId] }, availableBuiltinIds);
     const draftUnit = { stats, skills: [], hp: { max: 10 } };
     const encounter = await prepareEncounter('立绘测试', {
-        resolvedMods: bundle,
         createAgent: (_, tools) => {
             const agent = new Agent({ streamFn() { throw new Error('离线测试'); } });
             agent.prompt = async () => {

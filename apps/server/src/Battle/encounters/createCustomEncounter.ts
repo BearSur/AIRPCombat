@@ -1,6 +1,5 @@
 import { loadMapSeeds } from '../plugins/terrainProps/index.js';
 import type { BattlePlugin } from '../plugins/types.js';
-import type { ResolvedModBundle } from '../mods/types.js';
 import { arr, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import type { Static } from '@earendil-works/pi-schema';
 import { unitFields, nonnegative, text, iconKeys } from './entitySchemas.js';
@@ -94,9 +93,9 @@ function resolveDecisionAgents(groups: NonNullable<CustomEncounter['decisionAgen
 
 // 调用方先通过开局工具的参数 schema 校验，本函数检查跨字段约束并创建运行时对象。
 export function createCustomEncounter(input: CustomEncounter, portraitUrlsByKey?: ReadonlyMap<string, string>,
-    plugins?: readonly BattlePlugin[], resolvedMods?: ResolvedModBundle): Encounter {
+    plugins?: readonly BattlePlugin[]): Encounter {
     const { battleMap, presentation, seeds } = loadBattleMap(input.mapId);
-    const world = new World(battleMap, undefined, plugins, resolvedMods);
+    const world = new World(battleMap, undefined, plugins);
     if (input.balanceScale) world.balanceScale = { ...input.balanceScale };
     loadMapSeeds(world, seeds);
     const playerUnitIds: string[] = [];

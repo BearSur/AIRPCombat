@@ -1,5 +1,4 @@
-import { resolveModBundle, availableBuiltinIds, createBuiltinPlugins, composePromptPatches, type PluginRuntimeConfig } from '../server/src/Battle/mods/index.js';
-export { BUILTIN_PLUGIN_DESCRIPTORS, validateModPackage, resolveModBundle, composePromptPatches } from '../server/src/Battle/mods/index.js';
+import { createDefaultPlugins } from '../server/src/Battle/plugins/index.js';
 import { Agent } from '@earendil-works/pi-agent-core';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { createModels } from '@earendil-works/pi-ai';
@@ -374,23 +373,16 @@ export type { BuiltinPromptPreset, PromptAgentTemplate } from '../server/src/Age
 export function previewSystemPrompt(
     agentRole: PromptAgentRole,
     patch?: AgentPromptPatch,
-    pluginConfig?: PluginRuntimeConfig,
 ): string {
-    if (!pluginConfig || (agentRole !== 'setup' && agentRole !== 'battle')) {
+    if (agentRole !== 'setup' && agentRole !== 'battle') {
         return previewBaseSystemPrompt(agentRole, patch);
     }
-    const resolved = resolveModBundle(pluginConfig, availableBuiltinIds);
-    const plugins = createBuiltinPlugins(resolved.enabledPluginIds, resolved);
-    const extraGroups = plugins.flatMap(plugin => plugin.getPromptGroups?.(agentRole) ?? []);
-    const modPatches = agentRole === 'setup' ? resolved.setupPromptPatches : resolved.battlePromptPatches;
-    const composedPatch = composePromptPatches(patch, modPatches);
-    return previewBaseSystemPrompt(agentRole, composedPatch, extraGroups);
+    const extraGroups = createDefaultPlugins().flatMap(plugin => plugin.getPromptGroups?.(agentRole) ?? []);
+    return previewBaseSystemPrompt(agentRole, patch, extraGroups);
 }
 
-export async function prepareBattle(description: string, options: Parameters<typeof prepareEncounter>[1] = {}, pluginConfig?: PluginRuntimeConfig) {
-    if (!pluginConfig) return prepareEncounter(description, options);
-    const resolvedMods = resolveModBundle(pluginConfig, availableBuiltinIds);
-    return prepareEncounter(description, { ...options, resolvedMods });
+export async function prepareBattle(description: string, options: Parameters<typeof prepareEncounter>[1] = {}) {
+    return prepareEncounter(description, options);
 }
 
 const browserPortraitIndexCache = new Map<string, Promise<Pf2ePortraitIndex | null>>();
@@ -425,7 +417,6 @@ export interface BattleRuntimeOptions {
     onActivity?: ActivityListener;
     promptOverrides?: PromptPresetOverrides;
     participants?: readonly SetupParticipant[];
-    pluginConfig?: PluginRuntimeConfig;
     portraitIndexUrl?: string;
 }
 
@@ -433,7 +424,7 @@ export async function createBattleRuntime(
     description: string,
     settingsOrConfig: ModelSettings | BattleModelConfig,
     signal: AbortSignal,
-    { onActivity, promptOverrides, participants, pluginConfig, decisionAi, assistantEnabled, portraitIndexUrl }: BattleRuntimeOptions = {},
+    { onActivity, promptOverrides, participants, decisionAi, assistantEnabled, portraitIndexUrl }: BattleRuntimeOptions = {},
 ) {
     signal.throwIfAborted();
     const config = normalizeModelConfig(settingsOrConfig);
@@ -463,13 +454,12 @@ export async function createBattleRuntime(
             stopSetupLogging = log.trackAgent(agent, 'setup');
             return agent;
         },
-    }, pluginConfig).finally(() => stopSetupLogging?.());
+    }).finally(() => stopSetupLogging?.());
     signal.throwIfAborted();
 
     const { world } = encounter;
-    const patch = composePromptPatches(battlePromptPatch, world.resolvedMods?.battlePromptPatches ?? []);
     const agent = attachOperationScheduling(createBattleAgent(
-        buildBattleSystemPrompt(encounter, patch, world.pluginHost.getPromptGroups('battle')),
+        buildBattleSystemPrompt(encounter, battlePromptPatch, world.pluginHost.getPromptGroups('battle')),
         [createGetWorldStateTool(world), ...createBattleTools(world)],
     ));
     const stopBattleLogging = log.trackAgent(agent, 'battle', () => ({
@@ -557,10 +547,9 @@ export function createBattle(
     onActivity?: ActivityListener,
     promptOverrides?: PromptPresetOverrides,
     participants?: readonly SetupParticipant[],
-    pluginConfig?: PluginRuntimeConfig,
     decisionAi?: BattleRuntimeOptions['decisionAi'],
 ) {
-    return createBattleRuntime(description, settingsOrConfig, signal, { onActivity, promptOverrides, participants, pluginConfig, decisionAi });
+    return createBattleRuntime(description, settingsOrConfig, signal, { onActivity, promptOverrides, participants, decisionAi });
 }
 
 export async function boardRequest(session: BattlePageSession | undefined, path: string, options?: RequestInit) {

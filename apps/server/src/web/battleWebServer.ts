@@ -1,6 +1,4 @@
 import { buildAssistantSystemPrompt } from '../Agent/prompts/assistantSystemPrompt.js';
-import { LocalModStore, parsePluginConfig } from './localModStore.js';
-import { resolveModBundle, availableBuiltinIds, composePromptPatches } from '../Battle/mods/index.js';
 import { sanitizeAgentPromptPatch, type AgentPromptPatch } from '../Agent/prompts/promptCustomization.js';
 import { buildDecisionAgentSystemPrompt } from '../Agent/prompts/decisionAgentSystemPrompt.js';
 import type { PluginHost } from '../Battle/plugins/index.js';
@@ -11,8 +9,8 @@ import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDeepSeekAgent } from '../Agent/createDeepSeekAgent.js';
 import { Agent } from '@earendil-works/pi-agent-core';
-import { createWorldAgentWithPatch } from '../Agent/createWorldAgent.js';
-import { prepareEncounterWithPatch } from '../Agent/prepareEncounter.js';
+import { createWorldAgent } from '../Agent/createWorldAgent.js';
+import { prepareEncounter } from '../Agent/prepareEncounter.js';
 import { createNodePf2ePortraitResolver } from '../Battle/content/portraits/loadNodePf2eIndex.js';
 import { AiCallLog } from '../Agent/telemetry/aiCallLog.js';
 import { getAgentStats, setAgentLog, trackAgentMetrics } from '../Agent/telemetry/aiMetrics.js';
@@ -97,23 +95,20 @@ export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, lo
 
 function createLiveRuntime(encounter: Encounter, battlePromptPatch?: AgentPromptPatch, mode?: DecisionAiMode,
     assistantPromptPatch?: AgentPromptPatch): WebBattleRuntime {
-    const agent = createWorldAgentWithPatch(encounter.world, encounter, battlePromptPatch);
+    const agent = createWorldAgent(encounter.world, encounter, battlePromptPatch);
     const enabled = process.env.DECISION_AI_ENABLED === '1' || mode === 'auto' || mode === 'all_npcs';
     return createLoggedBattleRuntime(encounter, agent, undefined, enabled ? mode ?? 'auto' : undefined, assistantPromptPatch);
 }
 
 export function createBattleWebServer({
     publicDirectory = defaultPublicDirectory,
-    modsDirectory,
     createRuntime = createLiveRuntime,
-    prepareFromDescription = prepareEncounterWithPatch,
+    prepareFromDescription = prepareEncounter,
 }: {
     publicDirectory?: string;
-    modsDirectory?: string;
     createRuntime?: typeof createLiveRuntime;
-    prepareFromDescription?: typeof prepareEncounterWithPatch;
+    prepareFromDescription?: typeof prepareEncounter;
 } = {}) {
-    const modStore = new LocalModStore(modsDirectory);
     let battle: BattlePageSession | undefined;
     let unsubscribeBattle: (() => void) | undefined;
     let startingBattle = false;
@@ -170,26 +165,6 @@ export function createBattleWebServer({
     async function handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
         validateRequestOrigin(request);
         const { pathname } = new URL(request.url ?? '/', 'http://localhost');
-        if (pathname === '/api/mods' && request.method === 'GET') {
-            sendJson(response, 200, modStore.getState());
-            return;
-        }
-        if (pathname === '/api/mods/import' && request.method === 'POST') {
-            const raw = await readJson(request, 1024 * 1024);
-            sendJson(response, 200, modStore.importMod(isRecord(raw) && 'package' in raw ? raw.package : raw));
-            return;
-        }
-        if (pathname === '/api/mods/config' && request.method === 'PUT') {
-            sendJson(response, 200, modStore.updateConfig(await readJson(request, 64 * 1024)));
-            return;
-        }
-        if (pathname.startsWith('/api/mods/') && request.method === 'DELETE') {
-            let id: string;
-            try { id = decodeURIComponent(pathname.slice('/api/mods/'.length)); }
-            catch { throw new WebBattleError(400, 'MOD ID 编码无效'); }
-            sendJson(response, 200, modStore.removeImportedMod(id));
-            return;
-        }
         if (pathname === '/api/battle/stream') {
             if (request.method !== 'GET') throw new WebBattleError(405, '此接口支持 GET');
             response.writeHead(200, {
@@ -221,18 +196,14 @@ export function createBattleWebServer({
             startingBattle = true;
             try {
                 const input = await readBattleStart(request);
-                const resolvedMods = input.pluginConfig === undefined ? modStore.resolveForBattle()
-                    : resolveModBundle(parsePluginConfig(input.pluginConfig), availableBuiltinIds);
-                const setupPromptPatch = composePromptPatches(input.setupPromptPatch, resolvedMods.setupPromptPatches);
-                const battlePromptPatch = composePromptPatches(input.battlePromptPatch, resolvedMods.battlePromptPatches);
                 let newBattle: BattlePageSession;
                 try {
                     const encounter = await prepareFromDescription(input.description, {
-                        resolvedMods, setupPromptPatch,
+                        setupPromptPatch: input.setupPromptPatch,
                         portraitResolver: createNodePf2ePortraitResolver(),
                         onActivity: event => broadcastStreamEvent(event as BattleStreamEvent<BattleViewSnapshot | null>),
                     });
-                    const runtime = createRuntime(encounter, battlePromptPatch, input.decisionAiMode, input.assistantPromptPatch);
+                    const runtime = createRuntime(encounter, input.battlePromptPatch, input.decisionAiMode, input.assistantPromptPatch);
                     newBattle = new BattlePageSession(encounter, runtime);
                 } catch (error) {
                     throw new WebBattleError(503, error instanceof Error ? error.message : '无法创建战斗会话');
@@ -355,7 +326,6 @@ async function readBattleStart(request: IncomingMessage) {
     return {
         decisionAiMode,
         description: input.description,
-        pluginConfig: input.pluginConfig,
         assistantPromptPatch: input.assistantPromptPatch === undefined ? undefined : sanitizeAgentPromptPatch(input.assistantPromptPatch),
         setupPromptPatch: input.setupPromptPatch === undefined ? undefined : sanitizeAgentPromptPatch(input.setupPromptPatch),
         battlePromptPatch: input.battlePromptPatch === undefined ? undefined : sanitizeAgentPromptPatch(input.battlePromptPatch),

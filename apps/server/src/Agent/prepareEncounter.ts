@@ -1,8 +1,7 @@
 import { resolveMissingPortrait } from '../Battle/plugins/dynamicEntities/portraitResolver.js';
 import { dynamicState } from '../Battle/plugins/dynamicEntities/state.js';
 import type { ForgeOptions } from '../Battle/plugins/dynamicEntities/index.js';
-import type { BattlePlugin } from '../Battle/plugins/types.js';
-import { createBuiltinPlugins, composePromptPatches, type ResolvedModBundle } from '../Battle/mods/index.js';
+import { createDefaultPlugins, type BattlePlugin } from '../Battle/plugins/index.js';
 import type { AgentEvent, AgentTool } from '@earendil-works/pi-agent-core';
 import type { TextContent, ImageContent } from '@earendil-works/pi-ai';
 import { BattleFlow } from '../Battle/BattleFlow.js';
@@ -33,35 +32,25 @@ interface SetupOptions extends Pick<ForgeOptions, 'forgeAgentFactory' | 'forgeSy
     onAgentEvent?: (event: AgentEvent) => void;
     setupPromptPatch?: AgentPromptPatch;
     plugins?: readonly BattlePlugin[];
-    resolvedMods?: ResolvedModBundle;
     participants?: readonly SetupParticipant[];
     timeoutMs?: number;
 }
 
-export function prepareEncounter(description: string, options: SetupOptions = {}): Promise<Encounter> {
-    const setupPromptPatch = composePromptPatches(options.setupPromptPatch, options.resolvedMods?.setupPromptPatches ?? []);
-    return prepareEncounterWithPatch(description, { ...options, setupPromptPatch });
-}
-
-// Web 建局前已按加载顺序合成补丁；此入口直接使用本局的最终规则。
-export async function prepareEncounterWithPatch(description: string, {
+export async function prepareEncounter(description: string, {
     createAgent = createDeepSeekAgent,
     logDirectory,
     onActivity,
     onAgentEvent,
     setupPromptPatch,
     participants,
-    resolvedMods,
     forgeAgentFactory = createAgent,
     forgeSystemPrompt,
     portraitResolver,
-    plugins = resolvedMods
-        ? createBuiltinPlugins(resolvedMods.enabledPluginIds, resolvedMods, {
-            forgeAgentFactory,
-            forgeSystemPrompt: forgeSystemPrompt ?? buildForgeAgentPrompt(setupPromptPatch),
-            portraitResolver,
-        })
-        : [],
+    plugins = createDefaultPlugins({
+        forgeAgentFactory,
+        forgeSystemPrompt: forgeSystemPrompt ?? buildForgeAgentPrompt(setupPromptPatch),
+        portraitResolver,
+    }),
     timeoutMs = 1_200_000,
 }: SetupOptions = {}): Promise<Encounter> {
     if (!description.trim()) throw new Error('战斗描述不能为空');
@@ -106,7 +95,7 @@ export async function prepareEncounterWithPatch(description: string, {
             for (const person of participants ?? []) {
                 if (person.portraitUrl) portraitUrls.set(person.key, person.portraitUrl);
             }
-            const prepared = createCustomEncounter(input, portraitUrls, plugins, resolvedMods);
+            const prepared = createCustomEncounter(input, portraitUrls, plugins);
             if (portraitResolver) {
                 const blueprints = dynamicState(prepared.world)?.blueprints.units;
                 const resolvedPortraitUrls = new Map(prepared.portraitUrls ?? []);

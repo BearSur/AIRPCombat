@@ -8,7 +8,7 @@ import { Item } from '../../Unit/item.js';
 import { Skill } from '../../Unit/skill.js';
 import { createBattleFlowTools } from '../../../Agent/tools/battleFlowTools.js';
 import { BattleFlow } from '../../BattleFlow.js';
-import { availableBuiltinIds, createBuiltinPlugins, resolveModBundle } from '../../mods/index.js';
+import { createTerrainPropsPlugin } from './index.js';
 import { World } from '../../World/World.js';
 import { WorldSnapshot } from '../../World/WorldSnapshot.js';
 import { BattleMap } from '../../World/BattleMap.js';
@@ -19,15 +19,12 @@ import { collectAreaTerrainFacts } from './areaQuery.js';
 import { loadMapSeeds, terrainState } from './state.js';
 import { pluginId } from './types.js';
 
-const exampleUrl = new URL('../../../../../../mods/examples/swamp-quicksand.example.json', import.meta.url);
-const example = (await import(exampleUrl.href, { with: { type: 'json' } })).default;
 const a = { x: 0, y: 0 }, b = { x: 1, y: 0 }, c = { x: 2, y: 0 };
-const bundle = resolveModBundle({ enabledPluginIds: [pluginId], mods: [{ package: example }] }, availableBuiltinIds);
 
 function fixture(enabled = true, map = new BattleMap(6, 1)) {
     const encounter = createTestEncounter();
-    const plugins = createBuiltinPlugins(enabled ? [pluginId] : [], bundle);
-    const world = new World(map, undefined, plugins, enabled ? bundle : undefined);
+    const plugins = enabled ? [createTerrainPropsPlugin()] : [];
+    const world = new World(map, undefined, plugins);
     const actor = encounter.world.units[0]!;
     Object.assign(actor.gridPosition, a);
     world.units.push(actor);
@@ -89,8 +86,6 @@ test('正式地图按清单载入地表与物件，且沙盒测试地图已移�
 test('地图地表与新建地表共同参与寻路并下发给 AI 和前端', async () => {
     const { world, actor, run } = fixture(true, new BattleMap(300, 1));
     const host = world.pluginHost;
-    assert.equal(bundle.mods[0]?.status, 'loaded');
-    assert.ok(bundle.battlePromptPatches[0]?.customEntries?.length);
     loadMapSeeds(world, { surfaces: [{
         name: '流沙', description: '缓慢通行', extraMoveCost: 2, hazardLabel: '流沙下陷', visual: {}, cells: [a, b, b],
     }] });

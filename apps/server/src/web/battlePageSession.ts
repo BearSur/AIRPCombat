@@ -1362,13 +1362,12 @@ export class BattlePageSession {
 
     snapshot(busy: boolean) {
         const { world, title, turnOrder, map } = this.encounter;
-        const { battleMap, battleState, pluginHost, resolvedMods } = world;
-        const enabled = [...new Set([...pluginHost.pluginIds, ...(resolvedMods?.enabledPluginIds ?? [])])];
-        const mods = [...(resolvedMods?.mods ?? [])];
+        const { battleMap, battleState, pluginHost } = world;
+        const enabled = [...pluginHost.pluginIds];
         const catalog = pluginHost.serializeCatalog(world);
         const extensions = pluginHost.serializeClientState(world);
         return {
-            ...(enabled.length || mods.length ? { plugins: { enabled, mods } } : {}),
+            ...(enabled.length ? { plugins: { enabled, mods: [] } } : {}),
             ...(Object.keys(catalog).length ? { catalog } : {}),
             ...(Object.keys(extensions).length ? { extensions } : {}),
             battleId: this.id,

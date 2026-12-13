@@ -1,6 +1,5 @@
 import type { Unit } from '../Unit/Unit.js';
 import type { PluginPlayerAction } from './types.js';
-import type { ResolvedModBundle } from '../mods/types.js';
 import type { World } from '../World/World.js';
 import type {
     BattlePlugin, BattleRecordHookInput, MoveStepHookInput, PluginExternalTool, PluginOperationTool,
@@ -39,10 +38,6 @@ export class PluginHost {
 
     get pluginIds(): string[] {
         return this.#plugins.map(plugin => plugin.id);
-    }
-
-    applyModBundle(world: World, bundle: ResolvedModBundle): void {
-        for (const plugin of this.#plugins) plugin.applyModBundle?.(world.pluginStates.get(plugin.id), bundle);
     }
 
     getPromptGroups(role: 'setup' | 'battle') {

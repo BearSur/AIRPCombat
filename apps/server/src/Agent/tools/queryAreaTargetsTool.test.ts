@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateToolArguments } from '@earendil-works/pi-ai';
 import type { ToolCall } from '@earendil-works/pi-ai';
-import { createBuiltinPlugins, resolveModBundle } from '../../Battle/mods/index.js';
+import { createTerrainPropsPlugin } from '../../Battle/plugins/terrainProps/index.js';
 import { loadMapSeeds } from '../../Battle/plugins/terrainProps/state.js';
-import { pluginId } from '../../Battle/plugins/terrainProps/types.js';
 import type { BattlePlugin } from '../../Battle/plugins/types.js';
 import { Item } from '../../Battle/Unit/item.js';
 import { Skill } from '../../Battle/Unit/skill.js';
@@ -238,8 +237,7 @@ test('拒绝非法参数、缺失 ID 和适用不到范围的技能物品', asyn
 });
 
 test('从预演位置查询圆形和直线时逐候选返回环境交集', async () => {
-    const ids = [pluginId];
-    const { query, world } = fixture(createBuiltinPlugins(ids, resolveModBundle({ enabledPluginIds: ids }, ids)));
+    const { query, world } = fixture([createTerrainPropsPlugin()]);
     const from = { x: 3, y: 1 }, target = { x: 4, y: 1 }, next = { x: 5, y: 1 };
     loadMapSeeds(world, {
         surfaces: [{ name: '草丛', description: '可燃', visual: {}, cells: [target, next] }],
