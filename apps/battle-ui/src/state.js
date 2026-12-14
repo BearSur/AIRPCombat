@@ -126,7 +126,6 @@ export const ui = {
     filterPinned: false,
     shattering: false,
     committing: false,
-    lastRolledBackId: null,
   },
   ask: {
     questionId: null,

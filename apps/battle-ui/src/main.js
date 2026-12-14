@@ -215,9 +215,6 @@ function applyBattle(battle) {
     resetAiHistory();
     resetTimelineState();
   }
-  if (!isRollback && battle && prevBattle && (battle.checkpoints?.length ?? 0) !== (prevBattle.checkpoints?.length ?? 0)) {
-    ui.timeline.lastRolledBackId = null;
-  }
   if (battle) {
     applyBattleMap(battle);
   }
@@ -247,12 +244,15 @@ function applyBattle(battle) {
       dismissPill: dismissAiPill,
     });
     resetAiHistory();
-    const lastCp = battle.checkpoints?.[battle.checkpoints.length - 1] ?? null;
-    ui.timeline.lastRolledBackId = lastCp?.id ?? null;
     if (!ui.timeline.shattering) {
       ui.timeline.open = false;
       ui.timeline.selectedId = null;
-      showSlToast(formatRollbackToast(lastCp));
+      if (!ui.timeline.committing) {
+        const anchorFallback = battle.checkpoints?.length === 1 && (prevBattle?.checkpoints?.length ?? 0) <= 1
+          ? battle.checkpoints[0]
+          : null;
+        showSlToast(formatRollbackToast(anchorFallback));
+      }
     }
   }
   syncSelectionOnTurnChange(battle, { isNewBattle: isNewBattle || isRollback, changedTurn: changedTurn || isRollback });
@@ -655,7 +655,7 @@ async function rollbackToCheckpoint(checkpointId, { target = null, deferClose = 
 
 async function quickUndo() {
   if (!ui.battle || ui.timeline.committing || ui.timeline.shattering) return false;
-  const target = resolveQuickUndoTarget(ui.battle, ui.timeline.lastRolledBackId);
+  const target = resolveQuickUndoTarget(ui.battle);
   if (!target) return false;
   ui.timeline.committing = true;
   renderMapToolsPanel();

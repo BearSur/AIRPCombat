@@ -1145,20 +1145,21 @@ test('检查点钉住、日志、会话历史和扩展数据随回溯走出新�
     const endTurn = () => session.act(session.view.revision, { kind: 'endTurn' });
     await endTurn();
     await endTurn();
+    const kept = session.view.checkpoints[1]!;
     const target = session.view.checkpoints[2]!;
     assert.equal(target.actionLabel, '旅人 · 结束回合');
     assert.equal(target.units[0]?.hp, 9);
     assert.equal(target.actorId, actor.id);
-    await session.startAction(0, parseBattleAction({ kind: 'toggleCheckpointPin', checkpointId: target.id }));
-    assert.equal(session.view.checkpoints[2]?.pinned, true);
+    await session.startAction(0, parseBattleAction({ kind: 'toggleCheckpointPin', checkpointId: kept.id }));
+    assert.equal(session.view.checkpoints[1]?.pinned, true);
 
     await session.act(session.view.revision, { kind: 'settle' });
     assert.equal(session.view.phase, 'finished');
     const discarded = session.view.checkpoints.at(-1)!;
-    const rollback = () => session.startAction(0, parseBattleAction({ kind: 'rollback', checkpointId: target.id }));
-    await rollback();
-    assert.equal(session.view.checkpoints.length, 3);
-    assert.equal(session.view.checkpoints.at(-1)?.id, target.id);
+    await session.startAction(0, parseBattleAction({ kind: 'rollback', checkpointId: target.id }));
+    // 回溯到普通节点时连同该步一并裁掉，避免 SL 重试重复堆叠同名节点；之前的钉住状态仍保留。
+    assert.equal(session.view.checkpoints.length, 2);
+    assert.equal(session.view.checkpoints.at(-1)?.id, kept.id);
     assert.equal(session.view.checkpoints.at(-1)?.pinned, true);
     assert.equal(session.view.endReason, null);
     assert.equal(session.view.narrations.length, 0);
@@ -1169,18 +1170,48 @@ test('检查点钉住、日志、会话历史和扩展数据随回溯走出新�
     finish = true;
     await endTurn();
     assert.equal(session.view.phase, 'finished');
-    assert.notEqual(session.view.checkpoints.at(-1)?.id, discarded.id);
+    assert.equal(session.view.checkpoints.length, 3);
+    const retryTarget = session.view.checkpoints.at(-1)!;
+    assert.notEqual(retryTarget.id, target.id);
+    assert.notEqual(retryTarget.id, discarded.id);
+    await assert.rejects(session.startAction(0, { kind: 'rollback', checkpointId: target.id }), /检查点不存在/);
     await assert.rejects(session.startAction(0, { kind: 'rollback', checkpointId: discarded.id }), /检查点不存在/);
-    await rollback();
+    await session.startAction(0, parseBattleAction({ kind: 'rollback', checkpointId: retryTarget.id }));
+    assert.equal(session.view.checkpoints.length, 2);
     assert.equal(session.view.rollbackSeq, 2);
-    assert.deepEqual(notifications, [target.id, target.id]);
+    assert.deepEqual(notifications, [target.id, retryTarget.id]);
     assert.deepEqual(extras.decisions, ['开局', '行动']);
     finish = false;
     await session.act(session.view.revision, { kind: 'endTurn' });
+    assert.equal(session.view.checkpoints.length, 3);
     assert.equal(closed, 0);
     await session.close();
     assert.equal(closed, 1);
     assert.deepEqual(session.view.checkpoints, []);
+});
+
+test('连续 SL 回溯并重放同一操作不会堆叠重复检查点', async () => {
+    const { session } = createActionFixture();
+    await session.start();
+    await session.act(session.view.revision, { kind: 'move', x: 1, y: 0 });
+    for (let attempt = 0; attempt < 3; attempt++) {
+        await session.act(session.view.revision, { kind: 'endTurn' });
+        assert.deepEqual(
+            session.view.checkpoints.map(cp => cp.title),
+            ['战斗开始', '移至 (1, 0)', '结束回合'],
+        );
+        const last = session.view.checkpoints.at(-1)!;
+        await session.startAction(0, { kind: 'rollback', checkpointId: last.id });
+        assert.deepEqual(
+            session.view.checkpoints.map(cp => cp.title),
+            ['战斗开始', '移至 (1, 0)'],
+        );
+    }
+    await session.act(session.view.revision, { kind: 'endTurn' });
+    assert.deepEqual(
+        session.view.checkpoints.map(cp => cp.title),
+        ['战斗开始', '移至 (1, 0)', '结束回合'],
+    );
 });
 
 test('超过三十步仍可回到锚点', async () => {

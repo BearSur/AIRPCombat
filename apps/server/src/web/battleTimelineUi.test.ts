@@ -96,7 +96,6 @@ function makeState(battle: ReturnType<typeof makeBattle> | null) {
             filterPinned: false,
             shattering: false,
             committing: false,
-            lastRolledBackId: null as string | null,
         },
     };
 }
@@ -166,26 +165,25 @@ test('时间轴开关、节点点击选中/取消、钉住筛选与键盘导航�
 
 test('快捷撤回目标解析覆盖开局、救场与连续撤回，且同局 rollbackSeq 变更清空播放队列与瞬态', async () => {
     const timeline = await import(new URL('../../../battle-ui/src/hud/timeline.js', import.meta.url).href) as {
-        resolveQuickUndoTarget: (battle: any, lastRolledBackId?: string | null) => any;
+        resolveQuickUndoTarget: (battle: any) => any;
         isSameBattleRollback: (prev: any, next: any) => boolean;
         resetTransientPlaybackState: (rt: any, state: any, hooks?: Record<string, () => void>) => void;
     };
 
     const battle = makeBattle();
     // 多步操作后，快捷撤回命中最新检查点（上一步操作前）
-    assert.equal(timeline.resolveQuickUndoTarget(battle, null)?.id, '2');
-    // 刚回档到 '2' 后再次点快捷撤回，自动退到更前一个节点 '1'
-    assert.equal(timeline.resolveQuickUndoTarget(battle, '2')?.id, '1');
+    assert.equal(timeline.resolveQuickUndoTarget(battle)?.id, '2');
+    // 回档到 '2' 后服务端会裁掉 '2'，再次点快捷撤回自然命中更前一个节点 '1'
+    const afterFirstUndo = makeBattle({ checkpoints: battle.checkpoints.slice(0, 2) });
+    assert.equal(timeline.resolveQuickUndoTarget(afterFirstUndo)?.id, '1');
 
     // 仅有 #0 锚点且处于正常可操作态时，无须撤回
     const freshBattle = makeBattle({ checkpoints: [battle.checkpoints[0]] });
-    assert.equal(timeline.resolveQuickUndoTarget(freshBattle, null), null);
+    assert.equal(timeline.resolveQuickUndoTarget(freshBattle), null);
     // 若仅有 #0 但正处于 AI 结算中 / 报错 / 已结束，仍允许快捷撤回救场
-    assert.equal(timeline.resolveQuickUndoTarget(makeBattle({ checkpoints: [battle.checkpoints[0]], busy: true }), null)?.id, '0');
-    assert.equal(timeline.resolveQuickUndoTarget(makeBattle({ checkpoints: [battle.checkpoints[0]], phase: 'finished' }), null)?.id, '0');
-    assert.equal(timeline.resolveQuickUndoTarget(makeBattle({ checkpoints: [battle.checkpoints[0]], error: '超时' }), null)?.id, '0');
-    // 已经回档到 #0 本身时不再重复撤回
-    assert.equal(timeline.resolveQuickUndoTarget(freshBattle, '0'), null);
+    assert.equal(timeline.resolveQuickUndoTarget(makeBattle({ checkpoints: [battle.checkpoints[0]], busy: true }))?.id, '0');
+    assert.equal(timeline.resolveQuickUndoTarget(makeBattle({ checkpoints: [battle.checkpoints[0]], phase: 'finished' }))?.id, '0');
+    assert.equal(timeline.resolveQuickUndoTarget(makeBattle({ checkpoints: [battle.checkpoints[0]], error: '超时' }))?.id, '0');
 
     // 同局 rollbackSeq 变更识别
     const nextSameSeq = makeBattle({ rollbackSeq: 0 });

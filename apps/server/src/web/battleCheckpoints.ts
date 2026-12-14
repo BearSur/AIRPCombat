@@ -67,7 +67,8 @@ export class BattleCheckpointStore<TExtras = Record<string, unknown>> {
         const record = this.get(checkpointId);
         if (record) {
             record.world.restore();
-            this.records.length = record.summary.seq + 1;
+            // 开战锚点始终保留；普通检查点存的是该操作执行前的状态，回溯即撤销该步，一并裁掉避免 SL 堆叠同名节点。
+            this.records.length = record.summary.isAnchor ? 1 : record.summary.seq;
         }
         return record;
     }

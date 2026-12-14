@@ -70,6 +70,9 @@ function loadVisibleIcons(props) {
 function paint() {
   if (!map) return;
   const visible = layers();
+  const showBase = visible.has('base');
+  get('base').hidden = !showBase;
+  get('world').classList.toggle('no-base', !showBase);
   const w = canvas.width / map.width, h = canvas.height / map.height;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.textAlign = 'center';

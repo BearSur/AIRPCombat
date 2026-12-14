@@ -62,17 +62,13 @@ export function resetTransientPlaybackState(rt, state, { clearTrail, resetAsk, d
   dismissPill?.();
 }
 
-export function resolveQuickUndoTarget(battle, lastRolledBackId = null) {
+export function resolveQuickUndoTarget(battle) {
   const checkpoints = Array.isArray(battle?.checkpoints) ? battle.checkpoints : [];
   if (!checkpoints.length) return null;
-  const last = checkpoints[checkpoints.length - 1];
-  if (lastRolledBackId && last.id === lastRolledBackId) {
-    return checkpoints.length >= 2 ? checkpoints[checkpoints.length - 2] : null;
-  }
   if (checkpoints.length === 1 && !battle.busy && battle.phase !== 'finished' && !battle.error) {
     return null;
   }
-  return last;
+  return checkpoints[checkpoints.length - 1];
 }
 
 function buildCurrentLiveEntry(battle) {
@@ -341,7 +337,8 @@ export async function commitTimelineRollback(checkpointId) {
   const allNodes = inner ? [...inner.querySelectorAll('[data-cp-id]')] : [];
   const targetIdx = allNodes.findIndex(node => node.dataset.cpId === checkpointId);
   const targetNode = targetIdx >= 0 ? allNodes[targetIdx] : null;
-  const futureNodes = targetIdx >= 0 ? allNodes.slice(targetIdx + 1) : [];
+  const shatterStartIdx = target.isAnchor ? targetIdx + 1 : targetIdx;
+  const futureNodes = targetIdx >= 0 ? allNodes.slice(shatterStartIdx) : [];
 
   const visibleRight = track ? (track.scrollLeft ?? 0) + (track.clientWidth ?? 0) + 24 : 0;
   const visibleFutureNodes = [];
@@ -405,9 +402,13 @@ export async function commitTimelineRollback(checkpointId) {
   shock.style.left = `${centerX}px`;
   inner.appendChild(shock);
 
+  const prevNode = !target.isAnchor && targetIdx > 0 ? allNodes[targetIdx - 1] : null;
+  const cutX = prevNode
+    ? (prevNode.offsetLeft ?? 0) + (prevNode.offsetWidth ?? 0) / 2 + 16
+    : (target.isAnchor ? centerX + 16 : Math.max(0, centerX - 16));
   const railCut = document.createElement('div');
   railCut.className = 'sl-a-rail-cut';
-  railCut.style.left = `${centerX + 16}px`;
+  railCut.style.left = `${cutX}px`;
   inner.appendChild(railCut);
   if (typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(() => railCut.classList.add('active'));
@@ -419,7 +420,7 @@ export async function commitTimelineRollback(checkpointId) {
   if (wrap) wrap.classList.remove('open');
 
   const sepsAfter = [...inner.querySelectorAll('.sl-a-round-sep')]
-    .filter(sep => (sep.offsetLeft ?? 0) > centerX);
+    .filter(sep => (sep.offsetLeft ?? 0) > cutX);
   for (const sep of sepsAfter) {
     if ((sep.offsetLeft ?? 0) < visibleRight) {
       schedule(() => sep.classList.add('is-shattered'), 35);
@@ -522,7 +523,6 @@ export function resetTimelineState(state = ui) {
   state.timeline.filterPinned = false;
   state.timeline.shattering = false;
   state.timeline.committing = false;
-  state.timeline.lastRolledBackId = null;
   if (state === ui) syncBackdropState(false);
 }
 
