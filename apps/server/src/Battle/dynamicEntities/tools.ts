@@ -34,7 +34,7 @@ const reason = opt(text);
 const spawnSchema = obj({ blueprintKey, x: nonnegative, y: nonnegative, name: opt(text), teamId: opt(text),
     controller: opt(controllerSchema), summonerId: opt(text), hpCurrent: opt(positive), reason });
 const transformSchema = obj({ unitId, blueprintKey, name: opt(text), hpMode: opt(oneOf(['keep_ratio', 'keep_value', 'reset_full'])),
-    keepPortrait: opt(bool()), keepBuffs: opt(bool()), keepInventory: opt(bool()), reason });
+    keepPortrait: opt(bool()), keepInventory: opt(bool()), reason });
 const grantFields = { unitId, blueprintKey, reason };
 const grantSchema = union([
     obj({ ...grantFields, kind: lit('skill') }),
@@ -75,11 +75,16 @@ function removeTool(world: World, state: DepartureState) {
                 && prop.gridPosition.x === unit.gridPosition.x && prop.gridPosition.y === unit.gridPosition.y);
             if (!onExit || (unit.resources.HP?.current ?? 0) <= 0) throw new Error('仅可从撤离点撤离存活单位');
         }
+        // 末位行动者退场会立刻跨轮，先保存退场轮数，再收集轮末事件。
+        const round = world.battleState.round;
+        const extras: Record<string, unknown> = {};
         world.units.splice(world.units.indexOf(unit), 1);
-        if (world.battleState.turnOrder.includes(unit.id)) new BattleFlow(world).removeUnitFromTurnOrder(unit.id);
-        state.removedUnits.push({ unit, reasonKind, reason: args.reason, round: world.battleState.round });
+        if (world.battleState.turnOrder.includes(unit.id)) {
+            new BattleFlow(world).removeUnitFromTurnOrder(unit.id, extras);
+        }
+        state.removedUnits.push({ unit, reasonKind, reason: args.reason, round });
         record(state, unit.name + (reasonKind === 'evacuated' ? ' 成功撤离' : ' 退场'), args.reason);
-        return { unitId: unit.id };
+        return { unitId: unit.id, ...extras };
     });
 }
 

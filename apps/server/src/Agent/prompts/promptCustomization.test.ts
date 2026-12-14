@@ -278,6 +278,8 @@ test('玩家助手角色接受模板覆盖，附加本场遭遇标题与场景',
     const previewBattle = previewSystemPrompt('battle');
     assert.ok(previewBattle.includes('set_surface_effect'));
     assert.ok(previewBattle.includes('forge_blueprints'));
+    assert.ok(previewBattle.includes('同一 operation 内紧接变身'));
+    assert.ok(previewBattle.includes('导致跨轮的 `remove_unit`'));
     const previewSetup = previewSystemPrompt('setup');
     assert.ok(previewSetup.includes('blueprints'));
 

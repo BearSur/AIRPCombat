@@ -44,7 +44,7 @@ export const terrainPropsPromptGroups: readonly PromptGroup[] = [
 - **统一地表区域（无预设）**：开局地形与战中新铺的火焰、冰面、毒雾、法阵、深坑、岩壁一律用 \`set_surface_effect\` / \`remove_surface_effect\` 自由声明（字段见工具 Schema）；\`badge\` 建议填 1～2 字角标便于棋盘显示，遮挡视线或阻挡穿墙跳跃的地表设 \`blocksLineOfSight: true\`，永久效果设 \`remainingRounds: null\`。
 - **场景物件 vs 活体单位（无预设）**：不进先攻条的静态/法术造物一律用 \`spawn_prop\` / \`update_prop\` / \`remove_prop\` 声明；物件尽量只占 1 格（大型景观或水池仅对关键交互口放 1 个或少量单格物件，连排结构可用共用 \`groupId\`）。${formatPropIconCatalogPrompt()}
 - **前端简述 vs 后台 \`hiddenRules\`（防前端膨胀与防剧透）**：玩家界面会直接显示 \`description\`、\`effect\` 与 \`specialRules\`。创建或更新物件/地表时，**公开字段务必简短克制**——\`description\` 仅用 1～2 句写明可见外观与直觉交互，明面可见的**精确射程、影响范围与交互格距**（按 1-2-1 格距）简明写出，避免长篇大论导致前端气泡卡片膨胀；完整机制细则、充能/释放时机、暗骰触发区间表、魔物伪装真相（如稻草人怪、宝箱怪）等统一写入仅裁判可见的 **\`hiddenRules\`**（前端 UI 与独立敌人 AI 均不可见）。真相在场上揭穿后，再用 \`update_prop\` 更新公开描述或移除物件并召唤单位。
-- **自动倒计时与到期演变**：带 \`remainingRounds\` 的地表与物件由 \`advance_phase\` 自动扣减并在归 0 时清理，返回值会在 \`expiredSurfaces\` / \`expiredProps\` 中附带被清理条目的名称、坐标、原描述与 \`hiddenRules\` 摘要；AI 无需手动逐个减轮数，收到到期摘要后按需补充旁白或衔接后续演变（例如燃烧木板到期化为「焦黑木板」，或受损蒸馏塔到期触发隐藏爆炸）。
+- **自动倒计时与到期演变**：带 \`remainingRounds\` 的地表与物件由 \`advance_phase\` 或导致跨轮的 \`remove_unit\` 自动扣减并在归 0 时清理，返回值会在 \`expiredSurfaces\` / \`expiredProps\` 中附带被清理条目的名称、坐标、原描述与 \`hiddenRules\` 摘要；AI 无需手动逐个减轮数，收到到期摘要后按需补充旁白或衔接后续演变（例如燃烧木板到期化为「焦黑木板」，或受损蒸馏塔到期触发隐藏爆炸）。
                 `.trim(),
             },
         ],

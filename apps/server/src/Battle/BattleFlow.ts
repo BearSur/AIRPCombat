@@ -68,7 +68,7 @@ export class BattleFlow {
         return index;
     }
 
-    removeUnitFromTurnOrder(unitId: string): { removedIndex: number; wasCurrentUnit: boolean } {
+    removeUnitFromTurnOrder(unitId: string, extras: Record<string, unknown> = {}): { removedIndex: number; wasCurrentUnit: boolean } {
         const state = this.world.battleState;
         const index = state.turnOrder.indexOf(unitId);
         const current = state.turnIndex;
@@ -80,7 +80,7 @@ export class BattleFlow {
             state.phase = 'turn_start';
             if (!state.turnOrder.length) state.turnIndex = null;
             else if (index === state.turnOrder.length) {
-                this.startNextRound({});
+                this.startNextRound(extras);
             }
         }
         return { removedIndex: index, wasCurrentUnit: current === index };

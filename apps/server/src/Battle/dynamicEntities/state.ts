@@ -58,9 +58,17 @@ export function seedBlueprints(state: DynamicEntitiesState, opening: { definitio
     seeds?: BlueprintPoolInput, portraits?: ReadonlyMap<string, string>) {
     const pool = state.blueprints;
     for (const { definition, unit } of opening) {
-        const { unitKey, teamId, controller, position, ...form } = definition;
-        unit.initialBlueprintKey = registerBlueprint(pool.units, { ...form, blueprintKey: unitKey ?? 'base_' + unit.id,
-            defaultTeamId: teamId, defaultController: controller, portraitUrl: unitKey && portraits?.get(unitKey) });
+        const { unitKey, teamId, controller, position, initialBuffs, ...form } = definition;
+        // 开战时的中毒、祝福等仅属于当时的战况，不能在还原或克隆时重新生成。
+        const passives = initialBuffs?.filter(buff => buff.category === 'passive');
+        unit.initialBlueprintKey = registerBlueprint(pool.units, {
+            ...form,
+            initialBuffs: passives,
+            blueprintKey: unitKey ?? 'base_' + unit.id,
+            defaultTeamId: teamId,
+            defaultController: controller,
+            portraitUrl: unitKey && portraits?.get(unitKey),
+        });
     }
     if (!seeds) return;
     validateBlueprints(seeds);

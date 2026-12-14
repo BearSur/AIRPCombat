@@ -47,7 +47,6 @@ export function instantiateUnitFromBlueprint(world: FactoryWorld, blueprint: Uni
 interface TransformOptions {
     hpMode?: 'keep_ratio' | 'keep_value' | 'reset_full';
     keepPortrait?: boolean;
-    keepBuffs?: boolean;
     keepInventory?: boolean;
     name?: string;
 }
@@ -69,9 +68,9 @@ export function applyTransformFromBlueprint(world: FactoryWorld, unit: Unit, blu
         if (old && resource) resource.current = Math.max(0, resource.max - (old.max - old.current));
     }
     for (const buff of form.buffInstance) buff.sourceId = 'form:' + blueprint.blueprintKey;
-    const retained = options.keepBuffs === false ? [] : unit.buffInstance.filter(buff => !buff.sourceId?.startsWith('form:'));
-    unit.buffInstance = [...retained, ...form.buffInstance];
-    if (options.keepInventory === false) {
+    // 形态自带的状态完整替换；需延续的外部状态由裁判在同一操作中重新施加。
+    unit.buffInstance = form.buffInstance;
+    if (!options.keepInventory) {
         unit.items = form.items;
         unit.equipments = form.equipments;
     }

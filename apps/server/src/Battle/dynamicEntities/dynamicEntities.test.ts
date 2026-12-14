@@ -26,10 +26,12 @@ const skill = { blueprintKey: 'beam', name: '光束', type: '主动', descriptio
 const item = { kind: 'custom' as const, blueprintKey: 'potion', name: '药瓶', description: '治疗' };
 const equipment = { kind: 'custom' as const, blueprintKey: 'robe', name: '法袍', description: '长袍', type: '护甲', slot: '身体' };
 
-function fixture(options: ForgeOptions = {}) {
+type OpeningBuffs = Parameters<typeof createCustomEncounter>[0]['units'][number]['initialBuffs'];
+
+function fixture(options: ForgeOptions = {}, initialBuffs?: OpeningBuffs) {
     const base = { stats, skills: [], hp: { max: 10 } };
     const encounter = createCustomEncounter({ title: '试炼', mapId: 'camp', units: [
-        { ...base, name: '术士', teamId: 'blue', controller: 'player', unitKey: 'mage', position: { x: 0, y: 0 } },
+        { ...base, initialBuffs, name: '术士', teamId: 'blue', controller: 'player', unitKey: 'mage', position: { x: 0, y: 0 } },
         { ...base, name: '对手', teamId: 'red', controller: 'agent', position: { x: 1, y: 0 } },
     ], blueprints: { units: [form], skills: [skill], items: [item], equipments: [equipment] } },
     new Map([['mage', '/mage.png']]), options);
@@ -73,6 +75,62 @@ test('顺位追加与退场保留当前指针，轮末跨轮并重置延迟状�
     assert.throws(() => flow.appendUnitToTurnOrder(a!), /战斗/);
 });
 
+test('末位行动者退场返回到期地表和物件，退场记在原轮次，回滚可重放', async () => {
+    const { world, flow, state } = fixture();
+    flow.advancePhase('acting');
+    flow.advancePhase('turn_end');
+    flow.advancePhase('turn_start');
+    const unitId = flow.currentUnitId!;
+    const point = { x: 2, y: 1 };
+    const hiddenRules = { expire: '转为灰烬' };
+    const execute = new ExecuteOperationsTool(world);
+    const setup = await execute.execute('prepare', { operations: [{ name: '设置轮末到期', calls: [
+        { tool: 'set_surface_effect', arguments: { name: '余火', cells: [point], remainingRounds: 1, hiddenRules } },
+        { tool: 'spawn_prop', arguments: { name: '幻影', positions: [point], remainingRounds: 1, sourceId: unitId } },
+    ] }] });
+    assert.ok(!setup.isError);
+    const snapshot = new WorldSnapshot(world);
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const result = await execute.execute('remove', { operations: [{ name: '退场', calls: [
+            { tool: 'remove_unit', arguments: { unitId, reason: '离场' } },
+        ] }] });
+        assert.ok(!result.isError);
+        const output = result.content[0];
+        assert.ok(output?.type === 'text');
+        const operation = JSON.parse(output.text).operations[0];
+        const response = JSON.parse(operation.results[0].result.content[0].text);
+        assert.equal(response.unitId, unitId);
+        assert.deepEqual(response.expiredSurfaces[0].hiddenRules, hiddenRules);
+        assert.deepEqual(response.expiredSurfaces[0].cells, [point]);
+        assert.equal(response.expiredProps[0].name, '幻影');
+        assert.equal(world.battleState.round, 2);
+        assert.equal(state.removedUnits.length, 1);
+        assert.equal(state.removedUnits[0]?.round, 1);
+        snapshot.restore();
+    }
+});
+
+test('还原只恢复一份原形被动，临时状态由裁判在变身操作中按需补回', async () => {
+    const { actor, world, run } = fixture({}, [
+        { name: '天赋', category: 'passive', description: '天赋', effect: '强健', remainingRounds: null },
+        { name: '中毒', category: 'debuff', description: '毒', effect: '扣血', remainingRounds: 3 },
+    ]);
+    const unitId = actor.id;
+    assert.deepEqual(actor.buffInstance.map(buff => buff.name), ['天赋', '中毒']);
+    const execute = new ExecuteOperationsTool(world);
+    const result = await execute.execute('change', { operations: [{ name: '石化并延续毒素', calls: [
+        { tool: 'transform_unit', arguments: { unitId, blueprintKey: 'stone' } },
+        { tool: 'add_buff', arguments: { unitId, name: '中毒', description: '毒', remainingRounds: 2, stacks: 2 } },
+    ] }] });
+    assert.ok(!result.isError);
+    assert.deepEqual(actor.buffInstance.map(buff => buff.name), ['硬化', '中毒']);
+    assert.equal(actor.buffInstance[1]?.remainingRounds, 2);
+    assert.equal(actor.buffInstance[1]?.stacks, 2);
+    await run('transform_unit', { unitId, blueprintKey: 'mage' });
+    await run('transform_unit', { unitId, blueprintKey: 'mage' });
+    assert.deepEqual(actor.buffInstance.map(buff => buff.name), ['天赋']);
+});
+
 test('形态原地替换，三种 HP 模式、行动消耗、物品与形态被动独立处理', async () => {
     const { world, state, run, actor } = fixture();
     assert.ok(state.blueprints.units.has('base_unit_2'));
@@ -82,7 +140,7 @@ test('形态原地替换，三种 HP 模式、行动消耗、物品与形态被�
     actor.resources.HP!.current = 4;
     actor.resources.ACTION!.current = 0;
     await run('grant_from_blueprint', { unitId, kind: 'item', blueprintKey: 'potion', count: 2 });
-    const args = { unitId, blueprintKey: 'stone' };
+    const args = { unitId, blueprintKey: 'stone', keepInventory: true };
     await run('transform_unit', args);
     assert.equal(actor.resources.HP!.current, 8);
     assert.equal(actor.resources.ACTION!.current, 2);
@@ -95,7 +153,7 @@ test('形态原地替换，三种 HP 模式、行动消耗、物品与形态被�
     await run('transform_unit', { ...args, hpMode: 'keep_value' });
     assert.deepEqual(actor.buffInstance.map(buff => buff.sourceId), ['form:stone']);
     assert.equal(actor.resources.HP!.current, 5);
-    await run('transform_unit', { ...args, blueprintKey: 'mage', hpMode: 'reset_full', keepInventory: false });
+    await run('transform_unit', { unitId, blueprintKey: 'mage', hpMode: 'reset_full' });
     assert.deepEqual([actor.resources.HP!.current, actor.items.length, actor.buffInstance.length], [10, 0, 0]);
     assert.equal(actor.portraitUrl, '/mage.png');
 });
