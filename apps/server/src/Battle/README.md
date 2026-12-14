@@ -12,7 +12,7 @@ const snapshot = new WorldSnapshot(world);
 snapshot.restore();
 ```
 
-覆盖单位属性、资源、位置、技能、物品、装备、Buff、地图、战斗流程和五类 ID 计数。恢复时保留快照时的原对象、数组和 Map 引用，撤销新增成员并找回已移除成员；已有工具和 `BattleFlow` 可继续使用。同一快照可重复恢复，多个快照相互独立。
+覆盖单位属性、资源、位置、技能、物品、装备、Buff、地图、地形物件、动态实体、战斗流程和各类 ID 计数。恢复时保留原单位和主要集合的引用，蓝图池从副本恢复。已有工具和 `BattleFlow` 可继续使用。同一快照可重复恢复，多个快照相互独立。
 
 快照绑定创建时的世界，仅用于进程内回滚，不提供 JSON 存档、持久化或 Agent 对话历史恢复。`execute_operations` 已在执行前捕获快照、失败时自动恢复；扩展实体数据结构时，需要同步维护快照逻辑。
 
@@ -30,7 +30,7 @@ const item = new Item({
 // item.id === 'item_1'
 ```
 
-支持 `unit`、`skill`、`item`、`equipment`、`buff` 五种前缀，各自从 1 递增；`Unit`、`Skill`、`Item`、`Equipment` 和 `BuffInstance` 均通过配置对象的 `id` 字段传入 ID。`readonly` 在 TypeScript 中禁止创建后重新赋值。
+默认计数包括 `unit`、`skill`、`item`、`equipment` 和 `buff`。地形模块还使用 `prop` 和 `surface`。每种前缀独立计数，从 1 递增。
 
 修改属性、移动、转移物品或将已有 Buff 添加到单位时保留原 ID，只有创建新实体才申请新 ID；名称可以重复，工具通过 ID 引用实体，例如 `move_unit({ unitId: 'unit_1', x: 3, y: 4 })`。
 
@@ -67,7 +67,7 @@ resources: {
 
 构造函数要求 `current` 和 `max` 都是有限数值，且 `max >= 0`、`0 <= current <= max`；无效输入抛出包含资源键的错误，不自动修正。资源保留为普通对象，`JSON.stringify(world)` 和两版 `get_world_state` 工具会完整输出资源及其说明。
 
-当前资源可直接修改，调用方须在后续修改时继续遵守上述约束；暂未实现资源恢复、技能扣费、上限变化或通用规则系统，`description` 本身不会执行规则。
+`BattleFlow` 在回合开始时刷新行动资源。技能扣费和资源上限变化由裁判通过 `apply_changes` 写入，`description` 本身不会执行规则。
 
 # 技能
 
@@ -169,4 +169,4 @@ const burning = new BuffInstance({
 
 `effect` 分类描述效果；`specialRules` 描述触发时机、轮数扣减时机、解除条件和叠加规则。两个 Map 均可省略，每个实例分别创建独立空 Map。`toJSON()` 将 Map 转成普通对象，让 `JSON.stringify(world)` 和两版 `get_world_state` 工具完整输出条目；省略的来源不输出，轮数 `0` 和 `null` 原样保留。恢复时传入原 ID，并使用 `new Map(Object.entries(...))` 恢复两个 Map。
 
-本次只保存数据和规则文字，不执行触发、扣轮数、叠加或移除；即使轮数为0，实例仍保留在所属单位集合中，等待以后实现规则处理。
+Buff 实例保存数据和规则文字。即使剩余轮数为 0，实例仍保留在所属单位集合中，裁判通过 `update_buff` 和 `remove_buff` 更新或移除。地形与物件另有自动倒计时。
