@@ -8,6 +8,8 @@ import { BattleFlow } from '../BattleFlow.js';
 import { createCustomEncounter } from '../encounters/createCustomEncounter.js';
 import { WorldSnapshot } from '../World/WorldSnapshot.js';
 import {
+    spawnUnit,
+    removeUnit,
     appendDepartureRecord,
     buildBlueprintSummaries,
     createDynamicEntityOperationTools,
@@ -73,6 +75,21 @@ test('顺位追加与退场保留当前指针，轮末跨轮并重置延迟状�
     assert.equal(state.turnIndex, null);
     state.phase = 'finished';
     assert.throws(() => flow.appendUnitToTurnOrder(a!), /战斗/);
+});
+
+test('直接调用战斗规则即可召唤和退场，未跨轮时不附加到期信息', () => {
+    const { world, actor, flow } = fixture();
+    const result = spawnUnit(world, { summonerId: actor.id, blueprintKey: 'stone', x: 2, y: 0 });
+    const summoned = world.units.at(-1)!;
+    assert.equal(summoned.id, result.unitId);
+    assert.equal(summoned.teamId, actor.teamId);
+    assert.equal(summoned.controller, actor.controller);
+    assert.equal(world.battleState.turnOrder.at(-1), result.unitId);
+
+    const removed = removeUnit(world, { unitId: summoned.id, reason: '召唤结束' });
+    assert.deepEqual(removed, { unitId: summoned.id });
+    assert.equal(world.battleState.round, 1);
+    assert.equal(flow.currentUnitId, actor.id);
 });
 
 test('末位行动者退场返回到期地表和物件，退场记在原轮次，回滚可重放', async () => {

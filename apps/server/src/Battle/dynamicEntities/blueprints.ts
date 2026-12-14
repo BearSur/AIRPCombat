@@ -17,7 +17,7 @@ export function instantiateItemFromBlueprint(world: FactoryWorld, blueprint: Ite
     return createInitialItem({ ...blueprint, count: countOverride ?? blueprint.count }, world.idGenerator.next('item'));
 }
 
-interface SpawnOverrides {
+export interface SpawnOverrides {
     x: number;
     y: number;
     name?: string;
@@ -44,7 +44,7 @@ export function instantiateUnitFromBlueprint(world: FactoryWorld, blueprint: Uni
     return unit;
 }
 
-interface TransformOptions {
+export interface TransformOptions {
     hpMode?: 'keep_ratio' | 'keep_value' | 'reset_full';
     keepPortrait?: boolean;
     keepInventory?: boolean;

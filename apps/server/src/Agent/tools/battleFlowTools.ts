@@ -1,3 +1,4 @@
+import type { TerrainExpiry } from '../../Battle/terrain/types.js';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { BattleFlow } from '../../Battle/BattleFlow.js';
 import type { World } from '../../Battle/World/World.js';
@@ -91,7 +92,7 @@ class AdvancePhaseTool implements AgentTool {
             throw new Error('toPhase 必须是可推进的目标阶段');
         }
         const previousRound = this.world.battleState.round;
-        const extras: Record<string, unknown> = {};
+        const extras: TerrainExpiry = {};
         const resourceChanges = this.flow.advancePhase(toPhase, extras);
         if (previousRound < this.world.battleState.round) {
             return jsonResult({ ...extras, ...battleSummary(this.world) });

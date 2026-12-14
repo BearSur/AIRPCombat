@@ -48,3 +48,11 @@ export class World {
     };
   }
 }
+
+export function findUnit(world: World, id: string): Unit {
+  const matchingUnits = world.units.filter(unit => unit.id === id);
+  if (matchingUnits.length !== 1) {
+    throw new Error('单位 ID 不存在或不唯一：' + id);
+  }
+  return matchingUnits[0]!;
+}

@@ -1,3 +1,4 @@
+import type { TerrainExpiry } from './terrain/types.js';
 import type { BattlePhase } from './BattleState.js';
 import { tickTerrainOnRoundEnd, tickTerrainOnTurnStart } from './terrain/state.js';
 import type { World } from './World/World.js';
@@ -68,7 +69,7 @@ export class BattleFlow {
         return index;
     }
 
-    removeUnitFromTurnOrder(unitId: string, extras: Record<string, unknown> = {}): { removedIndex: number; wasCurrentUnit: boolean } {
+    removeUnitFromTurnOrder(unitId: string, extras: TerrainExpiry = {}): { removedIndex: number; wasCurrentUnit: boolean } {
         const state = this.world.battleState;
         const index = state.turnOrder.indexOf(unitId);
         const current = state.turnIndex;
@@ -159,7 +160,7 @@ export class BattleFlow {
     }
 
     // 校验目标阶段后前进一步，每次停在新的阶段等待结算。
-    advancePhase(toPhase: BattlePhase, extras: Record<string, unknown> = {}) {
+    advancePhase(toPhase: BattlePhase, extras: TerrainExpiry = {}) {
         const state = this.world.battleState;
         if (state.phase === 'preparing' || state.phase === 'finished') {
             throw new Error('准备或结束阶段不能推进回合');
@@ -194,7 +195,7 @@ export class BattleFlow {
         }
     }
 
-    private startNextRound(extras: Record<string, unknown>): void {
+    private startNextRound(extras: TerrainExpiry): void {
         const state = this.world.battleState;
         tickTerrainOnRoundEnd(this.world, extras);
         state.turnIndex = 0;
@@ -203,7 +204,7 @@ export class BattleFlow {
     }
 
     // 当前单位存活时，刷新行动资源并将正在冷却的技能推进一轮。
-    private refreshTurnStart(extras: Record<string, unknown>) {
+    private refreshTurnStart(extras: TerrainExpiry) {
         const currentUnitId = this.currentUnitId;
         const unit = this.world.units.find(unit => unit.id === currentUnitId);
         if (!unit || (unit.resources.HP?.current ?? 0) <= 0) return [];

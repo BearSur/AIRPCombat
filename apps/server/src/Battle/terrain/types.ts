@@ -60,3 +60,16 @@ export interface TerrainState {
     surfaceEffects: SurfaceEffect[];
     props: MapProp[];
 }
+
+interface ExpiredEntity {
+    id: string;
+    name: string;
+    description: string;
+    hiddenRules?: Record<string, string>;
+}
+
+// 仅供裁判结算地形到期后的连锁效果，不能透传给棋盘或阵营观察者。
+export interface TerrainExpiry {
+    expiredProps?: Array<ExpiredEntity & { gridPosition: GridCoord2D }>;
+    expiredSurfaces?: Array<ExpiredEntity & { cells: GridCoord2D[] }>;
+}

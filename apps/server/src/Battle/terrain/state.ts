@@ -1,6 +1,6 @@
 import type { World } from '../World/World.js';
 import type { GridCoord2D } from '../World/radiusHelper.js';
-import type { MapProp, MapPropSeed, StepHazard, StepRuleContribution, SurfaceEffect, SurfaceSeed, TerrainState } from './types.js';
+import type { MapProp, MapPropSeed, StepHazard, StepRuleContribution, SurfaceEffect, SurfaceSeed, TerrainExpiry, TerrainState } from './types.js';
 
 export function createTerrainState(): TerrainState {
     return { surfaceEffects: [], props: [] };
@@ -137,31 +137,52 @@ export function captureTerrainSnapshot(state: TerrainState) {
     return () => { for (const restore of restores) restore(); };
 }
 
-export function tickTerrainDuration(state: TerrainState, matches: (source?: string) => boolean, extras: Record<string, unknown>) {
-    function tick(entries: Array<MapProp | SurfaceEffect>, key: string) {
-        const expired = [];
-        for (let i = entries.length - 1; i >= 0; i--) {
-            const entry = entries[i]!;
-            if (!matches(entry.sourceId) || entry.remainingRounds === null || entry.remainingRounds <= 0) continue;
-            if (--entry.remainingRounds === 0) {
-                const { id, name, description } = entry;
-                const location = 'cells' in entry ? { cells: structuredClone(entry.cells) } : { gridPosition: { ...entry.gridPosition } };
-                const hidden = entry.hiddenRules.size > 0 ? { hiddenRules: Object.fromEntries(entry.hiddenRules) } : {};
-                expired.push({ id, name, description, ...location, ...hidden });
-                entries.splice(i, 1);
-            }
-        }
-        if (expired.length) extras[key] = expired.reverse();
-    }
-    tick(state.props, 'expiredProps');
-    tick(state.surfaceEffects, 'expiredSurfaces');
+function expirySummary({ id, name, description, hiddenRules }: MapProp | SurfaceEffect) {
+    return {
+        id,
+        name,
+        description,
+        ...(hiddenRules.size > 0 && { hiddenRules: Object.fromEntries(hiddenRules) }),
+    };
 }
 
-export function tickTerrainOnTurnStart(world: World, unitId: string, isDelayed: boolean, extras: Record<string, unknown>) {
+export function tickTerrainDuration(state: TerrainState, matches: (source?: string) => boolean, extras: TerrainExpiry) {
+    // 逆序删除并保持原数组引用，返回时恢复地图顺序。
+    function tick<T extends MapProp | SurfaceEffect>(entries: T[]): T[] {
+        const expired: T[] = [];
+        for (let index = entries.length - 1; index >= 0; index--) {
+            const entry = entries[index]!;
+            if (!matches(entry.sourceId) || entry.remainingRounds === null || entry.remainingRounds <= 0) continue;
+            entry.remainingRounds--;
+            if (entry.remainingRounds === 0) {
+                expired.push(entry);
+                entries.splice(index, 1);
+            }
+        }
+        return expired.reverse();
+    }
+
+    const props = tick(state.props);
+    if (props.length) {
+        extras.expiredProps = props.map(prop => ({
+            ...expirySummary(prop),
+            gridPosition: { ...prop.gridPosition },
+        }));
+    }
+    const surfaces = tick(state.surfaceEffects);
+    if (surfaces.length) {
+        extras.expiredSurfaces = surfaces.map(surface => ({
+            ...expirySummary(surface),
+            cells: structuredClone(surface.cells),
+        }));
+    }
+}
+
+export function tickTerrainOnTurnStart(world: World, unitId: string, isDelayed: boolean, extras: TerrainExpiry) {
     if (!isDelayed) tickTerrainDuration(world.terrain, source => source === unitId, extras);
 }
 
-export function tickTerrainOnRoundEnd(world: World, extras: Record<string, unknown>) {
+export function tickTerrainOnRoundEnd(world: World, extras: TerrainExpiry) {
     const living = new Set(world.units.filter(unit => (unit.resources.HP?.current ?? 0) > 0).map(unit => unit.id));
     tickTerrainDuration(world.terrain, source => !source || !living.has(source), extras);
 }

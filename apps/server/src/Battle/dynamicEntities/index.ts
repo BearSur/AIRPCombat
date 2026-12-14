@@ -32,3 +32,4 @@ export {
     type SkillBlueprint,
     type UnitBlueprint,
 } from './types.js';
+export { spawnUnit, removeUnit, transformUnit, grantFromBlueprint, removeUnitEntity } from './operations.js';

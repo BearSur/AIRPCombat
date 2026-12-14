@@ -15,10 +15,13 @@ import { loadBattleMap } from '../World/mapCatalog.js';
 import { findFastestPath } from '../World/pathfinding.js';
 import { evaluateJumpInWorld } from '../World/radiusHelper.js';
 import {
+    type TerrainExpiry,
     collectAreaTerrainFacts,
     createPreviewMovePathTool,
     createTerrainOperationTools,
     loadMapSeeds,
+    setSurfaceEffect,
+    removeSurfaceEffect,
     serializeTerrainClientState,
 } from './index.js';
 
@@ -48,6 +51,16 @@ test('图标清单允许空数组，校验 ID、图片文件名、名称与标�
         { name: ' ' }, { tags: [] }, { tags: [' '] }]) {
         assert.throws(() => parsePropIconCatalog([{ ...icon, ...invalid }]), /格式无效/);
     }
+});
+
+test('地表规则直接返回运行时实体，局部擦除保留未覆盖格', () => {
+    const world = new World(new BattleMap(3, 1));
+    const surface = setSurfaceEffect(world, { name: '雾', cells: [a, b], effect: { 视野: '模糊' } });
+    assert.equal(surface.effect.get('视野'), '模糊');
+    const result = removeSurfaceEffect(world, { cells: [a] });
+    assert.deepEqual(result.changed, [surface.id]);
+    assert.equal(world.terrain.surfaceEffects[0], surface);
+    assert.deepEqual(surface.cells, [b]);
 });
 
 test('地图种子、工具与地形状态按局隔离', () => {
@@ -426,11 +439,10 @@ test('hiddenRules 仅对裁判视角和到期摘要可见，对前端与阵营�
     assert.equal(prop.hiddenRules.get('真相'), secretProp.真相);
 
     // 6. 到期摘要向裁判带出 hiddenRules
-    const roundExtras: Record<string, unknown> = {};
+    const roundExtras: TerrainExpiry = {};
     flow.advancePhase('acting');
     flow.advancePhase('turn_end');
     flow.advancePhase('turn_start', roundExtras);
-    const expired = roundExtras.expiredProps as Array<Record<string, unknown>>;
-    assert.deepEqual(expired?.[0]?.hiddenRules, secretProp);
+    assert.deepEqual(roundExtras.expiredProps?.[0]?.hiddenRules, secretProp);
     assert.equal(surface.hiddenRules.get('触发'), secretSurface.触发);
 });

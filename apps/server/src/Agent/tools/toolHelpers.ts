@@ -1,7 +1,7 @@
-import type { AgentToolResult } from '@earendil-works/pi-agent-core';
+import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
+import { compile, type Schema } from '@earendil-works/pi-schema';
 import type { TextContent } from '@earendil-works/pi-ai';
-import type { Unit } from '../../Battle/Unit/Unit.js';
-import type { World } from '../../Battle/World/World.js';
+export { findUnit } from '../../Battle/World/World.js';
 
 export function readObject(value: unknown, allowedKeys: readonly string[]): Record<string, unknown> {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -35,14 +35,6 @@ export function readStrings(value: unknown, label: string): string[] {
     return strings;
 }
 
-export function findUnit(world: World, id: string): Unit {
-    const matchingUnits = world.units.filter(unit => unit.id === id);
-    if (matchingUnits.length !== 1) {
-        throw new Error('单位 ID 不存在或不唯一：' + id);
-    }
-    return matchingUnits[0]!;
-}
-
 // 返回独立的 JSON 快照，Map 由实体的 toJSON 转换，后续修改不会改变旧结果。
 export function jsonResult(value: unknown): AgentToolResult {
     const text = JSON.stringify(value);
@@ -67,4 +59,24 @@ export function assertUniqueToolNames(toolNames: readonly string[]): void {
         if (names.has(name)) throw new Error('工具名重复：' + name);
         names.add(name);
     }
+}
+
+// 地形和动态实体工具共用参数校验和 JSON 返回格式。战斗规则在对应模块中执行。
+export function createValidatedTool<T>(
+    name: string, label: string, parameters: Schema<T>, run: (args: T) => unknown,
+): AgentTool {
+    const validator = compile(parameters);
+    return {
+        name,
+        label,
+        description: label,
+        parameters,
+        async execute(_, args) {
+            if (!validator.check(args)) {
+                throw new Error(name + ' 参数无效：' + JSON.stringify(validator.errors(args)));
+            }
+            const result = run(args);
+            return jsonResult(result);
+        },
+    };
 }

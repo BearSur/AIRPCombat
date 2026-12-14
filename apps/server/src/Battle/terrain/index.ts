@@ -11,5 +11,6 @@ export {
 } from './state.js';
 export { createPreviewMovePathTool, createTerrainOperationTools } from './tools.js';
 export { isEvacuationPoint } from './types.js';
-export type { MapProp, MapPropSeed, StepHazard, StepRuleContribution, SurfaceEffect, SurfaceSeed, TerrainState } from './types.js';
+export type { MapProp, MapPropSeed, StepHazard, StepRuleContribution, SurfaceEffect, SurfaceSeed, TerrainExpiry, TerrainState } from './types.js';
 export { serializeEntity, serializeTerrainClientState } from './worldView.js';
+export { previewMovePaths, setSurfaceEffect, removeSurfaceEffect, spawnProps, updateProp, removeProps } from './operations.js';
