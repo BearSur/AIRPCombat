@@ -9,7 +9,7 @@ import { createCustomEncounter } from '../encounters/createCustomEncounter.js';
 import { WorldSnapshot } from '../World/WorldSnapshot.js';
 import {
     appendDepartureRecord,
-    contributeDynamicEntitiesWorldView,
+    buildBlueprintSummaries,
     createDynamicEntityOperationTools,
     createForgeBlueprintsTool,
     serializeDynamicEntitiesClientState,
@@ -398,9 +398,9 @@ test('实际 operation 提交新增与退场，网页视图更新控制权，战
     await commit('remove_unit', { unitId: clone.id, reason: '法术到期' });
     assert.ok(!page.view.playerUnitIds.includes(clone.id));
     assert.ok(!page.view.aiControlledPlayerUnitIds.includes(clone.id));
-    const view: { blueprints?: { units: object[] } } = {};
-    contributeDynamicEntitiesWorldView(world.dynamicEntities, view);
-    assert.deepEqual(Object.keys(view.blueprints!.units[0]!).sort(), ['key', 'name', 'summary']);
+    const summaries = buildBlueprintSummaries(world.dynamicEntities);
+    assert.ok(summaries);
+    assert.deepEqual(Object.keys(summaries.units[0]!).sort(), ['key', 'name', 'summary']);
     const clientState = serializeDynamicEntitiesClientState(world.dynamicEntities);
     assert.deepEqual(clientState, { removedUnitIds: [clone.id], blueprintCounts: { units: 3, skills: 1, equipments: 1, items: 1 } });
     const recordModule = new URL('../../../../sillytavern/battle-record.ts', import.meta.url);

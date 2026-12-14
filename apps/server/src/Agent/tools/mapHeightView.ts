@@ -1,6 +1,6 @@
 import { availableSkills } from '../../Battle/encounters/basicSkills.js';
-import { contributeDynamicEntitiesWorldView } from '../../Battle/dynamicEntities/summaries.js';
-import { contributeTerrainWorldView } from '../../Battle/terrain/worldView.js';
+import { buildBlueprintSummaries } from '../../Battle/dynamicEntities/summaries.js';
+import { serializeEntity } from '../../Battle/terrain/worldView.js';
 import type { BattleMap } from '../../Battle/World/BattleMap.js';
 import { getCellHeight } from '../../Battle/World/radiusHelper.js';
 import type { World } from '../../Battle/World/World.js';
@@ -174,21 +174,27 @@ export function buildCompactWorldState(
     padding: number = DEFAULT_UNIT_HEIGHT_PADDING,
 ) {
     const { turnDiagonalSteps, ...battleState } = world.battleState;
-    const result = {
+    const units = world.units.map(unit => {
+        const diagonalSteps = turnDiagonalSteps?.[unit.id] ?? 0;
+        return {
+            ...unit,
+            skills: availableSkills(unit, world),
+            ...(diagonalSteps > 0 ? { turnDiagonalSteps: diagonalSteps } : {}),
+            groundHeight: getCellHeight(world.battleMap, unit.gridPosition.x, unit.gridPosition.y),
+        };
+    });
+    const surfaceEffects = world.terrain.surfaceEffects.map(surface => serializeEntity(surface));
+    const props = world.terrain.props.map(prop => serializeEntity(prop));
+    const blueprints = buildBlueprintSummaries(world.dynamicEntities);
+
+    // 裁判可见隐藏规则和蓝图摘要，空集合不占用模型上下文。
+    return {
         battleState,
         ...(world.balanceScale ? { balanceScale: { ...world.balanceScale } } : {}),
         battleMap: buildUnitHeightRegions(world, padding),
-        units: world.units.map(unit => {
-            const diagonalSteps = turnDiagonalSteps?.[unit.id] ?? 0;
-            return {
-                ...unit,
-                skills: availableSkills(unit, world),
-                ...(diagonalSteps > 0 ? { turnDiagonalSteps: diagonalSteps } : {}),
-                groundHeight: getCellHeight(world.battleMap, unit.gridPosition.x, unit.gridPosition.y),
-            };
-        }),
+        units,
+        ...(surfaceEffects.length > 0 && { surfaceEffects }),
+        ...(props.length > 0 && { props }),
+        ...(blueprints && { blueprints }),
     };
-    contributeTerrainWorldView(world.terrain, result);
-    contributeDynamicEntitiesWorldView(world.dynamicEntities, result);
-    return result;
 }

@@ -14,5 +14,3 @@ export function createWorldAgent(world: World, battleContext: Encounter | string
     const agent = createDeepSeekAgent(systemPrompt, [createGetWorldStateTool(world), ...createBattleTools(world)]);
     return trackAgentMetrics(attachOperationScheduling(agent));
 }
-
-export const createWorldAgentWithPatch = createWorldAgent;

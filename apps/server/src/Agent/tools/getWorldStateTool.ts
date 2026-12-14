@@ -3,23 +3,21 @@ import type { World } from '../../Battle/World/World.js';
 import { buildCompactWorldState } from './mapHeightView.js';
 import { isOpposingUnit, publicUnitView } from './observerVisibility.js';
 
-function stripHiddenRules(entries: unknown) {
-    if (!Array.isArray(entries)) return entries;
-    return entries.map(entry => {
-        if (!entry || typeof entry !== 'object' || !('hiddenRules' in entry)) return entry;
-        const { hiddenRules: _hidden, ...publicEntry } = entry as Record<string, unknown>;
-        return publicEntry;
-    });
+function publicTerrainEntry<T extends { hiddenRules?: Record<string, string> }>(entry: T) {
+    const { hiddenRules, ...visible } = entry;
+    return visible;
 }
 
 function observedWorldState(world: World, viewerTeamId?: string) {
     const state = buildCompactWorldState(world);
     if (viewerTeamId === undefined) return state;
-    // 插件可附加含完整实体蓝图或隐藏规则的字段；阵营视图仅保留公共地形扩展。
+
+    // 阵营只能读取公开地形及可见单位信息，避免将裁判蓝图和隐藏规则发给决策 AI。
     return {
-        battleState: state.battleState, battleMap: state.battleMap,
-        ...('props' in state && { props: stripHiddenRules(state.props) }),
-        ...('surfaceEffects' in state && { surfaceEffects: stripHiddenRules(state.surfaceEffects) }),
+        battleState: state.battleState,
+        battleMap: state.battleMap,
+        ...(state.props && { props: state.props.map(publicTerrainEntry) }),
+        ...(state.surfaceEffects && { surfaceEffects: state.surfaceEffects.map(publicTerrainEntry) }),
         units: state.units.map(unit => isOpposingUnit(unit, viewerTeamId) ? publicUnitView(unit) : unit),
     };
 }

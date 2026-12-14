@@ -31,6 +31,22 @@ interface CommittedOperationSummary {
     results: CompletedCall[];
 }
 
+// 只有 execute_operations 可以调用这些写工具；注册顺序也决定模型看到的参数顺序。
+function createOperationTools(world: World): AgentTool[] {
+    return [
+        createApplyChangesTool(world),
+        new MoveUnitTool(world),
+        createDashTool(world),
+        ...createItemTools(world),
+        ...createEquipmentTools(world),
+        ...createBuffTools(world),
+        ...createSkillTools(world),
+        ...createBattleFlowTools(world),
+        ...createTerrainOperationTools(world),
+        ...createDynamicEntityOperationTools(world),
+    ];
+}
+
 // 一次调用按顺序提交一个或多个独立 operation；每项独立原子执行，失败仅回滚当前项并停止后续项。
 export class ExecuteOperationsTool implements AgentTool {
     public name = 'execute_operations';
@@ -46,21 +62,14 @@ export class ExecuteOperationsTool implements AgentTool {
     private readonly world: World;
     private readonly tools: Map<string, AgentTool>;
 
+    get operationToolNames(): string[] {
+        return Array.from(this.tools.keys());
+    }
+
     constructor(world: World) {
         this.world = world;
-        const writeTools = [
-            createApplyChangesTool(world),
-            new MoveUnitTool(world),
-            createDashTool(world),
-            ...createItemTools(world),
-            ...createEquipmentTools(world),
-            ...createBuffTools(world),
-            ...createSkillTools(world),
-            ...createBattleFlowTools(world),
-            ...createTerrainOperationTools(world),
-            ...createDynamicEntityOperationTools(world),
-        ];
-        assertUniqueToolNames([this.name, 'preview_move_path', 'forge_blueprints', ...writeTools.map(tool => tool.name)]);
+        const writeTools = createOperationTools(world);
+        assertUniqueToolNames([this.name, ...writeTools.map(tool => tool.name)]);
         this.tools = new Map(writeTools.map(tool => [tool.name, tool]));
         this.parameters = {
             type: 'object',

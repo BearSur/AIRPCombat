@@ -17,8 +17,3 @@ export function serializeTerrainClientState(state: TerrainState) {
         props: state.props.map(entity => serializeEntity(entity, false)),
     };
 }
-
-export function contributeTerrainWorldView(state: TerrainState, view: Record<string, unknown>) {
-    if (state.surfaceEffects.length) view.surfaceEffects = state.surfaceEffects.map(entity => serializeEntity(entity, true));
-    if (state.props.length) view.props = state.props.map(entity => serializeEntity(entity, true));
-}

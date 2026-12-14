@@ -34,10 +34,10 @@ export function equipmentSummary(equipment: EquipmentBlueprint) {
     return { key: equipment.blueprintKey, name: def.name, summary: def.description.slice(0, 120) };
 }
 
-export function contributeDynamicEntitiesWorldView({ blueprints }: DynamicEntitiesState, view: Record<string, unknown>) {
+export function buildBlueprintSummaries({ blueprints }: DynamicEntitiesState) {
     const { units, skills, equipments, items } = blueprints;
     if (!units.size && !skills.size && !equipments.size && !items.size) return;
-    view.blueprints = {
+    return {
         units: Array.from(units.values(), unitSummary),
         skills: Array.from(skills.values(), skillSummary),
         equipments: Array.from(equipments.values(), equipmentSummary),

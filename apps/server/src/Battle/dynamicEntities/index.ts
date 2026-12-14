@@ -4,7 +4,7 @@ export { resolveMissingPortrait } from './portraitResolver.js';
 export { captureDynamicEntitiesSnapshot, createDynamicEntitiesState, registerBlueprint, seedBlueprints, validateBlueprints } from './state.js';
 export {
     appendDepartureRecord,
-    contributeDynamicEntitiesWorldView,
+    buildBlueprintSummaries,
     equipmentSummary,
     evacuatedIds,
     itemSummary,
