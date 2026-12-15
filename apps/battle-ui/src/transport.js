@@ -43,6 +43,11 @@ export function registerHostActions(actions) {
   bridge?.registerBoardActions?.(actions);
 }
 
+export function notifyHostAssistantHidden(hidden) {
+  const bridge = getBridge();
+  bridge?.onAssistantHiddenChange?.(Boolean(hidden));
+}
+
 export function downloadHostBattleLog() {
   const bridge = getBridge();
   if (typeof bridge?.downloadLog !== 'function') return false;

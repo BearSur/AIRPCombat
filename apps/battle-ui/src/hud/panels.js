@@ -299,35 +299,74 @@ export function syncMapToolsLayout() {
   syncHostToolbarOffset({ wrapped: false, top: 16, right: window.innerWidth <= 560 ? 8 : 14 });
 }
 
-function renderStandaloneDecisionAiTrigger() {
+function renderStandaloneTopTriggers() {
   if (typeof document === 'undefined') return;
   const hud = $('#hud');
   if (!hud) return;
-  const shouldShow = Boolean(
+  const showDecisionAi = Boolean(
     !isHostEmbedded()
     && ui.battle?.decisionAiEnabled
     && ui.battle.phase !== 'preparing',
   );
-  let btn = $('#dai-top-trigger');
-  if (!shouldShow) {
-    btn?.remove();
+  const showAssistant = Boolean(
+    !isHostEmbedded()
+    && ui.battle?.assistantEnabled
+    && ui.battle.phase !== 'preparing',
+  );
+  let wrap = $('#standalone-top-triggers');
+  if (!showDecisionAi && !showAssistant) {
+    wrap?.remove();
     return;
   }
-  if (!btn) {
-    btn = document.createElement('button');
-    btn.type = 'button';
-    btn.id = 'dai-top-trigger';
-    btn.className = 'dai-top-trigger glass';
-    hud.append(btn);
+  if (!wrap) {
+    wrap = document.createElement('div');
+    wrap.id = 'standalone-top-triggers';
+    wrap.className = 'standalone-top-triggers';
+    hud.append(wrap);
   }
-  const activeCount = (ui.battle.decisionAiUnitIds ?? []).length;
-  btn.classList.toggle('on', ui.decisionAi.menuOpen || activeCount > 0);
-  btn.setAttribute('aria-expanded', String(ui.decisionAi.menuOpen));
-  btn.innerHTML = `${icon('decisionAi')}<span>独立决策</span>${activeCount > 0 ? `<span class="mt-badge">${html(activeCount)}</span>` : ''}`;
-  btn.onclick = event => {
-    event.stopPropagation();
-    hooks.toggleDecisionAiMenu();
-  };
+
+  let bearBtn = $('#bear-top-trigger');
+  if (!showAssistant) {
+    bearBtn?.remove();
+  } else {
+    if (!bearBtn) {
+      bearBtn = document.createElement('button');
+      bearBtn.type = 'button';
+      bearBtn.id = 'bear-top-trigger';
+      bearBtn.className = 'dai-top-trigger glass';
+      wrap.prepend(bearBtn);
+    }
+    const hidden = Boolean(ui.assistant.hidden);
+    bearBtn.classList.toggle('on', !hidden);
+    bearBtn.setAttribute('aria-pressed', String(!hidden));
+    bearBtn.title = hidden ? '显示小熊战术副官' : '收起小熊战术副官';
+    bearBtn.innerHTML = `${icon('paw')}<span>${hidden ? '显示小熊' : '隐藏小熊'}</span>`;
+    bearBtn.onclick = event => {
+      event.stopPropagation();
+      hooks.toggleBearHidden();
+    };
+  }
+
+  let daiBtn = $('#dai-top-trigger');
+  if (!showDecisionAi) {
+    daiBtn?.remove();
+  } else {
+    if (!daiBtn) {
+      daiBtn = document.createElement('button');
+      daiBtn.type = 'button';
+      daiBtn.id = 'dai-top-trigger';
+      daiBtn.className = 'dai-top-trigger glass';
+      wrap.append(daiBtn);
+    }
+    const activeCount = (ui.battle.decisionAiUnitIds ?? []).length;
+    daiBtn.classList.toggle('on', ui.decisionAi.menuOpen || activeCount > 0);
+    daiBtn.setAttribute('aria-expanded', String(ui.decisionAi.menuOpen));
+    daiBtn.innerHTML = `${icon('decisionAi')}<span>独立决策</span>${activeCount > 0 ? `<span class="mt-badge">${html(activeCount)}</span>` : ''}`;
+    daiBtn.onclick = event => {
+      event.stopPropagation();
+      hooks.toggleDecisionAiMenu();
+    };
+  }
 }
 
 export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
@@ -335,7 +374,7 @@ export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
   if (!container) return;
   if (!ui.battle) {
     container.replaceChildren();
-    renderStandaloneDecisionAiTrigger();
+    renderStandaloneTopTriggers();
     syncMapToolsLayout();
     return;
   }
@@ -430,7 +469,7 @@ export function renderMapTools({ toggleHeightMap, toggleViewMode } = {}) {
   const settleOpenBtn = container.querySelector('[data-settle-open]');
   if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
 
-  renderStandaloneDecisionAiTrigger();
+  renderStandaloneTopTriggers();
   syncMapToolsLayout();
 }
 

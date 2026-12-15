@@ -50,12 +50,25 @@ await build({
     banner: { js: `/* ${generated} */` },
 });
 
+const manifest = JSON.parse(await readFile(from('manifest.json'), 'utf8'));
+const version = typeof manifest?.version === 'string' && manifest.version.trim()
+    ? manifest.version.trim()
+    : '';
+if (!version) throw new Error('manifest.json 缺少有效的 version 字段');
+const versionQuery = `?v=${encodeURIComponent(version)}`;
+
+await writeFile(
+    resolve(folder, 'version.js'),
+    `/* ${generated} */\nexport const EXTENSION_VERSION = ${JSON.stringify(version)};\n`,
+);
+
 const html = await readFile(from('apps/battle-ui/index.html'), 'utf8');
 const boardScripts = '  <script type="module" src="src/main.js"></script>';
 if (!html.includes(boardScripts)) throw new Error('无法定位现有棋盘的脚本入口');
 await writeFile(
     resolve(folder, 'board.html'),
-    `<!-- ${generated} -->\n` + html
-        .replace('<link rel="stylesheet"', '<base href="../battle-ui/">\n<link rel="stylesheet"')
-        .replace(boardScripts, '  <script src="../sillytavern/board-app.js"></script>'),
+    `<!-- ${generated} (v${version}) -->\n` + html
+        .replace('<link rel="stylesheet" href="style.css">', `<base href="../battle-ui/">\n<link rel="stylesheet" href="style.css${versionQuery}">`)
+        .replace('<link rel="stylesheet" href="terrain-layers.css">', `<link rel="stylesheet" href="terrain-layers.css${versionQuery}">`)
+        .replace(boardScripts, `  <script src="../sillytavern/board-app.js${versionQuery}"></script>`),
 );

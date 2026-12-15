@@ -4,7 +4,7 @@
   "js": "apps/sillytavern/index.js",
   "css": "apps/sillytavern/style.css",
   "author": "BearSur",
-  "version": "0.1.0",
+  "version": "0.3.1",
   "homePage": "https://github.com/BearSur/AIRPCombat",
   "minimum_client_version": "1.16.0"
 }

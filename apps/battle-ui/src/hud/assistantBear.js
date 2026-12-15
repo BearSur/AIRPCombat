@@ -1,11 +1,13 @@
 import { BEAR_TIPS } from '../../assets/assistant/bear-tips.js';
 import { html } from '../icons.js';
+import { notifyHostAssistantHidden } from '../transport.js';
 import {
   $,
   alive,
   hooks,
   isPlayer,
   resource,
+  saveAssistantHidden,
   saveAssistantPos,
   saveAssistantTipsMuted,
   ui,
@@ -265,7 +267,7 @@ export function clearBearTip(rerender = true) {
 
 export function showBearTip(customText) {
   if (ui.assistant.tipsMuted && !customText) return false;
-  if (ui.assistant.open || !ui.battle?.assistantEnabled) return false;
+  if (ui.assistant.open || ui.assistant.hidden || !ui.battle?.assistantEnabled) return false;
   const text = customText || drawNextRandomTip(ui.assistant);
   if (!text) return false;
   clearTimeout(tipHideTimer);
@@ -282,7 +284,7 @@ export function scheduleNextBearTip() {
   const delay = BEAR_TIP_MIN_MS + Math.floor(Math.random() * (BEAR_TIP_MAX_MS - BEAR_TIP_MIN_MS));
   tipLoopTimer = setTimeout(() => {
     const busy = Boolean(ui.assistant.streaming || ui.battle?.assistantBusy || ui.assistant.sending);
-    if (ui.battle?.assistantEnabled && !ui.assistant.open && !ui.assistant.tipsMuted && !busy && !ui.battle?.pendingQuestion) {
+    if (ui.battle?.assistantEnabled && !ui.assistant.hidden && !ui.assistant.open && !ui.assistant.tipsMuted && !busy && !ui.battle?.pendingQuestion) {
       showBearTip();
     }
     scheduleNextBearTip();
@@ -293,7 +295,7 @@ export function ensureBearTimers() {
   if (!tipLoopTimer) scheduleNextBearTip();
   if (!sleepCheckTimer && typeof globalThis.setInterval === 'function') {
     sleepCheckTimer = setInterval(() => {
-      if (ui.battle?.assistantEnabled) syncBearSpriteMood();
+      if (ui.battle?.assistantEnabled && !ui.assistant.hidden) syncBearSpriteMood();
     }, 15_000);
   }
 }
@@ -472,9 +474,37 @@ export function toggleBearTipsMuted() {
   renderAssistantBear();
 }
 
+export function setBearHidden(hidden) {
+  const next = Boolean(hidden);
+  ui.assistant.hidden = next;
+  saveAssistantHidden(next);
+  if (next) {
+    ui.assistant.open = false;
+    ui.assistant.gearMenuOpen = false;
+    clearBearTip(false);
+  } else {
+    touchBearInteraction();
+  }
+  notifyHostAssistantHidden(next);
+  renderAssistantBear();
+  hooks.renderMapTools?.();
+}
+
+export function toggleBearHidden(forceHidden) {
+  if (!ui.battle?.assistantEnabled) return;
+  const next = typeof forceHidden === 'boolean' ? forceHidden : !ui.assistant.hidden;
+  setBearHidden(next);
+}
+
 export function toggleBearPanel(forceOpen) {
   if (!ui.battle?.assistantEnabled) return;
   const next = typeof forceOpen === 'boolean' ? forceOpen : !ui.assistant.open;
+  if (next && ui.assistant.hidden) {
+    ui.assistant.hidden = false;
+    saveAssistantHidden(false);
+    notifyHostAssistantHidden(false);
+    hooks.renderMapTools?.();
+  }
   ui.assistant.open = next;
   ui.assistant.gearMenuOpen = false;
   if (next) clearBearTip(false);
@@ -556,7 +586,7 @@ function bindBearDrag(dock, btn) {
 export function renderBearDock() {
   const dock = $('#bear-dock');
   if (!dock) return;
-  const enabled = Boolean(ui.battle?.assistantEnabled);
+  const enabled = Boolean(ui.battle?.assistantEnabled && !ui.assistant.hidden);
   dock.hidden = !enabled;
   if (!enabled) {
     clearInterval(spriteTimer);
@@ -808,13 +838,14 @@ function gearMenuHtml() {
     </button>
     <button type="button" class="bp-menu-item" data-gear-clear><span>清空对话记忆</span></button>
     <button type="button" class="bp-menu-item" data-gear-home><span>小熊回到战报上方</span></button>
+    <button type="button" class="bp-menu-item" data-gear-hide><span>收起小熊</span></button>
   </div>`;
 }
 
 export function renderBearPanel() {
   const floatEl = $('#bear-panel-float');
   if (!floatEl) return;
-  const show = Boolean(ui.battle?.assistantEnabled && ui.assistant.open);
+  const show = Boolean(ui.battle?.assistantEnabled && !ui.assistant.hidden && ui.assistant.open);
   floatEl.hidden = !show;
   if (!show) return;
 
@@ -917,6 +948,14 @@ export function renderBearPanel() {
     homeBtn.onclick = event => {
       event.stopPropagation();
       resetBearPosition();
+    };
+  }
+
+  const hideBtn = floatEl.querySelector('[data-gear-hide]');
+  if (hideBtn) {
+    hideBtn.onclick = event => {
+      event.stopPropagation();
+      setBearHidden(true);
     };
   }
 

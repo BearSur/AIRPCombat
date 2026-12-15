@@ -100,6 +100,7 @@ import {
   renderAssistantBear,
   resetAssistantTransient,
   syncBearGeometry,
+  toggleBearHidden,
   toggleBearPanel,
   triggerBearMood,
 } from './hud/assistantBear.js';
@@ -1005,6 +1006,7 @@ Object.assign(hooks, {
   sendAssistantChat,
   abortAssistant,
   clearAssistant,
+  toggleBearHidden,
   renderAssistantBear,
   clickCell,
   handleRightClick,
@@ -1048,6 +1050,8 @@ function boot() {
   initHostBridge();
   registerHostActions({
     toggleDecisionAiMenu: () => toggleDecisionAiMenu(),
+    toggleAssistantHidden: () => toggleBearHidden(),
+    isAssistantHidden: () => Boolean(ui.assistant.hidden),
     refreshBattleStatus: () => renderBattleStatus(),
   });
 

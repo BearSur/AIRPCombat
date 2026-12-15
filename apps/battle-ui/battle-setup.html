@@ -105,6 +105,13 @@
             <option value="all_npcs">全部非玩家启用</option>
           </select>
         </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted,#cfc3ab);">
+          <span>小熊助手</span>
+          <select id="assistant-enabled" style="height:34px;padding:0 10px;border-radius:8px;border:1px solid rgba(235,225,203,.24);background:#171411;color:#f3ecdc;font-size:13px;">
+            <option value="on" selected>开启（推荐）</option>
+            <option value="off">关闭</option>
+          </select>
+        </label>
         <a href="/">返回战斗页</a>
       </div>
       <p id="status" role="status"></p>
@@ -132,6 +139,7 @@
     const form = document.querySelector('#setup');
     const description = document.querySelector('#description');
     const decisionAiModeSelect = document.querySelector('#decision-ai-mode');
+    const assistantEnabledSelect = document.querySelector('#assistant-enabled');
     try {
       const savedMode = localStorage.getItem('airpcombat.setup.decisionAiMode');
       if (savedMode && ['off', 'auto', 'all_npcs'].includes(savedMode)) {
@@ -139,6 +147,13 @@
       }
       decisionAiModeSelect.addEventListener('change', () => {
         try { localStorage.setItem('airpcombat.setup.decisionAiMode', decisionAiModeSelect.value); } catch {}
+      });
+      const savedAssistant = localStorage.getItem('airpcombat.setup.assistantEnabled');
+      if (savedAssistant === 'on' || savedAssistant === 'off') {
+        assistantEnabledSelect.value = savedAssistant;
+      }
+      assistantEnabledSelect.addEventListener('change', () => {
+        try { localStorage.setItem('airpcombat.setup.assistantEnabled', assistantEnabledSelect.value); } catch {}
       });
     } catch {}
     const submit = form.querySelector('[type="submit"]');
@@ -242,6 +257,7 @@
           body: JSON.stringify({
             description: description.value,
             decisionAiMode: decisionAiModeSelect?.value || 'off',
+            assistantEnabled: assistantEnabledSelect?.value !== 'off',
           }),
         });
         const result = await response.json();

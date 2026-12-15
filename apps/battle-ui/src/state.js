@@ -11,6 +11,7 @@ export const HEIGHT_MAP_OPACITY = 0.7;
 export const AI_PILL_OPEN_KEY = 'airpcombat.aiPill.open';
 export const DECISION_AI_SPOILER_FREE_KEY = 'airpcombat.decisionAi.spoilerFree';
 export const ASSISTANT_TIPS_MUTED_KEY = 'airpcombat.assistant.tipsMuted';
+export const ASSISTANT_HIDDEN_KEY = 'airpcombat.assistant.hidden';
 export const ASSISTANT_POS_KEY = 'airpcombat.assistant.pos.v2';
 export const INTRO_LAST_BATTLE_KEY = 'airpcombat.intro.lastBattleId';
 export const BATTLE_INTRO_DELAY_MS = 500;
@@ -65,6 +66,22 @@ export function loadAssistantTipsMuted() {
 export function saveAssistantTipsMuted(muted) {
   try {
     globalThis.localStorage?.setItem(ASSISTANT_TIPS_MUTED_KEY, muted ? 'true' : 'false');
+  } catch {
+    // 忽略存储不可用错误。
+  }
+}
+
+export function loadAssistantHidden() {
+  try {
+    return globalThis.localStorage?.getItem(ASSISTANT_HIDDEN_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveAssistantHidden(hidden) {
+  try {
+    globalThis.localStorage?.setItem(ASSISTANT_HIDDEN_KEY, hidden ? 'true' : 'false');
   } catch {
     // 忽略存储不可用错误。
   }
@@ -178,6 +195,7 @@ export const ui = {
   },
   assistant: {
     open: false,
+    hidden: loadAssistantHidden(),
     gearMenuOpen: false,
     pos: loadAssistantPos(),
     tipsMuted: loadAssistantTipsMuted(),
@@ -237,6 +255,7 @@ export const hooks = {
   sendAssistantChat: () => Promise.resolve(),
   abortAssistant: () => Promise.resolve(),
   clearAssistant: () => Promise.resolve(),
+  toggleBearHidden: () => {},
   renderAssistantBear: () => {},
   clickCell: () => {},
   handleRightClick: () => {},

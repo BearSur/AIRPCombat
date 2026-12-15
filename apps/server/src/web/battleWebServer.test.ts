@@ -1221,3 +1221,59 @@ test('createLoggedBattleRuntime 通过 assistant.trackAgent 将小熊助手的�
     const raw = await readFile(join(logDirectory, files[0]!), 'utf8');
     assert.match(raw, /咕呜，往前走 2 格就能打到！/);
 });
+
+test('POST /api/battle 支持 assistantEnabled 开关并拒绝非布尔值', async context => {
+    const receivedFlags: Array<boolean | undefined> = [];
+    const models = createModels();
+    models.setProvider(deepseekProvider());
+    const model = models.getModel('deepseek', 'deepseek-flash');
+    assert.ok(model);
+    const server = createBattleWebServer({
+        prepareFromDescription: async () => createTestEncounter(),
+        createRuntime: (encounter, _battlePromptPatch, _mode, _assistantPromptPatch, assistantEnabled) => {
+            receivedFlags.push(assistantEnabled);
+            const agent = attachOperationScheduling(new Agent({
+                initialState: { model, systemPrompt: '开关验证', tools: createBattleTools(encounter.world) },
+                streamFn: () => offlineResponse([]),
+            }));
+            return {
+                agent,
+                assistantEnabled,
+                assistant: {
+                    agentFactory: (systemPrompt, tools) => new Agent({
+                        initialState: { model, systemPrompt, tools },
+                        streamFn: () => offlineResponse([], 'OK'),
+                    }),
+                },
+            };
+        },
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    context.after(async () => {
+        const closed = once(server, 'close');
+        server.close();
+        server.closeAllConnections();
+        await closed;
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const url = 'http://127.0.0.1:' + address.port;
+
+    const invalid = await fetch(url + '/api/battle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ description: '非法助手开关', assistantEnabled: 'off' }),
+    });
+    assert.equal(invalid.status, 400);
+
+    const disabled = await fetch(url + '/api/battle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ description: '关闭小熊助手', assistantEnabled: false }),
+    });
+    assert.equal(disabled.status, 200);
+    const disabledBody = await disabled.json();
+    assert.equal(disabledBody.battle.assistantEnabled, false);
+    assert.deepEqual(receivedFlags, [false]);
+});

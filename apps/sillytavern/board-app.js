@@ -38,6 +38,10 @@
     const bridge = getBridge();
     bridge?.registerBoardActions?.(actions);
   }
+  function notifyHostAssistantHidden(hidden) {
+    const bridge = getBridge();
+    bridge?.onAssistantHiddenChange?.(Boolean(hidden));
+  }
   function downloadHostBattleLog() {
     const bridge = getBridge();
     if (typeof bridge?.downloadLog !== "function") return false;
@@ -224,6 +228,7 @@
   var AI_PILL_OPEN_KEY = "airpcombat.aiPill.open";
   var DECISION_AI_SPOILER_FREE_KEY = "airpcombat.decisionAi.spoilerFree";
   var ASSISTANT_TIPS_MUTED_KEY = "airpcombat.assistant.tipsMuted";
+  var ASSISTANT_HIDDEN_KEY = "airpcombat.assistant.hidden";
   var ASSISTANT_POS_KEY = "airpcombat.assistant.pos.v2";
   var INTRO_LAST_BATTLE_KEY = "airpcombat.intro.lastBattleId";
   var BATTLE_INTRO_DELAY_MS = 500;
@@ -269,6 +274,19 @@
   function saveAssistantTipsMuted(muted) {
     try {
       globalThis.localStorage?.setItem(ASSISTANT_TIPS_MUTED_KEY, muted ? "true" : "false");
+    } catch {
+    }
+  }
+  function loadAssistantHidden() {
+    try {
+      return globalThis.localStorage?.getItem(ASSISTANT_HIDDEN_KEY) === "true";
+    } catch {
+      return false;
+    }
+  }
+  function saveAssistantHidden(hidden) {
+    try {
+      globalThis.localStorage?.setItem(ASSISTANT_HIDDEN_KEY, hidden ? "true" : "false");
     } catch {
     }
   }
@@ -379,6 +397,7 @@
     },
     assistant: {
       open: false,
+      hidden: loadAssistantHidden(),
       gearMenuOpen: false,
       pos: loadAssistantPos(),
       tipsMuted: loadAssistantTipsMuted(),
@@ -446,6 +465,8 @@
     sendAssistantChat: () => Promise.resolve(),
     abortAssistant: () => Promise.resolve(),
     clearAssistant: () => Promise.resolve(),
+    toggleBearHidden: () => {
+    },
     renderAssistantBear: () => {
     },
     clickCell: () => {
@@ -4382,40 +4403,75 @@
     delete root.dataset.mapToolsNearRight;
     syncHostToolbarOffset({ wrapped: false, top: 16, right: window.innerWidth <= 560 ? 8 : 14 });
   }
-  function renderStandaloneDecisionAiTrigger() {
+  function renderStandaloneTopTriggers() {
     if (typeof document === "undefined") return;
     const hud = $("#hud");
     if (!hud) return;
-    const shouldShow = Boolean(
+    const showDecisionAi = Boolean(
       !isHostEmbedded() && ui.battle?.decisionAiEnabled && ui.battle.phase !== "preparing"
     );
-    let btn = $("#dai-top-trigger");
-    if (!shouldShow) {
-      btn?.remove();
+    const showAssistant = Boolean(
+      !isHostEmbedded() && ui.battle?.assistantEnabled && ui.battle.phase !== "preparing"
+    );
+    let wrap = $("#standalone-top-triggers");
+    if (!showDecisionAi && !showAssistant) {
+      wrap?.remove();
       return;
     }
-    if (!btn) {
-      btn = document.createElement("button");
-      btn.type = "button";
-      btn.id = "dai-top-trigger";
-      btn.className = "dai-top-trigger glass";
-      hud.append(btn);
+    if (!wrap) {
+      wrap = document.createElement("div");
+      wrap.id = "standalone-top-triggers";
+      wrap.className = "standalone-top-triggers";
+      hud.append(wrap);
     }
-    const activeCount = (ui.battle.decisionAiUnitIds ?? []).length;
-    btn.classList.toggle("on", ui.decisionAi.menuOpen || activeCount > 0);
-    btn.setAttribute("aria-expanded", String(ui.decisionAi.menuOpen));
-    btn.innerHTML = `${icon("decisionAi")}<span>\u72EC\u7ACB\u51B3\u7B56</span>${activeCount > 0 ? `<span class="mt-badge">${html(activeCount)}</span>` : ""}`;
-    btn.onclick = (event) => {
-      event.stopPropagation();
-      hooks.toggleDecisionAiMenu();
-    };
+    let bearBtn = $("#bear-top-trigger");
+    if (!showAssistant) {
+      bearBtn?.remove();
+    } else {
+      if (!bearBtn) {
+        bearBtn = document.createElement("button");
+        bearBtn.type = "button";
+        bearBtn.id = "bear-top-trigger";
+        bearBtn.className = "dai-top-trigger glass";
+        wrap.prepend(bearBtn);
+      }
+      const hidden = Boolean(ui.assistant.hidden);
+      bearBtn.classList.toggle("on", !hidden);
+      bearBtn.setAttribute("aria-pressed", String(!hidden));
+      bearBtn.title = hidden ? "\u663E\u793A\u5C0F\u718A\u6218\u672F\u526F\u5B98" : "\u6536\u8D77\u5C0F\u718A\u6218\u672F\u526F\u5B98";
+      bearBtn.innerHTML = `${icon("paw")}<span>${hidden ? "\u663E\u793A\u5C0F\u718A" : "\u9690\u85CF\u5C0F\u718A"}</span>`;
+      bearBtn.onclick = (event) => {
+        event.stopPropagation();
+        hooks.toggleBearHidden();
+      };
+    }
+    let daiBtn = $("#dai-top-trigger");
+    if (!showDecisionAi) {
+      daiBtn?.remove();
+    } else {
+      if (!daiBtn) {
+        daiBtn = document.createElement("button");
+        daiBtn.type = "button";
+        daiBtn.id = "dai-top-trigger";
+        daiBtn.className = "dai-top-trigger glass";
+        wrap.append(daiBtn);
+      }
+      const activeCount = (ui.battle.decisionAiUnitIds ?? []).length;
+      daiBtn.classList.toggle("on", ui.decisionAi.menuOpen || activeCount > 0);
+      daiBtn.setAttribute("aria-expanded", String(ui.decisionAi.menuOpen));
+      daiBtn.innerHTML = `${icon("decisionAi")}<span>\u72EC\u7ACB\u51B3\u7B56</span>${activeCount > 0 ? `<span class="mt-badge">${html(activeCount)}</span>` : ""}`;
+      daiBtn.onclick = (event) => {
+        event.stopPropagation();
+        hooks.toggleDecisionAiMenu();
+      };
+    }
   }
   function renderMapTools({ toggleHeightMap: toggleHeightMap2, toggleViewMode: toggleViewMode2 } = {}) {
     const container = $("#map-tools");
     if (!container) return;
     if (!ui.battle) {
       container.replaceChildren();
-      renderStandaloneDecisionAiTrigger();
+      renderStandaloneTopTriggers();
       syncMapToolsLayout();
       return;
     }
@@ -4504,7 +4560,7 @@
     if (timelineOpenBtn) timelineOpenBtn.onclick = () => hooks.toggleTimeline();
     const settleOpenBtn = container.querySelector("[data-settle-open]");
     if (settleOpenBtn) settleOpenBtn.onclick = openSettleModal;
-    renderStandaloneDecisionAiTrigger();
+    renderStandaloneTopTriggers();
     syncMapToolsLayout();
   }
   function unitRefBadge(unit) {
@@ -6494,7 +6550,7 @@
   }
   function showBearTip(customText) {
     if (ui.assistant.tipsMuted && !customText) return false;
-    if (ui.assistant.open || !ui.battle?.assistantEnabled) return false;
+    if (ui.assistant.open || ui.assistant.hidden || !ui.battle?.assistantEnabled) return false;
     const text = customText || drawNextRandomTip(ui.assistant);
     if (!text) return false;
     clearTimeout(tipHideTimer);
@@ -6510,7 +6566,7 @@
     const delay = BEAR_TIP_MIN_MS + Math.floor(Math.random() * (BEAR_TIP_MAX_MS - BEAR_TIP_MIN_MS));
     tipLoopTimer = setTimeout(() => {
       const busy = Boolean(ui.assistant.streaming || ui.battle?.assistantBusy || ui.assistant.sending);
-      if (ui.battle?.assistantEnabled && !ui.assistant.open && !ui.assistant.tipsMuted && !busy && !ui.battle?.pendingQuestion) {
+      if (ui.battle?.assistantEnabled && !ui.assistant.hidden && !ui.assistant.open && !ui.assistant.tipsMuted && !busy && !ui.battle?.pendingQuestion) {
         showBearTip();
       }
       scheduleNextBearTip();
@@ -6520,7 +6576,7 @@
     if (!tipLoopTimer) scheduleNextBearTip();
     if (!sleepCheckTimer && typeof globalThis.setInterval === "function") {
       sleepCheckTimer = setInterval(() => {
-        if (ui.battle?.assistantEnabled) syncBearSpriteMood();
+        if (ui.battle?.assistantEnabled && !ui.assistant.hidden) syncBearSpriteMood();
       }, 15e3);
     }
   }
@@ -6687,9 +6743,35 @@
     touchBearInteraction();
     renderAssistantBear();
   }
+  function setBearHidden(hidden) {
+    const next = Boolean(hidden);
+    ui.assistant.hidden = next;
+    saveAssistantHidden(next);
+    if (next) {
+      ui.assistant.open = false;
+      ui.assistant.gearMenuOpen = false;
+      clearBearTip(false);
+    } else {
+      touchBearInteraction();
+    }
+    notifyHostAssistantHidden(next);
+    renderAssistantBear();
+    hooks.renderMapTools?.();
+  }
+  function toggleBearHidden(forceHidden) {
+    if (!ui.battle?.assistantEnabled) return;
+    const next = typeof forceHidden === "boolean" ? forceHidden : !ui.assistant.hidden;
+    setBearHidden(next);
+  }
   function toggleBearPanel(forceOpen) {
     if (!ui.battle?.assistantEnabled) return;
     const next = typeof forceOpen === "boolean" ? forceOpen : !ui.assistant.open;
+    if (next && ui.assistant.hidden) {
+      ui.assistant.hidden = false;
+      saveAssistantHidden(false);
+      notifyHostAssistantHidden(false);
+      hooks.renderMapTools?.();
+    }
     ui.assistant.open = next;
     ui.assistant.gearMenuOpen = false;
     if (next) clearBearTip(false);
@@ -6763,7 +6845,7 @@
   function renderBearDock() {
     const dock = $("#bear-dock");
     if (!dock) return;
-    const enabled = Boolean(ui.battle?.assistantEnabled);
+    const enabled = Boolean(ui.battle?.assistantEnabled && !ui.assistant.hidden);
     dock.hidden = !enabled;
     if (!enabled) {
       clearInterval(spriteTimer);
@@ -6986,12 +7068,13 @@
     </button>
     <button type="button" class="bp-menu-item" data-gear-clear><span>\u6E05\u7A7A\u5BF9\u8BDD\u8BB0\u5FC6</span></button>
     <button type="button" class="bp-menu-item" data-gear-home><span>\u5C0F\u718A\u56DE\u5230\u6218\u62A5\u4E0A\u65B9</span></button>
+    <button type="button" class="bp-menu-item" data-gear-hide><span>\u6536\u8D77\u5C0F\u718A</span></button>
   </div>`;
   }
   function renderBearPanel() {
     const floatEl = $("#bear-panel-float");
     if (!floatEl) return;
-    const show = Boolean(ui.battle?.assistantEnabled && ui.assistant.open);
+    const show = Boolean(ui.battle?.assistantEnabled && !ui.assistant.hidden && ui.assistant.open);
     floatEl.hidden = !show;
     if (!show) return;
     const prevInput = floatEl.querySelector("[data-chat-input]");
@@ -7085,6 +7168,13 @@
       homeBtn.onclick = (event) => {
         event.stopPropagation();
         resetBearPosition();
+      };
+    }
+    const hideBtn = floatEl.querySelector("[data-gear-hide]");
+    if (hideBtn) {
+      hideBtn.onclick = (event) => {
+        event.stopPropagation();
+        setBearHidden(true);
       };
     }
     syncBearGeometry();
@@ -9423,6 +9513,7 @@
     sendAssistantChat,
     abortAssistant,
     clearAssistant,
+    toggleBearHidden,
     renderAssistantBear,
     clickCell,
     handleRightClick,
@@ -9465,6 +9556,8 @@
     initHostBridge();
     registerHostActions({
       toggleDecisionAiMenu: () => toggleDecisionAiMenu(),
+      toggleAssistantHidden: () => toggleBearHidden(),
+      isAssistantHidden: () => Boolean(ui.assistant.hidden),
       refreshBattleStatus: () => renderBattleStatus()
     });
     addEventListener("click", () => {

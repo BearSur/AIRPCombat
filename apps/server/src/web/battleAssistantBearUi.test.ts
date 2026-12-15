@@ -19,6 +19,10 @@ const {
     handleAssistantStreamEvent,
     resetAssistantTransient,
     resolveBearMood,
+    setBearHidden,
+    showBearTip,
+    toggleBearHidden,
+    toggleBearPanel,
 } = bearModule;
 const { BEAR_TIPS } = tipsModule;
 
@@ -190,4 +194,51 @@ test('小熊气泡渲染支持 Markdown、战棋要素高亮与 XSS 转义', () 
     assert.match(rendered, /<span class="lg-buff">「防御姿态」<\/span>/);
     assert.match(rendered, /<ul class="bm-list"><li>.*<em>斜角位<\/em><\/li><li>&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/li><\/ul>/);
     assert.doesNotMatch(rendered, /<script>/);
+});
+
+test('小熊收起状态会关闭浮窗、抑制小贴士并持久化，重新展开面板时自动召回', () => {
+    const store = new Map<string, string>();
+    const prevStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: {
+            getItem: (key: string) => store.get(key) ?? null,
+            setItem: (key: string, value: string) => { store.set(key, String(value)); },
+            removeItem: (key: string) => { store.delete(key); },
+        },
+    });
+    try {
+        ui.battle = makeSampleBattle({ assistantEnabled: true });
+        ui.assistant.hidden = false;
+        ui.assistant.open = true;
+        ui.assistant.gearMenuOpen = true;
+        ui.assistant.activeTip = '按 H 查看高度图';
+
+        setBearHidden(true);
+        assert.equal(ui.assistant.hidden, true);
+        assert.equal(ui.assistant.open, false);
+        assert.equal(ui.assistant.gearMenuOpen, false);
+        assert.equal(ui.assistant.activeTip, '');
+        assert.equal(store.get(stateModule.ASSISTANT_HIDDEN_KEY), 'true');
+        assert.equal(stateModule.loadAssistantHidden(), true);
+        assert.equal(showBearTip('测试提示'), false);
+
+        // 快捷键或主动打开面板时自动召回小熊
+        toggleBearPanel(true);
+        assert.equal(ui.assistant.hidden, false);
+        assert.equal(ui.assistant.open, true);
+        assert.equal(store.get(stateModule.ASSISTANT_HIDDEN_KEY), 'false');
+
+        // 显隐切换仅在启用助手时生效
+        toggleBearHidden();
+        assert.equal(ui.assistant.hidden, true);
+        ui.battle = makeSampleBattle({ assistantEnabled: false });
+        toggleBearHidden(false);
+        assert.equal(ui.assistant.hidden, true);
+    } finally {
+        ui.assistant.hidden = false;
+        ui.assistant.open = false;
+        if (prevStorage) Object.defineProperty(globalThis, 'localStorage', prevStorage);
+        else delete (globalThis as Record<string, unknown>).localStorage;
+    }
 });

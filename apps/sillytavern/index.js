@@ -1,5 +1,12 @@
+import { EXTENSION_VERSION } from './version.js';
+
 const context = () => SillyTavern.getContext();
 const asset = name => new URL(name, import.meta.url);
+const versionedAssetUrl = name => {
+    const url = asset(name);
+    if (EXTENSION_VERSION) url.searchParams.set('v', EXTENSION_VERSION);
+    return url.href;
+};
 const battleTag = /<battle_setup>\s*([\s\S]*?)\s*<\/battle_setup>/i;
 const recordHeader = '【AIRPCombat 战斗已结算】';
 const SETTINGS_KEY = 'airpcombat';
@@ -233,6 +240,7 @@ function ensureSettings() {
             decisionAiMode: 'auto',
             migratedDecisionAiDefault: true,
             decisionAiPresetId: '',
+            assistantEnabled: true,
             assistantPresetId: '',
             promptPresets: [initialPrompt, destinyPrompt],
             activePromptPresetId: initialPrompt.id,
@@ -265,6 +273,9 @@ function ensureSettings() {
     }
     if (typeof stored.decisionAiPresetId !== 'string' || (stored.decisionAiPresetId && !validIds.has(stored.decisionAiPresetId))) {
         stored.decisionAiPresetId = '';
+    }
+    if (typeof stored.assistantEnabled !== 'boolean') {
+        stored.assistantEnabled = true;
     }
     if (typeof stored.assistantPresetId !== 'string' || (stored.assistantPresetId && !validIds.has(stored.assistantPresetId))) {
         stored.assistantPresetId = '';
@@ -330,6 +341,7 @@ function getAgentPresets() {
         battlePreset,
         decisionAiPreset,
         assistantPreset,
+        assistantEnabled: settings.assistantEnabled !== false,
         assistantPresetId: settings.assistantPresetId || '',
         decisionAiMode: settings.decisionAiMode,
         shared: setupPreset.id === battlePreset.id,
@@ -348,7 +360,7 @@ function activePresetsLabel() {
 }
 
 async function getRuntime() {
-    loadRuntime ??= import('./runtime.bundle.js').catch(error => {
+    loadRuntime ??= import(versionedAssetUrl('./runtime.bundle.js')).catch(error => {
         loadRuntime = undefined;
         throw error;
     });
@@ -414,6 +426,7 @@ settingsDialog.innerHTML = `
             <div class="airp-st-title">
                 <i class="fa-solid fa-dice-d20"></i>
                 <strong>AIRPCombat</strong>
+                <span class="airp-st-version">v${EXTENSION_VERSION}</span>
             </div>
             <div class="airp-st-header-actions">
                 <button type="button" class="menu_button" data-st-open-board hidden>
@@ -464,6 +477,13 @@ settingsDialog.innerHTML = `
                     <label class="airp-st-field">
                         <span>独立决策 AI 模型预设</span>
                         <select class="text_pole" data-st-decision-preset></select>
+                    </label>
+                    <label class="airp-st-field">
+                        <span>玩家 AI 助手（小熊）</span>
+                        <select class="text_pole" data-st-assistant-enabled>
+                            <option value="on">开启（推荐）</option>
+                            <option value="off">关闭（不启用小熊助手）</option>
+                        </select>
                     </label>
                     <label class="airp-st-field">
                         <span>玩家 AI 助手（小熊）模型预设</span>
@@ -679,7 +699,7 @@ battleDialog.className = 'airp-dialog';
 battleDialog.setAttribute('aria-label', 'AIRPCombat 棋盘');
 battleDialog.innerHTML = `
     <header class="airp-header">
-        <strong>AIRPCombat</strong>
+        <strong>AIRPCombat <span class="airp-st-version">v${EXTENSION_VERSION}</span></strong>
         <span data-status role="status" aria-live="polite"></span>
         <button type="button" data-window-mode class="menu_button" hidden>窗口模式</button>
         <button type="button" data-open-settings class="menu_button">设置</button>
@@ -710,6 +730,7 @@ battleDialog.innerHTML = `
         <div class="airp-buttons">
             <button type="button" data-reset class="menu_button">丢弃本地战斗</button>
             <button type="button" data-decision-ai class="menu_button" hidden>独立决策 AI</button>
+            <button type="button" data-assistant-toggle class="menu_button" hidden>隐藏小熊</button>
             <button type="button" data-download-log class="menu_button">下载战斗日志</button>
             <button type="button" data-send class="menu_button interactable" hidden>确认并生成战斗描述</button>
         </div>
@@ -723,6 +744,7 @@ battleDialog.innerHTML = `
                     <button type="button" role="menuitem" data-fs-window>❐ 切换窗口模式</button>
                     <button type="button" role="menuitem" data-fs-settings>⚙ API 预设设置</button>
                     <button type="button" role="menuitem" data-fs-decision-ai hidden>♞ 独立决策 AI</button>
+                    <button type="button" role="menuitem" data-fs-assistant-toggle hidden>🐾 隐藏小熊助手</button>
                     <button type="button" role="menuitem" data-fs-download>⬇ 下载战斗日志</button>
                     <button type="button" role="menuitem" data-fs-close>✕ 返回酒馆</button>
                     <div class="airp-fs-sep" role="separator"></div>
@@ -822,6 +844,7 @@ const stSetupSelect = settingsDialog.querySelector('[data-st-setup-preset]');
 const stBattleSelect = settingsDialog.querySelector('[data-st-battle-preset]');
 const stDecisionModeSelect = settingsDialog.querySelector('[data-st-decision-mode]');
 const stDecisionPresetSelect = settingsDialog.querySelector('[data-st-decision-preset]');
+const stAssistantEnabledSelect = settingsDialog.querySelector('[data-st-assistant-enabled]');
 const stAssistantPresetSelect = settingsDialog.querySelector('[data-st-assistant-preset]');
 const stPresetList = settingsDialog.querySelector('[data-st-preset-list]');
 const edName = settingsDialog.querySelector('[data-ed-name]');
@@ -876,6 +899,7 @@ const setupOpenSettingsBtn = battleDialog.querySelector('[data-setup-open-settin
 const board = battleDialog.querySelector('[data-board]');
 const resetButton = battleDialog.querySelector('[data-reset]');
 const decisionAiButton = battleDialog.querySelector('[data-decision-ai]');
+const assistantToggleButton = battleDialog.querySelector('[data-assistant-toggle]');
 const sendButton = battleDialog.querySelector('[data-send]');
 const windowModeButton = battleDialog.querySelector('[data-window-mode]');
 const status = battleDialog.querySelector('[data-status]');
@@ -887,6 +911,7 @@ const fsMenu = battleDialog.querySelector('[data-fs-menu]');
 const fsWindowButton = battleDialog.querySelector('[data-fs-window]');
 const fsSettingsButton = battleDialog.querySelector('[data-fs-settings]');
 const fsDecisionAiButton = battleDialog.querySelector('[data-fs-decision-ai]');
+const fsAssistantToggleButton = battleDialog.querySelector('[data-fs-assistant-toggle]');
 const fsDownloadButton = battleDialog.querySelector('[data-fs-download]');
 const fsCloseButton = battleDialog.querySelector('[data-fs-close]');
 const fsResetButton = battleDialog.querySelector('[data-fs-reset]');
@@ -1018,8 +1043,12 @@ function renderSettings() {
     stDecisionModeSelect.value = settings.decisionAiMode;
     stDecisionPresetSelect.value = settings.decisionAiPresetId || '';
     stDecisionPresetSelect.disabled = settings.decisionAiMode === 'off';
+    if (stAssistantEnabledSelect) {
+        stAssistantEnabledSelect.value = settings.assistantEnabled === false ? 'off' : 'on';
+    }
     if (stAssistantPresetSelect) {
         stAssistantPresetSelect.value = settings.assistantPresetId || '';
+        stAssistantPresetSelect.disabled = settings.assistantEnabled === false;
     }
 
     stPresetList.replaceChildren(...settings.presets.map(p => {
@@ -1034,7 +1063,7 @@ function renderSettings() {
             if (settings.battlePresetId === p.id) tags.push('战斗');
         }
         if (settings.decisionAiMode !== 'off' && settings.decisionAiPresetId === p.id) tags.push('决策');
-        if (settings.assistantPresetId === p.id) tags.push('助手');
+        if (settings.assistantEnabled !== false && settings.assistantPresetId === p.id) tags.push('助手');
         const tagHtml = tags.length ? `<span class="airp-st-tag">${tags.join('·')}</span>` : '';
         const metaText = `${providerMeta(p.provider).id} · ${p.model || '未填模型'}`;
         btn.innerHTML = `<span class="airp-st-preset-name">${escapeHtml(p.name)}${tagHtml}</span><small>${escapeHtml(metaText)}</small>`;
@@ -1131,6 +1160,12 @@ stDecisionModeSelect.addEventListener('change', () => {
 stDecisionPresetSelect.addEventListener('change', () => {
     const settings = ensureSettings();
     settings.decisionAiPresetId = stDecisionPresetSelect.value;
+    saveSettings();
+    renderSettings();
+});
+stAssistantEnabledSelect?.addEventListener('change', () => {
+    const settings = ensureSettings();
+    settings.assistantEnabled = stAssistantEnabledSelect.value !== 'off';
     saveSettings();
     renderSettings();
 });
@@ -2448,6 +2483,12 @@ function renderBattleDialog() {
         && battle?.session.view.phase !== 'preparing',
     );
     const activeDaiCount = (battle?.session.view.decisionAiUnitIds ?? []).length;
+    const canAssistant = Boolean(
+        isBoardVisible
+        && battle?.session.view.assistantEnabled
+        && battle?.session.view.phase !== 'preparing',
+    );
+    const assistantHidden = Boolean(battle?.assistantHidden);
 
     resetButton.disabled = Boolean(job);
     fsResetButton.disabled = Boolean(job);
@@ -2455,6 +2496,14 @@ function renderBattleDialog() {
     decisionAiButton.textContent = activeDaiCount > 0 ? `独立决策 AI (${activeDaiCount})` : '独立决策 AI';
     fsDecisionAiButton.hidden = !canDecisionAi;
     fsDecisionAiButton.textContent = activeDaiCount > 0 ? `♞ 独立决策 AI (${activeDaiCount})` : '♞ 独立决策 AI';
+    if (assistantToggleButton) {
+        assistantToggleButton.hidden = !canAssistant;
+        assistantToggleButton.textContent = assistantHidden ? '显示小熊' : '隐藏小熊';
+    }
+    if (fsAssistantToggleButton) {
+        fsAssistantToggleButton.hidden = !canAssistant;
+        fsAssistantToggleButton.textContent = assistantHidden ? '🐾 显示小熊助手' : '🐾 隐藏小熊助手';
+    }
     sendButton.hidden = !canSend;
     sendButton.disabled = Boolean(job);
     sendButton.textContent = sendLabel;
@@ -2557,7 +2606,17 @@ function mountBattle(runtime, match, controller) {
         isFullscreen: () => battle?.frame === frame && battle.boardMode === 'fullscreen',
         closeMenu: () => setFsMenuOpen(false),
         registerBoardActions(actions) {
-            if (battle?.frame === frame) battle.boardActions = actions;
+            if (battle?.frame === frame) {
+                battle.boardActions = actions;
+                battle.assistantHidden = Boolean(actions?.isAssistantHidden?.());
+                renderBattleDialog();
+            }
+        },
+        onAssistantHiddenChange(hidden) {
+            if (battle?.frame === frame) {
+                battle.assistantHidden = Boolean(hidden);
+                renderBattleDialog();
+            }
         },
         downloadLog: () => {
             if (battle?.frame === frame) downloadBattleLog();
@@ -2588,8 +2647,8 @@ function mountBattle(runtime, match, controller) {
             return response;
         },
     };
-    frame.src = asset('board.html').href;
-    battle = { ...match, frame, controller, unsubscribe, handoff: 'new', boardMode: 'fullscreen' };
+    frame.src = versionedAssetUrl('board.html');
+    battle = { ...match, frame, controller, unsubscribe, handoff: 'new', boardMode: 'fullscreen', assistantHidden: false };
     board.append(frame);
     renderBattleDialog();
 }
@@ -2763,10 +2822,10 @@ async function launchBattle(setupDescription, messageId) {
         openSettings('tools', '请先打开一个酒馆聊天再开始战斗', true);
         return;
     }
-    const { setupPreset, battlePreset, decisionAiPreset, assistantPreset, assistantPresetId, decisionAiMode } = getAgentPresets();
+    const { setupPreset, battlePreset, decisionAiPreset, assistantPreset, assistantEnabled, assistantPresetId, decisionAiMode } = getAgentPresets();
     if (!presetReady(setupPreset) || !presetReady(battlePreset)
         || (decisionAiMode !== 'off' && !presetReady(decisionAiPreset))
-        || (assistantPresetId && !presetReady(assistantPreset))) {
+        || (assistantEnabled && assistantPresetId && !presetReady(assistantPreset))) {
         openSettings('api', '请先完成 API 预设配置（填写 API 地址、模型名称与 API 密钥）后再开战', true);
         return;
     }
@@ -2844,7 +2903,7 @@ async function launchBattle(setupDescription, messageId) {
                 },
             }
             : activePromptPreset.battle;
-        const match = await runtime.createBattle(
+        const match = await runtime.createBattleRuntime(
             prepared?.description ?? setupDescription,
             {
                 setup: {
@@ -2870,7 +2929,7 @@ async function launchBattle(setupDescription, messageId) {
                         thinkingLevel: decisionAiPreset.thinkingLevel,
                     },
                 } : {}),
-                ...(assistantPresetId ? {
+                ...(assistantEnabled && assistantPresetId ? {
                     assistant: {
                         provider: assistantPreset.provider,
                         baseUrl: assistantPreset.baseUrl,
@@ -2881,15 +2940,18 @@ async function launchBattle(setupDescription, messageId) {
                 } : {}),
             },
             controller.signal,
-            tracker.onActivity,
             {
-                setup: effectiveSetupPatch,
-                battle: effectiveBattlePatch,
-                decision_ai: activePromptPreset.decision_ai,
-                assistant: activePromptPreset.assistant,
+                onActivity: tracker.onActivity,
+                promptOverrides: {
+                    setup: effectiveSetupPatch,
+                    battle: effectiveBattlePatch,
+                    decision_ai: activePromptPreset.decision_ai,
+                    assistant: activePromptPreset.assistant,
+                },
+                participants: prepared?.participants,
+                decisionAi: { mode: decisionAiMode },
+                assistantEnabled,
             },
-            prepared?.participants,
-            { mode: decisionAiMode },
         );
         if (job !== controller || chatKey() !== owner) {
             await match.session.close();
@@ -3069,6 +3131,9 @@ board.querySelector('[data-download-log]').addEventListener('click', downloadBat
 decisionAiButton.addEventListener('click', () => {
     battle?.boardActions?.toggleDecisionAiMenu?.();
 });
+assistantToggleButton?.addEventListener('click', () => {
+    battle?.boardActions?.toggleAssistantHidden?.();
+});
 resetButton.addEventListener('click', confirmResetBattle);
 
 fsToggleButton.addEventListener('click', event => {
@@ -3089,6 +3154,10 @@ fsSettingsButton.addEventListener('click', () => {
 fsDecisionAiButton.addEventListener('click', () => {
     setFsMenuOpen(false);
     battle?.boardActions?.toggleDecisionAiMenu?.();
+});
+fsAssistantToggleButton?.addEventListener('click', () => {
+    setFsMenuOpen(false);
+    battle?.boardActions?.toggleAssistantHidden?.();
 });
 fsDownloadButton.addEventListener('click', () => {
     setFsMenuOpen(false);

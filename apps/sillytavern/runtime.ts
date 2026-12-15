@@ -534,8 +534,15 @@ export function createBattle(
     promptOverrides?: PromptPresetOverrides,
     participants?: readonly SetupParticipant[],
     decisionAi?: BattleRuntimeOptions['decisionAi'],
+    assistantEnabled?: boolean,
 ) {
-    return createBattleRuntime(description, settingsOrConfig, signal, { onActivity, promptOverrides, participants, decisionAi });
+    return createBattleRuntime(description, settingsOrConfig, signal, {
+        onActivity,
+        promptOverrides,
+        participants,
+        decisionAi,
+        assistantEnabled,
+    });
 }
 
 export async function boardRequest(session: BattlePageSession | undefined, path: string, options?: RequestInit) {

@@ -36,7 +36,7 @@ const mediaTypes = new Map([
 type DecisionAiMode = NonNullable<WebBattleDecisionAiRuntime['defaultMode']>;
 
 export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, logDirectory?: string, decisionAiMode?: DecisionAiMode,
-    assistantPromptPatch?: AgentPromptPatch): WebBattleRuntime {
+    assistantPromptPatch?: AgentPromptPatch, assistantEnabled?: boolean): WebBattleRuntime {
     trackAgentMetrics(agent);
     const { world } = encounter;
     const flow = new BattleFlow(world);
@@ -58,6 +58,7 @@ export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, lo
     return {
         agent,
         decisionAi,
+        ...(assistantEnabled === undefined ? {} : { assistantEnabled }),
         assistant: {
             agentFactory: (prompt, tools) => trackAgentMetrics(createDeepSeekAgent(prompt, tools,
                 process.env.ASSISTANT_MODEL ?? agent.state.model.id)),
@@ -93,10 +94,10 @@ export function createLoggedBattleRuntime(encounter: Encounter, agent: Agent, lo
 }
 
 function createLiveRuntime(encounter: Encounter, battlePromptPatch?: AgentPromptPatch, mode?: DecisionAiMode,
-    assistantPromptPatch?: AgentPromptPatch): WebBattleRuntime {
+    assistantPromptPatch?: AgentPromptPatch, assistantEnabled?: boolean): WebBattleRuntime {
     const agent = createWorldAgent(encounter.world, encounter, battlePromptPatch);
     const enabled = process.env.DECISION_AI_ENABLED === '1' || mode === 'auto' || mode === 'all_npcs';
-    return createLoggedBattleRuntime(encounter, agent, undefined, enabled ? mode ?? 'auto' : undefined, assistantPromptPatch);
+    return createLoggedBattleRuntime(encounter, agent, undefined, enabled ? mode ?? 'auto' : undefined, assistantPromptPatch, assistantEnabled);
 }
 
 export function createBattleWebServer({
@@ -202,7 +203,8 @@ export function createBattleWebServer({
                         portraitResolver: createNodePf2ePortraitResolver(),
                         onActivity: event => broadcastStreamEvent(event as BattleStreamEvent<BattleViewSnapshot | null>),
                     });
-                    const runtime = createRuntime(encounter, input.battlePromptPatch, input.decisionAiMode, input.assistantPromptPatch);
+                    const runtime = createRuntime(encounter, input.battlePromptPatch, input.decisionAiMode,
+                        input.assistantPromptPatch, input.assistantEnabled);
                     newBattle = new BattlePageSession(encounter, runtime);
                 } catch (error) {
                     throw new WebBattleError(503, error instanceof Error ? error.message : '无法创建战斗会话');
@@ -322,8 +324,12 @@ async function readBattleStart(request: IncomingMessage) {
         throw new WebBattleError(400, '无效的 decisionAiMode');
     }
     const decisionAiMode: DecisionAiMode | undefined = mode;
+    if (input.assistantEnabled !== undefined && typeof input.assistantEnabled !== 'boolean') {
+        throw new WebBattleError(400, '无效的 assistantEnabled');
+    }
     return {
         decisionAiMode,
+        assistantEnabled: input.assistantEnabled,
         description: input.description,
         assistantPromptPatch: input.assistantPromptPatch === undefined ? undefined : sanitizeAgentPromptPatch(input.assistantPromptPatch),
         setupPromptPatch: input.setupPromptPatch === undefined ? undefined : sanitizeAgentPromptPatch(input.setupPromptPatch),
