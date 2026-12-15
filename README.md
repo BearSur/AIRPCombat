@@ -171,7 +171,6 @@ npm test
 
 - **地图浏览器与地形编辑 CLI**：运行 `node tools/terrain-brush/server.mjs` 可在浏览器只读查看全部 38 张地图的网格、高度、地表与物件，配套 CLI 支持预览、校验与写入地图配置（详见 [tools/terrain-brush/README.md](tools/terrain-brush/README.md)）。
 - **本地提示词编辑器**：运行 `node tools/prompt-editor/server.mjs` 可可视化浏览、搜索、分析 Token 占比并安全回写 `apps/server/src/Agent/prompts/` 下的默认提示词源码（详见 [tools/prompt-editor/README.md](tools/prompt-editor/README.md)）。
-- **图标预览**：用浏览器打开 `tools/icon-preview/index.html` 可预览和搜索前端支持的技能与物品图标键（定义位于 [apps/battle-ui/data.js](apps/battle-ui/data.js)）。
 - **立绘索引**：内置云端立绘索引位于 [apps/battle-ui/assets/portraits/pf2e-index.json](apps/battle-ui/assets/portraits/pf2e-index.json)，由 [tools/build-pf2e-portrait-index.mjs](tools/build-pf2e-portrait-index.mjs) 生成，匹配逻辑位于 `apps/server/src/Battle/content/portraits/`。
 
 <details>
@@ -182,7 +181,7 @@ npm test
 - `apps/server/src/Battle/`：核心世界模型、地图与 3D 1-2-1 距离/半径计算、回合状态机、原子快照回滚、地形与场景物件（`terrain/`）、动态实体与蓝图锻造（`dynamicEntities/`）与 PF2E 立绘配图器（`content/portraits/`）。
 - `apps/server/src/Agent/`：开局 Agent（`prepareEncounter.ts`）、战斗会话调度（`BattleSession.ts`）、独立决策 AI（`decisionAi/`）、玩家小熊助手（`assistant/`）、反应策略（`reactionPolicies.ts`）、操作批处理与工具集（`tools/`）、模块化提示词定义（`prompts/`）与日志遥测（`telemetry/`）。工具参数边界详见 [apps/server/src/Agent/README.md](apps/server/src/Agent/README.md)。
 - `apps/server/src/web/`：本地 HTTP/SSE 服务、活动流广播、局内检查点回溯与前端会话适配。
-- `tools/`：地形刷与地图 CLI（`terrain-brush/`）、本地提示词编辑器（`prompt-editor/`）、图标预览（`icon-preview/`）与立绘索引构建脚本。
+- `tools/`：地形刷与地图 CLI（`terrain-brush/`）、本地提示词编辑器（`prompt-editor/`）与立绘索引构建脚本。
 
 </details>
 
