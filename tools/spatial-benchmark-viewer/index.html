@@ -120,6 +120,7 @@
           <span id="liveTaskTitle">实时思考过程</span>
           <div class="live-header-right">
             <span id="liveElapsed" class="muted"></span>
+            <button id="btnExpandLive" class="btn-sm" title="居中放大查看实时思考与输出">⤢ 放大</button>
             <button id="btnHideLive" class="btn-sm" title="收起面板">收起</button>
           </div>
         </div>
@@ -163,6 +164,35 @@
       <div id="decayTableWrap" class="table-wrap"></div>
     </section>
   </main>
+
+  <div id="readerModal" class="reader-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="readerTitle">
+    <div class="reader-dialog">
+      <header class="reader-header">
+        <div class="reader-title-group">
+          <div class="reader-title-row">
+            <h2 id="readerTitle">回答详情</h2>
+            <span id="readerStatusBadge" class="badge"></span>
+          </div>
+          <div id="readerMeta" class="reader-meta muted"></div>
+        </div>
+        <div class="reader-actions">
+          <div id="readerAttemptNav" class="reader-nav hidden">
+            <button id="btnReaderPrev" class="btn-sm" title="上一条历史回答">◀ 上一条</button>
+            <span id="readerAttemptPos" class="muted"></span>
+            <button id="btnReaderNext" class="btn-sm" title="下一条历史回答">下一条 ▶</button>
+          </div>
+          <div class="reader-font-controls" title="调整阅读字号">
+            <button id="btnFontDec" class="btn-sm">A−</button>
+            <button id="btnFontInc" class="btn-sm">A+</button>
+          </div>
+          <button id="btnReaderCopy" class="btn-sm" title="复制当前标签页文本">复制</button>
+          <button id="btnReaderClose" class="btn-sm reader-close" title="关闭 (Esc)">✕</button>
+        </div>
+      </header>
+      <div id="readerTabs" class="reader-tabs" role="tablist"></div>
+      <div id="readerBody" class="reader-body"></div>
+    </div>
+  </div>
 
   <script type="module" src="app.js"></script>
 </body>

@@ -49,6 +49,13 @@ const state = {
     livePanelDismissed: false,
     liveTaskStartedAt: null,
     liveEventSource: null,
+    readerModal: {
+        open: false,
+        source: 'attempt', // 'attempt' | 'live'
+        tab: 'thinking',   // 'thinking' | 'answer' | 'tools' | 'raw'
+        thinkingIndex: 0,
+        fontSize: 14,
+    },
 };
 
 const el = {
@@ -95,6 +102,7 @@ const el = {
     liveStreamPanel: document.getElementById('liveStreamPanel'),
     liveTaskTitle: document.getElementById('liveTaskTitle'),
     liveElapsed: document.getElementById('liveElapsed'),
+    btnExpandLive: document.getElementById('btnExpandLive'),
     btnHideLive: document.getElementById('btnHideLive'),
     liveToolEvents: document.getElementById('liveToolEvents'),
     liveThinkingText: document.getElementById('liveThinkingText'),
@@ -102,6 +110,20 @@ const el = {
     liveReplyText: document.getElementById('liveReplyText'),
     liveResultsWrap: document.getElementById('liveResultsWrap'),
     liveResultsFeed: document.getElementById('liveResultsFeed'),
+    readerModal: document.getElementById('readerModal'),
+    readerTitle: document.getElementById('readerTitle'),
+    readerStatusBadge: document.getElementById('readerStatusBadge'),
+    readerMeta: document.getElementById('readerMeta'),
+    readerAttemptNav: document.getElementById('readerAttemptNav'),
+    btnReaderPrev: document.getElementById('btnReaderPrev'),
+    readerAttemptPos: document.getElementById('readerAttemptPos'),
+    btnReaderNext: document.getElementById('btnReaderNext'),
+    btnFontDec: document.getElementById('btnFontDec'),
+    btnFontInc: document.getElementById('btnFontInc'),
+    btnReaderCopy: document.getElementById('btnReaderCopy'),
+    btnReaderClose: document.getElementById('btnReaderClose'),
+    readerTabs: document.getElementById('readerTabs'),
+    readerBody: document.getElementById('readerBody'),
 };
 
 const ctx = el.overlay.getContext('2d');
@@ -182,6 +204,9 @@ async function ensureAttemptDetail(runId, taskKey) {
     const key = `${runId}::${taskKey}`;
     if (state.attemptDetailsCache.has(key)) {
         renderAttemptDetail();
+        if (state.readerModal.open && state.readerModal.source === 'attempt') {
+            renderReaderModal();
+        }
         return;
     }
     try {
@@ -191,6 +216,9 @@ async function ensureAttemptDetail(runId, taskKey) {
             if (state.selectedAttemptKey === key) {
                 renderAttemptDetail();
                 drawBoard();
+                if (state.readerModal.open && state.readerModal.source === 'attempt') {
+                    renderReaderModal();
+                }
             }
         }
     } catch {
@@ -317,7 +345,10 @@ function renderDetailPanel() {
               <button class="attempt-card${active ? ' active' : ''}" data-attempt="${esc(key)}">
                 <div class="attempt-row">
                   <strong>${esc(a.model)}</strong>
-                  ${statusBadge}
+                  <span class="attempt-row-right">
+                    ${statusBadge}
+                    <span class="attempt-expand-btn" role="button" tabindex="0" data-expand-attempt="${esc(key)}" title="居中放大查看思考链与回答">⤢</span>
+                  </span>
                 </div>
                 <div class="attempt-row muted">
                   <span>${esc(a.representationId)} / ${esc(a.assistId)} / think=${esc(a.thinkingLevel)}</span>
@@ -372,7 +403,10 @@ function renderAttemptDetail() {
     const toolsHtml = detail.toolCalls.length > 0
         ? `
           <details>
-            <summary>工具调用 (${detail.toolCalls.length} 次)</summary>
+            <summary class="summary-row">
+              <span class="summary-label">工具调用 (${detail.toolCalls.length} 次)</span>
+              <button type="button" class="btn-inline-expand" data-open-reader="tools" title="居中放大查看工具调用">⤢ 放大</button>
+            </summary>
             <pre class="code-block">${esc(JSON.stringify(detail.toolCalls, null, 2))}</pre>
           </details>
         `
@@ -382,7 +416,10 @@ function renderAttemptDetail() {
     const thinkingHtml = thinkingList.length > 0
         ? thinkingList.map((block, i) => `
             <details open>
-              <summary>DeepSeek 原生思考链 #${i + 1}（${block.length} 字）</summary>
+              <summary class="summary-row">
+                <span class="summary-label">DeepSeek 原生思考链 #${i + 1}（${block.length} 字）</span>
+                <button type="button" class="btn-inline-expand" data-open-reader="thinking" data-thinking-index="${i}" title="居中放大查看思考链">⤢ 放大</button>
+              </summary>
               <pre class="thinking-block">${esc(block)}</pre>
             </details>
           `).join('')
@@ -391,7 +428,10 @@ function renderAttemptDetail() {
     el.attemptDetail.innerHTML = `
       <div class="section-title">
         <span>回答详情</span>
-        <span class="badge ${detail.passed ? 'pass' : 'fail'}">${detail.passed ? 'PASS' : 'FAIL'} · valid=${detail.hardValid}</span>
+        <div class="detail-header-right">
+          <button type="button" class="btn-sm" data-open-reader="auto" title="居中放大查看思考链与回答">⤢ 居中放大</button>
+          <span class="badge ${detail.passed ? 'pass' : 'fail'}">${detail.passed ? 'PASS' : 'FAIL'} · valid=${detail.hardValid}</span>
+        </div>
       </div>
       <div class="muted" style="font-size:11px;">
         Run: ${esc(idxItem.runId)}<br>
@@ -399,14 +439,20 @@ function renderAttemptDetail() {
       </div>
       ${reasonsHtml}
       <details open>
-        <summary>模型答案与推理摘要</summary>
+        <summary class="summary-row">
+          <span class="summary-label">模型答案与推理摘要</span>
+          <button type="button" class="btn-inline-expand" data-open-reader="answer" title="居中放大查看模型答案与判分">⤢ 放大</button>
+        </summary>
         <pre class="code-block">${esc(JSON.stringify(detail.parsedResponse ?? { parseError: detail.parseError }, null, 2))}</pre>
       </details>
       ${claimsHtml}
       ${toolsHtml}
       ${thinkingHtml}
       <details>
-        <summary>原始回复文本 (rawReply)</summary>
+        <summary class="summary-row">
+          <span class="summary-label">原始回复文本 (rawReply)</span>
+          <button type="button" class="btn-inline-expand" data-open-reader="raw" title="居中放大查看原始回复">⤢ 放大</button>
+        </summary>
         <pre class="code-block">${esc(detail.rawReply)}</pre>
       </details>
     `;
@@ -990,6 +1036,7 @@ el.scenarioList.addEventListener('click', event => {
 });
 
 el.attemptList.addEventListener('click', event => {
+    const expandBtn = event.target.closest('[data-expand-attempt]');
     const card = event.target.closest('[data-attempt]');
     if (!card) return;
     state.selectedAttemptKey = card.dataset.attempt;
@@ -998,6 +1045,26 @@ el.attemptList.addEventListener('click', event => {
     renderDetailPanel();
     drawBoard();
     void ensureAttemptDetail(runId, taskKey);
+    if (expandBtn) {
+        openAttemptReader('auto');
+    }
+});
+
+el.attemptList.addEventListener('dblclick', event => {
+    const card = event.target.closest('[data-attempt]');
+    if (!card) return;
+    state.selectedAttemptKey = card.dataset.attempt;
+    openAttemptReader('auto');
+});
+
+el.attemptDetail.addEventListener('click', event => {
+    const btn = event.target.closest('[data-open-reader]');
+    if (!btn) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const tab = btn.dataset.openReader || 'auto';
+    const thinkingIndex = Number(btn.dataset.thinkingIndex ?? 0) || 0;
+    openAttemptReader(tab, thinkingIndex);
 });
 
 el.overviewView.addEventListener('click', event => {
@@ -1217,6 +1284,9 @@ function renderRunnerUI() {
 
     renderLiveToolEvents();
     renderLiveResultsFeed();
+    if (state.readerModal.open && state.readerModal.source === 'live') {
+        renderReaderModal();
+    }
 }
 
 async function refreshRunsAndSelect(runId, taskKey) {
@@ -1313,6 +1383,7 @@ function handleLiveSseEvent(event) {
             el.liveThinkingText.textContent = state.liveJob.thinkingText;
             scrollPreToBottomIfNear(el.liveThinkingText);
         }
+        syncLiveReaderDelta('thinking');
         return;
     }
 
@@ -1323,6 +1394,7 @@ function handleLiveSseEvent(event) {
             el.liveReplyText.textContent = state.liveJob.replyText;
             scrollPreToBottomIfNear(el.liveReplyText);
         }
+        syncLiveReaderDelta('reply');
         return;
     }
 
@@ -1500,9 +1572,344 @@ el.btnRunAbort.addEventListener('click', async () => {
     }
 });
 
+el.btnExpandLive.addEventListener('click', () => {
+    openLiveReader();
+});
+
 el.btnHideLive.addEventListener('click', () => {
     state.livePanelDismissed = true;
     renderRunnerUI();
+});
+
+// =========================================================================
+// 居中放大阅读弹窗 (Reader Modal)
+// =========================================================================
+
+function applyReaderFontSize() {
+    el.readerModal.style.setProperty('--reader-font-size', `${state.readerModal.fontSize}px`);
+}
+
+function openAttemptReader(tab = 'auto', thinkingIndex = 0) {
+    const idxItem = getSelectedAttemptIndex();
+    if (!idxItem) return;
+    const key = `${idxItem.runId}::${idxItem.taskKey}`;
+    const detail = state.attemptDetailsCache.get(key);
+    let targetTab = tab;
+    if (targetTab === 'auto') {
+        const hasThinking = Array.isArray(detail?.thinking) && detail.thinking.length > 0;
+        targetTab = hasThinking ? 'thinking' : 'answer';
+    }
+    state.readerModal.open = true;
+    state.readerModal.source = 'attempt';
+    state.readerModal.tab = targetTab;
+    state.readerModal.thinkingIndex = thinkingIndex;
+    el.readerModal.classList.remove('hidden');
+    applyReaderFontSize();
+    renderReaderModal();
+    if (!detail) {
+        void ensureAttemptDetail(idxItem.runId, idxItem.taskKey);
+    }
+}
+
+function openLiveReader() {
+    if (!state.liveJob) return;
+    state.readerModal.open = true;
+    state.readerModal.source = 'live';
+    state.readerModal.tab = 'thinking';
+    el.readerModal.classList.remove('hidden');
+    applyReaderFontSize();
+    renderReaderModal();
+}
+
+function closeReaderModal() {
+    state.readerModal.open = false;
+    el.readerModal.classList.add('hidden');
+}
+
+function navigateReaderAttempt(delta) {
+    if (state.readerModal.source !== 'attempt') return;
+    const attempts = getAttemptsForTask(state.selectedTaskKey);
+    if (attempts.length <= 1) return;
+    const curIdx = attempts.findIndex(a => `${a.runId}::${a.taskKey}` === state.selectedAttemptKey);
+    const nextIdx = (curIdx === -1 ? 0 : curIdx + delta);
+    if (nextIdx < 0 || nextIdx >= attempts.length) return;
+    const next = attempts[nextIdx];
+    state.selectedAttemptKey = `${next.runId}::${next.taskKey}`;
+    state.readerModal.thinkingIndex = 0;
+    renderDetailPanel();
+    drawBoard();
+    renderReaderModal();
+    void ensureAttemptDetail(next.runId, next.taskKey);
+}
+
+function syncLiveReaderDelta(kind) {
+    if (!state.readerModal.open || state.readerModal.source !== 'live') return;
+    const preId = kind === 'thinking' ? 'readerLiveThinking' : 'readerLiveReply';
+    const pre = document.getElementById(preId);
+    if (!pre) return;
+    if (kind === 'thinking') {
+        pre.textContent = state.liveJob?.thinkingText ?? '';
+    } else {
+        pre.textContent = state.liveJob?.replyText ?? '';
+    }
+    scrollPreToBottomIfNear(el.readerBody);
+}
+
+function getReaderCopyText() {
+    if (state.readerModal.source === 'live') {
+        const job = state.liveJob;
+        if (!job) return '';
+        if (state.readerModal.tab === 'reply') return job.replyText ?? '';
+        return job.thinkingText ?? '';
+    }
+    const idxItem = getSelectedAttemptIndex();
+    if (!idxItem) return '';
+    const detail = state.attemptDetailsCache.get(`${idxItem.runId}::${idxItem.taskKey}`);
+    if (!detail) return '';
+    const tab = state.readerModal.tab;
+    if (tab === 'thinking') {
+        const blocks = Array.isArray(detail.thinking) ? detail.thinking : [];
+        return blocks.join('\n\n====================\n\n');
+    }
+    if (tab === 'answer') {
+        return JSON.stringify(detail.parsedResponse ?? { parseError: detail.parseError }, null, 2);
+    }
+    if (tab === 'tools') {
+        return JSON.stringify(detail.toolCalls ?? [], null, 2);
+    }
+    if (tab === 'raw') {
+        return detail.rawReply ?? '';
+    }
+    return '';
+}
+
+function renderReaderModal() {
+    if (!state.readerModal.open) return;
+
+    if (state.readerModal.source === 'live') {
+        const job = state.liveJob;
+        const isRunning = job?.status === 'running';
+        const title = job?.currentTask
+            ? `实时思考 · [${job.currentTask.index}/${job.currentTask.totalTasks}] ${job.currentTask.caseId} ${job.currentTask.title ?? ''}`
+            : '实时思考过程';
+        el.readerTitle.textContent = title;
+        el.readerStatusBadge.className = `badge ${isRunning ? 'info' : job?.status === 'done' ? 'pass' : job?.status === 'error' ? 'fail' : 'warn'}`;
+        el.readerStatusBadge.textContent = isRunning ? '运行中' : (job?.status ?? '空闲');
+        el.readerMeta.textContent = job?.config
+            ? `${job.config.model} · ${job.config.representationId} / ${job.config.assistId} / think=${job.config.thinkingLevel}`
+            : '';
+        el.readerAttemptNav.classList.add('hidden');
+
+        const tabs = [
+            { id: 'thinking', label: `思考链 (${(job?.thinkingText ?? '').length} 字)` },
+            { id: 'reply', label: `实时输出 (${(job?.replyText ?? '').length} 字)` },
+        ];
+        if (!tabs.some(t => t.id === state.readerModal.tab)) {
+            state.readerModal.tab = 'thinking';
+        }
+        el.readerTabs.innerHTML = tabs
+            .map(t => `<button type="button" class="reader-tab${state.readerModal.tab === t.id ? ' active' : ''}" data-reader-tab="${t.id}">${esc(t.label)}</button>`)
+            .join('');
+
+        if (state.readerModal.tab === 'thinking') {
+            const text = job?.thinkingText || (isRunning ? '等待模型思考输出…' : '（无原生思考链输出）');
+            el.readerBody.innerHTML = `<pre id="readerLiveThinking" class="reader-pre thinking">${esc(text)}</pre>`;
+        } else {
+            const text = job?.replyText || (isRunning ? '等待模型正式输出…' : '（暂无输出）');
+            el.readerBody.innerHTML = `<pre id="readerLiveReply" class="reader-pre">${esc(text)}</pre>`;
+        }
+        scrollPreToBottomIfNear(el.readerBody);
+        return;
+    }
+
+    const task = getTask(state.selectedTaskKey);
+    const idxItem = getSelectedAttemptIndex();
+    const attempts = getAttemptsForTask(state.selectedTaskKey);
+    const curPos = idxItem ? attempts.findIndex(a => `${a.runId}::${a.taskKey}` === state.selectedAttemptKey) : -1;
+
+    if (attempts.length > 1 && curPos !== -1) {
+        el.readerAttemptNav.classList.remove('hidden');
+        el.readerAttemptPos.textContent = `${curPos + 1} / ${attempts.length}`;
+        el.btnReaderPrev.disabled = curPos <= 0;
+        el.btnReaderNext.disabled = curPos >= attempts.length - 1;
+    } else {
+        el.readerAttemptNav.classList.add('hidden');
+    }
+
+    if (!idxItem) {
+        el.readerTitle.textContent = '回答详情';
+        el.readerStatusBadge.className = 'badge';
+        el.readerStatusBadge.textContent = '';
+        el.readerMeta.textContent = '';
+        el.readerTabs.innerHTML = '';
+        el.readerBody.innerHTML = '<div class="reader-empty">当前未选中历史回答。</div>';
+        return;
+    }
+
+    const key = `${idxItem.runId}::${idxItem.taskKey}`;
+    const detail = state.attemptDetailsCache.get(key);
+    el.readerTitle.textContent = task ? `${task.caseId} · ${task.title}` : idxItem.taskKey;
+    el.readerStatusBadge.className = `badge ${idxItem.passed ? 'pass' : idxItem.hardValid ? 'warn' : 'fail'}`;
+    el.readerStatusBadge.textContent = idxItem.passed ? 'PASS' : idxItem.hardValid ? '合法非最优' : 'FAIL';
+
+    if (!detail) {
+        el.readerMeta.textContent = `${idxItem.model} · Run: ${idxItem.runId}`;
+        el.readerTabs.innerHTML = '';
+        el.readerBody.innerHTML = '<div class="reader-empty">正在加载详情…</div>';
+        return;
+    }
+
+    el.readerMeta.textContent = `${idxItem.model} · ${idxItem.representationId} / ${idxItem.assistId} / think=${idxItem.thinkingLevel} · Run: ${idxItem.runId} · total=${detail.usage.totalTokens} tok (in=${detail.usage.inputTokens}, cache=${detail.usage.cacheReadTokens}, out=${detail.usage.outputTokens}, think=${detail.usage.reasoningTokens}) · ${(detail.usage.durationMs / 1000).toFixed(2)}s`;
+
+    const thinkingList = Array.isArray(detail.thinking) ? detail.thinking : [];
+    const totalThinkingChars = thinkingList.reduce((sum, s) => sum + s.length, 0);
+    const tabs = [
+        { id: 'thinking', label: `思考链 (${thinkingList.length > 0 ? `${totalThinkingChars} 字` : '无'})` },
+        { id: 'answer', label: '回答与判分' },
+        ...(detail.toolCalls.length > 0 ? [{ id: 'tools', label: `工具调用 (${detail.toolCalls.length})` }] : []),
+        { id: 'raw', label: `原始回复 (${(detail.rawReply ?? '').length} 字)` },
+    ];
+    if (!tabs.some(t => t.id === state.readerModal.tab)) {
+        state.readerModal.tab = thinkingList.length > 0 ? 'thinking' : 'answer';
+    }
+    el.readerTabs.innerHTML = tabs
+        .map(t => `<button type="button" class="reader-tab${state.readerModal.tab === t.id ? ' active' : ''}" data-reader-tab="${t.id}">${esc(t.label)}</button>`)
+        .join('');
+
+    if (state.readerModal.tab === 'thinking') {
+        if (thinkingList.length === 0) {
+            el.readerBody.innerHTML = '<div class="reader-empty">本次调用无原生 thinking 思考链（可能是 mock 跑测或未开启思考模式）。可切换到「回答与判分」或「原始回复」查看。</div>';
+        } else {
+            el.readerBody.innerHTML = thinkingList.map((block, i) => `
+              <section class="reader-section" data-reader-thinking-block="${i}">
+                <div class="reader-section-title">
+                  <span>DeepSeek 原生思考链 #${i + 1}</span>
+                  <span class="muted">${block.length} 字</span>
+                </div>
+                <pre class="reader-pre thinking">${esc(block)}</pre>
+              </section>
+            `).join('');
+            const targetIdx = state.readerModal.thinkingIndex;
+            if (targetIdx > 0) {
+                const targetEl = el.readerBody.querySelector(`[data-reader-thinking-block="${targetIdx}"]`);
+                if (targetEl) targetEl.scrollIntoView({ block: 'start' });
+            } else {
+                el.readerBody.scrollTop = 0;
+            }
+        }
+        return;
+    }
+
+    if (state.readerModal.tab === 'answer') {
+        const gtHtml = task?.groundTruth?.summaryText
+            ? `<div class="reader-gt-box"><strong>引擎真值：</strong>${esc(task.groundTruth.summaryText)}</div>`
+            : '';
+        const reasonsHtml = detail.reasons.length > 0
+            ? `<section class="reader-section"><div class="reader-section-title"><span>判分未通过原因</span></div><ul class="reader-reasons">${detail.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul></section>`
+            : '<div class="reader-gt-box">全部硬约束与最优解判定均通过。</div>';
+        const claimsHtml = detail.claimChecks.length > 0
+            ? `
+              <section class="reader-section">
+                <div class="reader-section-title">
+                  <span>过程事实核验</span>
+                  <span class="muted">${detail.claimAccuracy === null ? '-' : pct(detail.claimAccuracy)}</span>
+                </div>
+                <table class="reader-table">
+                  <thead><tr><th>字段</th><th>引擎真值</th><th>模型汇报</th><th>核对</th></tr></thead>
+                  <tbody>
+                    ${detail.claimChecks.map(c => `
+                      <tr>
+                        <td>${esc(c.field)}</td>
+                        <td>${esc(JSON.stringify(c.expected))}</td>
+                        <td>${esc(JSON.stringify(c.actual))}</td>
+                        <td style="color:${c.matched ? '#86efac' : '#fca5a5'}">${c.matched ? '✓' : '✗'}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </section>
+            `
+            : '';
+        el.readerBody.innerHTML = `
+          ${gtHtml}
+          ${reasonsHtml}
+          <section class="reader-section">
+            <div class="reader-section-title"><span>模型答案与推理摘要 (parsedResponse)</span></div>
+            <pre class="reader-pre">${esc(JSON.stringify(detail.parsedResponse ?? { parseError: detail.parseError }, null, 2))}</pre>
+          </section>
+          ${claimsHtml}
+        `;
+        el.readerBody.scrollTop = 0;
+        return;
+    }
+
+    if (state.readerModal.tab === 'tools') {
+        el.readerBody.innerHTML = `
+          <section class="reader-section">
+            <div class="reader-section-title"><span>工具调用明细（${detail.toolCalls.length} 次）</span></div>
+            <pre class="reader-pre">${esc(JSON.stringify(detail.toolCalls, null, 2))}</pre>
+          </section>
+        `;
+        el.readerBody.scrollTop = 0;
+        return;
+    }
+
+    el.readerBody.innerHTML = `
+      <section class="reader-section">
+        <div class="reader-section-title"><span>原始回复文本 (rawReply)</span></div>
+        <pre class="reader-pre">${esc(detail.rawReply ?? '')}</pre>
+      </section>
+    `;
+    el.readerBody.scrollTop = 0;
+}
+
+el.readerTabs.addEventListener('click', event => {
+    const tabBtn = event.target.closest('[data-reader-tab]');
+    if (!tabBtn) return;
+    state.readerModal.tab = tabBtn.dataset.readerTab;
+    state.readerModal.thinkingIndex = 0;
+    renderReaderModal();
+});
+
+el.btnReaderClose.addEventListener('click', closeReaderModal);
+el.readerModal.addEventListener('click', event => {
+    if (event.target === el.readerModal) {
+        closeReaderModal();
+    }
+});
+
+el.btnReaderPrev.addEventListener('click', () => navigateReaderAttempt(-1));
+el.btnReaderNext.addEventListener('click', () => navigateReaderAttempt(1));
+
+el.btnFontDec.addEventListener('click', () => {
+    state.readerModal.fontSize = Math.max(11, state.readerModal.fontSize - 1);
+    applyReaderFontSize();
+});
+el.btnFontInc.addEventListener('click', () => {
+    state.readerModal.fontSize = Math.min(22, state.readerModal.fontSize + 1);
+    applyReaderFontSize();
+});
+
+el.btnReaderCopy.addEventListener('click', async () => {
+    const text = getReaderCopyText();
+    if (!text) return;
+    try {
+        await navigator.clipboard.writeText(text);
+        el.btnReaderCopy.textContent = '已复制 ✓';
+        setTimeout(() => {
+            el.btnReaderCopy.textContent = '复制';
+        }, 1200);
+    } catch {
+        // ignore clipboard permission errors
+    }
+});
+
+window.addEventListener('keydown', event => {
+    if (!state.readerModal.open) return;
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        closeReaderModal();
+    }
 });
 
 el.liveResultsFeed.addEventListener('click', event => {
