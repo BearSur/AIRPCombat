@@ -460,11 +460,23 @@ function renderOverview() {
 // =============================================================================
 // 棋盘绘制与交互
 // =============================================================================
+function getCanvasPixelScale() {
+    const dpr = window.devicePixelRatio || 1;
+    return Math.min(4, dpr * Math.max(1, state.view.scale));
+}
+
 function syncBaseImage(board) {
     const totalW = RULER + board.width * CELL_SIZE;
     const totalH = RULER + board.height * CELL_SIZE;
-    el.overlay.width = totalW;
-    el.overlay.height = totalH;
+    const pixelScale = getCanvasPixelScale();
+    const pixelW = Math.round(totalW * pixelScale);
+    const pixelH = Math.round(totalH * pixelScale);
+    if (el.overlay.width !== pixelW || el.overlay.height !== pixelH) {
+        el.overlay.width = pixelW;
+        el.overlay.height = pixelH;
+    }
+    el.overlay.style.width = `${totalW}px`;
+    el.overlay.style.height = `${totalH}px`;
     el.world.style.width = `${totalW}px`;
     el.world.style.height = `${totalH}px`;
 
@@ -482,6 +494,7 @@ function syncBaseImage(board) {
     } else {
         el.baseImage.classList.add('hidden');
     }
+    return { totalW, totalH, pixelScale };
 }
 
 function applyTransform() {
@@ -500,6 +513,7 @@ function fitBoard() {
     state.view.x = Math.round((vw - bw * scale) / 2);
     state.view.y = Math.round((vh - bh * scale) / 2);
     applyTransform();
+    drawBoard();
 }
 
 function cellCenter(c) {
@@ -569,10 +583,8 @@ function drawBoard() {
     const task = getTask(state.selectedTaskKey);
     if (!task) return;
     const { board, groundTruth } = task;
-    syncBaseImage(board);
-
-    const W = el.overlay.width;
-    const H = el.overlay.height;
+    const { totalW: W, totalH: H, pixelScale } = syncBaseImage(board);
+    ctx.setTransform(pixelScale, 0, 0, pixelScale, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
     // 标尺底板
@@ -953,10 +965,12 @@ el.btnFit.addEventListener('click', fitBoard);
 el.btnZoomIn.addEventListener('click', () => {
     state.view.scale = Math.min(2.5, state.view.scale * 1.2);
     applyTransform();
+    drawBoard();
 });
 el.btnZoomOut.addEventListener('click', () => {
     state.view.scale = Math.max(0.2, state.view.scale / 1.2);
     applyTransform();
+    drawBoard();
 });
 
 el.viewport.addEventListener('wheel', event => {
@@ -968,8 +982,10 @@ el.viewport.addEventListener('wheel', event => {
     const nextScale = Math.min(2.5, Math.max(0.2, state.view.scale * factor));
     state.view.x = mx - ((mx - state.view.x) * nextScale) / state.view.scale;
     state.view.y = my - ((my - state.view.y) * nextScale) / state.view.scale;
+    const scaleChanged = nextScale !== state.view.scale;
     state.view.scale = nextScale;
     applyTransform();
+    if (scaleChanged) drawBoard();
 }, { passive: false });
 
 el.viewport.addEventListener('pointerdown', event => {
