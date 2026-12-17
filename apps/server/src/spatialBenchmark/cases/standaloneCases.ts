@@ -20,6 +20,7 @@ import {
 } from '../spatialSolver.js';
 import type { AreaTargeting } from '../spatialSolver.js';
 import type { PointPairAnswer, SpatialCase } from '../types.js';
+import { minedStandaloneCases } from './minedStandaloneCases.js';
 import { makeUnit } from './unitTemplates.js';
 
 const MIND_BLAST_TARGETING: AreaTargeting = {
@@ -927,4 +928,5 @@ export const standaloneCases: readonly SpatialCase[] = [
             },
         }),
     },
+    ...minedStandaloneCases,
 ];

@@ -784,8 +784,7 @@ export function simulateShove(
         for (const h of danger.dangerousHazards) hitHazards.add(h);
         if (curH - nextH >= 2) {
             cliffFall = true;
-            fallDropHeight = Math.max(fallDropHeight, curH - nextH);
-            break;
+            fallDropHeight += curH - nextH;
         }
         if (danger.blocked) {
             // 推入深水/深坑等不可立足格

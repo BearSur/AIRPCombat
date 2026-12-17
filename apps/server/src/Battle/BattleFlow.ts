@@ -180,8 +180,15 @@ export class BattleFlow {
                 state.phase = toPhase;
                 return;
             case 'turn_end': {
-                if (state.turnIndex === null || !state.turnOrder[state.turnIndex]) {
+                const finishedUnitId = state.turnIndex !== null ? state.turnOrder[state.turnIndex] : undefined;
+                if (state.turnIndex === null || !finishedUnitId) {
                     throw new Error('当前行动下标无效，无法切换单位');
+                }
+                if (state.turnDiagonalSteps) {
+                    delete state.turnDiagonalSteps[finishedUnitId];
+                    if (Object.keys(state.turnDiagonalSteps).length === 0) {
+                        delete state.turnDiagonalSteps;
+                    }
                 }
                 const nextTurnIndex = state.turnIndex + 1;
                 if (nextTurnIndex === state.turnOrder.length) {
@@ -250,6 +257,7 @@ export class BattleFlow {
         state.endReason = reason;
         state.turnIndex = null;
         delete state.delayedUnitIds;
+        delete state.turnDiagonalSteps;
         state.phase = 'finished';
     }
 }

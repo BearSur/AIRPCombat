@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
+import { BattleFlow } from '../../Battle/BattleFlow.js';
 import { BuffInstance } from '../../Battle/Unit/BuffInstance.js';
 import { Equipment } from '../../Battle/Unit/equipment.js';
 import { loadMapSeeds } from '../../Battle/terrain/index.js';
@@ -10,6 +11,7 @@ import { BattleMap } from '../../Battle/World/BattleMap.js';
 import { createTestEncounter } from '../../test/fixtures/createTestEncounter.js';
 import { createBattleTools } from './createBattleTools.js';
 import { createObserverTools } from './createObserverTools.js';
+import { MoveUnitTool } from './MoveUnitTool.js';
 import { PreviewMovePathTool } from './previewMovePathTool.js';
 
 test('预查返回真实路径、代价、借机者与危险格，不消耗 MOVE', async () => {
@@ -113,4 +115,39 @@ test('阵营世界视图仅转发公共地形字段，排除实体蓝图', async
     const scoped = await read(createObserverTools(world, { viewerTeamId: 'A' }), 'get_world_state');
     assert.equal('blueprints' in scoped, false);
     assert.deepEqual(scoped.props, open.props);
+});
+
+test('回合结束切换单位时清零本回合斜步计数，下轮 turn_start 预查不残留旧奇偶', async () => {
+    const world = new World(new BattleMap(6, 6));
+    const [first, , second] = createTestEncounter().world.units;
+    assert.ok(first && second);
+    Object.assign(first.gridPosition, { x: 0, y: 0 });
+    Object.assign(second.gridPosition, { x: 5, y: 5 });
+    world.units.push(first, second);
+    const flow = new BattleFlow(world);
+    flow.startBattle([first.id, second.id]);
+    flow.advancePhase('acting');
+
+    const move = new MoveUnitTool(world);
+    const previewTool = new PreviewMovePathTool(world);
+    await move.execute('r1_diag', { unitId: first.id, x: 1, y: 1 });
+    assert.equal(world.battleState.turnDiagonalSteps?.[first.id], 1);
+
+    flow.advancePhase('turn_end');
+    flow.advancePhase('turn_start');
+    assert.equal(world.battleState.turnDiagonalSteps?.[first.id], undefined);
+
+    flow.advancePhase('acting');
+    flow.advancePhase('turn_end');
+    flow.advancePhase('turn_start');
+    assert.equal(world.battleState.round, 2);
+    assert.equal(world.battleState.phase, 'turn_start');
+    assert.equal(flow.currentUnitId, first.id);
+
+    // 处于新回合 turn_start（尚未进入 acting）时预查斜步，应按第 1 次斜步（1 MOVE）计费而非残留第 2 次斜步（2 MOVE）。
+    const preview = await read([previewTool], previewTool.name, { unitId: first.id, x: 2, y: 2 });
+    assert.equal(preview.reachable, true);
+    assert.equal(preview.moveCost, 1);
+    assert.equal(preview.diagonalStepsAdded, 1);
+    assert.equal(preview.endDiagonalSteps, 1);
 });

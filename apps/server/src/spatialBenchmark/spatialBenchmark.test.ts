@@ -9,7 +9,7 @@ import { createPathCaseEvaluator, parseModelSpatialResponse } from './grader.js'
 import { exportSceneSeedFromLog, mineBattleLogs } from './logMiner.js';
 import { compactWorldStateRepresentation } from './representations.js';
 import { extractThinkingBlocks, runSpatialBenchmark } from './runner.js';
-import { computeReachableMap, replaySubmittedPath } from './spatialSolver.js';
+import { computeReachableMap, replaySubmittedPath, simulateShove } from './spatialSolver.js';
 import { verifyContinuousScenario, verifySpatialCase } from './verifier.js';
 import { buildViewerCatalog, listViewerRuns, loadViewerAttemptDetail } from './viewerData.js';
 import { buildBenchmarkWorld } from './worldBuilder.js';
@@ -305,4 +305,29 @@ test('viewerData 正确汇总题库棋盘、历史跑测索引与按需思考链
     } finally {
         rmSync(tempRoot, { recursive: true, force: true });
     }
+});
+
+test('simulateShove 推落高差 >= 2 时不撞停，延续剩余强制位移直至撞击对岸高壁', () => {
+    const world = buildBenchmarkWorld({
+        map: {
+            width: 6,
+            height: 3,
+            elevations: [
+                { x: 0, y: 1, height: 2 },
+                { x: 1, y: 1, height: 2 },
+                { x: 4, y: 1, height: 2 },
+            ],
+        },
+        units: [
+            makeUnit({ id: 'pusher', name: '推手', teamId: 'player', pos: { x: 0, y: 1 }, move: 4 }),
+            makeUnit({ id: 'target', name: '目标', teamId: 'enemy', pos: { x: 1, y: 1 }, move: 4 }),
+        ],
+        battleState: { round: 1, turnOrder: ['pusher', 'target'], turnIndex: 0 },
+    });
+    const result = simulateShove(world, 'pusher', { x: 0, y: 1 }, { x: 1, y: 1 }, 4, 'target');
+    assert.equal(result.validStart, true);
+    assert.equal(result.cliffFall, true);
+    assert.equal(result.fallDropHeight, 2);
+    assert.equal(result.wallCollision, true);
+    assert.deepEqual(result.endPos, { x: 3, y: 1 });
 });
