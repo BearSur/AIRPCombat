@@ -8,8 +8,8 @@ function publicTerrainEntry<T extends { hiddenRules?: Record<string, string> }>(
     return visible;
 }
 
-function observedWorldState(world: World, viewerTeamId?: string) {
-    const state = buildCompactWorldState(world);
+export function observedWorldState(world: World, viewerTeamId?: string, padding?: number) {
+    const state = buildCompactWorldState(world, padding);
     if (viewerTeamId === undefined) return state;
 
     // 阵营只能读取公开地形及可见单位信息，避免将裁判蓝图和隐藏规则发给决策 AI。
