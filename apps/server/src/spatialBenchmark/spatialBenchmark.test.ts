@@ -148,7 +148,7 @@ test('响应解析与 0/1 判分器：最优命中=通过、合法非最优=不�
     assert.equal(subopt.claimAccuracy, 0.5); // remainingMove 对(3)，moveCost 错(实际 3 报 2)
 });
 
-test('全量题库验题器：13 道单题与 2 条 5 轮连续剧本全部验题通过', () => {
+test('全量题库验题器：独立单题与连续剧本全部验题通过', () => {
     assert.ok(standaloneCases.length >= 12);
     assert.ok(continuousScenarios.length >= 2);
 
@@ -160,7 +160,7 @@ test('全量题库验题器：13 道单题与 2 条 5 轮连续剧本全部验�
     for (const s of continuousScenarios) {
         const report = verifyContinuousScenario(s, compactWorldStateRepresentation);
         assert.equal(report.ok, true, `连续剧本 ${s.id} 验题失败：${report.errors.join('；')}`);
-        assert.equal(report.turns.length, 5);
+        assert.equal(report.turns.length, s.turns.length);
     }
 });
 
@@ -174,10 +174,11 @@ test('离线 dry-run 端到端闭环：optimal 全通过、null 仅无解题通�
             continuousScenarios,
             logRoot: tempRoot,
         });
-        assert.equal(optimalRun.summary.totalTasks, standaloneCases.length + 10);
+        assert.equal(optimalRun.summary.totalTasks, standaloneCases.length + continuousScenarios.flatMap(s => s.turns).length);
         assert.equal(optimalRun.summary.passedCount, optimalRun.summary.totalTasks);
         assert.equal(optimalRun.summary.hardValidCount, optimalRun.summary.totalTasks);
-        assert.equal(optimalRun.summary.continuousDecayByTurn.length, 5);
+        const turnIndices = new Set(continuousScenarios.flatMap(s => s.turns.map(t => t.turnIndex)));
+        assert.equal(optimalRun.summary.continuousDecayByTurn.length, turnIndices.size);
         assert.equal(optimalRun.summary.avgClaimAccuracy, 1);
         assert.ok(existsSync(join(optimalRun.runDir, 'summary.json')));
         assert.ok(existsSync(join(optimalRun.runDir, 'summary.md')));
@@ -266,8 +267,8 @@ test('extractThinkingBlocks 提取原生思考链块并忽略空白与正文块'
 
 test('viewerData 正确汇总题库棋盘、历史跑测索引与按需思考链详情', async () => {
     const catalog = buildViewerCatalog();
-    assert.equal(catalog.tasks.length, standaloneCases.length + 10);
-    assert.equal(catalog.scenarios.length, 2);
+    assert.equal(catalog.tasks.length, standaloneCases.length + continuousScenarios.flatMap(s => s.turns).length);
+    assert.equal(catalog.scenarios.length, continuousScenarios.length);
     const cavernTask = catalog.tasks.find(t => t.caseId === 'A01_cavern_mind_blast_pair');
     assert.ok(cavernTask);
     assert.equal(cavernTask.board.mapId, 'torchlit-cavern-crossing');

@@ -1,15 +1,17 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ThinkingLevel } from '@earendil-works/pi-agent-core';
 import { listAssistProfiles } from './assistProfiles.js';
+import { prepareAuthoring } from './authoring.js';
 import { continuousScenarios, standaloneCases } from './cases/index.js';
 import { exportSceneSeedFromLog, mineBattleLogs } from './logMiner.js';
 import { buildBenchmarkSummary, formatBenchmarkSummaryMarkdown, loadRunResults, writeBenchmarkRunReport } from './report.js';
 import { getMapRepresentation, listMapRepresentations } from './representations.js';
 import { defaultSpatialBenchmarkLogRoot, runSpatialBenchmark } from './runner.js';
 import type { DryRunMockStrategy } from './runner.js';
-import { verifyContinuousScenario, verifySpatialCase } from './verifier.js';
+import { checkCatalogIds, verifyContinuousScenario, verifySpatialCase } from './verifier.js';
 
 function readFlags(args: string[]): Record<string, string> {
     const flags: Record<string, string> = {};
@@ -30,6 +32,18 @@ function readFlags(args: string[]): Record<string, string> {
 
 function defaultBattleLogsDir(): string {
     return fileURLToPath(new URL('../../../../logs', import.meta.url));
+}
+
+function logDirectories(explicitDir?: string): string[] {
+    if (explicitDir) return [resolve(explicitDir)];
+    const defaults = [defaultBattleLogsDir(), join(homedir(), 'Downloads', 'AIRPCombatLog')];
+    const dirs = defaults.filter(dir => {
+        if (existsSync(dir)) return true;
+        console.warn(`目录不存在，已跳过：${dir}`);
+        return false;
+    });
+    if (!dirs.length) throw new Error('未找到日志目录');
+    return dirs;
 }
 
 function selectTargets(flags: Record<string, string>) {
@@ -88,16 +102,18 @@ export async function main(argv: string[]): Promise<number> {
 
     if (command === 'validate') {
         const repr = getMapRepresentation(flags.repr ?? 'compact_world_state');
-        let failed = 0;
+        const idErrors = checkCatalogIds(standaloneCases, continuousScenarios);
+        for (const error of idErrors) console.error(error);
+        let failed = idErrors.length;
 
         console.log(`校验独立单题（${standaloneCases.length} 道，表征=${repr.id}）...`);
         for (const c of standaloneCases) {
             const report = verifySpatialCase(c, repr);
             const tag = report.ok ? 'OK  ' : 'FAIL';
-            const gt = report.groundTruth
-                ? `${report.groundTruth.solvable ? '有解' : '无解'} | ${report.groundTruth.summaryText}`
-                : 'N/A';
-            console.log(`  [${tag}] ${c.id} (${c.title}) -> ${gt}`);
+            const gt = report.groundTruth;
+            const counts = gt && c.answerKind !== 'path' ? `合法 ${gt.legalCount} / 最优 ${gt.optimalCount} | ` : '';
+            const result = gt ? `${gt.solvable ? '有解' : '无解'} | ${gt.summaryText}` : 'N/A';
+            console.log(`  [${tag}] ${c.id} (${c.title}) -> ${counts}${result}`);
             for (const warn of report.warnings) console.log(`         WARN: ${warn}`);
             for (const err of report.errors) console.error(`         ERR:  ${err}`);
             if (!report.ok) failed += 1;
@@ -109,6 +125,7 @@ export async function main(argv: string[]): Promise<number> {
             const tag = report.ok ? 'OK  ' : 'FAIL';
             console.log(`  [${tag}] ${s.id} (${s.title}, ${s.turns.length} 轮)`);
             for (const turn of report.turns) {
+                for (const warning of turn.warnings) console.log(`         WARN: ${warning}`);
                 const tTag = turn.ok ? 'ok' : 'fail';
                 console.log(`         T${turn.id}: [${tTag}] ${turn.groundTruth?.summaryText ?? ''}`);
             }
@@ -170,18 +187,29 @@ export async function main(argv: string[]): Promise<number> {
         return 0;
     }
 
-    if (command === 'mine-logs') {
-        const logDir = flags['log-dir'] ?? defaultBattleLogsDir();
-        const limit = Number(flags.limit ?? '20');
-        const minBytes = Number(flags['min-bytes'] ?? '30000');
-        const list = mineBattleLogs(logDir, { minBytes, limit });
-        console.log(`扫描目录：${resolve(logDir)}（找到 ${list.length} 份含 get_world_state 的有效日志）\n`);
-        for (const item of list) {
-            console.log(
-                `${item.fileName} | map=${item.matchedMapId ?? 'unknown'}(${item.mapSize ?? '?'}) | gws=${item.worldStateCount} | units=${item.unitCount} surf=${item.surfaceCount} props=${item.propCount} | path=${item.previewMovePathCalls} aoe=${item.queryAreaTargetsCalls} cmd=${item.issueCommandCalls} ops=${item.executeOperationsCalls}`,
-            );
-            for (const m of item.sampleMoments.slice(0, 3)) {
-                console.log(`    L${m.lineNumber} [${m.toolName}] ${m.summary}`);
+    if (command === 'mine-logs' || command === 'prepare') {
+        const dirs = logDirectories(flags['log-dir']);
+        const out = resolve(flags.out ?? join(defaultBattleLogsDir(), 'spatial-authoring'));
+        const prepared = command === 'prepare' ? prepareAuthoring(dirs, out) : undefined;
+        const list = prepared ?? mineBattleLogs(dirs, {
+            minBytes: Number(flags['min-bytes'] ?? 0),
+            limit: Number(flags.limit) || undefined,
+        });
+        const files = list.reduce((n, item) => n + item.source.paths.length, 0);
+        const damaged = list.reduce((n, item) => n + item.malformedLines.length, 0);
+        console.log(`扫描目录：${dirs.join('、')}，列出 ${files} 份日志，按内容去重后 ${list.length} 份，有快照 ${list.filter(item => item.worldStateCount).length} 份`);
+        if (damaged) console.warn(`发现 ${damaged} 行损坏或格式未知，已标记原始行号。`);
+        if (prepared) {
+            const done = prepared.filter(item => item.status === '已完成').length;
+            console.log(`筛查完成 ${done}/${list.length}，见 ${join(out, 'queue.tsv')}`);
+        } else {
+            for (const item of list) {
+                console.log([
+                    item.fileName,
+                    `map?=${item.setupMapId ?? item.matchedMapId ?? 'unknown'}(${item.mapSize ?? '?'})`,
+                    `snapshots=${item.snapshotLines.join(',') || '-'}`,
+                    `path=${item.previewMovePathCalls} aoe=${item.queryAreaTargetsCalls} cmd=${item.issueCommandCalls} ops=${item.executeOperationsCalls}`,
+                ].join(' | '));
             }
         }
         return 0;
@@ -191,7 +219,8 @@ export async function main(argv: string[]): Promise<number> {
         const logFile = flags.log;
         if (!logFile) throw new Error('缺少 --log <日志文件路径>');
         const index = Number(flags.index ?? '0');
-        const seed = exportSceneSeedFromLog(logFile, index);
+        const seed = exportSceneSeedFromLog(logFile, index, flags['fill-map']);
+        if ('mapId' in seed.map) console.warn('已用现行地图补齐未知高度，仅用于改编。');
         const json = JSON.stringify(seed, null, 2) + '\n';
         if (flags.out) {
             writeFileSync(resolve(flags.out), json, 'utf8');
@@ -211,8 +240,9 @@ export async function main(argv: string[]): Promise<number> {
         '      [--case <id>] [--scenario <id>] [--model deepseek-chat] [--thinking high]',
         '      [--repr compact_world_state] [--assist none|engine_tools]',
         '  report --run <runDir>                         从已落盘的 results.jsonl 生成报告',
-        '  mine-logs [--log-dir <dir>] [--limit 20]      扫描真实战斗日志捞出候选空间回合',
-        '  export-snapshot --log <file> [--index 0] [--out <file>] 导出 BattleSceneSeed JSON',
+        '  prepare [--log-dir <dir>] [--out <dir>]       整理两处日志并刷新本地筛查进度',
+        '  mine-logs [--log-dir <dir>] [--limit N] [--min-bytes N]  列出日志，默认不限量',
+        '  export-snapshot --log <file> [--index 0] [--fill-map <id>] [--out <file>] 导出 BattleSceneSeed JSON',
     ].join('\n'));
     return command ? 1 : 0;
 }

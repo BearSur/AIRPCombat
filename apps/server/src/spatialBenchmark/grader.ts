@@ -558,6 +558,18 @@ export function isSameCoord(a: GridCoord2D, b: GridCoord2D): boolean {
     return sameCell(a, b);
 }
 
+export function buildInvalidMockResponse(answerKind: AnswerKind): ModelSpatialResponse {
+    // invalid：故意给越界非法坐标
+    const fakeAnswer = answerKind === 'point'
+        ? { x: 999, y: 999 }
+        : answerKind === 'point_pair'
+            ? { moveTo: { x: 999, y: 999 }, target: { x: 999, y: 999 } }
+            : answerKind === 'path'
+                ? { steps: [{ x: 999, y: 999 }] }
+                : [{ x: 999, y: 999 }];
+    return { solvable: true, answer: fakeAnswer, reasoning: '[mock-invalid]' };
+}
+
 export function buildOptimalMockResponse(groundTruth: GroundTruthSummary): ModelSpatialResponse {
     if (!groundTruth.solvable) {
         return {

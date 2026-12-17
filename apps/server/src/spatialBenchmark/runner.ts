@@ -16,7 +16,7 @@ import type { AiCallRecord } from '../Agent/telemetry/aiMetrics.js';
 import { finalReplyText } from '../web/finalReplyText.js';
 import type { World } from '../Battle/World/World.js';
 import { getAssistProfile } from './assistProfiles.js';
-import { buildOptimalMockResponse, parseModelSpatialResponse } from './grader.js';
+import { buildInvalidMockResponse, buildOptimalMockResponse, parseModelSpatialResponse } from './grader.js';
 import { buildBenchmarkSummary, writeBenchmarkRunReport } from './report.js';
 import { getMapRepresentation } from './representations.js';
 import type {
@@ -263,15 +263,7 @@ function buildMockReply(
     if (strategy === 'null') {
         return '```json\n' + JSON.stringify({ solvable: false, answer: null, reasoning: '[mock-null]' }) + '\n```';
     }
-    // invalid：故意给越界非法坐标
-    const fakeAnswer = task.answerKind === 'point'
-        ? { x: 999, y: 999 }
-        : task.answerKind === 'point_pair'
-            ? { moveTo: { x: 999, y: 999 }, target: { x: 999, y: 999 } }
-            : task.answerKind === 'path'
-                ? { steps: [{ x: 999, y: 999 }] }
-                : [{ x: 999, y: 999 }];
-    return '```json\n' + JSON.stringify({ solvable: true, answer: fakeAnswer, reasoning: '[mock-invalid]' }) + '\n```';
+    return '```json\n' + JSON.stringify(buildInvalidMockResponse(task.answerKind)) + '\n```';
 }
 
 function gradeReply(params: {

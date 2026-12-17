@@ -1,6 +1,6 @@
 import { findUnit } from '../Battle/World/World.js';
 import type { World } from '../Battle/World/World.js';
-import { buildOptimalMockResponse } from './grader.js';
+import { buildInvalidMockResponse, buildOptimalMockResponse, parseModelSpatialResponse } from './grader.js';
 import { compactWorldStateRepresentation } from './representations.js';
 import type {
     ContinuousScenario,
@@ -27,6 +27,16 @@ export interface ScenarioVerificationReport {
     ok: boolean;
     errors: string[];
     turns: TaskVerificationReport[];
+}
+
+export function checkCatalogIds(cases: readonly SpatialCase[], scenarios: readonly ContinuousScenario[]): string[] {
+    const seen = new Set<string>();
+    const errors: string[] = [];
+    for (const { id } of [...cases, ...scenarios, ...scenarios.flatMap(s => s.turns.map(t => t.task))]) {
+        if (!id.trim() || seen.has(id)) errors.push(`题目或剧本 ID 为空或重复：${id}`);
+        seen.add(id);
+    }
+    return errors;
 }
 
 function verifyTaskOnWorld(
@@ -76,9 +86,20 @@ function verifyTaskOnWorld(
         );
     }
 
+    const { legalCount, optimalCount, solvable } = groundTruth;
+    if (![legalCount, optimalCount].every(n => Number.isSafeInteger(n) && n >= 0)
+        || optimalCount > legalCount || (optimalCount > 0) !== solvable || (legalCount > 0) !== solvable) {
+        errors.push(`解集数量与可解性冲突：合法 ${legalCount}，最优 ${optimalCount}，有解 ${solvable}`);
+    }
+
     // 自洽检查 1：标准最优样本必须 100% 通过自身判分器
     const oracleResponse = buildOptimalMockResponse(groundTruth);
-    const oracleGrade = task.evaluator.evaluate(world, oracleResponse, groundTruth);
+    const parsed = parseModelSpatialResponse(JSON.stringify(oracleResponse), task.answerKind);
+    if (!parsed.ok) {
+        errors.push(`标准答案不符合 ${task.answerKind} 格式：${parsed.error}`);
+        return { id: task.id, title: task.title, ok: false, errors, warnings, groundTruth, renderedBytes };
+    }
+    const oracleGrade = task.evaluator.evaluate(world, parsed.response, groundTruth);
     if (!oracleGrade.passed || !oracleGrade.hardValid || !oracleGrade.optimalHit) {
         errors.push(`标准最优解样本未通过自身判分器：${oracleGrade.reasons.join('；')}`);
     }
@@ -86,8 +107,16 @@ function verifyTaskOnWorld(
         errors.push(`标准最优解样本的 claims 核验未达到 100%（${oracleGrade.claimAccuracy}）`);
     }
 
+    const invalidGrade = task.evaluator.evaluate(world, buildInvalidMockResponse(task.answerKind), groundTruth);
+    if (invalidGrade.passed || invalidGrade.hardValid || invalidGrade.optimalHit) {
+        errors.push('越界答案未被判为非法');
+    }
+
     // 自洽检查 2：有解题提交 null 必须判 0 分
     if (groundTruth.solvable) {
+        for (const field of task.requiredClaims ?? []) {
+            if (!oracleGrade.claimChecks.some(check => check.field === field)) errors.push(`要求核验的事实未参与判分：${field}`);
+        }
         const nullGrade = task.evaluator.evaluate(
             world,
             { solvable: false, answer: null, reasoning: 'verify-null' },
@@ -159,6 +188,7 @@ export function verifyContinuousScenario(
         };
     }
 
+    if (!scenario.turns.length) errors.push('连续剧本缺少题目');
     const seenTurns = new Set<number>();
     for (const turn of scenario.turns) {
         if (seenTurns.has(turn.turnIndex)) {
