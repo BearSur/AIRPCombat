@@ -1,0 +1,1029 @@
+const CELL_SIZE = 38;
+const RULER = 24;
+
+const CATEGORY_LABELS = {
+    all: '全部',
+    path: '路径',
+    positioning: '站位',
+    aoe: 'AoE',
+    tactical_control: '战术',
+    multi_constraint: '复合',
+    macro_placement: '选址',
+};
+
+const state = {
+    catalog: { tasks: [], scenarios: [] },
+    runs: [],
+    attemptsByTaskKey: {},
+    logRoot: '',
+    activeTab: 'inspect',
+    categoryFilter: 'all',
+    runFilter: '',
+    selectedTaskKey: '',
+    selectedAttemptKey: '', // `${runId}::${taskKey}`
+    attemptDetailsCache: new Map(),
+    layers: {
+        base: true,
+        grid: true,
+        height: true,
+        surfaces: true,
+        props: true,
+        legal: true,
+        optimal: true,
+        model: true,
+    },
+    view: { scale: 1, x: 16, y: 16 },
+    hoverCell: null,
+    selectedCell: null,
+    drag: null,
+};
+
+const el = {
+    runCountBadge: document.getElementById('runCountBadge'),
+    tabInspect: document.getElementById('tabInspect'),
+    tabOverview: document.getElementById('tabOverview'),
+    inspectView: document.getElementById('inspectView'),
+    overviewView: document.getElementById('overviewView'),
+    runFilter: document.getElementById('runFilter'),
+    btnRefresh: document.getElementById('btnRefresh'),
+    catFilters: document.getElementById('catFilters'),
+    standaloneCount: document.getElementById('standaloneCount'),
+    standaloneList: document.getElementById('standaloneList'),
+    scenarioCount: document.getElementById('scenarioCount'),
+    scenarioList: document.getElementById('scenarioList'),
+    boardBanner: document.getElementById('boardBanner'),
+    viewport: document.getElementById('viewport'),
+    world: document.getElementById('world'),
+    baseImage: document.getElementById('baseImage'),
+    overlay: document.getElementById('overlay'),
+    layerControls: document.getElementById('layerControls'),
+    btnZoomOut: document.getElementById('btnZoomOut'),
+    btnFit: document.getElementById('btnFit'),
+    btnZoomIn: document.getElementById('btnZoomIn'),
+    cellStatus: document.getElementById('cellStatus'),
+    taskMeta: document.getElementById('taskMeta'),
+    deltaBox: document.getElementById('deltaBox'),
+    questionBox: document.getElementById('questionBox'),
+    attemptCountLabel: document.getElementById('attemptCountLabel'),
+    attemptList: document.getElementById('attemptList'),
+    attemptDetail: document.getElementById('attemptDetail'),
+    logRootLabel: document.getElementById('logRootLabel'),
+    runsTableWrap: document.getElementById('runsTableWrap'),
+    decayTableWrap: document.getElementById('decayTableWrap'),
+};
+
+const ctx = el.overlay.getContext('2d');
+
+function esc(value) {
+    return String(value ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;');
+}
+
+function pct(value) {
+    return `${(value * 100).toFixed(1)}%`;
+}
+
+function getTask(taskKey) {
+    return state.catalog.tasks.find(t => t.taskKey === taskKey) ?? null;
+}
+
+function getAttemptsForTask(taskKey) {
+    const all = state.attemptsByTaskKey[taskKey] ?? [];
+    if (!state.runFilter) return all;
+    return all.filter(a => a.runId === state.runFilter);
+}
+
+function getSelectedAttemptIndex() {
+    if (!state.selectedAttemptKey) return null;
+    const [runId, ...rest] = state.selectedAttemptKey.split('::');
+    const taskKey = rest.join('::');
+    const list = state.attemptsByTaskKey[taskKey] ?? [];
+    return list.find(a => a.runId === runId) ?? null;
+}
+
+async function fetchJson(url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+}
+
+async function loadAllData(reloadCatalog = false) {
+    const [catalog, runsData] = await Promise.all([
+        fetchJson(`/api/catalog${reloadCatalog ? '?reload=1' : ''}`),
+        fetchJson('/api/runs'),
+    ]);
+    state.catalog = { tasks: catalog.tasks ?? [], scenarios: catalog.scenarios ?? [] };
+    state.runs = runsData.runs ?? [];
+    state.attemptsByTaskKey = runsData.attemptsByTaskKey ?? {};
+    state.logRoot = runsData.logRoot ?? '';
+
+    el.runCountBadge.textContent = `${state.catalog.tasks.length} 题/轮 · ${state.runs.length} 次跑测`;
+    el.logRootLabel.textContent = state.logRoot;
+    renderRunFilter();
+
+    if (!state.selectedTaskKey || !getTask(state.selectedTaskKey)) {
+        state.selectedTaskKey = state.catalog.tasks[0]?.taskKey ?? '';
+    }
+    syncSelectedAttemptForCurrentTask();
+    renderAll();
+    if (state.selectedTaskKey) {
+        fitBoard();
+    }
+}
+
+function syncSelectedAttemptForCurrentTask() {
+    const attempts = getAttemptsForTask(state.selectedTaskKey);
+    if (attempts.length === 0) {
+        state.selectedAttemptKey = '';
+        return;
+    }
+    const existing = attempts.find(a => `${a.runId}::${a.taskKey}` === state.selectedAttemptKey);
+    const chosen = existing ?? attempts[0];
+    state.selectedAttemptKey = `${chosen.runId}::${chosen.taskKey}`;
+    void ensureAttemptDetail(chosen.runId, chosen.taskKey);
+}
+
+async function ensureAttemptDetail(runId, taskKey) {
+    const key = `${runId}::${taskKey}`;
+    if (state.attemptDetailsCache.has(key)) {
+        renderAttemptDetail();
+        return;
+    }
+    try {
+        const res = await fetchJson(`/api/attempt?runId=${encodeURIComponent(runId)}&taskKey=${encodeURIComponent(taskKey)}`);
+        if (res.ok && res.detail) {
+            state.attemptDetailsCache.set(key, res.detail);
+            if (state.selectedAttemptKey === key) {
+                renderAttemptDetail();
+                drawBoard();
+            }
+        }
+    } catch {
+        // ignore transient load error
+    }
+}
+
+function renderRunFilter() {
+    const prev = state.runFilter;
+    const options = ['<option value="">全部跑测</option>'];
+    for (const run of state.runs) {
+        const label = `${run.model} | ${run.representationId} / ${run.assistId} | ${run.passedCount}/${run.totalTasks} (${run.runId.slice(0, 16)})`;
+        options.push(`<option value="${esc(run.runId)}"${run.runId === prev ? ' selected' : ''}>${esc(label)}</option>`);
+    }
+    el.runFilter.innerHTML = options.join('');
+    if (prev && !state.runs.some(r => r.runId === prev)) {
+        state.runFilter = '';
+    }
+}
+
+function renderCatFilters() {
+    const keys = Object.keys(CATEGORY_LABELS);
+    el.catFilters.innerHTML = keys
+        .map(k => `<button class="cat-pill${state.categoryFilter === k ? ' active' : ''}" data-cat="${k}">${CATEGORY_LABELS[k]}</button>`)
+        .join('');
+}
+
+function renderSidebar() {
+    renderCatFilters();
+    const standalone = state.catalog.tasks.filter(
+        t => t.kind === 'standalone' && (state.categoryFilter === 'all' || t.category === state.categoryFilter),
+    );
+    el.standaloneCount.textContent = `(${standalone.length})`;
+    el.standaloneList.innerHTML = standalone.map(t => {
+        const attempts = getAttemptsForTask(t.taskKey);
+        const passCount = attempts.filter(a => a.passed).length;
+        let statusHtml = `<span class="badge">${t.expectSolvable ? '有解' : '无解'}</span>`;
+        if (attempts.length > 0) {
+            const cls = passCount === attempts.length ? 'pass' : passCount === 0 ? 'fail' : 'warn';
+            statusHtml = `<span class="badge ${cls}">${passCount}/${attempts.length}</span>`;
+        }
+        return `
+          <button class="task-item${t.taskKey === state.selectedTaskKey ? ' active' : ''}" data-task="${esc(t.taskKey)}">
+            <div class="task-item-top">
+              <span class="task-id">${esc(t.caseId)}</span>
+              ${statusHtml}
+            </div>
+            <div class="task-title" title="${esc(t.title)}">${esc(t.title)}</div>
+          </button>
+        `;
+    }).join('');
+
+    el.scenarioCount.textContent = `(${state.catalog.scenarios.length})`;
+    el.scenarioList.innerHTML = state.catalog.scenarios.map(s => {
+        const pills = s.turnKeys.map((tk, idx) => {
+            const attempts = getAttemptsForTask(tk);
+            let cls = '';
+            if (attempts.length > 0) {
+                const pass = attempts.filter(a => a.passed).length;
+                cls = pass === attempts.length ? ' st-pass' : pass === 0 ? ' st-fail' : '';
+            }
+            return `<button class="turn-pill${tk === state.selectedTaskKey ? ' active' : ''}${cls}" data-task="${esc(tk)}">T${idx + 1}</button>`;
+        }).join('');
+        return `
+          <div class="scenario-card">
+            <div class="scenario-title">${esc(s.title)}</div>
+            <div class="turn-pills">${pills}</div>
+          </div>
+        `;
+    }).join('');
+}
+
+function renderDetailPanel() {
+    const task = getTask(state.selectedTaskKey);
+    if (!task) {
+        el.taskMeta.innerHTML = '<div class="muted">未选择题目</div>';
+        return;
+    }
+
+    const badges = [
+        `<span class="badge info">${esc(task.category)} / ${esc(task.subType)}</span>`,
+        `<span class="badge">${esc(task.answerKind)}</span>`,
+        `<span class="badge">${esc(task.difficulty)}</span>`,
+        `<span class="badge ${task.expectSolvable ? 'pass' : 'warn'}">${task.expectSolvable ? '预期有解' : '预期无解'}</span>`,
+        `<span class="badge">${task.board.width}×${task.board.height}${task.board.mapId ? ` (${esc(task.board.mapId)})` : ''}</span>`,
+    ];
+    if (task.scenarioTitle) {
+        badges.unshift(`<span class="badge info">${esc(task.scenarioTitle)} · 第 ${task.turnIndex}/${task.totalTurns} 轮</span>`);
+    }
+
+    el.taskMeta.innerHTML = `
+      <h2>${esc(task.title)}</h2>
+      <div class="badge-row">${badges.join('')}</div>
+      ${task.sourceLogRef ? `<div class="muted" style="font-size:11px;word-break:break-all;">来源日志：${esc(task.sourceLogRef)}</div>` : ''}
+    `;
+
+    if (task.deltaNarration) {
+        el.deltaBox.classList.remove('hidden');
+        el.deltaBox.innerHTML = `<strong>本轮脚本推进：</strong>${esc(task.deltaNarration)}`;
+    } else {
+        el.deltaBox.classList.add('hidden');
+    }
+
+    el.questionBox.innerHTML = `
+      <h3>题干</h3>
+      <p class="question-text">${esc(task.question)}</p>
+      <div class="gt-line"><strong>引擎真值：</strong>${esc(task.groundTruth.summaryText)}</div>
+    `;
+
+    const attempts = getAttemptsForTask(task.taskKey);
+    el.attemptCountLabel.textContent = `${attempts.length} 次`;
+    if (attempts.length === 0) {
+        el.attemptList.innerHTML = '<div class="muted" style="font-size:12px;">暂无历史跑测记录。运行 <code>benchmark:spatial dry-run</code> 或 <code>run</code> 后点击「刷新记录」。</div>';
+    } else {
+        el.attemptList.innerHTML = attempts.map(a => {
+            const key = `${a.runId}::${a.taskKey}`;
+            const active = key === state.selectedAttemptKey;
+            const statusBadge = a.passed
+                ? '<span class="badge pass">PASS</span>'
+                : a.hardValid
+                    ? '<span class="badge warn">合法非最优</span>'
+                    : '<span class="badge fail">FAIL</span>';
+            return `
+              <button class="attempt-card${active ? ' active' : ''}" data-attempt="${esc(key)}">
+                <div class="attempt-row">
+                  <strong>${esc(a.model)}</strong>
+                  ${statusBadge}
+                </div>
+                <div class="attempt-row muted">
+                  <span>${esc(a.representationId)} / ${esc(a.assistId)} / think=${esc(a.thinkingLevel)}</span>
+                  <span>${a.totalTokens} tok · ${(a.durationMs / 1000).toFixed(2)}s</span>
+                </div>
+              </button>
+            `;
+        }).join('');
+    }
+
+    renderAttemptDetail();
+}
+
+function renderAttemptDetail() {
+    const idxItem = getSelectedAttemptIndex();
+    if (!idxItem) {
+        el.attemptDetail.innerHTML = '<h3>回答详情</h3><div class="muted">选中左侧/上方某次回答后查看判分明细、过程核验与 DeepSeek 思考链。</div>';
+        return;
+    }
+    const key = `${idxItem.runId}::${idxItem.taskKey}`;
+    const detail = state.attemptDetailsCache.get(key);
+    if (!detail) {
+        el.attemptDetail.innerHTML = '<h3>回答详情</h3><div class="muted">加载中…</div>';
+        return;
+    }
+
+    const reasonsHtml = detail.reasons.length
+        ? `<ul style="margin:6px 0;padding-left:18px;color:#fca5a5;">${detail.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`
+        : '<div style="color:#86efac;font-size:12px;margin-top:4px;">全部硬约束与最优解判定均通过。</div>';
+
+    const claimsHtml = detail.claimChecks.length > 0
+        ? `
+          <details open>
+            <summary>过程事实核验 (${detail.claimAccuracy === null ? '-' : pct(detail.claimAccuracy)})</summary>
+            <table class="mini-table">
+              <thead><tr><th>字段</th><th>引擎真值</th><th>模型汇报</th><th>核对</th></tr></thead>
+              <tbody>
+                ${detail.claimChecks.map(c => `
+                  <tr>
+                    <td>${esc(c.field)}</td>
+                    <td>${esc(JSON.stringify(c.expected))}</td>
+                    <td>${esc(JSON.stringify(c.actual))}</td>
+                    <td style="color:${c.matched ? '#86efac' : '#fca5a5'}">${c.matched ? '✓' : '✗'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </details>
+        `
+        : '';
+
+    const toolsHtml = detail.toolCalls.length > 0
+        ? `
+          <details>
+            <summary>工具调用 (${detail.toolCalls.length} 次)</summary>
+            <pre class="code-block">${esc(JSON.stringify(detail.toolCalls, null, 2))}</pre>
+          </details>
+        `
+        : '';
+
+    const thinkingList = Array.isArray(detail.thinking) ? detail.thinking : [];
+    const thinkingHtml = thinkingList.length > 0
+        ? thinkingList.map((block, i) => `
+            <details open>
+              <summary>DeepSeek 原生思考链 #${i + 1}（${block.length} 字）</summary>
+              <pre class="thinking-block">${esc(block)}</pre>
+            </details>
+          `).join('')
+        : '<div class="muted" style="font-size:11px;margin-top:8px;">本次调用无原生 thinking 块（可能是 mock 或未开启思考模式）。</div>';
+
+    el.attemptDetail.innerHTML = `
+      <div class="section-title">
+        <span>回答详情</span>
+        <span class="badge ${detail.passed ? 'pass' : 'fail'}">${detail.passed ? 'PASS' : 'FAIL'} · valid=${detail.hardValid}</span>
+      </div>
+      <div class="muted" style="font-size:11px;">
+        Run: ${esc(idxItem.runId)}<br>
+        Token: total=${detail.usage.totalTokens} (in=${detail.usage.inputTokens}, cache=${detail.usage.cacheReadTokens}, out=${detail.usage.outputTokens}, think=${detail.usage.reasoningTokens}) · ${(detail.usage.durationMs / 1000).toFixed(2)}s
+      </div>
+      ${reasonsHtml}
+      <details open>
+        <summary>模型答案与推理摘要</summary>
+        <pre class="code-block">${esc(JSON.stringify(detail.parsedResponse ?? { parseError: detail.parseError }, null, 2))}</pre>
+      </details>
+      ${claimsHtml}
+      ${toolsHtml}
+      ${thinkingHtml}
+      <details>
+        <summary>原始回复文本 (rawReply)</summary>
+        <pre class="code-block">${esc(detail.rawReply)}</pre>
+      </details>
+    `;
+}
+
+function renderOverview() {
+    if (state.runs.length === 0) {
+        el.runsTableWrap.innerHTML = '<div class="muted">暂无跑测记录。</div>';
+        el.decayTableWrap.innerHTML = '<div class="muted">暂无连续剧本衰减数据。</div>';
+        return;
+    }
+
+    el.runsTableWrap.innerHTML = `
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Run ID</th>
+            <th>模式</th>
+            <th>模型</th>
+            <th>思考</th>
+            <th>表征 / 工具</th>
+            <th>最优命中率</th>
+            <th>合法率</th>
+            <th>无解识别</th>
+            <th>事实核验</th>
+            <th>总 Token</th>
+            <th>题均耗时</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${state.runs.map(r => `
+            <tr data-jump-run="${esc(r.runId)}">
+              <td style="font-family:monospace;">${esc(r.runId)}</td>
+              <td><span class="badge">${esc(r.mode)}</span></td>
+              <td>${esc(r.model)}</td>
+              <td>${esc(r.thinkingLevel)}</td>
+              <td>${esc(r.representationId)} / ${esc(r.assistId)}</td>
+              <td><strong>${r.passedCount}/${r.totalTasks} (${pct(r.passRate)})</strong></td>
+              <td>${r.hardValidCount}/${r.totalTasks} (${pct(r.hardValidRate)})</td>
+              <td>${r.unsolvablePassed}/${r.unsolvableTotal}（误编 ${r.unsolvableFalsePositive}）</td>
+              <td>${r.avgClaimAccuracy === null ? '-' : pct(r.avgClaimAccuracy)}</td>
+              <td>${r.totalTokens}</td>
+              <td>${(r.avgDurationMs / 1000).toFixed(2)}s</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `;
+
+    const runsWithDecay = state.runs.filter(r => r.continuousDecayByTurn && r.continuousDecayByTurn.length > 0);
+    if (runsWithDecay.length === 0) {
+        el.decayTableWrap.innerHTML = '<div class="muted">暂无包含连续剧本的跑测记录。</div>';
+        return;
+    }
+    const maxTurns = Math.max(...runsWithDecay.map(r => Math.max(...r.continuousDecayByTurn.map(t => t.turnIndex))));
+    const turnCols = Array.from({ length: maxTurns }, (_, i) => i + 1);
+    el.decayTableWrap.innerHTML = `
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Run</th>
+            <th>模型 / 表征 / 工具</th>
+            ${turnCols.map(t => `<th>Turn ${t}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${runsWithDecay.map(r => `
+            <tr data-jump-run="${esc(r.runId)}">
+              <td style="font-family:monospace;">${esc(r.runId.slice(0, 22))}</td>
+              <td>${esc(r.model)} · ${esc(r.representationId)} / ${esc(r.assistId)}</td>
+              ${turnCols.map(t => {
+                  const bucket = r.continuousDecayByTurn.find(b => b.turnIndex === t);
+                  if (!bucket) return '<td>-</td>';
+                  return `<td>${bucket.passed}/${bucket.total} (${pct(bucket.passRate)}) <span class="muted">${(bucket.avgContextBytes / 1024).toFixed(0)}KB</span></td>`;
+              }).join('')}
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `;
+}
+
+// =============================================================================
+// 棋盘绘制与交互
+// =============================================================================
+function syncBaseImage(board) {
+    const totalW = RULER + board.width * CELL_SIZE;
+    const totalH = RULER + board.height * CELL_SIZE;
+    el.overlay.width = totalW;
+    el.overlay.height = totalH;
+    el.world.style.width = `${totalW}px`;
+    el.world.style.height = `${totalH}px`;
+
+    if (board.mapImage && state.layers.base) {
+        const src = `/assets/${board.mapImage}`;
+        if (el.baseImage.dataset.src !== src) {
+            el.baseImage.dataset.src = src;
+            el.baseImage.src = src;
+        }
+        el.baseImage.style.left = `${RULER}px`;
+        el.baseImage.style.top = `${RULER}px`;
+        el.baseImage.style.width = `${board.width * CELL_SIZE}px`;
+        el.baseImage.style.height = `${board.height * CELL_SIZE}px`;
+        el.baseImage.classList.remove('hidden');
+    } else {
+        el.baseImage.classList.add('hidden');
+    }
+}
+
+function applyTransform() {
+    el.world.style.transform = `translate(${state.view.x}px, ${state.view.y}px) scale(${state.view.scale})`;
+}
+
+function fitBoard() {
+    const task = getTask(state.selectedTaskKey);
+    if (!task) return;
+    const vw = el.viewport.clientWidth || 640;
+    const vh = el.viewport.clientHeight || 480;
+    const bw = RULER + task.board.width * CELL_SIZE;
+    const bh = RULER + task.board.height * CELL_SIZE;
+    const scale = Math.min(1.35, Math.max(0.25, Math.min((vw - 24) / bw, (vh - 24) / bh)));
+    state.view.scale = scale;
+    state.view.x = Math.round((vw - bw * scale) / 2);
+    state.view.y = Math.round((vh - bh * scale) / 2);
+    applyTransform();
+}
+
+function cellCenter(c) {
+    return {
+        cx: RULER + c.x * CELL_SIZE + CELL_SIZE / 2,
+        cy: RULER + c.y * CELL_SIZE + CELL_SIZE / 2,
+    };
+}
+
+function drawArrow(from, to, color, dashed = false) {
+    const a = cellCenter(from);
+    const b = cellCenter(to);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 3;
+    if (dashed) ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(a.cx, a.cy);
+    ctx.lineTo(b.cx, b.cy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const angle = Math.atan2(b.cy - a.cy, b.cx - a.cx);
+    const head = 9;
+    ctx.beginPath();
+    ctx.moveTo(b.cx, b.cy);
+    ctx.lineTo(b.cx - head * Math.cos(angle - Math.PI / 6), b.cy - head * Math.sin(angle - Math.PI / 6));
+    ctx.lineTo(b.cx - head * Math.cos(angle + Math.PI / 6), b.cy - head * Math.sin(angle + Math.PI / 6));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+}
+
+function drawPathOverlay(steps, color, offset = 0) {
+    if (!Array.isArray(steps) || steps.length === 0) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 3.2;
+    for (let i = 1; i < steps.length; i += 1) {
+        const prev = cellCenter(steps[i - 1]);
+        const cur = cellCenter(steps[i]);
+        ctx.beginPath();
+        if (steps[i].moveType === 'jump') ctx.setLineDash([7, 5]);
+        else ctx.setLineDash([]);
+        ctx.moveTo(prev.cx + offset, prev.cy + offset);
+        ctx.lineTo(cur.cx + offset, cur.cy + offset);
+        ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    for (let i = 0; i < steps.length; i += 1) {
+        const { cx, cy } = cellCenter(steps[i]);
+        ctx.beginPath();
+        ctx.arc(cx + offset, cy + offset, i === steps.length - 1 ? 7 : 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0b0f16';
+        ctx.font = 'bold 9px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(i), cx + offset, cy + offset + 0.5);
+        ctx.fillStyle = color;
+    }
+    ctx.restore();
+}
+
+function drawBoard() {
+    const task = getTask(state.selectedTaskKey);
+    if (!task) return;
+    const { board, groundTruth } = task;
+    syncBaseImage(board);
+
+    const W = el.overlay.width;
+    const H = el.overlay.height;
+    ctx.clearRect(0, 0, W, H);
+
+    // 标尺底板
+    ctx.fillStyle = '#121822';
+    ctx.fillRect(0, 0, W, RULER);
+    ctx.fillRect(0, 0, RULER, H);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '11px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let x = 0; x < board.width; x += 1) {
+        ctx.fillText(String(x), RULER + x * CELL_SIZE + CELL_SIZE / 2, RULER / 2);
+    }
+    for (let y = 0; y < board.height; y += 1) {
+        ctx.fillText(String(y), RULER / 2, RULER + y * CELL_SIZE + CELL_SIZE / 2);
+    }
+
+    // 高度底色与数字
+    const hasBaseImg = Boolean(board.mapImage && state.layers.base);
+    for (let y = 0; y < board.height; y += 1) {
+        for (let x = 0; x < board.width; x += 1) {
+            const h = board.heights[y]?.[x] ?? 0;
+            const px = RULER + x * CELL_SIZE;
+            const py = RULER + y * CELL_SIZE;
+            if (!hasBaseImg) {
+                const lum = Math.min(38, 12 + Math.max(0, h) * 7);
+                ctx.fillStyle = `hsl(216 26% ${lum}%)`;
+                ctx.fillRect(px, py, CELL_SIZE, CELL_SIZE);
+            } else if (state.layers.height && h > 0) {
+                ctx.fillStyle = `rgba(250, 204, 21, ${Math.min(0.28, h * 0.09)})`;
+                ctx.fillRect(px, py, CELL_SIZE, CELL_SIZE);
+            }
+            if (state.layers.height) {
+                ctx.fillStyle = h > 0 ? 'rgba(254, 240, 138, 0.85)' : 'rgba(148, 163, 184, 0.5)';
+                ctx.font = '10px ui-monospace, monospace';
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'top';
+                ctx.fillText(String(h), px + CELL_SIZE - 3, py + 2);
+            }
+        }
+    }
+
+    // 地表层
+    if (state.layers.surfaces) {
+        for (const s of board.surfaces) {
+            for (const c of s.cells) {
+                const px = RULER + c.x * CELL_SIZE;
+                const py = RULER + c.y * CELL_SIZE;
+                if (!s.passable) {
+                    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+                    ctx.fillRect(px, py, CELL_SIZE, CELL_SIZE);
+                    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+                    ctx.beginPath();
+                    ctx.moveTo(px + 4, py + CELL_SIZE - 4);
+                    ctx.lineTo(px + CELL_SIZE - 4, py + 4);
+                    ctx.stroke();
+                } else if (s.dangerous) {
+                    ctx.fillStyle = 'rgba(239, 68, 68, 0.36)';
+                    ctx.fillRect(px, py, CELL_SIZE, CELL_SIZE);
+                    ctx.fillStyle = '#fecaca';
+                    ctx.font = 'bold 10px sans-serif';
+                    ctx.textAlign = 'left';
+                    ctx.textBaseline = 'bottom';
+                    ctx.fillText('危', px + 3, py + CELL_SIZE - 2);
+                } else if (s.extraMoveCost > 0) {
+                    ctx.fillStyle = 'rgba(217, 119, 6, 0.28)';
+                    ctx.fillRect(px, py, CELL_SIZE, CELL_SIZE);
+                    ctx.fillStyle = '#fde68a';
+                    ctx.font = '10px sans-serif';
+                    ctx.textAlign = 'left';
+                    ctx.textBaseline = 'bottom';
+                    ctx.fillText(`+${s.extraMoveCost}`, px + 3, py + CELL_SIZE - 2);
+                }
+            }
+        }
+    }
+
+    // 网格线
+    if (state.layers.grid) {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+        ctx.lineWidth = 1;
+        for (let x = 0; x <= board.width; x += 1) {
+            ctx.beginPath();
+            ctx.moveTo(RULER + x * CELL_SIZE + 0.5, RULER);
+            ctx.lineTo(RULER + x * CELL_SIZE + 0.5, H);
+            ctx.stroke();
+        }
+        for (let y = 0; y <= board.height; y += 1) {
+            ctx.beginPath();
+            ctx.moveTo(RULER, RULER + y * CELL_SIZE + 0.5);
+            ctx.lineTo(W, RULER + y * CELL_SIZE + 0.5);
+            ctx.stroke();
+        }
+    }
+
+    // 合法区层
+    const visual = groundTruth.visual ?? {};
+    if (state.layers.legal && Array.isArray(visual.legalCells)) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.1)';
+        ctx.lineWidth = 1.5;
+        for (const c of visual.legalCells) {
+            const px = RULER + c.x * CELL_SIZE + 2;
+            const py = RULER + c.y * CELL_SIZE + 2;
+            ctx.fillRect(px, py, CELL_SIZE - 4, CELL_SIZE - 4);
+            ctx.strokeRect(px, py, CELL_SIZE - 4, CELL_SIZE - 4);
+        }
+        ctx.restore();
+    }
+
+    // 最优解层
+    if (state.layers.optimal && groundTruth.solvable) {
+        if (Array.isArray(visual.optimalCells)) {
+            ctx.save();
+            ctx.fillStyle = 'rgba(34, 197, 94, 0.28)';
+            ctx.strokeStyle = '#22c55e';
+            ctx.lineWidth = 2.5;
+            for (const c of visual.optimalCells) {
+                const px = RULER + c.x * CELL_SIZE + 2;
+                const py = RULER + c.y * CELL_SIZE + 2;
+                ctx.fillRect(px, py, CELL_SIZE - 4, CELL_SIZE - 4);
+                ctx.strokeRect(px, py, CELL_SIZE - 4, CELL_SIZE - 4);
+            }
+            ctx.restore();
+        }
+        if (Array.isArray(visual.optimalPath)) {
+            drawPathOverlay(visual.optimalPath, '#22c55e', -3);
+        }
+        if (Array.isArray(visual.optimalPairs) && visual.optimalPairs[0]) {
+            const sample = visual.optimalPairs[0];
+            drawArrow(sample.moveTo, sample.target, '#22c55e', false);
+        }
+    }
+
+    // 物件层
+    if (state.layers.props) {
+        for (const p of board.props) {
+            const px = RULER + p.gridPosition.x * CELL_SIZE;
+            const py = RULER + p.gridPosition.y * CELL_SIZE;
+            const isEvac = p.category === 'evacuation';
+            ctx.save();
+            ctx.fillStyle = isEvac ? 'rgba(16, 185, 129, 0.32)' : p.blocksMovement ? 'rgba(148, 163, 184, 0.42)' : 'rgba(245, 158, 11, 0.26)';
+            ctx.strokeStyle = isEvac ? '#10b981' : p.blocksMovement ? '#cbd5e1' : '#f59e0b';
+            ctx.lineWidth = 1.5;
+            ctx.fillRect(px + 5, py + 5, CELL_SIZE - 10, CELL_SIZE - 10);
+            ctx.strokeRect(px + 5, py + 5, CELL_SIZE - 10, CELL_SIZE - 10);
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 10px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(p.name.slice(0, 2), px + CELL_SIZE / 2, py + CELL_SIZE / 2);
+            ctx.restore();
+        }
+    }
+
+    // 单位层
+    for (const u of board.units) {
+        const { cx, cy } = cellCenter(u.gridPosition);
+        const isActor = u.id === task.actorId;
+        const isPlayer = u.teamId === 'player';
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, CELL_SIZE * 0.37, 0, Math.PI * 2);
+        ctx.fillStyle = isPlayer ? 'rgba(37, 99, 235, 0.88)' : 'rgba(220, 38, 38, 0.88)';
+        ctx.fill();
+        ctx.lineWidth = isActor ? 3 : 1.5;
+        ctx.strokeStyle = isActor ? '#facc15' : '#f8fafc';
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(u.name.slice(0, 2), cx, cy);
+        ctx.restore();
+    }
+
+    // 模型答案叠层
+    const attempt = getSelectedAttemptIndex();
+    el.boardBanner.classList.add('hidden');
+    if (state.layers.model && attempt) {
+        if (!attempt.parseOk) {
+            el.boardBanner.textContent = `模型输出 JSON 解析失败（${attempt.model}）`;
+            el.boardBanner.classList.remove('hidden');
+        } else if (attempt.parsedSolvable === false) {
+            el.boardBanner.textContent = `模型判定：无解 (answer: null) — ${attempt.passed ? '正确拒答 (PASS)' : '误判无解 (FAIL)'}`;
+            el.boardBanner.classList.remove('hidden');
+        } else if (attempt.parsedAnswer) {
+            const ans = attempt.parsedAnswer;
+            if (task.answerKind === 'point' && typeof ans.x === 'number') {
+                if (ans.x < 0 || ans.y < 0 || ans.x >= board.width || ans.y >= board.height) {
+                    el.boardBanner.textContent = `模型给出越界坐标 (${ans.x}, ${ans.y})`;
+                    el.boardBanner.classList.remove('hidden');
+                } else {
+                    const { cx, cy } = cellCenter(ans);
+                    ctx.save();
+                    ctx.strokeStyle = '#fb923c';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, CELL_SIZE * 0.44, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.fillStyle = '#fb923c';
+                    ctx.font = 'bold 10px ui-monospace, monospace';
+                    ctx.textAlign = 'left';
+                    ctx.textBaseline = 'top';
+                    ctx.fillText('AI', RULER + ans.x * CELL_SIZE + 3, RULER + ans.y * CELL_SIZE + 2);
+                    ctx.restore();
+                }
+            } else if (task.answerKind === 'point_pair' && ans.moveTo && ans.target) {
+                const inBounds = c => c.x >= 0 && c.y >= 0 && c.x < board.width && c.y < board.height;
+                if (!inBounds(ans.moveTo) || !inBounds(ans.target)) {
+                    el.boardBanner.textContent = `模型给出越界组合 moveTo=(${ans.moveTo.x},${ans.moveTo.y}) target=(${ans.target.x},${ans.target.y})`;
+                    el.boardBanner.classList.remove('hidden');
+                } else {
+                    drawArrow(ans.moveTo, ans.target, '#fb923c', true);
+                    const { cx, cy } = cellCenter(ans.moveTo);
+                    ctx.save();
+                    ctx.strokeStyle = '#fb923c';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, CELL_SIZE * 0.43, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+            } else if (task.answerKind === 'path' && Array.isArray(ans.steps)) {
+                const validSteps = ans.steps.filter(s => s.x >= 0 && s.y >= 0 && s.x < board.width && s.y < board.height);
+                if (validSteps.length !== ans.steps.length) {
+                    el.boardBanner.textContent = '模型提交的路径包含越界坐标';
+                    el.boardBanner.classList.remove('hidden');
+                }
+                drawPathOverlay(validSteps, '#fb923c', 3);
+            }
+        }
+    }
+
+    // 悬停/选中格高亮
+    const activeCell = state.hoverCell ?? state.selectedCell;
+    if (activeCell) {
+        ctx.save();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(RULER + activeCell.x * CELL_SIZE + 1, RULER + activeCell.y * CELL_SIZE + 1, CELL_SIZE - 2, CELL_SIZE - 2);
+        ctx.restore();
+    }
+}
+
+function updateCellStatus(cell) {
+    const task = getTask(state.selectedTaskKey);
+    if (!task || !cell) {
+        el.cellStatus.textContent = '拖动画布平移 · 滚轮缩放 · 悬停或点击格子查看详情';
+        return;
+    }
+    const { board, groundTruth } = task;
+    const h = board.heights[cell.y]?.[cell.x] ?? 0;
+    const surfaces = board.surfaces.filter(s => s.cells.some(c => c.x === cell.x && c.y === cell.y)).map(s => s.name);
+    const props = board.props.filter(p => p.gridPosition.x === cell.x && p.gridPosition.y === cell.y).map(p => p.name);
+    const units = board.units.filter(u => u.gridPosition.x === cell.x && u.gridPosition.y === cell.y)
+        .map(u => `${u.name}(${u.id}, HP ${u.hp.current}/${u.hp.max}, MOVE ${u.move.current}/${u.move.max})`);
+    const isOpt = (groundTruth.visual?.optimalCells ?? []).some(c => c.x === cell.x && c.y === cell.y);
+    const isLeg = (groundTruth.visual?.legalCells ?? []).some(c => c.x === cell.x && c.y === cell.y);
+    const tags = [isOpt ? '★最优解' : isLeg ? '○合法格' : ''].filter(Boolean);
+    const parts = [
+        `(${cell.x}, ${cell.y}) 高度=${h}`,
+        ...(tags.length ? [tags.join(' ')] : []),
+        ...(units.length ? [`单位: ${units.join(', ')}`] : []),
+        ...(props.length ? [`物件: ${props.join(', ')}`] : []),
+        ...(surfaces.length ? [`地表: ${surfaces.join(', ')}`] : []),
+    ];
+    el.cellStatus.textContent = parts.join('  |  ');
+}
+
+function eventToCell(event) {
+    const task = getTask(state.selectedTaskKey);
+    if (!task) return null;
+    const rect = el.viewport.getBoundingClientRect();
+    const wx = (event.clientX - rect.left - state.view.x) / state.view.scale;
+    const wy = (event.clientY - rect.top - state.view.y) / state.view.scale;
+    const x = Math.floor((wx - RULER) / CELL_SIZE);
+    const y = Math.floor((wy - RULER) / CELL_SIZE);
+    if (x < 0 || y < 0 || x >= task.board.width || y >= task.board.height) return null;
+    return { x, y };
+}
+
+function renderAll() {
+    el.tabInspect.classList.toggle('active', state.activeTab === 'inspect');
+    el.tabOverview.classList.toggle('active', state.activeTab === 'overview');
+    el.inspectView.classList.toggle('hidden', state.activeTab !== 'inspect');
+    el.overviewView.classList.toggle('hidden', state.activeTab !== 'overview');
+
+    if (state.activeTab === 'inspect') {
+        renderSidebar();
+        renderDetailPanel();
+        drawBoard();
+    } else {
+        renderOverview();
+    }
+}
+
+// =============================================================================
+// 事件绑定
+// =============================================================================
+el.tabInspect.addEventListener('click', () => {
+    state.activeTab = 'inspect';
+    renderAll();
+    fitBoard();
+});
+el.tabOverview.addEventListener('click', () => {
+    state.activeTab = 'overview';
+    renderAll();
+});
+el.btnRefresh.addEventListener('click', () => {
+    state.attemptDetailsCache.clear();
+    void loadAllData(true);
+});
+el.runFilter.addEventListener('change', () => {
+    state.runFilter = el.runFilter.value;
+    syncSelectedAttemptForCurrentTask();
+    renderAll();
+});
+
+el.catFilters.addEventListener('click', event => {
+    const btn = event.target.closest('[data-cat]');
+    if (!btn) return;
+    state.categoryFilter = btn.dataset.cat;
+    renderSidebar();
+});
+
+function handleTaskSelect(taskKey) {
+    if (!taskKey || taskKey === state.selectedTaskKey) return;
+    state.selectedTaskKey = taskKey;
+    state.hoverCell = null;
+    state.selectedCell = null;
+    syncSelectedAttemptForCurrentTask();
+    renderAll();
+    fitBoard();
+}
+
+el.standaloneList.addEventListener('click', event => {
+    const item = event.target.closest('[data-task]');
+    if (item) handleTaskSelect(item.dataset.task);
+});
+el.scenarioList.addEventListener('click', event => {
+    const item = event.target.closest('[data-task]');
+    if (item) handleTaskSelect(item.dataset.task);
+});
+
+el.attemptList.addEventListener('click', event => {
+    const card = event.target.closest('[data-attempt]');
+    if (!card) return;
+    state.selectedAttemptKey = card.dataset.attempt;
+    const [runId, ...rest] = state.selectedAttemptKey.split('::');
+    const taskKey = rest.join('::');
+    renderDetailPanel();
+    drawBoard();
+    void ensureAttemptDetail(runId, taskKey);
+});
+
+el.overviewView.addEventListener('click', event => {
+    const row = event.target.closest('[data-jump-run]');
+    if (!row) return;
+    state.runFilter = row.dataset.jumpRun;
+    el.runFilter.value = state.runFilter;
+    state.activeTab = 'inspect';
+    syncSelectedAttemptForCurrentTask();
+    renderAll();
+    fitBoard();
+});
+
+el.layerControls.addEventListener('change', event => {
+    const input = event.target.closest('input[type="checkbox"]');
+    if (!input) return;
+    state.layers[input.value] = input.checked;
+    drawBoard();
+});
+
+el.btnFit.addEventListener('click', fitBoard);
+el.btnZoomIn.addEventListener('click', () => {
+    state.view.scale = Math.min(2.5, state.view.scale * 1.2);
+    applyTransform();
+});
+el.btnZoomOut.addEventListener('click', () => {
+    state.view.scale = Math.max(0.2, state.view.scale / 1.2);
+    applyTransform();
+});
+
+el.viewport.addEventListener('wheel', event => {
+    event.preventDefault();
+    const rect = el.viewport.getBoundingClientRect();
+    const mx = event.clientX - rect.left;
+    const my = event.clientY - rect.top;
+    const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+    const nextScale = Math.min(2.5, Math.max(0.2, state.view.scale * factor));
+    state.view.x = mx - ((mx - state.view.x) * nextScale) / state.view.scale;
+    state.view.y = my - ((my - state.view.y) * nextScale) / state.view.scale;
+    state.view.scale = nextScale;
+    applyTransform();
+}, { passive: false });
+
+el.viewport.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    state.drag = {
+        startX: event.clientX,
+        startY: event.clientY,
+        originX: state.view.x,
+        originY: state.view.y,
+        moved: false,
+    };
+    el.viewport.classList.add('dragging');
+    el.viewport.setPointerCapture(event.pointerId);
+});
+
+el.viewport.addEventListener('pointermove', event => {
+    if (state.drag) {
+        const dx = event.clientX - state.drag.startX;
+        const dy = event.clientY - state.drag.startY;
+        if (Math.hypot(dx, dy) > 4) state.drag.moved = true;
+        state.view.x = state.drag.originX + dx;
+        state.view.y = state.drag.originY + dy;
+        applyTransform();
+        return;
+    }
+    const cell = eventToCell(event);
+    const prev = state.hoverCell;
+    if (cell?.x !== prev?.x || cell?.y !== prev?.y) {
+        state.hoverCell = cell;
+        updateCellStatus(cell ?? state.selectedCell);
+        drawBoard();
+    }
+});
+
+el.viewport.addEventListener('pointerup', event => {
+    if (!state.drag) return;
+    const moved = state.drag.moved;
+    state.drag = null;
+    el.viewport.classList.remove('dragging');
+    if (!moved) {
+        state.selectedCell = eventToCell(event);
+        updateCellStatus(state.selectedCell);
+        drawBoard();
+    }
+});
+
+el.viewport.addEventListener('pointerleave', () => {
+    state.hoverCell = null;
+    updateCellStatus(state.selectedCell);
+    drawBoard();
+});
+
+window.addEventListener('resize', () => {
+    if (state.activeTab === 'inspect') fitBoard();
+});
+
+void loadAllData(false);

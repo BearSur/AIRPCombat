@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>空间基准查看器 · AIRPCombat</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>空间基准查看器</h1>
+      <span id="runCountBadge" class="badge">载入中…</span>
+    </div>
+    <nav class="mode-tabs" role="tablist">
+      <button id="tabInspect" class="tab active" role="tab">逐题棋盘复盘</button>
+      <button id="tabOverview" class="tab" role="tab">历次实验对比</button>
+    </nav>
+    <div class="topbar-actions">
+      <label class="run-filter-wrap">
+        <span>高亮跑测</span>
+        <select id="runFilter"><option value="">全部跑测</option></select>
+      </label>
+      <button id="btnRefresh" class="btn">刷新记录</button>
+    </div>
+  </header>
+
+  <main id="inspectView" class="inspect-layout">
+    <aside class="sidebar">
+      <div class="cat-filters" id="catFilters"></div>
+      <div class="sidebar-scroll">
+        <div class="group-heading">独立单题 <span id="standaloneCount"></span></div>
+        <div id="standaloneList" class="task-list"></div>
+        <div class="group-heading">连续剧本 <span id="scenarioCount"></span></div>
+        <div id="scenarioList" class="scenario-list"></div>
+      </div>
+    </aside>
+
+    <section class="board-pane">
+      <div id="boardBanner" class="board-banner hidden"></div>
+      <div id="viewport" class="viewport" tabindex="0">
+        <div id="world" class="world">
+          <img id="baseImage" class="base-image hidden" alt="" draggable="false">
+          <canvas id="overlay"></canvas>
+        </div>
+      </div>
+      <footer class="board-footer">
+        <div class="layers" id="layerControls">
+          <label><input type="checkbox" value="base" checked>底图</label>
+          <label><input type="checkbox" value="grid" checked>网格</label>
+          <label><input type="checkbox" value="height" checked>高度</label>
+          <label><input type="checkbox" value="surfaces" checked>地表</label>
+          <label><input type="checkbox" value="props" checked>物件</label>
+          <label><input type="checkbox" value="legal" checked>合法区</label>
+          <label><input type="checkbox" value="optimal" checked>最优解</label>
+          <label><input type="checkbox" value="model" checked>模型答案</label>
+        </div>
+        <div class="zoom-controls">
+          <button id="btnZoomOut" class="btn-sm" title="缩小">−</button>
+          <button id="btnFit" class="btn-sm">适配</button>
+          <button id="btnZoomIn" class="btn-sm" title="放大">＋</button>
+        </div>
+      </footer>
+      <div id="cellStatus" class="cell-status">拖动画布平移 · 滚轮缩放 · 悬停或点击格子查看详情</div>
+    </section>
+
+    <aside class="detail-pane">
+      <div id="taskMeta" class="panel-section"></div>
+      <div id="deltaBox" class="panel-section delta-box hidden"></div>
+      <div id="questionBox" class="panel-section"></div>
+      <div class="panel-section">
+        <div class="section-title">
+          <span>该题历史回答</span>
+          <span id="attemptCountLabel" class="muted">0 次</span>
+        </div>
+        <div id="attemptList" class="attempt-list"></div>
+      </div>
+      <div id="attemptDetail" class="panel-section"></div>
+    </aside>
+  </main>
+
+  <main id="overviewView" class="overview-layout hidden">
+    <section class="overview-card">
+      <div class="section-title">
+        <h2>历次实验横向对比</h2>
+        <span id="logRootLabel" class="muted"></span>
+      </div>
+      <div id="runsTableWrap" class="table-wrap"></div>
+    </section>
+    <section class="overview-card">
+      <h2>连续剧本按轮次衰减对比</h2>
+      <div id="decayTableWrap" class="table-wrap"></div>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
