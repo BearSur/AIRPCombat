@@ -222,6 +222,13 @@ export interface ClaimCheckItem {
     matched: boolean;
 }
 
+export interface GroundTruthVisual {
+    legalCells?: GridCoord2D[];
+    optimalCells?: GridCoord2D[];
+    optimalPath?: PathStepInput[];
+    optimalPairs?: PointPairAnswer[];
+}
+
 export interface GroundTruthSummary {
     solvable: boolean;
     legalCount: number;
@@ -232,6 +239,8 @@ export interface GroundTruthSummary {
     summaryText: string;
     /** 供离线 dry-run 使用的标准事实字段。 */
     sampleOptimalClaims?: ModelSpatialClaims;
+    /** 供可视化查看器叠图使用的合法区/最优解几何信息。 */
+    visual?: GroundTruthVisual;
 }
 
 export interface AnswerGradeOutcome {

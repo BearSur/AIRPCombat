@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -369,7 +370,7 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
     const mockStrategy: DryRunMockStrategy = options.mockStrategy ?? 'optimal';
 
     const stamp = new Date().toISOString().replaceAll(':', '-').replace(/\.\d+Z$/, 'Z');
-    const runId = `${stamp}-${options.mode}-${representation.id}-${assist.id}`;
+    const runId = `${stamp}-${options.mode}-${representation.id}-${assist.id}-${randomUUID().slice(0, 6)}`;
     const logRoot = resolve(options.logRoot ?? defaultSpatialBenchmarkLogRoot());
     const runDir = join(logRoot, runId);
     mkdirSync(runDir, { recursive: true });

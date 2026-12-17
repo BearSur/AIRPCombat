@@ -11,6 +11,7 @@ import { compactWorldStateRepresentation } from './representations.js';
 import { extractThinkingBlocks, runSpatialBenchmark } from './runner.js';
 import { computeReachableMap, replaySubmittedPath } from './spatialSolver.js';
 import { verifyContinuousScenario, verifySpatialCase } from './verifier.js';
+import { buildViewerCatalog, listViewerRuns, loadViewerAttemptDetail } from './viewerData.js';
 import { buildBenchmarkWorld } from './worldBuilder.js';
 
 test('困难地形（纯 extraMoveCost）视作安全，危险地表（hazardLabel/effect）在安全模式下被规避', () => {
@@ -261,4 +262,46 @@ test('extractThinkingBlocks 提取原生思考链块并忽略空白与正文块'
         '先核对 (12,21) 到 (12,25) 的 1-2-1 消耗',
         '再检查 60 度锥形是否误伤友军',
     ]);
+});
+
+test('viewerData 正确汇总题库棋盘、历史跑测索引与按需思考链详情', async () => {
+    const catalog = buildViewerCatalog();
+    assert.equal(catalog.tasks.length, standaloneCases.length + 10);
+    assert.equal(catalog.scenarios.length, 2);
+    const cavernTask = catalog.tasks.find(t => t.caseId === 'A01_cavern_mind_blast_pair');
+    assert.ok(cavernTask);
+    assert.equal(cavernTask.board.mapId, 'torchlit-cavern-crossing');
+    assert.ok(cavernTask.board.mapImage?.includes('torchlit-cavern-crossing'));
+    assert.ok((cavernTask.groundTruth.visual?.optimalPairs?.length ?? 0) > 0);
+
+    const tempRoot = mkdtempSync(join(tmpdir(), 'spatial-viewer-data-'));
+    try {
+        const run1 = await runSpatialBenchmark({
+            mode: 'dry-run',
+            mockStrategy: 'optimal',
+            standaloneCases: standaloneCases.slice(0, 2),
+            continuousScenarios: [],
+            logRoot: tempRoot,
+        });
+        const run2 = await runSpatialBenchmark({
+            mode: 'dry-run',
+            mockStrategy: 'invalid',
+            standaloneCases: standaloneCases.slice(0, 2),
+            continuousScenarios: [],
+            logRoot: tempRoot,
+        });
+
+        const runsPayload = listViewerRuns(tempRoot);
+        assert.equal(runsPayload.runs.length, 2);
+        const firstTaskKey = standaloneCases[0]!.id;
+        assert.equal(runsPayload.attemptsByTaskKey[firstTaskKey]?.length, 2);
+
+        const detail1 = loadViewerAttemptDetail(run1.runId, firstTaskKey, tempRoot);
+        const detail2 = loadViewerAttemptDetail(run2.runId, firstTaskKey, tempRoot);
+        assert.equal(detail1?.passed, true);
+        assert.equal(detail2?.passed, false);
+        assert.deepEqual(detail1?.thinking, []);
+    } finally {
+        rmSync(tempRoot, { recursive: true, force: true });
+    }
 });

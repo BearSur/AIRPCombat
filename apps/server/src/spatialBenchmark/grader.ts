@@ -273,6 +273,10 @@ export function createPointCaseEvaluator(options: {
                 sampleOptimalAnswer: sample ? { ...sample } : null,
                 summaryText: solved.summaryText,
                 ...(sample && solved.inspectClaims ? { sampleOptimalClaims: solved.inspectClaims(sample) } : {}),
+                visual: {
+                    legalCells: solved.legalCells.map(c => ({ ...c })),
+                    optimalCells: solved.optimalCells.map(c => ({ ...c })),
+                },
             };
         },
         evaluate(world, response, groundTruth) {
@@ -336,6 +340,14 @@ export function createPointPairCaseEvaluator(options: {
                 sampleOptimalAnswer: sample ? { moveTo: { ...sample.moveTo }, target: { ...sample.target } } : null,
                 summaryText: solved.summaryText,
                 ...(sample && solved.inspectClaims ? { sampleOptimalClaims: solved.inspectClaims(sample) } : {}),
+                visual: {
+                    optimalPairs: solved.optimalPairs.slice(0, 12).map(p => ({
+                        moveTo: { ...p.moveTo },
+                        target: { ...p.target },
+                    })),
+                    optimalCells: [...new Map(solved.optimalPairs.map(p => [cellKey(p.moveTo), { ...p.moveTo }])).values()],
+                    legalCells: [...new Map(solved.legalPairs.map(p => [cellKey(p.moveTo), { ...p.moveTo }])).values()],
+                },
             };
         },
         evaluate(world, response, groundTruth) {
@@ -430,6 +442,10 @@ export function createPathCaseEvaluator(options: PathEvaluatorOptions): CaseEval
                     hazards: best.dangerousHazards,
                     opportunityAttackers: best.opportunityAttackers,
                     fallDamageDice: best.fallDamageDice,
+                },
+                visual: {
+                    optimalPath: best.steps.map(s => ({ ...s })),
+                    optimalCells: [{ ...best.cell }],
                 },
             };
         },
