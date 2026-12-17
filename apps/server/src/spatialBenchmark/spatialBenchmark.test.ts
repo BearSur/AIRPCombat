@@ -9,6 +9,7 @@ import { createPathCaseEvaluator, parseModelSpatialResponse } from './grader.js'
 import { exportSceneSeedFromLog, mineBattleLogs } from './logMiner.js';
 import { compactWorldStateRepresentation } from './representations.js';
 import { extractThinkingBlocks, runSpatialBenchmark } from './runner.js';
+import type { BenchmarkStreamEvent } from './runner.js';
 import { computeReachableMap, replaySubmittedPath, simulateShove } from './spatialSolver.js';
 import { verifyContinuousScenario, verifySpatialCase } from './verifier.js';
 import { buildViewerCatalog, listViewerRuns, loadViewerAttemptDetail } from './viewerData.js';
@@ -330,4 +331,36 @@ test('simulateShove 推落高差 >= 2 时不撞停，延续剩余强制位移直
     assert.equal(result.fallDropHeight, 2);
     assert.equal(result.wallCollision, true);
     assert.deepEqual(result.endPos, { x: 3, y: 1 });
+});
+
+test('runSpatialBenchmark 通过 onStreamEvent 实时推送思考与任务事件并支持 AbortSignal 中止', async () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'spatial-stream-'));
+    try {
+        const events: BenchmarkStreamEvent[] = [];
+        const controller = new AbortController();
+        const output = await runSpatialBenchmark({
+            mode: 'dry-run',
+            mockStrategy: 'optimal',
+            standaloneCases: standaloneCases.slice(0, 3),
+            continuousScenarios: [],
+            logRoot: tempRoot,
+            signal: controller.signal,
+            onStreamEvent: ev => {
+                events.push(ev);
+                if (ev.type === 'task_done' && ev.index === 1) {
+                    controller.abort();
+                }
+            },
+        });
+        assert.equal(output.aborted, true);
+        assert.equal(output.results.length, 1);
+        assert.ok(events.some(e => e.type === 'run_start' && e.totalTasks === 3));
+        assert.ok(events.some(e => e.type === 'task_start' && e.index === 1));
+        assert.ok(events.some(e => e.type === 'thinking_delta' && e.delta.length > 0));
+        assert.ok(events.some(e => e.type === 'text_delta' && e.delta.length > 0));
+        assert.ok(events.some(e => e.type === 'task_done' && e.index === 1));
+        assert.ok(events.some(e => e.type === 'run_done' && e.aborted === true));
+    } finally {
+        rmSync(tempRoot, { recursive: true, force: true });
+    }
 });

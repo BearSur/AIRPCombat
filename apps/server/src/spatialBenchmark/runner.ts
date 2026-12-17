@@ -34,6 +34,71 @@ import { applyWorldDelta, buildBenchmarkWorld } from './worldBuilder.js';
 
 export type DryRunMockStrategy = 'optimal' | 'null' | 'invalid';
 
+export type BenchmarkStreamEvent =
+    | {
+        type: 'run_start';
+        runId: string;
+        runDir: string;
+        mode: 'dry-run' | 'live';
+        model: string;
+        thinkingLevel: ThinkingLevel;
+        representationId: string;
+        assistId: string;
+        totalTasks: number;
+    }
+    | {
+        type: 'task_start';
+        runId: string;
+        taskKey: string;
+        caseId: string;
+        scenarioId?: string;
+        turnIndex?: number;
+        title: string;
+        index: number;
+        totalTasks: number;
+    }
+    | {
+        type: 'thinking_delta';
+        runId: string;
+        taskKey: string;
+        delta: string;
+    }
+    | {
+        type: 'text_delta';
+        runId: string;
+        taskKey: string;
+        delta: string;
+    }
+    | {
+        type: 'tool_start';
+        runId: string;
+        taskKey: string;
+        toolName: string;
+        args: unknown;
+    }
+    | {
+        type: 'tool_end';
+        runId: string;
+        taskKey: string;
+        toolName: string;
+        isError: boolean;
+    }
+    | {
+        type: 'task_done';
+        runId: string;
+        taskKey: string;
+        index: number;
+        totalTasks: number;
+        result: GradedCaseResult;
+    }
+    | {
+        type: 'run_done';
+        runId: string;
+        runDir: string;
+        aborted: boolean;
+        summary: BenchmarkRunSummary;
+    };
+
 export interface BenchmarkRunOptions {
     mode: 'dry-run' | 'live';
     mockStrategy?: DryRunMockStrategy;
@@ -45,12 +110,15 @@ export interface BenchmarkRunOptions {
     continuousScenarios?: readonly ContinuousScenario[];
     logRoot?: string;
     timeoutMs?: number;
+    signal?: AbortSignal;
     onProgress?: (result: GradedCaseResult) => void;
+    onStreamEvent?: (event: BenchmarkStreamEvent) => void;
 }
 
 export interface BenchmarkRunOutput {
     runId: string;
     runDir: string;
+    aborted: boolean;
     summary: BenchmarkRunSummary;
     results: GradedCaseResult[];
 }
@@ -102,6 +170,12 @@ export function extractThinkingBlocks(message: Pick<AssistantMessage, 'content'>
     return blocks;
 }
 
+type AgentStreamPayload =
+    | { type: 'thinking_delta'; delta: string }
+    | { type: 'text_delta'; delta: string }
+    | { type: 'tool_start'; toolName: string; args: unknown }
+    | { type: 'tool_end'; toolName: string; isError: boolean };
+
 interface InstrumentedAgent {
     agent: Agent;
     takeTurnRecords: () => AiCallRecord[];
@@ -109,6 +183,7 @@ interface InstrumentedAgent {
     takeThinking: () => string[];
     getLastContextBytes: () => number;
     setLog: (log: AiCallLog) => void;
+    setStreamHandler: (handler?: (payload: AgentStreamPayload) => void) => void;
     dispose: () => void;
 }
 
@@ -133,6 +208,7 @@ function createBenchmarkDeepSeekAgent(
     const turnThinking: string[] = [];
     let lastContextBytes = 0;
     let activeLog: AiCallLog | undefined;
+    let streamHandler: ((payload: AgentStreamPayload) => void) | undefined;
 
     const agent = new Agent({
         initialState: { model, thinkingLevel, systemPrompt, tools },
@@ -213,8 +289,18 @@ function createBenchmarkDeepSeekAgent(
 
     const unsubscribe = agent.subscribe((event: AgentEvent) => {
         activeLog?.recordAgentEvent(event);
-        if (event.type === 'tool_execution_start') {
+        if (event.type === 'message_update') {
+            const assistantEvent = event.assistantMessageEvent;
+            if (assistantEvent.type === 'thinking_delta' && assistantEvent.delta) {
+                streamHandler?.({ type: 'thinking_delta', delta: assistantEvent.delta });
+            } else if (assistantEvent.type === 'text_delta' && assistantEvent.delta) {
+                streamHandler?.({ type: 'text_delta', delta: assistantEvent.delta });
+            }
+        } else if (event.type === 'tool_execution_start') {
             turnToolCalls.push({ toolName: event.toolName, args: event.args });
+            streamHandler?.({ type: 'tool_start', toolName: event.toolName, args: event.args });
+        } else if (event.type === 'tool_execution_end') {
+            streamHandler?.({ type: 'tool_end', toolName: event.toolName, isError: Boolean(event.isError) });
         } else if (event.type === 'message_end' && event.message.role === 'assistant') {
             turnThinking.push(...extractThinkingBlocks(event.message));
         }
@@ -227,11 +313,20 @@ function createBenchmarkDeepSeekAgent(
         takeThinking: () => turnThinking.splice(0, turnThinking.length),
         getLastContextBytes: () => lastContextBytes,
         setLog: (log: AiCallLog) => { activeLog = log; },
+        setStreamHandler: (handler?: (payload: AgentStreamPayload) => void) => { streamHandler = handler; },
         dispose: () => { unsubscribe(); },
     };
 }
 
-async function promptAgentWithTimeout(agent: Agent, userPrompt: string, timeoutMs: number): Promise<string> {
+async function promptAgentWithTimeout(
+    agent: Agent,
+    userPrompt: string,
+    timeoutMs: number,
+    signal?: AbortSignal,
+): Promise<string> {
+    if (signal?.aborted) {
+        throw new Error('已中止当前跑测');
+    }
     let reply = '';
     const unsubscribe = agent.subscribe(event => {
         const text = finalReplyText(event);
@@ -239,6 +334,10 @@ async function promptAgentWithTimeout(agent: Agent, userPrompt: string, timeoutM
             reply = text;
         }
     });
+    const onAbort = () => {
+        agent.abort();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     const timer = setTimeout(() => {
         agent.abort();
     }, timeoutMs);
@@ -247,6 +346,7 @@ async function promptAgentWithTimeout(agent: Agent, userPrompt: string, timeoutM
         return reply;
     } finally {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
         unsubscribe();
     }
 }
@@ -385,16 +485,76 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
 
     const systemPrompt = buildSpatialBenchmarkSystemPrompt({ hasTools: assist.hasTools });
     const results: GradedCaseResult[] = [];
+    const selectedStandalone = options.standaloneCases ?? [];
+    const selectedScenarios = options.continuousScenarios ?? [];
+    const totalTasks = selectedStandalone.length + selectedScenarios.reduce((sum, s) => sum + s.turns.length, 0);
+    let taskCounter = 0;
+    let aborted = Boolean(options.signal?.aborted);
 
-    const recordResult = (result: GradedCaseResult) => {
+    const makeTaskKey = (caseId: string, scenarioId?: string, turnIndex?: number): string =>
+        scenarioId && turnIndex !== undefined ? `${scenarioId}#T${turnIndex}:${caseId}` : caseId;
+
+    const emitStream = (event: BenchmarkStreamEvent) => {
+        options.onStreamEvent?.(event);
+    };
+
+    const forwardAgentPayload = (taskKey: string) => (payload: AgentStreamPayload) => {
+        if (payload.type === 'thinking_delta') {
+            emitStream({ type: 'thinking_delta', runId, taskKey, delta: payload.delta });
+        } else if (payload.type === 'text_delta') {
+            emitStream({ type: 'text_delta', runId, taskKey, delta: payload.delta });
+        } else if (payload.type === 'tool_start') {
+            emitStream({ type: 'tool_start', runId, taskKey, toolName: payload.toolName, args: payload.args });
+        } else if (payload.type === 'tool_end') {
+            emitStream({ type: 'tool_end', runId, taskKey, toolName: payload.toolName, isError: payload.isError });
+        }
+    };
+
+    emitStream({
+        type: 'run_start',
+        runId,
+        runDir,
+        mode: options.mode,
+        model: modelName,
+        thinkingLevel,
+        representationId: representation.id,
+        assistId: assist.id,
+        totalTasks,
+    });
+
+    const recordResult = (result: GradedCaseResult, taskKey: string, index: number) => {
         results.push(result);
         appendFileSync(resultsPath, JSON.stringify(result) + '\n', 'utf8');
         options.onProgress?.(result);
+        emitStream({
+            type: 'task_done',
+            runId,
+            taskKey,
+            index,
+            totalTasks,
+            result,
+        });
     };
 
     try {
         // 1) 单题独立测（每题干净上下文）
-        for (const caseItem of options.standaloneCases ?? []) {
+        for (const caseItem of selectedStandalone) {
+            if (options.signal?.aborted) {
+                aborted = true;
+                break;
+            }
+            taskCounter += 1;
+            const taskKey = makeTaskKey(caseItem.id);
+            emitStream({
+                type: 'task_start',
+                runId,
+                taskKey,
+                caseId: caseItem.id,
+                title: caseItem.title,
+                index: taskCounter,
+                totalTasks,
+            });
+
             const world = buildBenchmarkWorld(caseItem.scene);
             const groundTruth = caseItem.evaluator.solve(world);
             const renderedWorldState = representation.render(world, {
@@ -418,14 +578,18 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
 
             if (options.mode === 'dry-run') {
                 const startMs = performance.now();
+                const mockThought = `[dry-run:${mockStrategy}] 离线推演 ${caseItem.id}：${groundTruth.summaryText}`;
+                emitStream({ type: 'thinking_delta', runId, taskKey, delta: mockThought });
                 rawReply = buildMockReply(caseItem, groundTruth, mockStrategy);
+                emitStream({ type: 'text_delta', runId, taskKey, delta: rawReply });
                 usage = { ...emptyUsage(), calls: 1, durationMs: Math.max(0, performance.now() - startMs) };
             } else {
                 const tools = assist.createTools(world, caseItem.scene.viewerTeamId);
                 const instrumented = createBenchmarkDeepSeekAgent(systemPrompt, tools, modelName, thinkingLevel);
                 if (callLog) instrumented.setLog(callLog);
+                instrumented.setStreamHandler(forwardAgentPayload(taskKey));
                 try {
-                    rawReply = await promptAgentWithTimeout(instrumented.agent, userPrompt, timeoutMs);
+                    rawReply = await promptAgentWithTimeout(instrumented.agent, userPrompt, timeoutMs, options.signal);
                     callRecords = instrumented.takeTurnRecords();
                     usage = summarizeRecords(callRecords);
                     toolCalls = instrumented.takeToolCalls();
@@ -438,8 +602,14 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
                     toolCalls = instrumented.takeToolCalls();
                     thinking = instrumented.takeThinking();
                 } finally {
+                    instrumented.setStreamHandler(undefined);
                     instrumented.dispose();
                 }
+            }
+
+            if (options.signal?.aborted) {
+                aborted = true;
+                break;
             }
 
             const graded = gradeReply({
@@ -457,11 +627,15 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
                 toolCalls,
                 callRecords,
             });
-            recordResult(graded);
+            recordResult(graded, taskKey, taskCounter);
         }
 
         // 2) 连续多轮测（同一会话累计上下文 + 脚本锚定推进世界）
-        for (const scenario of options.continuousScenarios ?? []) {
+        for (const scenario of selectedScenarios) {
+            if (options.signal?.aborted) {
+                aborted = true;
+                break;
+            }
             const world = buildBenchmarkWorld(scenario.initialScene);
             let instrumented: InstrumentedAgent | undefined;
             let cumulativeMockContextBytes = Buffer.byteLength(systemPrompt, 'utf8');
@@ -474,6 +648,24 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
 
             try {
                 for (const turn of scenario.turns) {
+                    if (options.signal?.aborted) {
+                        aborted = true;
+                        break;
+                    }
+                    taskCounter += 1;
+                    const taskKey = makeTaskKey(turn.task.id, scenario.id, turn.turnIndex);
+                    emitStream({
+                        type: 'task_start',
+                        runId,
+                        taskKey,
+                        caseId: turn.task.id,
+                        scenarioId: scenario.id,
+                        turnIndex: turn.turnIndex,
+                        title: `${scenario.title} · T${turn.turnIndex} ${turn.task.title}`,
+                        index: taskCounter,
+                        totalTasks,
+                    });
+
                     if (turn.deltaBeforeTurn) {
                         applyWorldDelta(world, turn.deltaBeforeTurn);
                     }
@@ -503,12 +695,16 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
 
                     if (options.mode === 'dry-run') {
                         const startMs = performance.now();
+                        const mockThought = `[dry-run:${mockStrategy}] 离线推演 ${scenario.id}#T${turn.turnIndex}：${groundTruth.summaryText}`;
+                        emitStream({ type: 'thinking_delta', runId, taskKey, delta: mockThought });
                         rawReply = buildMockReply(turn.task, groundTruth, mockStrategy);
+                        emitStream({ type: 'text_delta', runId, taskKey, delta: rawReply });
                         cumulativeMockContextBytes += Buffer.byteLength(rawReply, 'utf8');
                         usage = { ...emptyUsage(), calls: 1, durationMs: Math.max(0, performance.now() - startMs) };
                     } else if (instrumented) {
+                        instrumented.setStreamHandler(forwardAgentPayload(taskKey));
                         try {
-                            rawReply = await promptAgentWithTimeout(instrumented.agent, userPrompt, timeoutMs);
+                            rawReply = await promptAgentWithTimeout(instrumented.agent, userPrompt, timeoutMs, options.signal);
                             callRecords = instrumented.takeTurnRecords();
                             usage = summarizeRecords(callRecords);
                             toolCalls = instrumented.takeToolCalls();
@@ -520,7 +716,14 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
                             usage = summarizeRecords(callRecords);
                             toolCalls = instrumented.takeToolCalls();
                             thinking = instrumented.takeThinking();
+                        } finally {
+                            instrumented.setStreamHandler(undefined);
                         }
+                    }
+
+                    if (options.signal?.aborted) {
+                        aborted = true;
+                        break;
                     }
 
                     const graded = gradeReply({
@@ -540,7 +743,7 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
                         scenarioId: scenario.id,
                         turnIndex: turn.turnIndex,
                     });
-                    recordResult(graded);
+                    recordResult(graded, taskKey, taskCounter);
                 }
             } finally {
                 instrumented?.dispose();
@@ -568,5 +771,12 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
 
     const summary = buildBenchmarkSummary(meta, results);
     writeBenchmarkRunReport(runDir, summary, results);
-    return { runId, runDir, summary, results };
+    emitStream({
+        type: 'run_done',
+        runId,
+        runDir,
+        aborted,
+        summary,
+    });
+    return { runId, runDir, aborted, summary, results };
 }

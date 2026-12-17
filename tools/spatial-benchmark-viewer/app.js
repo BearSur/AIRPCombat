@@ -36,6 +36,11 @@ const state = {
     hoverCell: null,
     selectedCell: null,
     drag: null,
+    runnerInfo: { hasApiKey: false, defaultModel: 'deepseek-chat', assistProfiles: [] },
+    liveJob: null,
+    livePanelDismissed: false,
+    liveTaskStartedAt: null,
+    liveEventSource: null,
 };
 
 const el = {
@@ -70,6 +75,25 @@ const el = {
     logRootLabel: document.getElementById('logRootLabel'),
     runsTableWrap: document.getElementById('runsTableWrap'),
     decayTableWrap: document.getElementById('decayTableWrap'),
+    runStatusBadge: document.getElementById('runStatusBadge'),
+    runScope: document.getElementById('runScope'),
+    runAssist: document.getElementById('runAssist'),
+    runThinking: document.getElementById('runThinking'),
+    runMode: document.getElementById('runMode'),
+    btnRunStart: document.getElementById('btnRunStart'),
+    btnRunAbort: document.getElementById('btnRunAbort'),
+    chkFollowLive: document.getElementById('chkFollowLive'),
+    runnerHint: document.getElementById('runnerHint'),
+    liveStreamPanel: document.getElementById('liveStreamPanel'),
+    liveTaskTitle: document.getElementById('liveTaskTitle'),
+    liveElapsed: document.getElementById('liveElapsed'),
+    btnHideLive: document.getElementById('btnHideLive'),
+    liveToolEvents: document.getElementById('liveToolEvents'),
+    liveThinkingText: document.getElementById('liveThinkingText'),
+    liveReplyWrap: document.getElementById('liveReplyWrap'),
+    liveReplyText: document.getElementById('liveReplyText'),
+    liveResultsWrap: document.getElementById('liveResultsWrap'),
+    liveResultsFeed: document.getElementById('liveResultsFeed'),
 };
 
 const ctx = el.overlay.getContext('2d');
@@ -1042,4 +1066,424 @@ window.addEventListener('resize', () => {
     if (state.activeTab === 'inspect') fitBoard();
 });
 
-void loadAllData(false);
+// =========================================================================
+// 在线跑测控制与实时思考流（SSE）
+// =========================================================================
+
+function showRunnerHint(text, isError = false) {
+    if (!text) {
+        el.runnerHint.classList.add('hidden');
+        el.runnerHint.textContent = '';
+        el.runnerHint.classList.remove('error');
+        return;
+    }
+    el.runnerHint.textContent = text;
+    el.runnerHint.classList.toggle('error', isError);
+    el.runnerHint.classList.remove('hidden');
+}
+
+function scrollPreToBottomIfNear(preEl) {
+    const gap = preEl.scrollHeight - preEl.scrollTop - preEl.clientHeight;
+    if (gap < 80) {
+        preEl.scrollTop = preEl.scrollHeight;
+    }
+}
+
+function renderLiveToolEvents() {
+    const tools = state.liveJob?.toolEvents ?? [];
+    if (tools.length === 0) {
+        el.liveToolEvents.classList.add('hidden');
+        el.liveToolEvents.innerHTML = '';
+        return;
+    }
+    el.liveToolEvents.classList.remove('hidden');
+    el.liveToolEvents.innerHTML = tools.map(t => {
+        const badgeCls = t.status === 'running' ? 'info' : t.status === 'error' ? 'fail' : 'pass';
+        const badgeText = t.status === 'running' ? '执行中' : t.status === 'error' ? '失败' : '完成';
+        const argsStr = JSON.stringify(t.args ?? {});
+        return `
+          <div class="live-tool-item">
+            <span class="live-tool-args" title="${esc(argsStr)}"><strong>${esc(t.toolName)}</strong> ${esc(argsStr)}</span>
+            <span class="badge ${badgeCls}">${badgeText}</span>
+          </div>
+        `;
+    }).join('');
+}
+
+function renderLiveResultsFeed() {
+    const items = state.liveJob?.recentResults ?? [];
+    if (items.length === 0) {
+        el.liveResultsWrap.classList.add('hidden');
+        el.liveResultsFeed.innerHTML = '';
+        return;
+    }
+    el.liveResultsWrap.classList.remove('hidden');
+    el.liveResultsFeed.innerHTML = items.map(item => `
+      <button class="live-result-item" data-live-jump="${esc(item.taskKey)}">
+        <span>${esc(item.caseId)}</span>
+        <span class="badge ${item.passed ? 'pass' : 'fail'}">${item.passed ? 'PASS' : 'FAIL'} · ${(item.durationMs / 1000).toFixed(1)}s</span>
+      </button>
+    `).join('');
+}
+
+function renderRunnerUI() {
+    const job = state.liveJob;
+    const isRunning = job?.status === 'running';
+
+    el.btnRunStart.disabled = isRunning;
+    el.btnRunStart.textContent = isRunning ? '运行中…' : '▶ 运行测试';
+    el.btnRunAbort.classList.toggle('hidden', !isRunning);
+    el.runScope.disabled = isRunning;
+    el.runAssist.disabled = isRunning;
+    el.runThinking.disabled = isRunning;
+    el.runMode.disabled = isRunning;
+
+    if (!job || job.status === 'idle') {
+        el.runStatusBadge.className = 'badge';
+        el.runStatusBadge.textContent = '空闲';
+    } else if (job.status === 'running') {
+        el.runStatusBadge.className = 'badge info';
+        el.runStatusBadge.textContent = `运行中 ${job.completedTasks}/${job.totalTasks} · 通过 ${job.passedTasks}`;
+    } else if (job.status === 'done') {
+        el.runStatusBadge.className = 'badge pass';
+        el.runStatusBadge.textContent = `已完成 ${job.passedTasks}/${job.completedTasks}`;
+    } else if (job.status === 'aborted') {
+        el.runStatusBadge.className = 'badge warn';
+        el.runStatusBadge.textContent = `已中止 ${job.completedTasks}/${job.totalTasks}`;
+    } else {
+        el.runStatusBadge.className = 'badge fail';
+        el.runStatusBadge.textContent = '运行出错';
+    }
+
+    const shouldShowLive = Boolean(job && job.status !== 'idle' && !state.livePanelDismissed);
+    el.liveStreamPanel.classList.toggle('hidden', !shouldShowLive);
+    if (!shouldShowLive) return;
+
+    if (job.currentTask) {
+        el.liveTaskTitle.textContent = `[${job.currentTask.index}/${job.currentTask.totalTasks}] ${job.currentTask.caseId}`;
+    } else if (job.status === 'done') {
+        el.liveTaskTitle.textContent = `已完成（通过 ${job.passedTasks}/${job.completedTasks}）`;
+    } else if (job.status === 'aborted') {
+        el.liveTaskTitle.textContent = `已中止（已完成 ${job.completedTasks}/${job.totalTasks}）`;
+    } else if (job.status === 'error') {
+        el.liveTaskTitle.textContent = '运行出错';
+    } else {
+        el.liveTaskTitle.textContent = '准备中…';
+    }
+
+    const thinking = job.thinkingText ?? '';
+    el.liveThinkingText.textContent = thinking || (isRunning ? '等待模型思考输出…' : '（无原生思考链输出）');
+    scrollPreToBottomIfNear(el.liveThinkingText);
+
+    const reply = job.replyText ?? '';
+    el.liveReplyWrap.classList.toggle('hidden', !reply);
+    if (reply) {
+        el.liveReplyText.textContent = reply;
+        scrollPreToBottomIfNear(el.liveReplyText);
+    }
+
+    renderLiveToolEvents();
+    renderLiveResultsFeed();
+}
+
+async function refreshRunsAndSelect(runId, taskKey) {
+    try {
+        const runsData = await fetchJson('/api/runs');
+        state.runs = runsData.runs ?? [];
+        state.attemptsByTaskKey = runsData.attemptsByTaskKey ?? {};
+        state.logRoot = runsData.logRoot ?? state.logRoot;
+        el.runCountBadge.textContent = `${state.catalog.tasks.length} 题/轮 · ${state.runs.length} 次跑测`;
+        renderRunFilter();
+
+        if (runId && taskKey) {
+            const key = `${runId}::${taskKey}`;
+            state.attemptDetailsCache.delete(key);
+            if (state.selectedTaskKey === taskKey) {
+                if (state.runFilter && state.runFilter !== runId) {
+                    state.runFilter = '';
+                    el.runFilter.value = '';
+                }
+                state.selectedAttemptKey = key;
+                void ensureAttemptDetail(runId, taskKey);
+            }
+        }
+        renderSidebar();
+        renderDetailPanel();
+        drawBoard();
+        if (state.activeTab === 'overview') renderOverview();
+    } catch {
+        // ignore transient refresh errors while running
+    }
+}
+
+function handleLiveSseEvent(event) {
+    if (!event || typeof event !== 'object') return;
+    if (event.type === 'snapshot') {
+        state.liveJob = event.job;
+        if (event.job?.status === 'running') {
+            state.livePanelDismissed = false;
+            if (!state.liveTaskStartedAt) state.liveTaskStartedAt = Date.now();
+        }
+        renderRunnerUI();
+        return;
+    }
+    if (!state.liveJob) {
+        state.liveJob = {
+            status: 'running',
+            runId: event.runId ?? null,
+            totalTasks: event.totalTasks ?? 0,
+            completedTasks: 0,
+            passedTasks: 0,
+            currentTask: null,
+            thinkingText: '',
+            replyText: '',
+            toolEvents: [],
+            recentResults: [],
+        };
+    }
+
+    if (event.type === 'run_start') {
+        state.livePanelDismissed = false;
+        state.liveJob.status = 'running';
+        state.liveJob.runId = event.runId;
+        state.liveJob.totalTasks = event.totalTasks;
+        showRunnerHint('');
+        renderRunnerUI();
+        return;
+    }
+
+    if (event.type === 'task_start') {
+        state.livePanelDismissed = false;
+        state.liveTaskStartedAt = Date.now();
+        state.liveJob.currentTask = {
+            taskKey: event.taskKey,
+            caseId: event.caseId,
+            scenarioId: event.scenarioId ?? null,
+            turnIndex: event.turnIndex ?? null,
+            title: event.title,
+            index: event.index,
+            totalTasks: event.totalTasks,
+        };
+        state.liveJob.thinkingText = '';
+        state.liveJob.replyText = '';
+        state.liveJob.toolEvents = [];
+        if (el.chkFollowLive.checked && getTask(event.taskKey) && state.selectedTaskKey !== event.taskKey) {
+            handleTaskSelect(event.taskKey);
+        }
+        renderRunnerUI();
+        return;
+    }
+
+    if (event.type === 'thinking_delta') {
+        state.liveJob.thinkingText = (state.liveJob.thinkingText ?? '') + event.delta;
+        if (!state.livePanelDismissed) {
+            el.liveThinkingText.textContent = state.liveJob.thinkingText;
+            scrollPreToBottomIfNear(el.liveThinkingText);
+        }
+        return;
+    }
+
+    if (event.type === 'text_delta') {
+        state.liveJob.replyText = (state.liveJob.replyText ?? '') + event.delta;
+        if (!state.livePanelDismissed) {
+            el.liveReplyWrap.classList.remove('hidden');
+            el.liveReplyText.textContent = state.liveJob.replyText;
+            scrollPreToBottomIfNear(el.liveReplyText);
+        }
+        return;
+    }
+
+    if (event.type === 'tool_start') {
+        state.liveJob.toolEvents.push({
+            toolName: event.toolName,
+            args: event.args,
+            status: 'running',
+        });
+        renderLiveToolEvents();
+        return;
+    }
+
+    if (event.type === 'tool_end') {
+        const last = [...state.liveJob.toolEvents].reverse().find(t => t.toolName === event.toolName && t.status === 'running');
+        if (last) last.status = event.isError ? 'error' : 'done';
+        renderLiveToolEvents();
+        return;
+    }
+
+    if (event.type === 'task_done') {
+        state.liveJob.completedTasks += 1;
+        if (event.result?.passed) state.liveJob.passedTasks += 1;
+        state.liveJob.recentResults.unshift({
+            taskKey: event.taskKey,
+            caseId: event.result.caseId,
+            title: event.result.title,
+            passed: event.result.passed,
+            hardValid: event.result.hardValid,
+            optimalHit: event.result.optimalHit,
+            durationMs: event.result.usage?.durationMs ?? 0,
+            totalTokens: event.result.usage?.totalTokens ?? 0,
+        });
+        renderRunnerUI();
+        void refreshRunsAndSelect(event.runId, event.taskKey);
+        return;
+    }
+
+    if (event.type === 'run_done') {
+        state.liveJob.status = event.aborted ? 'aborted' : 'done';
+        state.liveJob.currentTask = null;
+        state.liveTaskStartedAt = null;
+        el.liveElapsed.textContent = '';
+        renderRunnerUI();
+        void refreshRunsAndSelect(event.runId, state.selectedTaskKey);
+        return;
+    }
+
+    if (event.type === 'run_error') {
+        state.liveJob.status = event.aborted ? 'aborted' : 'error';
+        state.liveJob.currentTask = null;
+        state.liveTaskStartedAt = null;
+        el.liveElapsed.textContent = '';
+        showRunnerHint(event.error || '跑测执行失败', !event.aborted);
+        renderRunnerUI();
+    }
+}
+
+async function initRunnerPanel() {
+    try {
+        const status = await fetchJson('/api/run/status');
+        state.runnerInfo = {
+            hasApiKey: Boolean(status.hasApiKey),
+            defaultModel: status.defaultModel ?? 'deepseek-chat',
+            assistProfiles: status.assistProfiles ?? [],
+        };
+        if (status.assistProfiles?.length) {
+            const prev = el.runAssist.value;
+            el.runAssist.innerHTML = status.assistProfiles
+                .map(p => `<option value="${esc(p.id)}"${p.id === prev ? ' selected' : ''}>${esc(p.id)}</option>`)
+                .join('');
+        }
+        if (!state.runnerInfo.hasApiKey) {
+            showRunnerHint('未检测到 DEEPSEEK_API_KEY（可切到「离线模拟」体验，或在 apps/server/.env 中配置密钥后重启查看器）');
+        }
+        if (status.job) {
+            state.liveJob = status.job;
+            if (status.job.status === 'running') {
+                state.liveTaskStartedAt = Date.now();
+            }
+        }
+        renderRunnerUI();
+    } catch {
+        // ignore if server doesn't expose run status
+    }
+
+    const es = new EventSource('/api/run/stream');
+    state.liveEventSource = es;
+    es.onmessage = msg => {
+        try {
+            handleLiveSseEvent(JSON.parse(msg.data));
+        } catch {
+            // ignore malformed event
+        }
+    };
+}
+
+setInterval(() => {
+    if (state.liveJob?.status === 'running' && state.liveTaskStartedAt) {
+        const sec = ((Date.now() - state.liveTaskStartedAt) / 1000).toFixed(1);
+        el.liveElapsed.textContent = `${sec}s`;
+    }
+}, 250);
+
+el.btnRunStart.addEventListener('click', async () => {
+    const scopeChoice = el.runScope.value;
+    const modeRaw = el.runMode.value;
+    const isDryRun = modeRaw.startsWith('dry-run:');
+    const mode = isDryRun ? 'dry-run' : 'live';
+    const mockStrategy = isDryRun ? modeRaw.split(':')[1] : 'optimal';
+    const task = getTask(state.selectedTaskKey);
+
+    const payload = {
+        mode,
+        mockStrategy,
+        assistId: el.runAssist.value,
+        thinkingLevel: el.runThinking.value,
+    };
+
+    if (scopeChoice === 'current') {
+        if (!task) {
+            showRunnerHint('请先在左侧选择一道题目或连续剧本', true);
+            return;
+        }
+        if (task.kind === 'continuous_turn' && task.scenarioId) {
+            payload.scope = 'scenario';
+            payload.scenarioId = task.scenarioId;
+        } else {
+            payload.scope = 'case';
+            payload.caseId = task.caseId;
+        }
+    } else if (scopeChoice === 'category') {
+        payload.scope = 'category';
+        payload.category = state.categoryFilter;
+    } else {
+        payload.scope = 'all';
+    }
+
+    if (mode === 'live' && (payload.scope === 'all' || (payload.scope === 'category' && payload.category === 'all'))) {
+        const count = payload.scope === 'all'
+            ? state.catalog.tasks.length
+            : state.catalog.tasks.filter(t => t.kind === 'standalone').length;
+        if (!window.confirm(`即将调用真模型（${payload.assistId} / thinking=${payload.thinkingLevel}）运行 ${count} 项任务，确定开始吗？`)) {
+            return;
+        }
+    }
+
+    showRunnerHint('');
+    state.livePanelDismissed = false;
+    try {
+        const res = await fetch('/api/run/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+            showRunnerHint(data.error || `启动失败（HTTP ${res.status}）`, true);
+            return;
+        }
+        state.liveJob = data.job;
+        state.liveTaskStartedAt = Date.now();
+        renderRunnerUI();
+    } catch (error) {
+        showRunnerHint(error instanceof Error ? error.message : String(error), true);
+    }
+});
+
+el.btnRunAbort.addEventListener('click', async () => {
+    el.btnRunAbort.disabled = true;
+    try {
+        await fetch('/api/run/abort', { method: 'POST' });
+    } finally {
+        el.btnRunAbort.disabled = false;
+    }
+});
+
+el.btnHideLive.addEventListener('click', () => {
+    state.livePanelDismissed = true;
+    renderRunnerUI();
+});
+
+el.liveResultsFeed.addEventListener('click', event => {
+    const btn = event.target.closest('[data-live-jump]');
+    if (!btn) return;
+    const taskKey = btn.dataset.liveJump;
+    if (!taskKey) return;
+    handleTaskSelect(taskKey);
+    if (state.liveJob?.runId) {
+        state.selectedAttemptKey = `${state.liveJob.runId}::${taskKey}`;
+        renderDetailPanel();
+        drawBoard();
+        void ensureAttemptDetail(state.liveJob.runId, taskKey);
+    }
+});
+
+void loadAllData(false).then(() => initRunnerPanel());

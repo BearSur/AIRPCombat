@@ -65,6 +65,77 @@
     </section>
 
     <aside class="detail-pane">
+      <div id="runnerPanel" class="panel-section runner-panel">
+        <div class="section-title">
+          <span>在线跑测</span>
+          <span id="runStatusBadge" class="badge">空闲</span>
+        </div>
+        <div class="runner-grid">
+          <label class="runner-field">
+            <span>范围</span>
+            <select id="runScope">
+              <option value="current">当前题 / 剧本</option>
+              <option value="category">当前分类单题</option>
+              <option value="all">全量题库</option>
+            </select>
+          </label>
+          <label class="runner-field">
+            <span>工具</span>
+            <select id="runAssist">
+              <option value="none">无工具 (none)</option>
+              <option value="engine_tools">引擎工具</option>
+            </select>
+          </label>
+          <label class="runner-field">
+            <span>思考</span>
+            <select id="runThinking">
+              <option value="high" selected>high</option>
+              <option value="medium">medium</option>
+              <option value="low">low</option>
+              <option value="off">off</option>
+            </select>
+          </label>
+          <label class="runner-field">
+            <span>模式</span>
+            <select id="runMode">
+              <option value="live">真模型 (live)</option>
+              <option value="dry-run:optimal">离线模拟 (optimal)</option>
+              <option value="dry-run:null">离线模拟 (null)</option>
+              <option value="dry-run:invalid">离线模拟 (invalid)</option>
+            </select>
+          </label>
+        </div>
+        <div class="runner-actions">
+          <button id="btnRunStart" class="btn btn-primary">▶ 运行测试</button>
+          <button id="btnRunAbort" class="btn btn-danger hidden">■ 停止</button>
+          <label class="runner-follow">
+            <input id="chkFollowLive" type="checkbox" checked>跟随当前题
+          </label>
+        </div>
+        <div id="runnerHint" class="runner-hint hidden"></div>
+      </div>
+
+      <div id="liveStreamPanel" class="panel-section live-stream-panel hidden">
+        <div class="section-title">
+          <span id="liveTaskTitle">实时思考过程</span>
+          <div class="live-header-right">
+            <span id="liveElapsed" class="muted"></span>
+            <button id="btnHideLive" class="btn-sm" title="收起面板">收起</button>
+          </div>
+        </div>
+        <div id="liveToolEvents" class="live-tool-list hidden"></div>
+        <div class="live-sublabel">思考链 (thinking)</div>
+        <pre id="liveThinkingText" class="thinking-block live-thinking"></pre>
+        <div id="liveReplyWrap" class="hidden">
+          <div class="live-sublabel">实时输出</div>
+          <pre id="liveReplyText" class="code-block live-reply"></pre>
+        </div>
+        <div id="liveResultsWrap" class="hidden">
+          <div class="live-sublabel">本次已完成</div>
+          <div id="liveResultsFeed" class="live-results-feed"></div>
+        </div>
+      </div>
+
       <div id="taskMeta" class="panel-section"></div>
       <div id="deltaBox" class="panel-section delta-box hidden"></div>
       <div id="questionBox" class="panel-section"></div>

@@ -19,7 +19,7 @@ if [[ ! -f "${REPO_ROOT}/apps/server/dist/spatialBenchmark/viewerData.js" ]]; th
   (cd "${REPO_ROOT}" && npm run build)
 fi
 
-node ./server.mjs &
+node --env-file-if-exists="${REPO_ROOT}/apps/server/.env" ./server.mjs &
 viewer_pid=$!
 trap 'kill "$viewer_pid" 2>/dev/null || true' EXIT
 
