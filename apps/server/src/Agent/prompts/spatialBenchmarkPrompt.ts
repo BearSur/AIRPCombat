@@ -8,11 +8,15 @@ const ANSWER_SCHEMA_HINTS: Record<AnswerKind, string> = {
     point: '`{"x": 整数, "y": 整数}`（若无解填 `null`）',
     point_pair: '`{"moveTo": {"x": 整数, "y": 整数}, "target": {"x": 整数, "y": 整数}}`（若无解填 `null`）',
     path: '`{"steps": [{"x": 整数, "y": 整数, "moveType": "walk" | "jump"}]}`（包含起点与终点，`moveType` 默认 `"walk"`，仅跳跃落点填 `"jump"`；若无解填 `null`）',
+    action_path: '`{"steps":[{"x":整数,"y":整数},...],"actionIndex":整数,"target":{"x":整数,"y":整数}}`（完整步行路径含起终点，抵达 steps[actionIndex] 后立即行动一次，起点下标 0，原地行动不重复写格，target 为行动目标格。无解填 null）',
     point_set: '`[{"x": 整数, "y": 整数}, ...]`（若无解填 `null`）',
 };
 
 const CLAIM_FIELD_DESCRIPTIONS: Record<ClaimField, string> = {
     moveCost: '`moveCost`: 实际消耗的总 MOVE（整数）',
+    worstPursuitCost: '`worstPursuitCost`：所选拦截格下，强盗选择最难追的终点时所需的最少追击 MOVE',
+    guardCost: '`guardCost`：重卫最短接敌 MOVE，超预算记 7',
+    scoutCost: '`scoutCost`：斥候最短接敌 MOVE，超预算记 7',
     remainingMove: '`remainingMove`: 行动后剩余 MOVE（整数）',
     groundHeight: '`groundHeight`: 所选落点的地面高度（数字）',
     hazards: '`hazards`: 沿途或落点踩到的危险地表/物件名称数组（无则 `[]`；仅增耗的困难地形如泥泞不算危险）',

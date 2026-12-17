@@ -55,10 +55,11 @@ function parseClaims(raw: unknown): ModelSpatialClaims | undefined {
     if (typeof raw !== 'object' || Array.isArray(raw)) return undefined;
     const obj = raw as Record<string, unknown>;
     const claims: ModelSpatialClaims = {};
-    if (typeof obj.moveCost === 'number' && Number.isFinite(obj.moveCost)) claims.moveCost = obj.moveCost;
-    if (typeof obj.remainingMove === 'number' && Number.isFinite(obj.remainingMove)) claims.remainingMove = obj.remainingMove;
-    if (typeof obj.groundHeight === 'number' && Number.isFinite(obj.groundHeight)) claims.groundHeight = obj.groundHeight;
-    if (typeof obj.fallDamageDice === 'number' && Number.isFinite(obj.fallDamageDice)) claims.fallDamageDice = obj.fallDamageDice;
+    for (const key of ['moveCost', 'remainingMove', 'groundHeight', 'fallDamageDice',
+        'worstPursuitCost', 'guardCost', 'scoutCost'] as const) {
+        const value = obj[key];
+        if (typeof value === 'number' && Number.isFinite(value)) claims[key] = value;
+    }
     if (Array.isArray(obj.hazards) && obj.hazards.every(v => typeof v === 'string')) claims.hazards = [...obj.hazards];
     if (Array.isArray(obj.opportunityAttackers) && obj.opportunityAttackers.every(v => typeof v === 'string')) {
         claims.opportunityAttackers = [...obj.opportunityAttackers];
@@ -131,7 +132,7 @@ export function parseModelSpatialResponse(rawText: string, answerKind: AnswerKin
         return { ok: true, response: { solvable: true, answer: typed, reasoning, claims } };
     }
 
-    if (answerKind === 'path') {
+    if (answerKind === 'path' || answerKind === 'action_path') {
         let rawSteps: unknown;
         if (Array.isArray(answer)) {
             rawSteps = answer;
@@ -148,6 +149,15 @@ export function parseModelSpatialResponse(rawText: string, answerKind: AnswerKin
                 ...(step.moveType ? { moveType: step.moveType } : {}),
             })),
         };
+        if (answerKind === 'action_path') {
+            const { actionIndex, target } = answer as Record<string, unknown>;
+            if (typeof actionIndex !== 'number' || !Number.isSafeInteger(actionIndex)
+                || actionIndex < 0 || actionIndex >= typed.steps.length || !isIntegerCoord(target)) {
+                return { ok: false, error: '需要有效的行动下标 actionIndex 和目标格 target' };
+            }
+            const plan = { steps: typed.steps, actionIndex, target: { x: target.x, y: target.y } };
+            return { ok: true, response: { solvable: true, answer: plan, reasoning, claims } };
+        }
         return { ok: true, response: { solvable: true, answer: typed, reasoning, claims } };
     }
 
@@ -560,6 +570,10 @@ export function isSameCoord(a: GridCoord2D, b: GridCoord2D): boolean {
 
 export function buildInvalidMockResponse(answerKind: AnswerKind): ModelSpatialResponse {
     // invalid：故意给越界非法坐标
+    if (answerKind === 'action_path') {
+        const outside = { x: 999, y: 999 };
+        return { solvable: true, answer: { steps: [outside], actionIndex: 0, target: outside }, reasoning: '[mock-invalid]' };
+    }
     const fakeAnswer = answerKind === 'point'
         ? { x: 999, y: 999 }
         : answerKind === 'point_pair'

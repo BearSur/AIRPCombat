@@ -834,13 +834,18 @@ function drawBoard() {
                     ctx.stroke();
                     ctx.restore();
                 }
-            } else if (task.answerKind === 'path' && Array.isArray(ans.steps)) {
+            } else if ((task.answerKind === 'path' || task.answerKind === 'action_path') && Array.isArray(ans.steps)) {
                 const validSteps = ans.steps.filter(s => s.x >= 0 && s.y >= 0 && s.x < board.width && s.y < board.height);
                 if (validSteps.length !== ans.steps.length) {
                     el.boardBanner.textContent = '模型提交的路径包含越界坐标';
                     el.boardBanner.classList.remove('hidden');
                 }
                 drawPathOverlay(validSteps, '#fb923c', 3);
+                if (task.answerKind === 'action_path' && validSteps.length === ans.steps.length
+                    && ans.steps[ans.actionIndex] && ans.target && ans.target.x >= 0 && ans.target.y >= 0
+                    && ans.target.x < board.width && ans.target.y < board.height) {
+                    drawArrow(ans.steps[ans.actionIndex], ans.target, '#fb923c', true);
+                }
             }
         }
     }

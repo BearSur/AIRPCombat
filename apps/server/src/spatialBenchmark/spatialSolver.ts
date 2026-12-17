@@ -119,6 +119,8 @@ export interface ReachableOptions {
     avoidOpportunityAttacks?: boolean;
     /** 若提供，则在推演中忽略这些单位的占位（例如模拟卡位或自身换位）。 */
     ignoreOccupiedUnitIds?: readonly string[];
+    /** 按离开威胁区的次数计，同一攻击者多次触发也分别计数。 */
+    maxOpportunityAttacks?: number;
     /** 允许使用一次主动跳跃（沿用 evaluateJumpInWorld）。 */
     allowJump?: boolean;
     maxFallDamageDice?: number;
@@ -136,6 +138,7 @@ export interface ReachableEntry {
 }
 
 interface SearchNode {
+    attacks: number;
     cell: GridCoord2D;
     cost: number;
     diagonals: number;
@@ -221,10 +224,19 @@ export function computeReachableMap(
     unit: Unit,
     options: ReachableOptions = {},
 ): Map<string, ReachableEntry> {
+    return searchReachable(world, unit, options, false);
+}
+
+/** 分段行动时，同格的不同斜步奇偶和跳跃使用状态不能合并。 */
+export function computeReachableStates(world: World, unit: Unit, options: ReachableOptions): ReachableEntry[] {
+    return [...searchReachable(world, unit, options, true).values()];
+}
+
+function searchReachable(world: World, unit: Unit, options: ReachableOptions, retainStates: boolean) {
     const startCell = options.from ?? unit.gridPosition;
     const maxMoveCost = options.maxMoveCost ?? (unit.resources.MOVE?.current ?? 0);
     const avoidDangerous = options.avoidDangerous ?? false;
-    const avoidOA = options.avoidOpportunityAttacks ?? false;
+    const attackLimit = options.avoidOpportunityAttacks ? 0 : options.maxOpportunityAttacks ?? Infinity;
     const allowJump = options.allowJump ?? false;
     const maxFallDamageDice = options.maxFallDamageDice ?? 0;
     const startDiagonals = world.battleState.turnDiagonalSteps?.[unit.id] ?? 0;
@@ -253,8 +265,9 @@ export function computeReachableMap(
         };
     };
 
-    const stateKey = (n: SearchNode) => `${n.cell.x},${n.cell.y},${n.diagonals % 2},${n.usedJump ? 1 : 0}`;
+    const stateKey = (n: SearchNode) => `${n.cell.x},${n.cell.y},${n.diagonals % 2},${n.usedJump ? 1 : 0},${Number.isFinite(attackLimit) ? n.attacks : 0}`;
     const startNode: SearchNode = {
+        attacks: 0,
         cell: { x: startCell.x, y: startCell.y },
         cost: 0,
         diagonals: startDiagonals,
@@ -304,13 +317,14 @@ export function computeReachableMap(
                 }
 
                 const oa = getOpportunityAttackersForEdge(world, unit, from, to);
-                if (avoidOA && oa.length > 0) continue;
+                if (current.attacks + oa.length > attackLimit) continue;
 
                 const stepCost = 1 + (isDiagonal ? current.diagonals % 2 : 0) + step.extraCost;
                 const nextCost = current.cost + stepCost;
                 if (nextCost > maxMoveCost) continue;
 
                 const nextNode: SearchNode = {
+                    attacks: current.attacks + oa.length,
                     cell: to,
                     cost: nextCost,
                     diagonals: current.diagonals + (isDiagonal ? 1 : 0),
@@ -354,9 +368,10 @@ export function computeReachableMap(
                         if (avoidDangerous && danger.dangerousHazards.length > 0) continue;
 
                         const oa = getOpportunityAttackersForEdge(world, unit, from, to);
-                        if (avoidOA && oa.length > 0) continue;
+                        if (current.attacks + oa.length > attackLimit) continue;
 
                         const nextNode: SearchNode = {
+                            attacks: current.attacks + oa.length,
                             cell: to,
                             cost: current.cost + jump.moveCost,
                             diagonals: current.diagonals,
@@ -380,7 +395,7 @@ export function computeReachableMap(
     }
 
     const result = new Map<string, ReachableEntry>();
-    for (const [key, node] of bestByCell.entries()) {
+    for (const [key, node] of (retainStates ? bestState : bestByCell).entries()) {
         result.set(key, reconstructEntry(node));
     }
     return result;

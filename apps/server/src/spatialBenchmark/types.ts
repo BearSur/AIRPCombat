@@ -18,14 +18,17 @@ export type ProblemCategory =
     | 'multi_constraint'
     | 'macro_placement';
 
-export type AnswerKind = 'point' | 'point_pair' | 'path' | 'point_set';
+export type AnswerKind = 'point' | 'point_pair' | 'path' | 'action_path' | 'point_set';
 
-export type DifficultyLevel = 'easy' | 'medium' | 'hard';
+export type DifficultyLevel = 'easy' | 'medium' | 'hard' | 'extreme';
 export type ScaleLevel = 'small' | 'medium' | 'large';
 export type NoiseLevel = 'low' | 'medium' | 'high';
 
 export type ClaimField =
     | 'moveCost'
+    | 'worstPursuitCost'
+    | 'guardCost'
+    | 'scoutCost'
     | 'remainingMove'
     | 'groundHeight'
     | 'hazards'
@@ -189,15 +192,24 @@ export interface PathAnswer {
     steps: PathStepInput[];
 }
 
+export interface ActionPathAnswer extends PathAnswer {
+    actionIndex: number;
+    target: GridCoord2D;
+}
+
 export type SpatialAnswer =
     | GridCoord2D
     | PointPairAnswer
+    | ActionPathAnswer
     | PathAnswer
     | GridCoord2D[]
     | null;
 
 export interface ModelSpatialClaims {
     moveCost?: number;
+    worstPursuitCost?: number;
+    guardCost?: number;
+    scoutCost?: number;
     remainingMove?: number;
     groundHeight?: number;
     hazards?: string[];

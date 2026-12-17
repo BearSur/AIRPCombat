@@ -1,3 +1,4 @@
+import { extremeCases } from './extreme/index.js';
 import { cellKey } from '../../Battle/terrain/state.js';
 import { getCellHeight } from '../../Battle/World/radiusHelper.js';
 import type { GridCoord2D } from '../../Battle/World/radiusHelper.js';
@@ -929,4 +930,5 @@ export const standaloneCases: readonly SpatialCase[] = [
         }),
     },
     ...minedStandaloneCases,
+    ...extremeCases,
 ];
