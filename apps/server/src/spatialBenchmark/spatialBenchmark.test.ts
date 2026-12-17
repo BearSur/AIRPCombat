@@ -8,7 +8,7 @@ import { makeUnit } from './cases/unitTemplates.js';
 import { createPathCaseEvaluator, parseModelSpatialResponse } from './grader.js';
 import { exportSceneSeedFromLog, mineBattleLogs } from './logMiner.js';
 import { compactWorldStateRepresentation } from './representations.js';
-import { runSpatialBenchmark } from './runner.js';
+import { extractThinkingBlocks, runSpatialBenchmark } from './runner.js';
 import { computeReachableMap, replaySubmittedPath } from './spatialSolver.js';
 import { verifyContinuousScenario, verifySpatialCase } from './verifier.js';
 import { buildBenchmarkWorld } from './worldBuilder.js';
@@ -246,4 +246,19 @@ test('日志捞题器可扫描真实格式 JSONL 并导出可构建 World 的 Ba
     } finally {
         rmSync(tempDir, { recursive: true, force: true });
     }
+});
+
+test('extractThinkingBlocks 提取原生思考链块并忽略空白与正文块', () => {
+    const extracted = extractThinkingBlocks({
+        content: [
+            { type: 'thinking', thinking: '先核对 (12,21) 到 (12,25) 的 1-2-1 消耗' },
+            { type: 'thinking', thinking: '   ' },
+            { type: 'text', text: '{"solvable": true}' },
+            { type: 'thinking', thinking: '再检查 60 度锥形是否误伤友军' },
+        ],
+    });
+    assert.deepEqual(extracted, [
+        '先核对 (12,21) 到 (12,25) 的 1-2-1 消耗',
+        '再检查 60 度锥形是否误伤友军',
+    ]);
 });

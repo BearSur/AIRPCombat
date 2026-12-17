@@ -362,6 +362,8 @@ export interface GradedCaseResult {
     claimChecks: ClaimCheckItem[];
     claimAccuracy: number | null;
     groundTruthSummary: string;
+    /** 模型本次作答产生的原生思考链块（例如 DeepSeek thinking / reasoning_content）。 */
+    thinking: string[];
     rawReply: string;
     parsedResponse?: ModelSpatialResponse;
     contextBytes: number;

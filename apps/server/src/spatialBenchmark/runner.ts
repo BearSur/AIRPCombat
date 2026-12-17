@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Agent } from '@earendil-works/pi-agent-core';
 import type { AgentEvent, AgentTool, ThinkingLevel } from '@earendil-works/pi-agent-core';
+import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { createModels } from '@earendil-works/pi-ai';
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import {
@@ -89,10 +90,22 @@ function summarizeRecords(records: readonly AiCallRecord[]): TokenUsageSummary {
     return usage;
 }
 
+/** 从 AssistantMessage 中提取所有非空原生思考链（thinking）文本块。 */
+export function extractThinkingBlocks(message: Pick<AssistantMessage, 'content'>): string[] {
+    const blocks: string[] = [];
+    for (const block of message.content) {
+        if (block.type === 'thinking' && block.thinking.trim().length > 0) {
+            blocks.push(block.thinking);
+        }
+    }
+    return blocks;
+}
+
 interface InstrumentedAgent {
     agent: Agent;
     takeTurnRecords: () => AiCallRecord[];
     takeToolCalls: () => Array<{ toolName: string; args: unknown }>;
+    takeThinking: () => string[];
     getLastContextBytes: () => number;
     setLog: (log: AiCallLog) => void;
     dispose: () => void;
@@ -116,6 +129,7 @@ function createBenchmarkDeepSeekAgent(
 
     const turnRecords: AiCallRecord[] = [];
     const turnToolCalls: Array<{ toolName: string; args: unknown }> = [];
+    const turnThinking: string[] = [];
     let lastContextBytes = 0;
     let activeLog: AiCallLog | undefined;
 
@@ -200,6 +214,8 @@ function createBenchmarkDeepSeekAgent(
         activeLog?.recordAgentEvent(event);
         if (event.type === 'tool_execution_start') {
             turnToolCalls.push({ toolName: event.toolName, args: event.args });
+        } else if (event.type === 'message_end' && event.message.role === 'assistant') {
+            turnThinking.push(...extractThinkingBlocks(event.message));
         }
     });
 
@@ -207,6 +223,7 @@ function createBenchmarkDeepSeekAgent(
         agent,
         takeTurnRecords: () => turnRecords.splice(0, turnRecords.length),
         takeToolCalls: () => turnToolCalls.splice(0, turnToolCalls.length),
+        takeThinking: () => turnThinking.splice(0, turnThinking.length),
         getLastContextBytes: () => lastContextBytes,
         setLog: (log: AiCallLog) => { activeLog = log; },
         dispose: () => { unsubscribe(); },
@@ -261,6 +278,7 @@ function gradeReply(params: {
     task: SpatialTaskSpec;
     world: World;
     groundTruth: GroundTruthSummary;
+    thinking: string[];
     rawReply: string;
     representationId: string;
     assistId: string;
@@ -297,6 +315,7 @@ function gradeReply(params: {
             claimChecks: [],
             claimAccuracy: null,
             groundTruthSummary: params.groundTruth.summaryText,
+            thinking: params.thinking,
             rawReply: params.rawReply,
             contextBytes: params.contextBytes,
             usage: params.usage,
@@ -328,6 +347,7 @@ function gradeReply(params: {
         claimChecks: grade.claimChecks,
         claimAccuracy: grade.claimAccuracy,
         groundTruthSummary: params.groundTruth.summaryText,
+        thinking: params.thinking,
         rawReply: params.rawReply,
         parsedResponse: parsed.response,
         contextBytes: params.contextBytes,
@@ -397,6 +417,7 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
             });
 
             let rawReply = '';
+            let thinking: string[] = [];
             let usage = emptyUsage();
             let toolCalls: Array<{ toolName: string; args: unknown }> = [];
             let callRecords: AiCallRecord[] | undefined;
@@ -415,12 +436,14 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
                     callRecords = instrumented.takeTurnRecords();
                     usage = summarizeRecords(callRecords);
                     toolCalls = instrumented.takeToolCalls();
+                    thinking = instrumented.takeThinking();
                     contextBytes = instrumented.getLastContextBytes() || contextBytes;
                 } catch (error) {
                     rawReply = `[ERROR] ${error instanceof Error ? error.message : String(error)}`;
                     callRecords = instrumented.takeTurnRecords();
                     usage = summarizeRecords(callRecords);
                     toolCalls = instrumented.takeToolCalls();
+                    thinking = instrumented.takeThinking();
                 } finally {
                     instrumented.dispose();
                 }
@@ -431,6 +454,7 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
                 task: caseItem,
                 world,
                 groundTruth,
+                thinking,
                 rawReply,
                 representationId: representation.id,
                 assistId: assist.id,
@@ -477,6 +501,7 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
                     });
 
                     let rawReply = '';
+                    let thinking: string[] = [];
                     let usage = emptyUsage();
                     let toolCalls: Array<{ toolName: string; args: unknown }> = [];
                     let callRecords: AiCallRecord[] | undefined;
@@ -494,12 +519,14 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
                             callRecords = instrumented.takeTurnRecords();
                             usage = summarizeRecords(callRecords);
                             toolCalls = instrumented.takeToolCalls();
+                            thinking = instrumented.takeThinking();
                             contextBytes = instrumented.getLastContextBytes() || contextBytes;
                         } catch (error) {
                             rawReply = `[ERROR] ${error instanceof Error ? error.message : String(error)}`;
                             callRecords = instrumented.takeTurnRecords();
                             usage = summarizeRecords(callRecords);
                             toolCalls = instrumented.takeToolCalls();
+                            thinking = instrumented.takeThinking();
                         }
                     }
 
@@ -508,6 +535,7 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
                         task: turn.task,
                         world,
                         groundTruth,
+                        thinking,
                         rawReply,
                         representationId: representation.id,
                         assistId: assist.id,
