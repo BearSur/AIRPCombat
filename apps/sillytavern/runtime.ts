@@ -507,7 +507,7 @@ export async function createBattleRuntime(
     return {
         session,
         logJsonl: () => log.toJsonl(),
-        record: () => {
+        record: (includeSpeeches = false) => {
             const view = session.view;
             const logs = battleLogs.length > 0
                 ? battleLogs
@@ -519,7 +519,7 @@ export async function createBattleRuntime(
                 openingUnits,
                 finalUnits: view.units,
                 logs,
-                speeches: view.speeches,
+                speeches: includeSpeeches ? view.speeches : undefined,
                 endReason: view.endReason,
             });
         },

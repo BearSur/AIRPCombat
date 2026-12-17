@@ -242,6 +242,7 @@ function ensureSettings() {
             decisionAiPresetId: '',
             assistantEnabled: true,
             assistantPresetId: '',
+            includeSpeechesInBattleRecord: false,
             promptPresets: [initialPrompt, destinyPrompt],
             activePromptPresetId: initialPrompt.id,
             seededBuiltinPresets: ['builtin_destiny'],
@@ -279,6 +280,9 @@ function ensureSettings() {
     }
     if (typeof stored.assistantPresetId !== 'string' || (stored.assistantPresetId && !validIds.has(stored.assistantPresetId))) {
         stored.assistantPresetId = '';
+    }
+    if (typeof stored.includeSpeechesInBattleRecord !== 'boolean') {
+        stored.includeSpeechesInBattleRecord = false;
     }
     if (!validIds.has(selectedPresetId)) selectedPresetId = stored.setupPresetId;
 
@@ -562,6 +566,16 @@ settingsDialog.innerHTML = `
         </section>
 
         <section class="airp-st-pane" data-st-pane="tools" hidden>
+            <div class="airp-st-box">
+                <label class="airp-st-field">
+                    <span>战后战报包含战中发言</span>
+                    <select class="text_pole" data-st-include-battle-speeches>
+                        <option value="off">关闭</option>
+                        <option value="on">开启</option>
+                    </select>
+                </label>
+            </div>
+
             <div class="airp-st-box" data-st-active-battle hidden>
                 <div class="airp-st-box-head">
                     <span>当前聊天进行中的战局</span>
@@ -862,6 +876,7 @@ const edTestBtn = settingsDialog.querySelector('[data-ed-test]');
 const edDuplicateBtn = settingsDialog.querySelector('[data-ed-duplicate]');
 const edDeleteBtn = settingsDialog.querySelector('[data-ed-delete]');
 const edStatus = settingsDialog.querySelector('[data-ed-status]');
+const stIncludeBattleSpeechesSelect = settingsDialog.querySelector('[data-st-include-battle-speeches]');
 const stActiveBattleBox = settingsDialog.querySelector('[data-st-active-battle]');
 const stManualInput = settingsDialog.querySelector('[data-st-manual-input]');
 const prSummary = settingsDialog.querySelector('[data-pr-summary]');
@@ -1050,6 +1065,7 @@ function renderSettings() {
         stAssistantPresetSelect.value = settings.assistantPresetId || '';
         stAssistantPresetSelect.disabled = settings.assistantEnabled === false;
     }
+    stIncludeBattleSpeechesSelect.value = settings.includeSpeechesInBattleRecord ? 'on' : 'off';
 
     stPresetList.replaceChildren(...settings.presets.map(p => {
         const btn = document.createElement('button');
@@ -1174,6 +1190,10 @@ stAssistantPresetSelect?.addEventListener('change', () => {
     settings.assistantPresetId = stAssistantPresetSelect.value;
     saveSettings();
     renderSettings();
+});
+stIncludeBattleSpeechesSelect.addEventListener('change', () => {
+    ensureSettings().includeSpeechesInBattleRecord = stIncludeBattleSpeechesSelect.value === 'on';
+    saveSettings();
 });
 
 settingsDialog.querySelector('[data-st-add-preset]').addEventListener('click', () => {
@@ -3033,7 +3053,9 @@ sendButton.addEventListener('click', async () => {
     const controller = new AbortController();
     job = controller;
     const start = chat.chat.length;
-    const message = match.handoff === 'new' ? narrationInput(match.record()) : '';
+    const message = match.handoff === 'new'
+        ? narrationInput(match.record(ensureSettings().includeSpeechesInBattleRecord))
+        : '';
     renderBattleDialog();
     battleDialog.close();
     try {
