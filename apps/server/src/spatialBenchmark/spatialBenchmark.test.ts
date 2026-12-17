@@ -361,11 +361,95 @@ test('runSpatialBenchmark 通过 onStreamEvent 实时推送思考与任务事件
         assert.equal(output.aborted, true);
         assert.equal(output.results.length, 1);
         assert.ok(events.some(e => e.type === 'run_start' && e.totalTasks === 3));
-        assert.ok(events.some(e => e.type === 'task_start' && e.index === 1));
+        assert.ok(events.some(e => e.type === 'task_start' && e.index === 1 && typeof e.userPrompt === 'string' && e.userPrompt.length > 0));
         assert.ok(events.some(e => e.type === 'thinking_delta' && e.delta.length > 0));
         assert.ok(events.some(e => e.type === 'text_delta' && e.delta.length > 0));
         assert.ok(events.some(e => e.type === 'task_done' && e.index === 1));
         assert.ok(events.some(e => e.type === 'run_done' && e.aborted === true));
+    } finally {
+        rmSync(tempRoot, { recursive: true, force: true });
+    }
+});
+
+test('loadViewerAttemptDetail 解析 ai-*.jsonl 输出完整 Agent 调用追踪（含新 taskKey 与旧日志序号兜底）', async () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'spatial-trace-'));
+    try {
+        const run = await runSpatialBenchmark({
+            mode: 'dry-run',
+            mockStrategy: 'optimal',
+            standaloneCases: standaloneCases.slice(0, 2),
+            continuousScenarios: [],
+            logRoot: tempRoot,
+        });
+        const firstTaskKey = standaloneCases[0]!.id;
+        const secondTaskKey = standaloneCases[1]!.id;
+
+        const events = [
+            { type: 'session_start', schemaVersion: 2 },
+            // 第 1 题：模拟旧日志（battle 中无 taskKey，靠序号兜底匹配）
+            { type: 'task_start', taskId: 1, battle: { benchmark: 'spatial', runId: run.runId } },
+            { type: 'message', messageId: 1, message: { role: 'system', content: 'SYS_PROMPT_TEXT' } },
+            { type: 'message', messageId: 2, message: { role: 'user', content: [{ type: 'text', text: 'USER_PROMPT_1' }] } },
+            { type: 'transcript_append', callId: 1, index: 0, messageId: 1 },
+            { type: 'transcript_append', callId: 1, index: 1, messageId: 2 },
+            { type: 'model_call_start', taskId: 1, callId: 1, model: 'deepseek-chat', messageCount: 2, contextBytes: 1200, thinkingLevel: 'high' },
+            {
+                type: 'message',
+                messageId: 3,
+                message: {
+                    role: 'assistant',
+                    content: [
+                        { type: 'thinking', thinking: '先用工具查询路径' },
+                        { type: 'toolCall', id: 'tc-1', name: 'query_path', arguments: { to: { x: 4, y: 5 } } },
+                    ],
+                },
+            },
+            { type: 'model_response', taskId: 1, callId: 1, messageId: 3 },
+            { type: 'model_call_end', taskId: 1, callId: 1, durationMs: 1200, inputTokens: 300, cacheReadTokens: 100, outputTokens: 80, reasoningTokens: 40, totalTokens: 380, failed: false, stopReason: 'toolUse' },
+            { type: 'tool_call', taskId: 1, callId: 1, toolCallId: 'tc-1', toolName: 'query_path', args: { to: { x: 4, y: 5 } } },
+            { type: 'tool_result', taskId: 1, callId: 1, toolCallId: 'tc-1', toolName: 'query_path', executed: true, isError: false, durationMs: 12, result: { content: [{ type: 'text', text: 'cost=3' }] } },
+            { type: 'model_call_start', taskId: 1, callId: 2, model: 'deepseek-chat', messageCount: 4, contextBytes: 1600, thinkingLevel: 'high' },
+            { type: 'message', messageId: 4, message: { role: 'assistant', content: [{ type: 'text', text: '{"solvable":true}' }] } },
+            { type: 'model_response', taskId: 1, callId: 2, messageId: 4 },
+            { type: 'model_call_end', taskId: 1, callId: 2, durationMs: 800, inputTokens: 400, cacheReadTokens: 200, outputTokens: 50, reasoningTokens: 0, totalTokens: 450, failed: false, stopReason: 'stop' },
+            { type: 'task_end', taskId: 1 },
+            // 第 2 题：模拟新日志（battle 中带 taskKey 精确匹配）
+            { type: 'task_start', taskId: 2, battle: { benchmark: 'spatial', runId: run.runId, taskKey: secondTaskKey } },
+            { type: 'transcript_truncate', callId: 3, fromIndex: 1 },
+            { type: 'message', messageId: 5, message: { role: 'user', content: [{ type: 'text', text: 'USER_PROMPT_2' }] } },
+            { type: 'transcript_append', callId: 3, index: 1, messageId: 5 },
+            { type: 'model_call_start', taskId: 2, callId: 3, model: 'deepseek-chat', messageCount: 2, contextBytes: 900, thinkingLevel: 'high' },
+            { type: 'message', messageId: 6, message: { role: 'assistant', content: [{ type: 'text', text: '{"solvable":false}' }] } },
+            { type: 'model_response', taskId: 2, callId: 3, messageId: 6 },
+            { type: 'model_call_end', taskId: 2, callId: 3, durationMs: 500, inputTokens: 200, cacheReadTokens: 0, outputTokens: 20, reasoningTokens: 0, totalTokens: 220, failed: false, stopReason: 'stop' },
+            { type: 'task_end', taskId: 2 },
+        ];
+        writeFileSync(
+            join(run.runDir, 'ai-2026-12-18T00-00-00.000Z-test.jsonl'),
+            events.map(e => JSON.stringify(e)).join('\n') + '\n',
+            'utf8',
+        );
+
+        const detail1 = loadViewerAttemptDetail(run.runId, firstTaskKey, tempRoot);
+        assert.ok(detail1?.trace);
+        assert.equal(detail1.trace.systemPrompt, 'SYS_PROMPT_TEXT');
+        assert.equal(detail1.trace.userPrompt, 'USER_PROMPT_1');
+        assert.equal(detail1.trace.steps.length, 3);
+        assert.equal(detail1.trace.steps[0]?.kind, 'llm_call');
+        assert.equal(detail1.trace.steps[1]?.kind, 'tool_call');
+        if (detail1.trace.steps[1]?.kind === 'tool_call') {
+            assert.equal(detail1.trace.steps[1].toolName, 'query_path');
+            assert.equal(detail1.trace.steps[1].durationMs, 12);
+            assert.deepEqual(detail1.trace.steps[1].result, { content: [{ type: 'text', text: 'cost=3' }] });
+        }
+        assert.equal(detail1.trace.steps[2]?.kind, 'llm_call');
+
+        const detail2 = loadViewerAttemptDetail(run.runId, secondTaskKey, tempRoot);
+        assert.ok(detail2?.trace);
+        assert.equal(detail2.trace.taskId, 2);
+        assert.equal(detail2.trace.systemPrompt, 'SYS_PROMPT_TEXT');
+        assert.equal(detail2.trace.userPrompt, 'USER_PROMPT_2');
+        assert.equal(detail2.trace.steps.length, 1);
     } finally {
         rmSync(tempRoot, { recursive: true, force: true });
     }

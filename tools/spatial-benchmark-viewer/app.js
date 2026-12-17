@@ -429,6 +429,7 @@ function renderAttemptDetail() {
       <div class="section-title">
         <span>回答详情</span>
         <div class="detail-header-right">
+          ${detail.trace ? '<button type="button" class="btn-sm" data-open-reader="trace" title="查看输入 Prompt 与工具调用追踪时间线">⤢ 调用追踪</button>' : ''}
           <button type="button" class="btn-sm" data-open-reader="auto" title="居中放大查看思考链与回答">⤢ 居中放大</button>
           <span class="badge ${detail.passed ? 'pass' : 'fail'}">${detail.passed ? 'PASS' : 'FAIL'} · valid=${detail.hardValid}</span>
         </div>
@@ -1366,6 +1367,8 @@ function handleLiveSseEvent(event) {
             title: event.title,
             index: event.index,
             totalTasks: event.totalTasks,
+            systemPrompt: event.systemPrompt ?? null,
+            userPrompt: event.userPrompt ?? null,
         };
         state.liveJob.thinkingText = '';
         state.liveJob.replyText = '';
@@ -1405,13 +1408,23 @@ function handleLiveSseEvent(event) {
             status: 'running',
         });
         renderLiveToolEvents();
+        if (state.readerModal.open && state.readerModal.source === 'live' && state.readerModal.tab === 'trace') {
+            renderReaderModal();
+        }
         return;
     }
 
     if (event.type === 'tool_end') {
         const last = [...state.liveJob.toolEvents].reverse().find(t => t.toolName === event.toolName && t.status === 'running');
-        if (last) last.status = event.isError ? 'error' : 'done';
+        if (last) {
+            last.status = event.isError ? 'error' : 'done';
+            if (event.result !== undefined) last.result = event.result;
+            if (typeof event.durationMs === 'number') last.durationMs = event.durationMs;
+        }
         renderLiveToolEvents();
+        if (state.readerModal.open && state.readerModal.source === 'live' && state.readerModal.tab === 'trace') {
+            renderReaderModal();
+        }
         return;
     }
 
@@ -1655,11 +1668,247 @@ function syncLiveReaderDelta(kind) {
     scrollPreToBottomIfNear(el.readerBody);
 }
 
+function formatTracePayload(value) {
+    if (value === undefined) return '（无）';
+    if (typeof value === 'string') return value;
+    if (value && typeof value === 'object' && Array.isArray(value.content)) {
+        const textBlocks = value.content
+            .filter(item => item && typeof item === 'object' && item.type === 'text' && typeof item.text === 'string')
+            .map(item => item.text);
+        if (textBlocks.length === value.content.length && textBlocks.length > 0) {
+            return textBlocks.join('\n');
+        }
+    }
+    try {
+        return JSON.stringify(value, null, 2);
+    } catch {
+        return String(value);
+    }
+}
+
+function renderAttemptTraceHtml(trace) {
+    if (!trace) {
+        return '<div class="reader-empty">本次跑测没有对应的 Agent 调用追踪日志（例如离线 dry-run 模拟，或日志文件已移除）。</div>';
+    }
+
+    const systemHtml = trace.systemPrompt
+        ? `
+          <details class="trace-details">
+            <summary>System Prompt（${trace.systemPrompt.length} 字）</summary>
+            <pre class="reader-pre trace-code">${esc(trace.systemPrompt)}</pre>
+          </details>
+        `
+        : '';
+
+    const userHtml = trace.userPrompt
+        ? `
+          <details class="trace-details" open>
+            <summary>本轮 User Prompt / 地图状态输入（${trace.userPrompt.length} 字）</summary>
+            <pre class="reader-pre trace-code">${esc(trace.userPrompt)}</pre>
+          </details>
+        `
+        : '';
+
+    const fullMessagesHtml = trace.inputMessages.length > 2
+        ? `
+          <details class="trace-details">
+            <summary>完整上下文消息历史（共 ${trace.inputMessages.length} 条，含连续剧本前序轮次）</summary>
+            ${trace.inputMessages.map((msg, i) => `
+              <div class="trace-msg-card">
+                <div class="trace-msg-role">#${i + 1} ${esc(msg.role)}${msg.toolName ? ` · ${esc(msg.toolName)}` : ''}${msg.isError ? ' [ERROR]' : ''}</div>
+                <pre class="reader-pre trace-code">${esc(msg.text || JSON.stringify(msg.toolCalls ?? [], null, 2))}</pre>
+              </div>
+            `).join('')}
+          </details>
+        `
+        : '';
+
+    const stepsHtml = trace.steps.length === 0
+        ? '<div class="reader-empty">未记录到模型或工具调用步骤。</div>'
+        : trace.steps.map((step, idx) => {
+            if (step.kind === 'llm_call') {
+                const dur = `${(step.durationMs / 1000).toFixed(2)}s`;
+                const thinkingBlock = step.thinking.length > 0
+                    ? `
+                      <details class="trace-details">
+                        <summary>思考链（${step.thinking.reduce((s, b) => s + b.length, 0)} 字）</summary>
+                        <pre class="reader-pre thinking trace-code">${esc(step.thinking.join('\n\n---\n\n'))}</pre>
+                      </details>
+                    `
+                    : '';
+                const requestedToolsBlock = step.toolCalls.length > 0
+                    ? `
+                      <div class="trace-io-col">
+                        <div class="trace-label">发起工具请求（${step.toolCalls.length}）</div>
+                        <pre class="reader-pre trace-code">${esc(JSON.stringify(step.toolCalls, null, 2))}</pre>
+                      </div>
+                    `
+                    : '';
+                const textBlock = step.text
+                    ? `
+                      <details class="trace-details" ${step.toolCalls.length === 0 ? 'open' : ''}>
+                        <summary>模型输出文本（${step.text.length} 字）</summary>
+                        <pre class="reader-pre trace-code">${esc(step.text)}</pre>
+                      </details>
+                    `
+                    : '';
+                const errorBlock = step.error
+                    ? `<div class="runner-hint error">调用异常：${esc(step.error)}</div>`
+                    : '';
+                return `
+                  <article class="trace-step${step.failed ? ' trace-step-error' : ''}">
+                    <div class="trace-step-header">
+                      <span class="trace-step-title">
+                        <span class="trace-step-index">#${idx + 1}</span>
+                        <span>LLM 调用 · ${esc(step.model)}</span>
+                      </span>
+                      <span class="trace-step-badges">
+                        <span class="badge ${step.failed ? 'fail' : 'info'}">${esc(step.stopReason || (step.failed ? 'error' : 'ok'))}</span>
+                        <span class="badge">${dur}</span>
+                        <span class="badge">${step.totalTokens} tok</span>
+                      </span>
+                    </div>
+                    <div class="trace-step-meta">callId=${step.callId} · msgs=${step.messageCount} · ctx=${(step.contextBytes / 1024).toFixed(1)}KB · in=${step.inputTokens} (cache=${step.cacheReadTokens}) / out=${step.outputTokens} (think=${step.reasoningTokens})${step.thinkingLevel ? ` · think=${esc(step.thinkingLevel)}` : ''}</div>
+                    ${errorBlock}
+                    ${thinkingBlock}
+                    ${requestedToolsBlock}
+                    ${textBlock}
+                  </article>
+                `;
+            }
+
+            const statusCls = step.isError ? 'fail' : step.executed ? 'pass' : 'warn';
+            const statusText = step.isError ? '失败' : step.executed ? '完成' : '未执行';
+            const durBadge = typeof step.durationMs === 'number'
+                ? `<span class="badge">${step.durationMs.toFixed(0)}ms</span>`
+                : '';
+            return `
+              <article class="trace-step trace-step-tool${step.isError ? ' trace-step-error' : ''}">
+                <div class="trace-step-header">
+                  <span class="trace-step-title">
+                    <span class="trace-step-index">#${idx + 1}</span>
+                    <span>工具调用 · ${esc(step.toolName)}</span>
+                  </span>
+                  <span class="trace-step-badges">
+                    <span class="badge ${statusCls}">${statusText}</span>
+                    ${durBadge}
+                  </span>
+                </div>
+                <div class="trace-io-grid">
+                  <div class="trace-io-col">
+                    <div class="trace-label">入参 (args)</div>
+                    <pre class="reader-pre trace-code">${esc(formatTracePayload(step.args))}</pre>
+                  </div>
+                  <div class="trace-io-col">
+                    <div class="trace-label">返回值 (result)</div>
+                    <pre class="reader-pre trace-code">${esc(formatTracePayload(step.result))}</pre>
+                  </div>
+                </div>
+              </article>
+            `;
+        }).join('');
+
+    return `
+      <section class="reader-section">
+        <div class="reader-section-title">
+          <span>模型输入上下文</span>
+          <span class="muted">日志：${esc(trace.logFile)} · taskId=${trace.taskId}</span>
+        </div>
+        ${systemHtml}
+        ${userHtml}
+        ${fullMessagesHtml}
+      </section>
+      <section class="reader-section">
+        <div class="reader-section-title">
+          <span>Agent 调用时间线</span>
+          <span class="muted">共 ${trace.steps.length} 步</span>
+        </div>
+        <div class="trace-timeline">${stepsHtml}</div>
+      </section>
+    `;
+}
+
+function renderLiveTraceHtml(job) {
+    const task = job?.currentTask;
+    const tools = job?.toolEvents ?? [];
+    const systemHtml = task?.systemPrompt
+        ? `
+          <details class="trace-details">
+            <summary>System Prompt（${task.systemPrompt.length} 字）</summary>
+            <pre class="reader-pre trace-code">${esc(task.systemPrompt)}</pre>
+          </details>
+        `
+        : '';
+    const userHtml = task?.userPrompt
+        ? `
+          <details class="trace-details">
+            <summary>本轮 User Prompt / 地图状态输入（${task.userPrompt.length} 字）</summary>
+            <pre class="reader-pre trace-code">${esc(task.userPrompt)}</pre>
+          </details>
+        `
+        : '';
+    const toolsHtml = tools.length === 0
+        ? '<div class="muted" style="font-size:12px;">本次尚未触发工具调用。</div>'
+        : tools.map((t, idx) => {
+            const statusCls = t.status === 'running' ? 'info' : t.status === 'error' ? 'fail' : 'pass';
+            const statusText = t.status === 'running' ? '执行中' : t.status === 'error' ? '失败' : '完成';
+            const durBadge = typeof t.durationMs === 'number' ? `<span class="badge">${t.durationMs.toFixed(0)}ms</span>` : '';
+            return `
+              <article class="trace-step trace-step-tool${t.status === 'error' ? ' trace-step-error' : ''}">
+                <div class="trace-step-header">
+                  <span class="trace-step-title">
+                    <span class="trace-step-index">#${idx + 1}</span>
+                    <span>工具调用 · ${esc(t.toolName)}</span>
+                  </span>
+                  <span class="trace-step-badges">
+                    <span class="badge ${statusCls}">${statusText}</span>
+                    ${durBadge}
+                  </span>
+                </div>
+                <div class="trace-io-grid">
+                  <div class="trace-io-col">
+                    <div class="trace-label">入参 (args)</div>
+                    <pre class="reader-pre trace-code">${esc(formatTracePayload(t.args))}</pre>
+                  </div>
+                  <div class="trace-io-col">
+                    <div class="trace-label">返回值 (result)</div>
+                    <pre class="reader-pre trace-code">${esc(t.status === 'running' ? '执行中…' : formatTracePayload(t.result))}</pre>
+                  </div>
+                </div>
+              </article>
+            `;
+        }).join('');
+
+    return `
+      ${(systemHtml || userHtml) ? `
+        <section class="reader-section">
+          <div class="reader-section-title"><span>当前输入上下文</span></div>
+          ${systemHtml}
+          ${userHtml}
+        </section>
+      ` : ''}
+      <section class="reader-section">
+        <div class="reader-section-title">
+          <span>实时工具调用</span>
+          <span class="muted">${tools.length} 次</span>
+        </div>
+        <div class="trace-timeline">${toolsHtml}</div>
+      </section>
+    `;
+}
+
 function getReaderCopyText() {
     if (state.readerModal.source === 'live') {
         const job = state.liveJob;
         if (!job) return '';
         if (state.readerModal.tab === 'reply') return job.replyText ?? '';
+        if (state.readerModal.tab === 'trace') {
+            return JSON.stringify({
+                systemPrompt: job.currentTask?.systemPrompt ?? null,
+                userPrompt: job.currentTask?.userPrompt ?? null,
+                toolEvents: job.toolEvents ?? [],
+            }, null, 2);
+        }
         return job.thinkingText ?? '';
     }
     const idxItem = getSelectedAttemptIndex();
@@ -1673,6 +1922,9 @@ function getReaderCopyText() {
     }
     if (tab === 'answer') {
         return JSON.stringify(detail.parsedResponse ?? { parseError: detail.parseError }, null, 2);
+    }
+    if (tab === 'trace') {
+        return JSON.stringify(detail.trace ?? null, null, 2);
     }
     if (tab === 'tools') {
         return JSON.stringify(detail.toolCalls ?? [], null, 2);
@@ -1703,6 +1955,7 @@ function renderReaderModal() {
         const tabs = [
             { id: 'thinking', label: `思考链 (${(job?.thinkingText ?? '').length} 字)` },
             { id: 'reply', label: `实时输出 (${(job?.replyText ?? '').length} 字)` },
+            { id: 'trace', label: `输入与工具 (${(job?.toolEvents ?? []).length})` },
         ];
         if (!tabs.some(t => t.id === state.readerModal.tab)) {
             state.readerModal.tab = 'thinking';
@@ -1714,11 +1967,14 @@ function renderReaderModal() {
         if (state.readerModal.tab === 'thinking') {
             const text = job?.thinkingText || (isRunning ? '等待模型思考输出…' : '（无原生思考链输出）');
             el.readerBody.innerHTML = `<pre id="readerLiveThinking" class="reader-pre thinking">${esc(text)}</pre>`;
-        } else {
+            scrollPreToBottomIfNear(el.readerBody);
+        } else if (state.readerModal.tab === 'reply') {
             const text = job?.replyText || (isRunning ? '等待模型正式输出…' : '（暂无输出）');
             el.readerBody.innerHTML = `<pre id="readerLiveReply" class="reader-pre">${esc(text)}</pre>`;
+            scrollPreToBottomIfNear(el.readerBody);
+        } else {
+            el.readerBody.innerHTML = renderLiveTraceHtml(job);
         }
-        scrollPreToBottomIfNear(el.readerBody);
         return;
     }
 
@@ -1763,9 +2019,11 @@ function renderReaderModal() {
 
     const thinkingList = Array.isArray(detail.thinking) ? detail.thinking : [];
     const totalThinkingChars = thinkingList.reduce((sum, s) => sum + s.length, 0);
+    const traceStepsCount = detail.trace?.steps?.length ?? 0;
     const tabs = [
         { id: 'thinking', label: `思考链 (${thinkingList.length > 0 ? `${totalThinkingChars} 字` : '无'})` },
         { id: 'answer', label: '回答与判分' },
+        { id: 'trace', label: `调用追踪 (${detail.trace ? `${traceStepsCount} 步` : '无'})` },
         ...(detail.toolCalls.length > 0 ? [{ id: 'tools', label: `工具调用 (${detail.toolCalls.length})` }] : []),
         { id: 'raw', label: `原始回复 (${(detail.rawReply ?? '').length} 字)` },
     ];
@@ -1839,6 +2097,12 @@ function renderReaderModal() {
           </section>
           ${claimsHtml}
         `;
+        el.readerBody.scrollTop = 0;
+        return;
+    }
+
+    if (state.readerModal.tab === 'trace') {
+        el.readerBody.innerHTML = renderAttemptTraceHtml(detail.trace ?? null);
         el.readerBody.scrollTop = 0;
         return;
     }

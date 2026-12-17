@@ -56,6 +56,8 @@ export type BenchmarkStreamEvent =
         title: string;
         index: number;
         totalTasks: number;
+        systemPrompt?: string;
+        userPrompt?: string;
     }
     | {
         type: 'thinking_delta';
@@ -82,6 +84,8 @@ export type BenchmarkStreamEvent =
         taskKey: string;
         toolName: string;
         isError: boolean;
+        result?: unknown;
+        durationMs?: number;
     }
     | {
         type: 'task_done';
@@ -174,7 +178,7 @@ type AgentStreamPayload =
     | { type: 'thinking_delta'; delta: string }
     | { type: 'text_delta'; delta: string }
     | { type: 'tool_start'; toolName: string; args: unknown }
-    | { type: 'tool_end'; toolName: string; isError: boolean };
+    | { type: 'tool_end'; toolName: string; isError: boolean; result?: unknown; durationMs?: number };
 
 interface InstrumentedAgent {
     agent: Agent;
@@ -300,7 +304,13 @@ function createBenchmarkDeepSeekAgent(
             turnToolCalls.push({ toolName: event.toolName, args: event.args });
             streamHandler?.({ type: 'tool_start', toolName: event.toolName, args: event.args });
         } else if (event.type === 'tool_execution_end') {
-            streamHandler?.({ type: 'tool_end', toolName: event.toolName, isError: Boolean(event.isError) });
+            streamHandler?.({
+                type: 'tool_end',
+                toolName: event.toolName,
+                isError: Boolean(event.isError),
+                result: event.result,
+                durationMs: event.durationMs,
+            });
         } else if (event.type === 'message_end' && event.message.role === 'assistant') {
             turnThinking.push(...extractThinkingBlocks(event.message));
         }
@@ -482,8 +492,16 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
     };
     writeFileSync(join(runDir, 'run-meta.json'), JSON.stringify(meta, null, 2) + '\n', 'utf8');
 
+    let activeTaskKey: string | null = null;
     const callLog = options.mode === 'live'
-        ? new AiCallLog(runDir, () => ({ benchmark: 'spatial', runId, model: modelName, repr: representation.id, assist: assist.id }))
+        ? new AiCallLog(runDir, () => ({
+            benchmark: 'spatial',
+            runId,
+            model: modelName,
+            repr: representation.id,
+            assist: assist.id,
+            taskKey: activeTaskKey,
+        }))
         : undefined;
 
     const systemPrompt = buildSpatialBenchmarkSystemPrompt({ hasTools: assist.hasTools });
@@ -509,7 +527,15 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
         } else if (payload.type === 'tool_start') {
             emitStream({ type: 'tool_start', runId, taskKey, toolName: payload.toolName, args: payload.args });
         } else if (payload.type === 'tool_end') {
-            emitStream({ type: 'tool_end', runId, taskKey, toolName: payload.toolName, isError: payload.isError });
+            emitStream({
+                type: 'tool_end',
+                runId,
+                taskKey,
+                toolName: payload.toolName,
+                isError: payload.isError,
+                result: payload.result,
+                durationMs: payload.durationMs,
+            });
         }
     };
 
@@ -548,15 +574,7 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
             }
             taskCounter += 1;
             const taskKey = makeTaskKey(caseItem.id);
-            emitStream({
-                type: 'task_start',
-                runId,
-                taskKey,
-                caseId: caseItem.id,
-                title: caseItem.title,
-                index: taskCounter,
-                totalTasks,
-            });
+            activeTaskKey = taskKey;
 
             const world = buildBenchmarkWorld(caseItem.scene);
             const groundTruth = caseItem.evaluator.solve(world);
@@ -570,6 +588,18 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
                 question: caseItem.question,
                 answerKind: caseItem.answerKind,
                 requiredClaims: caseItem.requiredClaims,
+            });
+
+            emitStream({
+                type: 'task_start',
+                runId,
+                taskKey,
+                caseId: caseItem.id,
+                title: caseItem.title,
+                index: taskCounter,
+                totalTasks,
+                systemPrompt,
+                userPrompt,
             });
 
             let rawReply = '';
@@ -658,17 +688,7 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
                     }
                     taskCounter += 1;
                     const taskKey = makeTaskKey(turn.task.id, scenario.id, turn.turnIndex);
-                    emitStream({
-                        type: 'task_start',
-                        runId,
-                        taskKey,
-                        caseId: turn.task.id,
-                        scenarioId: scenario.id,
-                        turnIndex: turn.turnIndex,
-                        title: `${scenario.title} · T${turn.turnIndex} ${turn.task.title}`,
-                        index: taskCounter,
-                        totalTasks,
-                    });
+                    activeTaskKey = taskKey;
 
                     if (turn.deltaBeforeTurn) {
                         applyWorldDelta(world, turn.deltaBeforeTurn);
@@ -687,6 +707,20 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
                         requiredClaims: turn.task.requiredClaims,
                         turnHeader: `连续战局「${scenario.title}」第 ${turn.turnIndex} / ${scenario.turns.length} 轮`,
                         deltaNarration: turn.deltaBeforeTurn?.narration,
+                    });
+
+                    emitStream({
+                        type: 'task_start',
+                        runId,
+                        taskKey,
+                        caseId: turn.task.id,
+                        scenarioId: scenario.id,
+                        turnIndex: turn.turnIndex,
+                        title: `${scenario.title} · T${turn.turnIndex} ${turn.task.title}`,
+                        index: taskCounter,
+                        totalTasks,
+                        systemPrompt,
+                        userPrompt,
                     });
 
                     let rawReply = '';

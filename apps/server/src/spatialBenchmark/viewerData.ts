@@ -132,6 +132,70 @@ export interface ViewerRunsPayload {
     attemptsByTaskKey: Record<string, ViewerAttemptIndexItem[]>;
 }
 
+export interface ViewerTraceToolCallRequest {
+    id?: string;
+    name: string;
+    arguments: unknown;
+}
+
+export interface ViewerTraceMessage {
+    role: string;
+    text: string;
+    thinking?: string[];
+    toolCalls?: ViewerTraceToolCallRequest[];
+    toolName?: string;
+    isError?: boolean;
+}
+
+export type ViewerTraceStep =
+    | {
+        kind: 'llm_call';
+        callId: number;
+        timestamp?: string;
+        model: string;
+        thinkingLevel?: string;
+        messageCount: number;
+        contextBytes: number;
+        durationMs: number;
+        inputTokens: number;
+        cacheReadTokens: number;
+        outputTokens: number;
+        reasoningTokens: number;
+        totalTokens: number;
+        stopReason?: string;
+        failed: boolean;
+        error?: string;
+        thinking: string[];
+        text: string;
+        toolCalls: ViewerTraceToolCallRequest[];
+    }
+    | {
+        kind: 'tool_call';
+        callId?: number;
+        toolCallId?: string;
+        timestamp?: string;
+        toolName: string;
+        args: unknown;
+        result?: unknown;
+        durationMs?: number;
+        isError: boolean;
+        executed: boolean;
+    };
+
+export interface ViewerAttemptTrace {
+    source: 'ai_call_log';
+    taskId: number;
+    logFile: string;
+    systemPrompt: string | null;
+    userPrompt: string | null;
+    inputMessages: ViewerTraceMessage[];
+    steps: ViewerTraceStep[];
+}
+
+export interface ViewerAttemptDetail extends GradedCaseResult {
+    trace: ViewerAttemptTrace | null;
+}
+
 export function makeTaskKey(params: { caseId: string; scenarioId?: string; turnIndex?: number }): string {
     if (params.scenarioId && params.turnIndex !== undefined) {
         return `${params.scenarioId}#T${params.turnIndex}:${params.caseId}`;
@@ -358,12 +422,227 @@ export function listViewerRuns(logRoot = defaultSpatialBenchmarkLogRoot()): View
     return { logRoot: absRoot, runs, attemptsByTaskKey };
 }
 
-/** 按需加载某次跑测中某一道题/某一轮的完整详情（包含完整 thinking 思考链、rawReply、claims 与工具调用）。 */
+function extractMessageParts(raw: unknown): ViewerTraceMessage {
+    const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const role = typeof obj.role === 'string' ? obj.role : 'unknown';
+    const content = obj.content;
+    const textParts: string[] = [];
+    const thinking: string[] = [];
+    const toolCalls: ViewerTraceToolCallRequest[] = [];
+
+    if (typeof content === 'string') {
+        textParts.push(content);
+    } else if (Array.isArray(content)) {
+        for (const item of content) {
+            if (!item || typeof item !== 'object') continue;
+            const block = item as Record<string, unknown>;
+            if (block.type === 'text' && typeof block.text === 'string') {
+                textParts.push(block.text);
+            } else if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim().length > 0) {
+                thinking.push(block.thinking);
+            } else if (block.type === 'toolCall' && typeof block.name === 'string') {
+                toolCalls.push({
+                    ...(typeof block.id === 'string' ? { id: block.id } : {}),
+                    name: block.name,
+                    arguments: block.arguments,
+                });
+            }
+        }
+    }
+
+    return {
+        role,
+        text: textParts.join('\n'),
+        ...(thinking.length > 0 ? { thinking } : {}),
+        ...(toolCalls.length > 0 ? { toolCalls } : {}),
+        ...(typeof obj.toolName === 'string' ? { toolName: obj.toolName } : {}),
+        ...(typeof obj.isError === 'boolean' ? { isError: obj.isError } : {}),
+    };
+}
+
+interface ParsedCallLogTask {
+    taskId: number;
+    taskKey: string | null;
+    initialTranscript: number[] | null;
+    steps: ViewerTraceStep[];
+}
+
+function loadAttemptTraceFromCallLog(
+    runDir: string,
+    taskKey: string,
+    taskOrdinal: number,
+): ViewerAttemptTrace | null {
+    let aiLogFile: string | undefined;
+    try {
+        aiLogFile = readdirSync(runDir)
+            .filter(name => name.startsWith('ai-') && name.endsWith('.jsonl'))
+            .sort()
+            .at(-1);
+    } catch {
+        return null;
+    }
+    if (!aiLogFile) return null;
+
+    const fullPath = join(runDir, aiLogFile);
+    let rawContent = '';
+    try {
+        rawContent = readFileSync(fullPath, 'utf8');
+    } catch {
+        return null;
+    }
+
+    const messagesById = new Map<number, ViewerTraceMessage>();
+    const transcript: number[] = [];
+    const tasks: ParsedCallLogTask[] = [];
+    const taskById = new Map<number, ParsedCallLogTask>();
+    const llmStepByCallId = new Map<number, Extract<ViewerTraceStep, { kind: 'llm_call' }>>();
+    const toolStepByToolCallId = new Map<string, Extract<ViewerTraceStep, { kind: 'tool_call' }>>();
+
+    const ensureTask = (taskId: number, battleObj?: unknown): ParsedCallLogTask => {
+        let task = taskById.get(taskId);
+        if (!task) {
+            const battle = (battleObj && typeof battleObj === 'object' ? battleObj : null) as Record<string, unknown> | null;
+            const tk = typeof battle?.taskKey === 'string' && battle.taskKey.trim() ? battle.taskKey : null;
+            task = { taskId, taskKey: tk, initialTranscript: null, steps: [] };
+            taskById.set(taskId, task);
+            tasks.push(task);
+        }
+        return task;
+    };
+
+    for (const line of rawContent.split('\n')) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        let ev: Record<string, unknown>;
+        try {
+            ev = JSON.parse(trimmed) as Record<string, unknown>;
+        } catch {
+            continue;
+        }
+        const type = ev.type;
+        if (type === 'message' && typeof ev.messageId === 'number') {
+            messagesById.set(ev.messageId, extractMessageParts(ev.message));
+        } else if (type === 'transcript_truncate' && typeof ev.fromIndex === 'number') {
+            transcript.length = Math.max(0, ev.fromIndex);
+        } else if (type === 'transcript_append' && typeof ev.index === 'number' && typeof ev.messageId === 'number') {
+            transcript[ev.index] = ev.messageId;
+        } else if (type === 'task_start' && typeof ev.taskId === 'number') {
+            ensureTask(ev.taskId, ev.battle);
+        } else if (type === 'model_call_start' && typeof ev.taskId === 'number' && typeof ev.callId === 'number') {
+            const task = ensureTask(ev.taskId, ev.battle);
+            if (task.initialTranscript === null) {
+                task.initialTranscript = transcript.filter((id): id is number => typeof id === 'number');
+            }
+            const step: Extract<ViewerTraceStep, { kind: 'llm_call' }> = {
+                kind: 'llm_call',
+                callId: ev.callId,
+                ...(typeof ev.timestamp === 'string' ? { timestamp: ev.timestamp } : {}),
+                model: typeof ev.model === 'string' ? ev.model : 'unknown',
+                ...(typeof ev.thinkingLevel === 'string' ? { thinkingLevel: ev.thinkingLevel } : {}),
+                messageCount: typeof ev.messageCount === 'number' ? ev.messageCount : 0,
+                contextBytes: typeof ev.contextBytes === 'number' ? ev.contextBytes : 0,
+                durationMs: 0,
+                inputTokens: 0,
+                cacheReadTokens: 0,
+                outputTokens: 0,
+                reasoningTokens: 0,
+                totalTokens: 0,
+                failed: false,
+                thinking: [],
+                text: '',
+                toolCalls: [],
+            };
+            task.steps.push(step);
+            llmStepByCallId.set(ev.callId, step);
+        } else if (type === 'model_response' && typeof ev.callId === 'number' && typeof ev.messageId === 'number') {
+            const step = llmStepByCallId.get(ev.callId);
+            const msg = messagesById.get(ev.messageId);
+            if (step && msg) {
+                step.thinking = msg.thinking ?? [];
+                step.text = msg.text;
+                step.toolCalls = msg.toolCalls ?? [];
+            }
+        } else if (type === 'model_call_end' && typeof ev.callId === 'number') {
+            const step = llmStepByCallId.get(ev.callId);
+            if (step) {
+                step.durationMs = typeof ev.durationMs === 'number' ? ev.durationMs : 0;
+                step.inputTokens = typeof ev.inputTokens === 'number' ? ev.inputTokens : 0;
+                step.cacheReadTokens = typeof ev.cacheReadTokens === 'number' ? ev.cacheReadTokens : 0;
+                step.outputTokens = typeof ev.outputTokens === 'number' ? ev.outputTokens : 0;
+                step.reasoningTokens = typeof ev.reasoningTokens === 'number' ? ev.reasoningTokens : 0;
+                step.totalTokens = typeof ev.totalTokens === 'number' ? ev.totalTokens : 0;
+                step.failed = Boolean(ev.failed);
+                if (typeof ev.stopReason === 'string') step.stopReason = ev.stopReason;
+                if (ev.error !== undefined) {
+                    step.error = typeof ev.error === 'string'
+                        ? ev.error
+                        : (typeof (ev.error as Record<string, unknown>)?.message === 'string'
+                            ? String((ev.error as Record<string, unknown>).message)
+                            : JSON.stringify(ev.error));
+                }
+            }
+        } else if (type === 'tool_call' && typeof ev.taskId === 'number' && typeof ev.toolName === 'string') {
+            const task = ensureTask(ev.taskId, ev.battle);
+            const step: Extract<ViewerTraceStep, { kind: 'tool_call' }> = {
+                kind: 'tool_call',
+                ...(typeof ev.callId === 'number' ? { callId: ev.callId } : {}),
+                ...(typeof ev.toolCallId === 'string' ? { toolCallId: ev.toolCallId } : {}),
+                ...(typeof ev.timestamp === 'string' ? { timestamp: ev.timestamp } : {}),
+                toolName: ev.toolName,
+                args: ev.args,
+                isError: false,
+                executed: false,
+            };
+            task.steps.push(step);
+            if (step.toolCallId) {
+                toolStepByToolCallId.set(step.toolCallId, step);
+            }
+        } else if (type === 'tool_result' && typeof ev.taskId === 'number') {
+            const task = taskById.get(ev.taskId);
+            let step = typeof ev.toolCallId === 'string' ? toolStepByToolCallId.get(ev.toolCallId) : undefined;
+            if (!step && task && typeof ev.toolName === 'string') {
+                step = [...task.steps]
+                    .reverse()
+                    .find((s): s is Extract<ViewerTraceStep, { kind: 'tool_call' }> =>
+                        s.kind === 'tool_call' && s.toolName === ev.toolName && !s.executed,
+                    );
+            }
+            if (step) {
+                step.executed = ev.executed !== false;
+                step.isError = Boolean(ev.isError);
+                if (typeof ev.durationMs === 'number') step.durationMs = ev.durationMs;
+                step.result = ev.result;
+            }
+        }
+    }
+
+    const matchedTask = tasks.find(t => t.taskKey === taskKey)
+        ?? (taskOrdinal >= 0 && taskOrdinal < tasks.length ? tasks[taskOrdinal] : undefined);
+    if (!matchedTask) return null;
+
+    const inputMessages = (matchedTask.initialTranscript ?? [])
+        .map(id => messagesById.get(id))
+        .filter((m): m is ViewerTraceMessage => Boolean(m));
+    const systemPrompt = inputMessages.find(m => m.role === 'system')?.text ?? null;
+    const userPrompt = [...inputMessages].reverse().find(m => m.role === 'user')?.text ?? null;
+
+    return {
+        source: 'ai_call_log',
+        taskId: matchedTask.taskId,
+        logFile: aiLogFile,
+        systemPrompt,
+        userPrompt,
+        inputMessages,
+        steps: matchedTask.steps,
+    };
+}
+
+/** 按需加载某次跑测中某一道题/某一轮的完整详情（包含完整 thinking 思考链、rawReply、claims、工具调用与 Agent 调用追踪）。 */
 export function loadViewerAttemptDetail(
     runId: string,
     taskKey: string,
     logRoot = defaultSpatialBenchmarkLogRoot(),
-): GradedCaseResult | null {
+): ViewerAttemptDetail | null {
     if (!runId || runId.includes('/') || runId.includes('\\') || runId.includes('..')) {
         return null;
     }
@@ -372,8 +651,11 @@ export function loadViewerAttemptDetail(
         return null;
     }
     const { results } = loadRunResults(runDir);
-    const match = results.find(
+    const matchIndex = results.findIndex(
         r => makeTaskKey({ caseId: r.caseId, scenarioId: r.scenarioId, turnIndex: r.turnIndex }) === taskKey,
     );
-    return match ?? null;
+    if (matchIndex === -1) return null;
+    const match = results[matchIndex]!;
+    const trace = loadAttemptTraceFromCallLog(runDir, taskKey, matchIndex);
+    return { ...match, trace };
 }

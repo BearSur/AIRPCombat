@@ -171,6 +171,8 @@ export function createViewerServer(options = {}) {
                 title: event.title,
                 index: event.index,
                 totalTasks: event.totalTasks,
+                systemPrompt: event.systemPrompt ?? null,
+                userPrompt: event.userPrompt ?? null,
             };
             jobState.thinkingText = '';
             jobState.replyText = '';
@@ -189,6 +191,8 @@ export function createViewerServer(options = {}) {
             const last = [...jobState.toolEvents].reverse().find(t => t.toolName === event.toolName && t.status === 'running');
             if (last) {
                 last.status = event.isError ? 'error' : 'done';
+                if (event.result !== undefined) last.result = event.result;
+                if (typeof event.durationMs === 'number') last.durationMs = event.durationMs;
             }
         } else if (event.type === 'task_done') {
             jobState.completedTasks += 1;
