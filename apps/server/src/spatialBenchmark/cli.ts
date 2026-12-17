@@ -71,6 +71,8 @@ function selectTargets(flags: Record<string, string>) {
     }
     if (categoryFilter) {
         selectedCases = selectedCases.filter(c => c.category === categoryFilter);
+        if (!scenarioFilter) selectedScenarios = [];
+        if (!selectedCases.length) throw new Error(`当前范围内没有分类为 ${categoryFilter} 的单题`);
     }
 
     return { selectedCases, selectedScenarios };
@@ -237,7 +239,7 @@ export async function main(argv: string[]): Promise<number> {
         '  validate [--repr compact_world_state]         离线验题（可解性/自洽性/防泄露）',
         '  dry-run [--mock optimal|null|invalid]         离线跑通完整判分与报告链路',
         '  run [--suite all|standalone|continuous]       调用 DeepSeek API 执行基准测试',
-        '      [--case <id>] [--scenario <id>] [--model deepseek-chat] [--thinking high]',
+        '      [--case <id>] [--category <单题分类>] [--scenario <id>] [--model deepseek-chat] [--thinking high]',
         '      [--repr compact_world_state] [--assist none|engine_tools]',
         '  report --run <runDir>                         从已落盘的 results.jsonl 生成报告',
         '  prepare [--log-dir <dir>] [--out <dir>]       整理两处日志并刷新本地筛查进度',

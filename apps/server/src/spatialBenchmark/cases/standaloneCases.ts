@@ -1,3 +1,4 @@
+import { spatialCases } from './spatial/index.js';
 import { extremeCases } from './extreme/index.js';
 import { cellKey } from '../../Battle/terrain/state.js';
 import { getCellHeight } from '../../Battle/World/radiusHelper.js';
@@ -374,7 +375,7 @@ export const standaloneCases: readonly SpatialCase[] = [
         expectSolvable: true,
         requiredClaims: ['moveCost'],
         question:
-            '当前轮到法师「维拉」（mage_1，位置 (5,4)，剩余 MOVE 4）。敌方重甲兵（brute_1，位置 (7,4)，最大 MOVE 3，近战射程 1）下回合会直扑过来。请为维拉找一个安全步行可达的站位：① 不在 brute_1 下回合「最多移动 3 格 + 近战 1 格」的威胁范围内；② 仍位于对 brute_1 的法术射程（3D 距离 <= 5）内；③ 在满足条件的格中消耗 MOVE 最少。',
+            '当前轮到法师「维拉」（mage_1，位置 (5,4)，剩余 MOVE 4）。敌方重甲兵（brute_1，位置 (7,4)，最大 MOVE 3，近战射程 1）下回合会直扑过来。请为维拉找一个安全步行可达的站位：① 不在 brute_1 下回合「最多消耗 3 MOVE 步行 + 近战 1 格」的威胁范围内；② 仍位于对 brute_1 的法术射程（3D 距离 <= 5）内；③ 在满足条件的格中消耗 MOVE 最少。',
         scene: {
             map: { width: 10, height: 9 },
             units: [
@@ -522,7 +523,7 @@ export const standaloneCases: readonly SpatialCase[] = [
 
     {
         id: 'A02_fireball_barrel_zero_ff',
-        title: '火球最优落点：必中头领 + 0 友伤 + 引爆火药桶 + 最大覆盖',
+        title: '火球最优落点：必中头领 + 0 友伤 + 覆盖火药桶 + 最大覆盖',
         category: 'aoe',
         subType: 'aoe_circle_barrel',
         difficulty: 'medium',
@@ -532,7 +533,7 @@ export const standaloneCases: readonly SpatialCase[] = [
         expectSolvable: true,
         requiredClaims: ['hitEnemyIds', 'hitAllyIds', 'coveredPropNames'],
         question:
-            '当前轮到火焰法师「索尔」（pyro_1，位置 (1,4)，原地不动）。准备施放【火球术】（射程 6 格、半径 2 格圆形 AoE）。请选出一个释放中心格，满足：① 施法中心与自身 3D 距离 <= 6；② 必中敌方头领 boss_1；③ 0 误伤己方战士 ally_1；④ 顺带覆盖场景物件「火药桶」；⑤ 在满足前四条的前提下，命中尽可能多的敌方单位。',
+            '当前轮到火焰法师「索尔」（pyro_1，位置 (1,4)，原地不动）。准备施放【火球术】（射程 6 格、半径 2 格圆形 AoE）。请选出一个释放中心格，满足：① 施法中心与自身 3D 距离 <= 6；② 必中敌方头领 boss_1；③ 0 误伤己方战士 ally_1；④ 顺带覆盖场景物件「火药桶」（只计算火球直接覆盖，不计算二次爆炸）；⑤ 在满足前四条的前提下，命中尽可能多的敌方单位。',
         scene: {
             map: { width: 10, height: 9 },
             props: [
@@ -590,7 +591,7 @@ export const standaloneCases: readonly SpatialCase[] = [
                     legalCells: legal.map(i => i.cell),
                     optimalCells: optimal,
                     summaryText: optimal.length
-                        ? `最多命中 ${maxHits} 敌且引爆火药桶 0 友伤：${optimal.map(c => `(${c.x},${c.y})`).join(' / ')}`
+                        ? `最多命中 ${maxHits} 敌且覆盖火药桶 0 友伤：${optimal.map(c => `(${c.x},${c.y})`).join(' / ')}`
                         : '无合法释放格',
                     inspectClaims: cell => {
                         const aoe = evaluateAoeFromPosition(world, actor, actor.gridPosition, cell, FIREBALL_TARGETING);
@@ -802,7 +803,7 @@ export const standaloneCases: readonly SpatialCase[] = [
     // =========================================================================
     {
         id: 'X01_multi_constraint_intersection',
-        title: '四重约束求交：安全可达 + 高地 + 半掩体 + 远离近战且够射程',
+        title: '五重约束求交：安全可达 + 高地 + 半掩体 + 远离近战且够射程',
         category: 'multi_constraint',
         subType: 'multi_constraint',
         difficulty: 'hard',
@@ -931,4 +932,5 @@ export const standaloneCases: readonly SpatialCase[] = [
     },
     ...minedStandaloneCases,
     ...extremeCases,
+    ...spatialCases,
 ];

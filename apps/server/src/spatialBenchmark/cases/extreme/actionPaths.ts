@@ -22,7 +22,7 @@ interface Action {
     claims?: ModelSpatialClaims;
 }
 
-function shots(world: World, from: Cell): Action[] {
+export function ferryShots(world: World, from: Cell): Action[] {
     const actor = findUnit(world, 'hero_1');
     if (['bird_a', 'bird_b'].some(id => distance3DBetweenCells(world, from, findUnit(world, id).gridPosition) > 3)) return [];
     const actions: Action[] = [];
@@ -53,7 +53,7 @@ function pushes(world: World, from: Cell): Action[] {
 }
 
 function actionPath(actorId: string, exit: Cell, actions: (world: World, from: Cell) => Action[]): CaseEvaluator {
-    const required = actions === shots ? shotClaims : actionClaims;
+    const required = actions === ferryShots ? shotClaims : actionClaims;
     function afterAction(world: World, from: Cell, action: Action, diagonals: number) {
         const branch = reposition(world, { [actorId]: from, ...action.positions });
         branch.battleState.turnDiagonalSteps = { [actorId]: diagonals };
@@ -140,7 +140,7 @@ function harbor(id: string, title: string, ally1: Cell, ally2: Cell, expectSolva
         ...base, id, title, scene, expectSolvable, answerKind: 'action_path', difficulty: 'extreme',
         subType: 'sector_evacuation', requiredClaims: shotClaims,
         question: ferryQuestion,
-        evaluator: actionPath('hero_1', ferry, shots),
+        evaluator: actionPath('hero_1', ferry, ferryShots),
     };
 }
 

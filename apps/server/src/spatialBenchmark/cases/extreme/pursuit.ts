@@ -51,7 +51,7 @@ function hunt(id: string, title: string, west: Cell, pursuitBudget: number, expe
         blocksMovement: true, blocksLineOfSight: true }];
     const exits = [west, at(6, 11)];
     return {
-        id, title, category: 'tactical_control', subType: 'adversarial_pursuit', difficulty: 'extreme',
+        id, title, category: 'stress_test', subType: 'adversarial_pursuit', difficulty: 'extreme',
         scale: { mapSize: 'large', noiseLevel: 'high' }, actorId: 'hunter', scene: battle,
         sourceLogRef: 'AIRPCombat-14720e11-0e76-4f31-a920-e2dc585922ac.jsonl (L584-L736)',
         answerKind: 'point', expectSolvable, requiredClaims,

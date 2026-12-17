@@ -9,6 +9,14 @@ const CATEGORY_LABELS = {
     tactical_control: '战术',
     multi_constraint: '复合',
     macro_placement: '选址',
+    reading: '读图',
+    distribution: '空间分布',
+    connectivity: '连通',
+    coordination: '协同',
+    mobility: '特殊移动',
+    diagnostic: '拆分对照',
+    scale_control: '规模对照',
+    stress_test: '综合压力',
 };
 
 const state = {
@@ -818,6 +826,26 @@ function drawBoard() {
                     ctx.fillText('AI', RULER + ans.x * CELL_SIZE + 3, RULER + ans.y * CELL_SIZE + 2);
                     ctx.restore();
                 }
+            } else if (task.answerKind === 'point_set' && Array.isArray(ans)) {
+                ctx.save();
+                ctx.strokeStyle = '#fb923c';
+                ctx.lineWidth = 3;
+                ctx.fillStyle = '#fb923c';
+                ctx.font = 'bold 11px ui-monospace, monospace';
+                ctx.textAlign = 'left';
+                ans.forEach((cell, index) => {
+                    if (cell.x < 0 || cell.y < 0 || cell.x >= board.width || cell.y >= board.height) {
+                        el.boardBanner.textContent = '模型提交的点集中包含越界坐标';
+                        el.boardBanner.classList.remove('hidden');
+                        return;
+                    }
+                    const { cx, cy } = cellCenter(cell);
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, CELL_SIZE * 0.44, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.fillText(String(index + 1), cx - CELL_SIZE / 2 + 1, cy - CELL_SIZE / 2 + 10);
+                });
+                ctx.restore();
             } else if (task.answerKind === 'point_pair' && ans.moveTo && ans.target) {
                 const inBounds = c => c.x >= 0 && c.y >= 0 && c.x < board.width && c.y < board.height;
                 if (!inBounds(ans.moveTo) || !inBounds(ans.target)) {

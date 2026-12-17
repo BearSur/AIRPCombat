@@ -376,6 +376,7 @@ function gradeReply(params: {
     representationId: string;
     assistId: string;
     model: string;
+    worldStateBytes: number;
     contextBytes: number;
     usage: TokenUsageSummary;
     toolCalls: Array<{ toolName: string; args: unknown }>;
@@ -410,6 +411,7 @@ function gradeReply(params: {
             groundTruthSummary: params.groundTruth.summaryText,
             thinking: params.thinking,
             rawReply: params.rawReply,
+            worldStateBytes: params.worldStateBytes,
             contextBytes: params.contextBytes,
             usage: params.usage,
             toolCalls: params.toolCalls,
@@ -443,6 +445,7 @@ function gradeReply(params: {
         thinking: params.thinking,
         rawReply: params.rawReply,
         parsedResponse: parsed.response,
+        worldStateBytes: params.worldStateBytes,
         contextBytes: params.contextBytes,
         usage: params.usage,
         toolCalls: params.toolCalls,
@@ -622,6 +625,7 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
                 representationId: representation.id,
                 assistId: assist.id,
                 model: modelName,
+                worldStateBytes: Buffer.byteLength(renderedWorldState, 'utf8'),
                 contextBytes,
                 usage,
                 toolCalls,
@@ -736,6 +740,7 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
                         representationId: representation.id,
                         assistId: assist.id,
                         model: modelName,
+                        worldStateBytes: Buffer.byteLength(renderedWorldState, 'utf8'),
                         contextBytes,
                         usage,
                         toolCalls,

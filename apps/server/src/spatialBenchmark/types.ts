@@ -16,7 +16,15 @@ export type ProblemCategory =
     | 'aoe'
     | 'tactical_control'
     | 'multi_constraint'
-    | 'macro_placement';
+    | 'macro_placement'
+    | 'reading'
+    | 'distribution'
+    | 'connectivity'
+    | 'coordination'
+    | 'mobility'
+    | 'diagnostic'
+    | 'scale_control'
+    | 'stress_test';
 
 export type AnswerKind = 'point' | 'point_pair' | 'path' | 'action_path' | 'point_set';
 
@@ -387,6 +395,8 @@ export interface GradedCaseResult {
     thinking: string[];
     rawReply: string;
     parsedResponse?: ModelSpatialResponse;
+    /** 原始地图表征的 UTF-8 字节数，与工具往返后的上下文长度分开。 */
+    worldStateBytes?: number;
     contextBytes: number;
     usage: TokenUsageSummary;
     toolCalls: Array<{ toolName: string; args: unknown }>;
@@ -444,6 +454,8 @@ export interface BenchmarkRunSummary {
     totalReasoningTokens: number;
     totalDurationMs: number;
     avgDurationMs: number;
+    spatialPassed: number;
+    spatialTotal: number;
     byCategory: CategoryStatsBucket[];
     continuousDecayByTurn: TurnDecayBucket[];
 }

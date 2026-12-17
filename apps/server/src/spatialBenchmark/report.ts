@@ -64,6 +64,14 @@ export function buildBenchmarkSummary(
         'tactical_control',
         'multi_constraint',
         'macro_placement',
+        'reading',
+        'distribution',
+        'connectivity',
+        'coordination',
+        'mobility',
+        'diagnostic',
+        'scale_control',
+        'stress_test',
     ];
     const byCategory: CategoryStatsBucket[] = [];
     for (const category of categoryOrder) {
@@ -127,6 +135,8 @@ export function buildBenchmarkSummary(
         totalReasoningTokens,
         totalDurationMs,
         avgDurationMs: ratio(totalDurationMs, totalTasks),
+        spatialPassed: results.filter(r => r.category !== 'stress_test' && r.passed).length,
+        spatialTotal: results.filter(r => r.category !== 'stress_test').length,
         byCategory,
         continuousDecayByTurn,
     };
@@ -156,6 +166,9 @@ export function formatBenchmarkSummaryMarkdown(
         `| 总耗时 / 题均耗时 | ${(summary.totalDurationMs / 1000).toFixed(2)}s / ${(summary.avgDurationMs / 1000).toFixed(2)}s |`,
     ];
 
+    if (summary.spatialTotal > 0) {
+        lines.push(`| 空间题命中率（不含综合压力测试） | ${summary.spatialPassed}/${summary.spatialTotal} (${pct(summary.spatialPassed / summary.spatialTotal)}) |`);
+    }
     if (summary.byCategory.length > 0) {
         lines.push('', '## 分题型统计', '', '| 题型 | 题数 | 最优命中率 | 硬约束合法率 | 均 Token | 均耗时 (s) |', '| --- | ---: | ---: | ---: | ---: | ---: |');
         for (const bucket of summary.byCategory) {
@@ -174,7 +187,7 @@ export function formatBenchmarkSummaryMarkdown(
         }
     }
 
-    lines.push('', '## 逐题明细', '', '| ID | 类型 | 结论 | 合法 | 事实核验 | Token | 耗时 (s) | 说明 |', '| --- | --- | --- | --- | ---: | ---: | ---: | --- |');
+    lines.push('', '## 逐题明细', '', '| ID | 类型 | 结论 | 合法 | 事实核验 | 战场字节 | 上下文字节 | Token | 耗时 (s) | 说明 |', '| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |');
     for (const r of results) {
         const idLabel = r.scenarioId ? `${r.scenarioId}#T${r.turnIndex} (${r.caseId})` : r.caseId;
         const status = r.passed ? 'PASS' : 'FAIL';
@@ -184,7 +197,7 @@ export function formatBenchmarkSummaryMarkdown(
             ? r.groundTruthSummary
             : (r.reasons[0] ?? '未命中');
         lines.push(
-            `| ${idLabel} | ${r.category}/${r.subType} | ${status} | ${valid} | ${claimStr} | ${r.usage.totalTokens} | ${(r.usage.durationMs / 1000).toFixed(2)} | ${note.replaceAll('|', '\\|')} |`,
+            `| ${idLabel} | ${r.category}/${r.subType} | ${status} | ${valid} | ${claimStr} | ${r.worldStateBytes ?? '-'} | ${r.contextBytes} | ${r.usage.totalTokens} | ${(r.usage.durationMs / 1000).toFixed(2)} | ${note.replaceAll('|', '\\|')} |`,
         );
     }
 

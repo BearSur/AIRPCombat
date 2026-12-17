@@ -181,6 +181,12 @@ test('离线 dry-run 端到端闭环：optimal 全通过、null 仅无解题通�
         const turnIndices = new Set(continuousScenarios.flatMap(s => s.turns.map(t => t.turnIndex)));
         assert.equal(optimalRun.summary.continuousDecayByTurn.length, turnIndices.size);
         assert.equal(optimalRun.summary.avgClaimAccuracy, 1);
+        const stress = optimalRun.summary.byCategory.find(b => b.category === 'stress_test');
+        assert.equal(stress?.total, 5);
+        assert.equal(optimalRun.summary.spatialTotal, optimalRun.summary.totalTasks - stress!.total);
+        assert.equal(optimalRun.summary.spatialPassed, optimalRun.summary.spatialTotal);
+        assert.equal(optimalRun.summary.byCategory.reduce((n, b) => n + b.total, 0), optimalRun.summary.totalTasks);
+        assert.ok(optimalRun.results.every(r => (r.worldStateBytes ?? 0) > 0));
         assert.ok(existsSync(join(optimalRun.runDir, 'summary.json')));
         assert.ok(existsSync(join(optimalRun.runDir, 'summary.md')));
         assert.ok(existsSync(join(optimalRun.runDir, 'results.jsonl')));

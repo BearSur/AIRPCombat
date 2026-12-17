@@ -20,7 +20,7 @@ function demolition(id: string, title: string, budget: number): SpatialCase {
     const requiredClaims = ['guardCost', 'scoutCost'] as const;
     const goals = [at(24, 33), at(25, 33)];
     return {
-        ...base, id, title, scene, requiredClaims, actorId: undefined, difficulty: 'extreme', subType: 'evacuate_demolition',
+        ...base, id, title, scene, category: 'stress_test', requiredClaims, actorId: undefined, difficulty: 'extreme', subType: 'evacuate_demolition',
         question: bridgeQuestion(budget),
         evaluator: planEvaluator(world => {
             const plans: Plan[] = [];
