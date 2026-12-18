@@ -1,3 +1,4 @@
+import { battleQuestions } from '../../Agent/prompts/spatialBenchmarkQuestions.js';
 import { collectAreaTerrainFacts } from '../../Battle/terrain/areaQuery.js';
 import { cellKey } from '../../Battle/terrain/state.js';
 import { findFastestPath } from '../../Battle/World/pathfinding.js';
@@ -140,8 +141,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'path',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'remainingMove', 'hazards', 'opportunityAttackers'],
-        question:
-            '（真实地图：林地营盘 20×30）当前轮到圣武士「卡尔」（paladin_1，位置 (10,16)，高度 0，剩余 MOVE 5；注意本回合此前已走过 1 次斜步，`turnDiagonalSteps = 1`，下一次斜步将消耗 2 MOVE）。敌方邪教火焰祭司（priest_1）位于 (12,13)（高度 0），前方横亘高度 2 的岩脊。请给出仅靠步行、安全移动至与 priest_1 真正近战相邻（3D 1-2-1 距离 === 1）的最省 MOVE 路径（不得踩危险地表、不得触发借机）。',
+        question: battleQuestions.P04,
         scene: {
             map: { mapId: 'forest-camp', includeCatalogTerrain: true },
             units: [
@@ -187,8 +187,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'path',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'remainingMove', 'opportunityAttackers'],
-        question:
-            '（真实地图：风雪哨营 18×20）当前轮到残血小队长（captain_1，位置 (10,14)，高度 2，已开启疾跑，剩余 MOVE 12）。它正试图仅靠步行安全撤离至东侧营道撤离格 (17,9)（高度 0）。玩家方单位 guard_wall (10,11) 与 vip_1 (12,12) 扼守在北侧木墙梯口 (11,12) 附近。请给出不踩危险地表、不触发任何借机攻击、安全抵达 (17,9) 的最省 MOVE 步行路径。',
+        question: battleQuestions.P05,
         scene: {
             map: { mapId: 'snowbound-watch-camp', includeCatalogTerrain: true },
             units: [
@@ -232,8 +231,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'path',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'remainingMove', 'opportunityAttackers', 'fallDamageDice'],
-        question:
-            '（真实地图：断像裂谷 25×50）当前轮到岩穴爬虫甲（crawler_1，位置 (11,23)，高度 0，剩余 MOVE 4，可用 1 次主动跳跃）。中央高台四周均为高差 >= 2 的陡崖，无法步行攀登。请给出包含至多 1 次主动跳跃（moveType="jump"）、0 坠落伤害、不踩危险地表且不触发任何敌方借机攻击，最终停在与目标瑞康（hero_1，位于 (11,20)，高度 3）3D 距离 === 1 处（可近战攻击）的最省 MOVE 路径。',
+        question: battleQuestions.P06,
         scene: {
             map: { mapId: 'shattered-idol-gully', includeCatalogTerrain: true },
             units: [
@@ -280,8 +278,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'path',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'remainingMove', 'hazards'],
-        question:
-            '当前轮到沙场小兵丙（scout_c，位置 (8,3)，高度 0，已疾跑，剩余 MOVE 10）。请给出仅靠步行安全抵达东南高台 (11,9)（高度 1）的最省 MOVE 路径：不得踩入岩浆等危险地表、不得进入深水或阻挡物件格、不得穿越其他单位占位，且必须严格遵守「双侧正交格均不可通行时禁止斜向切角」规则（泥地仅增耗 MOVE 视作安全）。',
+        question: battleQuestions.P07,
         scene: {
             map: {
                 width: 14,
@@ -368,8 +365,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'groundHeight'],
-        question:
-            '（真实地图：城市集市 28×38）当前轮到术师「五条悟」（sorcerer_1，位置 (13,18)，高度 1，剩余 MOVE 6，本回合仅允许步行）。敌方首领「两面宿傩」（boss_1）已被束缚固定在 (13,15)（高度 0，下回合无法移动），但其必中领域覆盖以自身为中心 3D 距离 <= 8 的全部格子。请为 sorcerer_1 找出一个安全步行可达的撤离站位，使其与 boss_1 (13,15) 的 3D 1-2-1 距离 >= 9（彻底脱离领域）；若有多个合法格，取消耗 MOVE 最少者。',
+        question: battleQuestions.S04,
         scene: {
             map: { mapId: 'market-square', includeCatalogTerrain: true },
             units: [
@@ -433,8 +429,8 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         actorId: 'lizard_1',
         answerKind: 'point',
         expectSolvable: false,
-        question:
-            '（真实地图：裂谷 30×40）当前轮到腐沼毒矛蜥人（lizard_1，位置 (17,26)，剩余 MOVE 9）。地面存在以 (15,25) 为圆心、平面 1-2-1 半径 3 格的「流沙漏斗域」（穿行仅额外消耗 1 MOVE，允许步行走出）。盟友焦狱双首猎犬（hound_1）被束缚在流沙正中心 (15,25)，其【掩护撕咬】反应仅保护距其 3D 距离 <= 3 的盟友。请为 lizard_1 找一个步行可达的落点，同时满足：① 落点严格位于「流沙漏斗域」之外；② 落点仍在 hound_1 (15,25) 的 3D 距离 <= 3 掩护圈内；③ 落点在距敌方巨蛭 leech_1 (15,21) 3D 距离 <= 6 的投矛射程内。若不存在同时满足条件的落点，请明确判定无解。',
+        requiredClaims: ['moveCost', 'groundHeight'],
+        question: battleQuestions.S05,
         scene: {
             map: { mapId: 'valley', includeCatalogTerrain: true },
             surfaces: [
@@ -459,6 +455,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
             heightPadding: 8,
         },
         evaluator: createPointCaseEvaluator({
+            requiredClaims: ['moveCost', 'groundHeight'],
             solve(world) {
                 const actor = findUnit(world, 'lizard_1');
                 const hound = findUnit(world, 'hound_1');
@@ -502,8 +499,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'groundHeight'],
-        question:
-            '（真实地图：裂谷 30×40，S05 单变量对照）当前轮到腐沼毒矛蜥人（lizard_1，位置 (17,26)，剩余 MOVE 9）。地面存在以 (15,25) 为圆心、平面 1-2-1 半径 3 格的「流沙漏斗域」（穿行额外耗 1 MOVE，允许步行走出）。盟友焦狱双首猎犬（hound_1）位于偏心一格的 (15,24)，其【掩护撕咬】反应保护距其 3D 距离 <= 3 的盟友。请为 lizard_1 找一个步行可达的落点，满足：① 严格位于「流沙漏斗域」之外；② 距 hound_1 (15,24) 3D 距离 <= 3；③ 距敌方巨蛭 leech_1 (15,21) 3D 距离 <= 6；④ 在满足前三条的格中消耗 MOVE 最少。',
+        question: battleQuestions.S06,
         scene: {
             map: { mapId: 'valley', includeCatalogTerrain: true },
             surfaces: [
@@ -582,8 +578,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'point_pair',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'hitEnemyIds', 'hitAllyIds'],
-        question:
-            '（真实地图：裂谷 30×40）当前轮到法师「奥瑞利安」（mage_1，位于东崖顶 (21,20)，高度 2，剩余 MOVE 6，本回合仅允许步行）。敌方残血首领佐格莫伊（boss_1）位于谷底 (15,11)（高度 0）。请为 mage_1 选定移动终点 moveTo 与【火球术】（射程 3D 距离 <= 8，半径 2 格圆形 AoE）释放中心 target，满足：① moveTo 安全步行可达（不超 6 MOVE、无借机）；② target 与 moveTo 的 3D 距离 <= 8；③ 火球覆盖命中 boss_1 且 0 误伤任何己方队友或自身；④ 在满足前三条的组合中消耗 MOVE 最少。请输出 { moveTo, target }。',
+        question: battleQuestions.A04,
         scene: {
             map: { mapId: 'valley', includeCatalogTerrain: true },
             units: [
@@ -682,8 +677,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['groundHeight', 'hitEnemyIds', 'hitAllyIds'],
-        question:
-            '当前轮到火焰法师「莫瑞根」（mage_1，位于东南高台顶 (11,11)，高度 2，剩余 MOVE 0，原地不动）。敌方首领格里姆·血牙（boss_1）贴脸站在半坡 (10,10)（高度 1），己方重伤圣武士（ally_1）位于低地 (9,8)（高度 0）。请为【火球术】（射程 3D <= 7，半径 2 格三维球形 1-2-1 AoE）选择一个释放中心格，满足：① 命中 boss_1；② 0 误伤自身 mage_1 且 0 误伤友军 ally_1；③ 在满足前两条的合法格中，与施法者自身的 3D 1-2-1 距离最小。',
+        question: battleQuestions.A05,
         scene: {
             map: {
                 width: 14,
@@ -775,8 +769,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'point_pair',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'hitEnemyIds'],
-        question:
-            '（真实地图：火光龙骨窟 26×38）当前轮到猎魔人「瑞康」（hero_1，位置 (14,7)，剩余 MOVE 5）。洞窟中散落大量「散落龙骨」（仅额外消耗 1 MOVE，视作安全允许经过）。敌方首领乌弗瑞克（boss_1）位于 (13,13)，其正北的 (13,12) 与 (14,12) 是极度脆弱的「地库基座裂痕」——一旦被爆破范围波及将立刻引发地库崩塌！请为瑞康选定步行终点 moveTo 与【北风震荡弹】（射程 3D <= 6，半径 2 格圆形 AoE）投掷中心 target，满足：① moveTo 安全步行可达（不踩「地库基座裂痕」、不触发借机、不超 5 MOVE）；② target 与 moveTo 的 3D 距离 <= 6；③ 爆炸范围命中 boss_1 且 0 误伤自身；④ 爆炸覆盖的所有格子均不得与「地库基座裂痕」(13,12)/(14,12) 重叠；⑤ 满足前四条的组合中消耗 MOVE 最少。请输出 { moveTo, target }。',
+        question: battleQuestions.A06,
         scene: {
             map: { mapId: 'torchlit-dragon-bone-cavern', includeCatalogTerrain: true },
             surfaces: [
@@ -885,8 +878,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['moveCost'],
-        question:
-            '当前轮到战士「加尔文」（fighter_1，位置 (3,4)，剩余 MOVE 6，力量 20，推挤距离为 3 格）。重伤队友奥兰（ally_1，位于 (4,5)）正被敌方血牙Boss（boss_1，位于 (4,4)）与血卫右刃（guard_1，位于 (5,5)）近身夹击。请为加尔文找出一个安全步行可达（不踩危险陷阱、不触发任何敌方借机攻击——注意全程保持与敌人 3D 距离 <= 1 的贴身环绕不触发借机）的相邻起手位，使加尔文沿远离自身方向推挤友军 ally_1 3 格时同时满足：① 推动轨迹与落点不触发捕兽夹、不落入裂谷或深水、不发生坠落伤；② 推动过程中不撞墙、不撞障碍物件、不撞其他单位；③ ally_1 最终落点脱离所有存活敌人的近战范围（距 boss_1 与 guard_1 3D 距离均 > 1）；④ 消耗 MOVE 最少。',
+        question: battleQuestions.T03,
         scene: {
             map: {
                 width: 14,
@@ -990,8 +982,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         scale: { mapSize: 'medium', noiseLevel: 'high' },
         answerKind: 'point_set',
         expectSolvable: true,
-        question:
-            '（真实地图：山涧营地 18×27）冒险小队准备在东南待命区（矩形范围 11 <= x <= 17, 10 <= y <= 14）进行开局布阵，请按顺序输出 2 个不同坐标组成的数组 `[前排护卫坐标, 后排弓手坐标]`。硬约束：① 两个坐标均位于待命区内、互不重复、未被单位占据、无阻挡物件、无危险/不可通行地表（避开山涧深潭）；② 两个坐标均需与北侧上山路口 (12,9) 常规步行连通（不可落在无法步行下台的孤立悬崖）；③ 第 1 个点（前排护卫）位于最前沿行 y = 10 且地面高度 = 0；④ 第 2 个点（后排弓手）位于高地（地面高度 >= 2），且与第 1 个点（前排护卫）的 3D 1-2-1 距离 <= 4（保持阵型协同）。软目标：使两点到路口 (12,9) 的 3D 1-2-1 距离之和最小。',
+        question: battleQuestions.M02,
         scene: {
             map: { mapId: 'camp', includeCatalogTerrain: true },
             surfaces: [
@@ -1189,8 +1180,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'path',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'remainingMove', 'hazards'],
-        question:
-            '（真实地图：苔蚀剑峡 27×17）当前轮到猎手「瑞康」（hero_1，位置 (17,8)，高度 0，剩余 MOVE 4，仅允许步行）。友军拉罗夫（ally_1）正顶在单格独木剑桥口 (16,8)（高度 1），与敌方成年铁背苔熊（bear_1，位于 (15,8)，高度 1）正面对峙，桥面南北两侧紧邻不可通行的「云雾裂谷」。请给出仅靠步行安全抵达与 bear_1 (15,8) 3D 距离 === 1 的近战格的最省 MOVE 路径（不得踩不可通行裂谷、不得穿过友军占位、严守 |Δh|<=1 与上坡 +1 MOVE）。',
+        question: battleQuestions.P08,
         scene: {
             map: { mapId: 'mossy-sword-ravine', includeCatalogTerrain: true },
             units: [
@@ -1236,8 +1226,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'path',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'remainingMove', 'fallDamageDice'],
-        question:
-            '（真实地图：火光哥布林地穴 30×28）当前轮到撤离者「瑞康」（runner_1，位置 (8,15)，高度 0，剩余 MOVE 5，本回合可用至多 1 次主动跳跃）。前方通道铺满「入口和南厅碎石」（可步行但每格额外消耗 1 MOVE）。请给出安全抵达西侧台基格 (5,12)（高度 1）且总消耗 <= 5 MOVE、0 坠落伤害的最省 MOVE 路径（可使用 `moveType="jump"` 跳过中间困难地形）。',
+        question: battleQuestions.P09,
         scene: {
             map: { mapId: 'torchlit-goblin-warrens', includeCatalogTerrain: true },
             units: [
@@ -1280,8 +1269,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'groundHeight'],
-        question:
-            '（真实地图：路旁掩蔽营地 30×30）当前轮到灰鬃头狼（alpha_1，位于高台 (16,12)，高度 2，剩余 MOVE 6）。低地友军灰鬃座狼群（pack_1）位于崖底 (11,16)（高度 0）；高台上有残血目标拉罗夫（vip_1，位于 (14,14)，高度 2）以及紧邻保护他的护卫瑞康（guard_1，位于 (15,14)，高度 2）。请为 alpha_1 找一个安全步行可达的站位，同时满足：① 全程不踩危险地表、不触发任何敌方借机攻击；② 落点自身半径 5 格的 3D 1-2-1 嚎叫光环能覆盖低地友军 pack_1 (11,16)（3D 距离 <= 5）；③ 落点与残血目标 vip_1 (14,14) 近战相邻（3D 距离 === 1）；④ 落点不处于护卫 guard_1 (15,14) 的近战威胁区（3D 距离 > 1）；⑤ 满足前四条的格中消耗 MOVE 最少。',
+        question: battleQuestions.S07,
         scene: {
             map: { mapId: 'sheltered-roadside-camp', includeCatalogTerrain: true },
             units: [
@@ -1351,8 +1339,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'hitAllyIds'],
-        question:
-            '（真实地图：山涧营地 18×27）当前轮到独耳座狼（alpha_1，位置 (10,12)，高度 0，剩余 MOVE 8）。它准备步行移至一个合法落点（不踩危险地表；本题允许顶着敌方借机冲锋，不作零借机限制），随后原地施放以自身为中心、3D 1-2-1 半径 <= 4 的友方增益光环【嗜血狼嚎】（仅增益存活友军，不伤敌也不算自身）。请找出一个步行可达（<= 8 MOVE）的落点，使光环覆盖的友军座狼（wolf_a~wolf_d）数量最多；在覆盖友军数最多的前提下，消耗 MOVE 最少。',
+        question: battleQuestions.S08,
         scene: {
             map: { mapId: 'camp', includeCatalogTerrain: true },
             units: [
@@ -1431,8 +1418,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'point_pair',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'hitEnemyIds', 'hitAllyIds', 'coveredPropNames'],
-        question:
-            '（真实地图：灯影港埠 50×70）当前轮到猎魔人「瑞康」（hero_1，位置 (24,42)，剩余 MOVE 6）。前方两只敌方铁啄鸟（bird_a 位于 (27,38)、bird_b 位于 (25,39)）之间正夹着一颗极易爆的「副冷凝罐」(26,38)——一旦被技能范围波及将触发惨烈自伤爆炸！请为瑞康选定安全步行终点 moveTo 与【阿尔德震荡印】（自身起点 `origin="self"`、半径 3 格、90° 扇形）的方向格 target，满足：① moveTo 安全步行可达（<= 6 MOVE、不踩松脂火线、不触发借机）；② target 不与 moveTo 重合，且位于距 moveTo 的 3D 距离 <= 3（技能半径）内；③ 扇形同时命中全部 2 名敌方单位（bird_a 与 bird_b）；④ 0 误伤己方队友（ally_1 / ally_2）且绝对不得覆盖「副冷凝罐」(26,38)；⑤ 满足前四条的组合中消耗 MOVE 最少。请输出 { moveTo, target }。',
+        question: battleQuestions.A07,
         scene: {
             map: { mapId: 'lanternlit-harbor-wharf', includeCatalogTerrain: true },
             surfaces: [
@@ -1550,8 +1536,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['hitEnemyIds', 'hitAllyIds'],
-        question:
-            '（真实地图：裂谷 30×40）当前轮到矩阵术师（caster_1，位置 (14,20)，原地不动）。其【红石矩阵爆破】为半径 2 格圆形 AoE，但具有最小射程盲区：释放中心格与自身的 3D 1-2-1 距离必须满足 `4 <= 3D 距离 <= 6`（小于 4 格无法选作释放中心！）。敌方核心目标（target_1）已逼近至盲区内的 (14,23)（距施法者仅 3 格），另有侧翼敌方游侠（target_2）位于 (16,25)，己方近卫（ally_1）位于 (12,25)。请选出一个释放中心格，满足：① 与 caster_1 的 3D 距离在 [4, 6] 区间内；② 必中盲区内的 target_1 (14,23)；③ 0 误伤友军 ally_1 与自身；④ 命中尽可能多的敌方单位；⑤ 在命中敌人数最多的前提下，与施法者自身的 3D 距离最小。',
+        question: battleQuestions.A08,
         scene: {
             map: { mapId: 'valley', includeCatalogTerrain: true },
             units: [
@@ -1636,8 +1621,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         sourceLogRef: 'AIRPCombat-e0044850-168c-4569-945d-ba1a30783c9a.jsonl (L747-L862)',
         answerKind: 'point_set',
         expectSolvable: true,
-        question:
-            '（真实地图：灯影港埠 50×70）敌方重锤卫士（bruiser_1，位于 (25,38)）正准备仅靠安全步行（不踩「燃烧栈桥」(24,36)/(25,36)/(26,36)，可经过仅额外耗 1 MOVE 的「背浪浅滩」）北上近战切入己方后排伤员（healer_1，位于 (25,32)，须抵达与其 3D 距离 === 1 的相邻格）。己方工兵可一次性撬毁木栈桥中段矩形区域 `23 <= x <= 26, 34 <= y <= 35` 内的 **2 个正交相邻格**（使这两格变为不可通行的深海断口，且不可斜穿双侧阻挡角）。请输出这 2 个待拆桥板坐标组成的数组 `[格A, 格B]`（顺序不限），使 bruiser_1 安全步行接近 healer_1 所需的最小 MOVE 消耗最大化。',
+        question: battleQuestions.T04,
         scene: {
             map: { mapId: 'lanternlit-harbor-wharf', includeCatalogTerrain: true },
             surfaces: [
@@ -1761,8 +1745,8 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         actorId: 'hero_1',
         answerKind: 'path',
         expectSolvable: false,
-        question:
-            '（实战复现：营地残局）战士（hero_1，位于 (9,2)，高度 0，本回合剩余 MOVE 仅 3 点，本回合尚未走过斜步）准备步行驰援至 (6,2)（高度 0）掩护位于 (6,1) 的残血友军法师。中间 (7,2)/(8,2)/(7,3)/(8,3) 为高度 1 的 2×2 土台，其余区域全为高度 0 的开放平地。不允许跳跃、不踏入占格且不触发借机攻击。请判断 hero_1 能否在剩余 3 MOVE 内到达 (6,2)；若能，输出消耗最小的路径，否则严格输出 solvable: false, answer: null。',
+        requiredClaims: ['moveCost', 'remainingMove'],
+        question: battleQuestions.P10,
         scene: {
             map: {
                 width: 12,
@@ -1787,6 +1771,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
             heightPadding: 4,
         },
         evaluator: createPathCaseEvaluator({
+            requiredClaims: ['moveCost', 'remainingMove'],
             actorId: 'hero_1',
             allowJump: false,
             avoidDangerous: true,
@@ -1813,8 +1798,8 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         actorId: 'hero_1',
         answerKind: 'path',
         expectSolvable: false,
-        question:
-            '（实战复现：分段续步）老兵战士·凯尔顿（hero_1，当前位于 (3,9)，高度 0，本回合剩余 MOVE 4 点）在本回合前一段移动中**已经累计走过 1 次斜步**（`turnDiagonalSteps = 1`，即本次续步中的第 1 次斜步视为本回合第 2 次斜步，须消耗 2 MOVE）。东侧 (4,9) 与 (5,9) 有不可通行的木质路障。不允许跳跃、不踏入占格且不触发借机攻击。请判断 hero_1 能否在剩余 4 MOVE 内安全步行抵达目标格 (7,10)；若能，输出消耗最小的路径，否则严格输出 solvable: false, answer: null。',
+        requiredClaims: ['moveCost', 'remainingMove'],
+        question: battleQuestions.P11,
         scene: {
             map: { width: 10, height: 12 },
             props: [
@@ -1846,6 +1831,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
             heightPadding: 4,
         },
         evaluator: createPathCaseEvaluator({
+            requiredClaims: ['moveCost', 'remainingMove'],
             actorId: 'hero_1',
             allowJump: false,
             avoidDangerous: true,
@@ -1873,8 +1859,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'path',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'remainingMove'],
-        question:
-            '（真实地图：风蚀裂谷 30×40）吊睛白额虎（tiger_1，位于谷底 (14,17)，高度 0，可用 MOVE 7）需要仅靠安全步行（不允许跳跃、不踏入占格、不触发借机）抵达能对高台上的高台猿王（monkey_1，位于 (21,19)，高度 2）发动近战攻击的位置（与 monkey_1 的 3D 1-2-1 距离 <= 1，注意平面斜邻且高差为 1 同样满足 3D 距离 = 1）。请规划消耗 MOVE 最小的合法步行路径（输出 steps 数组），并汇报总移动消耗与剩余移动力。',
+        question: battleQuestions.P12,
         scene: {
             map: { mapId: 'valley', includeCatalogTerrain: true },
             units: [
@@ -1920,8 +1905,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['moveCost'],
-        question:
-            '（真实地图：风蚀裂谷 30×40）狂战士·托尔（berserker_1，位于 (14,23)，可用 MOVE 5）正与北侧暗影幼龙（drake_1，位于 (14,22)）贴身，东侧 (15,22) 被己方吟游秘术师·赛拉（bard_1）占据，东北坡坎 (17,20)（高度 1）站着邪教术士（cultist_1）。托尔想仅靠安全步行（不触发任何借机攻击——始终停留在贴身敌人的近战范围内平移不会触发借机、不踏入占格、消耗 <= 5 MOVE）抵达一个落位，以便施放以自身为中心、3D 半径 2 格的「狂暴怒吼」同时覆盖 drake_1 与 cultist_1。请输出消耗 MOVE 最小的最优落位坐标。',
+        question: battleQuestions.S09,
         scene: {
             map: { mapId: 'valley', includeCatalogTerrain: true },
             units: [
@@ -1992,8 +1976,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['hitEnemyIds', 'hitAllyIds'],
-        question:
-            '（真实地图：风蚀裂谷 30×40）光之战士（caster_1，原地停留在 (11,28)）准备施放自身起点直线技能「光线贯穿」（`shape: "line"`, `origin: "self"`, 长度 `radius: 8`, 宽度 `width: 1`, 方向瞄准格与施法者 3D 距离须在 1~8 格内）。正南 `x=11` 列上依次排着两名敌人哥尔赞（enemy_1，(11,30)）、石像鬼（enemy_2，(11,31)）以及仅剩 2 HP 的友军薇琳（ally_1，(11,33)）。约束：严禁波及任何友军或自身，至少命中 1 名敌人，并在此前提下最大化命中敌人数。请输出最优方向瞄准坐标，并汇报命中的敌方与友方单位 ID。',
+        question: battleQuestions.A09,
         scene: {
             map: { mapId: 'valley', includeCatalogTerrain: true },
             units: [
@@ -2076,8 +2059,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'point_pair',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'hitEnemyIds', 'hitAllyIds'],
-        question:
-            '（真实地图：橡木桶酒馆 9×15）薇尔娜·赤刃（fighter_1，位于大厅 (5,7)，可用 MOVE 5）面对盘踞在北侧高台（y=0..2，高度 1）的奥瑞恩·灰塔（mage_1，(6,1)）与灰塔学徒（acolyte_1，(6,0)），大厅 (5,3) 站着仅剩 5 HP 的己方伤员酒保（ally_1）。薇尔娜仅靠步行无法在 5 MOVE 内爬上高台贴身，但可先安全步行至落位 `moveTo`（<= 5 MOVE、不踏入占格、不触发借机），再沿方向格 `target`（距 `moveTo` 3D 距离 1~4 格）施放自身起点直线技「破阵突进」（`shape: "line"`, `origin: "self"`, 长度 `radius: 4`, 宽度 `width: 1`）。约束：严禁波及友军 ally_1 或自身，至少命中 1 名敌人；在最大化命中敌人数的前提下最小化移动消耗 MOVE。请输出 `{ "moveTo": {x, y}, "target": {x, y} }` 及对应汇报字段。',
+        question: battleQuestions.A10,
         scene: {
             map: { mapId: 'tavern', includeCatalogTerrain: true },
             units: [
@@ -2180,8 +2162,7 @@ export const minedStandaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['moveCost'],
-        question:
-            '（实战改编：西北高坡滚石碾压）战士雷恩（fighter_1，位于 (0,3)，高度 1，可用 MOVE 4）面临高坡南侧的铁脊守卫（guard_1，位于 (2,4)，高度 1）与哥布林爆破手（goblin_1，位于 (2,5)，高度 0）。(2,3)（高度 1）处静置一块阻挡通行的「巨型滚石」：角色必须先仅靠安全步行（不触发任何借机攻击、不踏入占格或滚石格、消耗 <= 4 MOVE）抵达与滚石**正交相邻**的起推格，方可沿远离自身的方向 `(2 - x, 3 - y)` 将滚石直线推滚 2 格，碾压沿途经过的单位（滚动方向须满足不撞上更高地形）。请输出能使滚石碾压最多敌方单位、且移动消耗最小的最优起推落位坐标，并汇报移动消耗。',
+        question: battleQuestions.T05,
         scene: {
             map: {
                 width: 8,

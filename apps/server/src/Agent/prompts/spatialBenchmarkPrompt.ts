@@ -5,11 +5,11 @@ export interface SpatialBenchmarkPromptOptions {
 }
 
 const ANSWER_SCHEMA_HINTS: Record<AnswerKind, string> = {
-    point: '`{"x": 整数, "y": 整数}`（若无解填 `null`）',
-    point_pair: '`{"moveTo": {"x": 整数, "y": 整数}, "target": {"x": 整数, "y": 整数}}`（若无解填 `null`）',
-    path: '`{"steps": [{"x": 整数, "y": 整数, "moveType": "walk" | "jump"}]}`（包含起点与终点，`moveType` 默认 `"walk"`，仅跳跃落点填 `"jump"`；若无解填 `null`）',
-    action_path: '`{"steps":[{"x":整数,"y":整数},...],"actionIndex":整数,"target":{"x":整数,"y":整数}}`（完整步行路径含起终点，抵达 steps[actionIndex] 后立即行动一次，起点下标 0，原地行动不重复写格，target 为行动目标格。无解填 null）',
-    point_set: '`[{"x": 整数, "y": 整数}, ...]`（若无解填 `null`）',
+    point: '`{"x": 整数, "y": 整数}`',
+    point_pair: '`{"moveTo": {"x": 整数, "y": 整数}, "target": {"x": 整数, "y": 整数}}`',
+    path: '`{"steps": [{"x": 整数, "y": 整数, "moveType": "walk" | "jump"}]}`（包含起点与终点，`moveType` 默认 `"walk"`，仅跳跃落点填 `"jump"`）',
+    action_path: '`{"steps":[{"x":整数,"y":整数},...],"actionIndex":整数,"target":{"x":整数,"y":整数}}`（完整步行路径含起终点，抵达 steps[actionIndex] 后立即行动一次，起点下标 0，原地行动不重复写格，target 为行动目标格）',
+    point_set: '`[{"x": 整数, "y": 整数}, ...]`',
 };
 
 const CLAIM_FIELD_DESCRIPTIONS: Record<ClaimField, string> = {
@@ -41,7 +41,7 @@ export function buildSpatialBenchmarkSystemPrompt(options: SpatialBenchmarkPromp
         '   - 平面 1-2-1 距离：`dXY = max(|dx|, |dy|) + floor(min(|dx|, |dy|) / 2)`。',
         '   - 3D 1-2-1 距离：`d3D = max(dXY, |dz|) + floor(min(dXY, |dz|) / 2)`；技能射程、AoE 半径、相邻（`d3D === 1`）均按此计算。',
         '2. **步行移动与代价**：',
-        '   - 直向每步 1 MOVE；斜向每步按 1、2 交替消耗（接续当前角色 `turnDiagonalSteps` 奇偶，穿插直步不重置）。',
+        '   - 除题目另有指定，使用单位当前剩余 MOVE，移动方式为步行。直向每步 1 MOVE；斜向每步按 1、2 交替消耗（接续当前角色 `turnDiagonalSteps` 奇偶，未记录时从 0 开始，穿插直步不重置）。',
         '   - 相邻两格高度差 `|rise| > 1` 不可步行通行；上坡（`rise === 1`）额外 +1 MOVE；下坡（`rise === -1`）不额外消耗。',
         '   - 斜向移动时，若两个正交相邻格均不可通行，则禁止切角。',
         '   - 不能穿过或停在其他存活单位占据格、不可通行地表（`passable: false`）或阻挡移动物件（`blocksMovement: true`）。',
@@ -49,8 +49,8 @@ export function buildSpatialBenchmarkSystemPrompt(options: SpatialBenchmarkPromp
         '   - 危险地表（含伤害/控制类 `hazardLabel` 或有害效果）或危险陷阱物件，在要求「安全」时不得踩入。',
         '3. **借机攻击（OA）**：从任意存活且未被强控（眩晕/冻结/睡眠/石化/昏迷/强控）敌方单位的 3D 距离 1 格移动到 3D 距离 > 1 格时，触发该敌人的借机攻击；要求「安全」时不得触发借机。',
         '4. **主动跳跃（jump）**：',
-        '   - 消耗 `MOVE = 平面 1-2-1 距离 + max(0, 目标高度 - 起点高度)`。',
-        '   - 直线插值路径中间格不得有高于 `max(起点高度, 终点高度)` 的地形，也不得有 `blocksLineOfSight: true` 的物件或地表。',
+        '   - 消耗 `MOVE = 平面 1-2-1 距离 + max(0, 目标高度 - 起点高度)`。跳跃不累计斜步，落点不追加地表移动费。',
+        '   - 将线段等分为 max(|dx|, |dy|) 段，中间采样点各坐标四舍五入（小数部分为 0.5 时向正方向取整）。中间格不得有高于 `max(起点高度, 终点高度)` 的地形，也不得有 `blocksLineOfSight: true` 的物件或地表。',
         '   - 下跳高差 <= 2 级无坠落伤；高差 >= 3 级坠落骰数为 `dropHeight - 2`。落点不能越界、不能是当前格、不能被存活单位/障碍/不可立足地表占据。',
         '5. **范围技能（AoE）**：支持 `circle`、`ring`、`line`、`cone`（默认 60°）、`sector`（默认 90°），按 3D 1-2-1 距离与几何方向筛选覆盖格；方向型技能若 `origin !== "target"` 则从施法者站位沿指向目标方向格的方向展开，目标方向格不能与施法站位重合。',
         '6. **高地、半掩体与推挤**：',

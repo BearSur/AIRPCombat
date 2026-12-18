@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { buildSpatialBenchmarkTurnPrompt } from '../Agent/prompts/spatialBenchmarkPrompt.js';
 import { continuousScenarios, standaloneCases } from './cases/index.js';
 import { makeUnit } from './cases/unitTemplates.js';
 import { createPathCaseEvaluator, parseModelSpatialResponse } from './grader.js';
@@ -14,6 +15,30 @@ import { computeReachableMap, replaySubmittedPath, simulateShove } from './spati
 import { verifyContinuousScenario, verifySpatialCase } from './verifier.js';
 import { buildViewerCatalog, listViewerRuns, loadViewerAttemptDetail } from './viewerData.js';
 import { buildBenchmarkWorld } from './worldBuilder.js';
+
+test('题干与战局演变不提示解法，输出格式不能单独暴露无解题', () => {
+    const tasks = [
+        ...standaloneCases.map(task => ({ task, deltaNarration: undefined })),
+        ...continuousScenarios.flatMap(s => s.turns.map(t => ({
+            task: t.task, deltaNarration: t.deltaBeforeTurn?.narration,
+        }))),
+    ];
+    const formats = tasks.map(({ task, deltaNarration }) => {
+        const prompt = buildSpatialBenchmarkTurnPrompt({
+            renderedWorldState: '{}', representationId: 'compact_world_state',
+            question: task.question, answerKind: task.answerKind, requiredClaims: task.requiredClaims, deltaNarration,
+        });
+        const [problem, format] = prompt.split('### 作答字段要求');
+        assert.ok(problem && format, task.id);
+        assert.doesNotMatch(problem, /无解|solvable|单变量对照|实战复现|实战改编|真实地图|注意|下一次斜步|跳过中间困难地形|贴身环绕|只留中路|均已被烈火吞没/, task.id);
+        assert.equal(format.match(/无解/g)?.length, 1, task.id);
+        return { task, format };
+    });
+    const solvableFormats = new Set(formats.filter(f => f.task.expectSolvable).map(f => f.format));
+    for (const { task, format } of formats) {
+        assert.ok(solvableFormats.has(format), `${task.id} 的作答格式只在无解题中出现`);
+    }
+});
 
 test('困难地形（纯 extraMoveCost）视作安全，危险地表（hazardLabel/effect）在安全模式下被规避', () => {
     const world = buildBenchmarkWorld({

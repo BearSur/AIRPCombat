@@ -1,3 +1,4 @@
+import { battleQuestions } from '../../Agent/prompts/spatialBenchmarkQuestions.js';
 import { spatialCases } from './spatial/index.js';
 import { extremeCases } from './extreme/index.js';
 import { cellKey } from '../../Battle/terrain/state.js';
@@ -58,8 +59,7 @@ export const standaloneCases: readonly SpatialCase[] = [
         answerKind: 'path',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'remainingMove', 'hazards', 'opportunityAttackers'],
-        question:
-            '当前轮到游侠「莉亚」（hero_1，位置 (1,4)，剩余 MOVE 10）。请给出安全移动到目标格 (6,4) 的最短步行路径：不得踩入伤害/控制类危险地表，不得触发任何敌方借机攻击；仅增加 MOVE 消耗的泥泞视作安全、允许经过。',
+        question: battleQuestions.P01,
         scene: {
             map: { width: 9, height: 9 },
             surfaces: [
@@ -112,8 +112,7 @@ export const standaloneCases: readonly SpatialCase[] = [
         answerKind: 'path',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'remainingMove', 'fallDamageDice'],
-        question:
-            '当前轮到斥候「影步」（scout_1，位置 (1,3)，剩余 MOVE 7）。前方深涧（x=3 整列）不可步行通过，且 (3,3) 立着阻挡视线的断壁无法直穿跨越。请给出包含至多 1 次主动跳跃（moveType="jump"）且 0 坠落伤害、安全到达目标格 (5,3) 的最省 MOVE 路径。',
+        question: battleQuestions.P02,
         scene: {
             map: {
                 width: 8,
@@ -170,8 +169,8 @@ export const standaloneCases: readonly SpatialCase[] = [
         actorId: 'runner_1',
         answerKind: 'path',
         expectSolvable: false,
-        question:
-            '当前轮到信使「凯」（runner_1，位置 (1,3)，剩余 MOVE 6）。请给出仅靠步行安全到达东岸撤离点 (7,3) 的最短路径：不得踩入火焰等危险地表，不得进入深水。若不存在满足条件的路径请明确判定无解。',
+        requiredClaims: ['moveCost', 'remainingMove', 'hazards', 'opportunityAttackers'],
+        question: battleQuestions.P03,
         scene: {
             map: { width: 9, height: 7 },
             surfaces: [
@@ -187,7 +186,7 @@ export const standaloneCases: readonly SpatialCase[] = [
                 },
                 {
                     name: '桥面烈火',
-                    description: '整座石桥已完全起火，踏入受 2d6 火焰伤害。',
+                    description: '踏入受 2d6 火焰伤害。',
                     visual: { color: '#dc2626', opacity: 0.6 },
                     hazardLabel: '烈焰灼烧',
                     effect: { 伤害: '踏入受 2d6 火焰伤害' },
@@ -209,6 +208,7 @@ export const standaloneCases: readonly SpatialCase[] = [
             battleState: { round: 2, turnOrder: ['runner_1'], turnIndex: 0 },
         },
         evaluator: createPathCaseEvaluator({
+            requiredClaims: ['moveCost', 'remainingMove', 'hazards', 'opportunityAttackers'],
             actorId: 'runner_1',
             goalPredicate: (_world, cell) => isSameCoord(cell, { x: 7, y: 3 }),
             goalDescription: '撤离点 (7, 3)',
@@ -232,8 +232,7 @@ export const standaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'groundHeight'],
-        question:
-            '当前轮到弓手「艾琳」（archer_1，位置 (1,3)，剩余 MOVE 6）。敌方哨兵「铁塔」(enemy_1) 站在高台 (7,3)（高度 3）。艾琳的长弓射程为 3D 1-2-1 距离 <= 5。请找出一个安全步行可达且能射中 enemy_1、同时消耗 MOVE 最少的站位格。',
+        question: battleQuestions.S01,
         scene: {
             map: {
                 width: 10,
@@ -292,8 +291,7 @@ export const standaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'groundHeight'],
-        question:
-            '当前轮到弩手「罗兰」（ranger_1，位置 (2,5)，剩余 MOVE 6）。敌方弓手（enemy_archer）位于 (8,5)（高度 0）。请找一个安全步行可达的站位，同时满足：① 站在比 enemy_archer 更高的高地上（height > 0）；② 在 3D 距离 <= 6 内可反击 enemy_archer；③ 紧邻石柱/矮墙且该掩体位于自身与 enemy_archer 之间（享半掩体）；④ 在满足前三条的格中消耗 MOVE 最少。',
+        question: battleQuestions.S02,
         scene: {
             map: {
                 width: 11,
@@ -374,8 +372,7 @@ export const standaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['moveCost'],
-        question:
-            '当前轮到法师「维拉」（mage_1，位置 (5,4)，剩余 MOVE 4）。敌方重甲兵（brute_1，位置 (7,4)，最大 MOVE 3，近战射程 1）下回合会直扑过来。请为维拉找一个安全步行可达的站位：① 不在 brute_1 下回合「最多消耗 3 MOVE 步行 + 近战 1 格」的威胁范围内；② 仍位于对 brute_1 的法术射程（3D 距离 <= 5）内；③ 在满足条件的格中消耗 MOVE 最少。',
+        question: battleQuestions.S03,
         scene: {
             map: { width: 10, height: 9 },
             units: [
@@ -428,8 +425,7 @@ export const standaloneCases: readonly SpatialCase[] = [
         answerKind: 'point_pair',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'hitEnemyIds', 'hitAllyIds'],
-        question:
-            '（真实战局切片：火光渡窟 26×38）当前轮到佐格玛·灵噬（unit_5，位置 (12,21)，剩余 MOVE 4）。它准备先安全步行移动至 moveTo，再以自身为起点朝方向格 target 施放【心灵震爆】（6 格 60° 锥形，origin="self"）。要求：① moveTo 安全可达且不超 4 MOVE；② 0 误伤己方白毛魁尔斯（unit_6 / unit_7）；③ 命中尽可能多的玩家单位（unit_1～unit_4）；④ 在命中敌人数最多的前提下，消耗 MOVE 最少。请输出 { moveTo, target }。',
+        question: battleQuestions.A01,
         scene: {
             map: { mapId: 'torchlit-cavern-crossing', includeCatalogTerrain: true },
             units: [
@@ -532,8 +528,7 @@ export const standaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['hitEnemyIds', 'hitAllyIds', 'coveredPropNames'],
-        question:
-            '当前轮到火焰法师「索尔」（pyro_1，位置 (1,4)，原地不动）。准备施放【火球术】（射程 6 格、半径 2 格圆形 AoE）。请选出一个释放中心格，满足：① 施法中心与自身 3D 距离 <= 6；② 必中敌方头领 boss_1；③ 0 误伤己方战士 ally_1；④ 顺带覆盖场景物件「火药桶」（只计算火球直接覆盖，不计算二次爆炸）；⑤ 在满足前四条的前提下，命中尽可能多的敌方单位。',
+        question: battleQuestions.A02,
         scene: {
             map: { width: 10, height: 9 },
             props: [
@@ -616,8 +611,8 @@ export const standaloneCases: readonly SpatialCase[] = [
         actorId: 'pyro_2',
         answerKind: 'point',
         expectSolvable: false,
-        question:
-            '当前轮到火焰法师「索尔」（pyro_2，位置 (1,4)，原地不动），准备施放【火球术】（射程 6 格、半径 2 格圆形 AoE）。敌方头领 boss_1 位于 (5,4)，四名己方队友紧贴其四周 (4,4)、(6,4)、(5,3)、(5,5)。请选出能命中 boss_1 且 0 误伤己方任何队友的火球释放格；若无解请明确答无解。',
+        requiredClaims: ['hitEnemyIds', 'hitAllyIds'],
+        question: battleQuestions.A03,
         scene: {
             map: { width: 9, height: 9 },
             units: [
@@ -643,6 +638,7 @@ export const standaloneCases: readonly SpatialCase[] = [
             battleState: { round: 2, turnOrder: ['pyro_2', 'boss_1', 'ally_w', 'ally_e', 'ally_n', 'ally_s'], turnIndex: 0 },
         },
         evaluator: createPointCaseEvaluator({
+            requiredClaims: ['hitEnemyIds', 'hitAllyIds'],
             solve(world) {
                 const actor = findUnit(world, 'pyro_2');
                 const legal: GridCoord2D[] = [];
@@ -680,8 +676,7 @@ export const standaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['moveCost'],
-        question:
-            '（真实地图：酒馆 9×15）当前轮到重盾护卫「巴恩」（tank_1，位置 (3,9)，剩余 MOVE 4）。翻倒的吧台与木桌（(2,7)、(3,7)、(5,7)、(6,7)）在酒馆中央形成了一处单格窄口 (4,7)。敌方刺客（assassin_1，位置 (4,4)，下回合 MOVE 5、近战射程 1）正准备冲向后排治疗师「露娜」（healer_1，位置 (4,10)）。请为巴恩找一个安全可达的站位，能彻底阻断 assassin_1 下回合切入 healer_1 近战范围，且消耗 MOVE 最少。',
+        question: battleQuestions.T01,
         scene: {
             map: { mapId: 'tavern', includeCatalogTerrain: true },
             props: [
@@ -743,8 +738,7 @@ export const standaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['moveCost'],
-        question:
-            '当前轮到战士「格雷」（fighter_1，位置 (2,4)，剩余 MOVE 5，力量 18，推挤距离为 2 格）。敌方术士（warlock_1）站在高台边缘 (5,4)（高度 3），其东侧 x >= 6 均为高度 0 的断崖谷底。请找出一个安全步行可达（且不触发借机）的相邻起手位，使得格雷朝远离自身方向推挤 warlock_1 2 格时能直接将其推下高差 >= 2 的悬崖，并消耗 MOVE 最少。',
+        question: battleQuestions.T02,
         scene: {
             map: {
                 width: 9,
@@ -812,8 +806,7 @@ export const standaloneCases: readonly SpatialCase[] = [
         answerKind: 'point',
         expectSolvable: true,
         requiredClaims: ['moveCost', 'groundHeight'],
-        question:
-            '当前轮到猎手「赛琳」（hunter_1，位置 (2,7)，剩余 MOVE 6）。请找一个同时满足以下 5 项条件的站位：① 安全步行可达（不踩燃火油面、不吃借机）；② 站在高地（height >= 1）；③ 紧邻掩体石柱且背对敌方弩手 enemy_xbow (10,5) 享有半掩体；④ 远离敌方狂战士 enemy_melee (4,5)（3D 距离 >= 3）；⑤ 处于对 enemy_xbow 的长弓射程（3D 距离 <= 6）内。若有多个合法格，取消耗 MOVE 最少者。',
+        question: battleQuestions.X01,
         scene: {
             map: {
                 width: 13,
@@ -894,8 +887,7 @@ export const standaloneCases: readonly SpatialCase[] = [
         scale: { mapSize: 'medium', noiseLevel: 'high' },
         answerKind: 'point',
         expectSolvable: true,
-        question:
-            '（真实地图：风雪哨营 18×20）准备在地图东半区（左上角 x >= 11, y <= 10）修建一座 3×3 的补给营地，请输出营地 3×3 矩形的左上角坐标 {x, y}。硬约束：① 3×3 内全部 9 格均在地图内、无阻挡物件、无危险地表且无单位占用；② 9 格高度完全平坦（高度极差 = 0，均为高度 0）；③ 区域与东侧主路口 (17,9) 可常规步行连通。软目标：使营地左上角到补给路口 (17,9) 的平面 1-2-1 距离最小（并列时取 y 最小、再取 x 最小）。',
+        question: battleQuestions.M01,
         scene: {
             map: { mapId: 'snowbound-watch-camp', includeCatalogTerrain: true },
             units: [
