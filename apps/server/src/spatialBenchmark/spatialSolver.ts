@@ -117,6 +117,9 @@ export interface ReachableOptions {
     maxMoveCost?: number;
     avoidDangerous?: boolean;
     avoidOpportunityAttacks?: boolean;
+    avoidAttackerId?: string;
+    /** 禁止踏入，仍可跨过，不把危险格当成阻挡斜步的墙角。 */
+    forbiddenSteps?: ReadonlySet<string>;
     /** 若提供，则在推演中忽略这些单位的占位（例如模拟卡位或自身换位）。 */
     ignoreOccupiedUnitIds?: readonly string[];
     /** 按离开威胁区的次数计，同一攻击者多次触发也分别计数。 */
@@ -253,7 +256,7 @@ function searchReachable(world: World, unit: Unit, options: ReachableOptions, re
     );
 
     const canWalkStep = (from: GridCoord2D, to: GridCoord2D) => {
-        if (!isOnMap(world, to) || occupied.has(cellKey(to))) return undefined;
+        if (!isOnMap(world, to) || occupied.has(cellKey(to)) || options.forbiddenSteps?.has(cellKey(to))) return undefined;
         const rise = getCellHeight(world.battleMap, to.x, to.y) - getCellHeight(world.battleMap, from.x, from.y);
         if (Math.abs(rise) > 1) return undefined;
         const danger = evaluateStepDanger(world, to);
@@ -317,7 +320,7 @@ function searchReachable(world: World, unit: Unit, options: ReachableOptions, re
                 }
 
                 const oa = getOpportunityAttackersForEdge(world, unit, from, to);
-                if (current.attacks + oa.length > attackLimit) continue;
+                if (current.attacks + oa.length > attackLimit || (options.avoidAttackerId && oa.includes(options.avoidAttackerId))) continue;
 
                 const stepCost = 1 + (isDiagonal ? current.diagonals % 2 : 0) + step.extraCost;
                 const nextCost = current.cost + stepCost;
@@ -358,7 +361,7 @@ function searchReachable(world: World, unit: Unit, options: ReachableOptions, re
                     for (let x = minX; x <= maxX; x += 1) {
                         if (x === from.x && y === from.y) continue;
                         const to = { x, y };
-                        if (occupied.has(cellKey(to))) continue;
+                        if (occupied.has(cellKey(to)) || options.forbiddenSteps?.has(cellKey(to))) continue;
                         const jump = evaluateJumpInWorld(world, tempUnit, to);
                         if (jump.blockedReason) continue;
                         if (jump.moveCost > remainingBudget) continue;
@@ -368,7 +371,7 @@ function searchReachable(world: World, unit: Unit, options: ReachableOptions, re
                         if (avoidDangerous && danger.dangerousHazards.length > 0) continue;
 
                         const oa = getOpportunityAttackersForEdge(world, unit, from, to);
-                        if (current.attacks + oa.length > attackLimit) continue;
+                        if (current.attacks + oa.length > attackLimit || (options.avoidAttackerId && oa.includes(options.avoidAttackerId))) continue;
 
                         const nextNode: SearchNode = {
                             attacks: current.attacks + oa.length,

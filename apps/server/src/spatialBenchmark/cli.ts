@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ThinkingLevel } from '@earendil-works/pi-agent-core';
+import { examples } from './eqs/examples.js';
 import { listAssistProfiles } from './assistProfiles.js';
 import { prepareAuthoring } from './authoring.js';
 import { continuousScenarios, standaloneCases } from './cases/index.js';
@@ -52,6 +53,12 @@ function selectTargets(flags: Record<string, string>) {
     const scenarioFilter = flags.scenario;
     const categoryFilter = flags.category;
 
+    if (suite === 'eqs') {
+        if (caseFilter || scenarioFilter || categoryFilter) throw new Error('固定 EQS 独立题组不能再叠加筛选');
+        const selectedCases = standaloneCases.filter(c => Object.hasOwn(examples, c.id.split('_')[0]!));
+        return { selectedCases, selectedScenarios: [] };
+    }
+
     let selectedCases = suite === 'continuous' ? [] : [...standaloneCases];
     let selectedScenarios = suite === 'standalone' ? [] : [...continuousScenarios];
 
@@ -81,6 +88,21 @@ function selectTargets(flags: Record<string, string>) {
 export async function main(argv: string[]): Promise<number> {
     const [command, ...rest] = argv;
     const flags = readFlags(rest);
+
+    if (command === 'eqs-compare') {
+        if (!flags.base || !flags.variant) throw new Error('请指定 --base 和 --variant 两个报告目录');
+        const { compareRuns } = await import('./eqs/compare.js');
+        const comparison = compareRuns(
+            loadRunResults(resolve(flags.base)), loadRunResults(resolve(flags.variant)), flags.subset === 'true',
+        );
+        console.log(JSON.stringify(comparison, null, 2));
+        return 0;
+    }
+
+    if (command === 'eqs') {
+        const { runOffline } = await import('./eqs/offline.js');
+        return runOffline(flags);
+    }
 
     if (command === 'list') {
         console.log('=== 地图表征 (--repr) ===');
@@ -238,13 +260,17 @@ export async function main(argv: string[]): Promise<number> {
 
     console.log([
         '用法：benchmark:spatial <command> [options]',
+        '  eqs [--case T01] [--brief] [--query <JSON>]   离线运行示例或自定义空间查询',
+        '  eqs --case T01 --tactic <JSON>                展开并运行战术预设',
+        '  eqs --check [--case T01]                      用真实搜索结果核对已配置题目',
         '  list                                          列出表征、工具组、单题与连续剧本',
         '  validate [--repr compact_world_state]         离线验题（可解性/自洽性/防泄露）',
+        '  eqs-compare --base <目录> --variant <目录> [--subset]  对照报告，可按实验组取基线子集',
         '  dry-run [--mock optimal|null|invalid]         离线跑通完整判分与报告链路',
-        '  run [--suite all|standalone|continuous]       调用 DeepSeek API 执行基准测试',
+        '  run [--suite all|standalone|continuous|eqs]       调用 DeepSeek API 执行基准测试',
         '      [--case <id>] [--category <单题分类>] [--scenario <id>] [--model deepseek-chat] [--thinking high]',
         `      [--concurrency <1..${MAX_CONCURRENCY}>]               并发会话数，默认 ${DEFAULT_CONCURRENCY}，同一剧本逐轮执行`,
-        '      [--repr compact_world_state] [--assist none|engine_tools]',
+        '      [--repr compact_world_state|eqs_brief] [--assist none|engine_tools|eqs]',
         '  report --run <runDir>                         从已落盘的 results.jsonl 生成报告',
         '  prepare [--log-dir <dir>] [--out <dir>]       整理两处日志并刷新本地筛查进度',
         '  mine-logs [--log-dir <dir>] [--limit N] [--min-bytes N]  列出日志，默认不限量',

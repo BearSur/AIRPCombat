@@ -1,3 +1,7 @@
+import { eqsDescription, eqsParameters, tacticDescription, tacticParameters } from '../Agent/prompts/eqs.js';
+import { createValidatedTool } from '../Agent/tools/toolHelpers.js';
+import { runTactic } from './eqs/presets.js';
+import { search } from './eqs/search.js';
 import { MapRegionTool } from '../Agent/tools/MapRegionTool.js';
 import { PreviewMovePathTool } from '../Agent/tools/previewMovePathTool.js';
 import { QueryAreaTargetsTool } from '../Agent/tools/queryAreaTargetsTool.js';
@@ -27,9 +31,25 @@ export const engineToolsAssistProfile: AssistProfile = {
     },
 };
 
+export const eqsAssistProfile: AssistProfile = {
+    id: 'eqs',
+    description: '引擎只读工具 + 路径、站位、范围与卡位推演',
+    hasTools: true,
+    createTools(world, viewerTeamId) {
+        return [
+            ...engineToolsAssistProfile.createTools(world, viewerTeamId),
+            createValidatedTool('eqs_tactic', tacticDescription, tacticParameters,
+                args => runTactic(world, args, viewerTeamId)),
+            createValidatedTool('eqs_search', eqsDescription, eqsParameters,
+                args => search(world, args, viewerTeamId)),
+        ];
+    },
+};
+
 const ASSIST_PROFILES: Readonly<Record<string, AssistProfile>> = {
     [noAssistProfile.id]: noAssistProfile,
     [engineToolsAssistProfile.id]: engineToolsAssistProfile,
+    [eqsAssistProfile.id]: eqsAssistProfile,
 };
 
 export function listAssistProfiles(): readonly AssistProfile[] {

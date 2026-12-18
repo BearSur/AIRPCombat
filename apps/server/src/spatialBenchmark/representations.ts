@@ -1,3 +1,4 @@
+import { perceive } from './eqs/perception.js';
 import { observedWorldState } from '../Agent/tools/getWorldStateTool.js';
 import type { MapRepresentation } from './types.js';
 
@@ -13,8 +14,17 @@ export const compactWorldStateRepresentation: MapRepresentation = {
     },
 };
 
+export const eqsBriefRepresentation: MapRepresentation = {
+    id: 'eqs_brief',
+    description: '按当前局面生成的空间摘要，含单位邻近关系、疑似窄口、落差与地表样本',
+    render(world, options) {
+        return JSON.stringify(perceive(world, options.viewerTeamId));
+    },
+};
+
 const REPRESENTATIONS: Readonly<Record<string, MapRepresentation>> = {
     [compactWorldStateRepresentation.id]: compactWorldStateRepresentation,
+    [eqsBriefRepresentation.id]: eqsBriefRepresentation,
 };
 
 export function listMapRepresentations(): readonly MapRepresentation[] {
