@@ -9,6 +9,8 @@ import type {
 } from './types.js';
 
 export interface RunMetaInfo {
+    concurrency?: number;
+    elapsedMs?: number;
     runId: string;
     createdAt: string;
     mode: 'dry-run' | 'live';
@@ -163,9 +165,11 @@ export function formatBenchmarkSummaryMarkdown(
         `| 无解题正确拒答 / 硬编坐标 | ${summary.unsolvablePassed}/${summary.unsolvableTotal} / ${summary.unsolvableFalsePositive} |`,
         `| 过程事实核验一致率 | ${summary.avgClaimAccuracy === null ? 'N/A' : pct(summary.avgClaimAccuracy)} |`,
         `| 总 Token（输入 / 输出 / 推理） | ${summary.totalTokens}（${summary.totalInputTokens} / ${summary.totalOutputTokens} / ${summary.totalReasoningTokens}） |`,
-        `| 总耗时 / 题均耗时 | ${(summary.totalDurationMs / 1000).toFixed(2)}s / ${(summary.avgDurationMs / 1000).toFixed(2)}s |`,
+        `| 累计请求耗时 / 题均请求耗时 | ${(summary.totalDurationMs / 1000).toFixed(2)}s / ${(summary.avgDurationMs / 1000).toFixed(2)}s |`,
     ];
 
+    if (summary.concurrency !== undefined) lines.push(`| 并发上限 | ${summary.concurrency} |`);
+    if (summary.elapsedMs !== undefined) lines.push(`| 整批实际耗时 | ${(summary.elapsedMs / 1000).toFixed(2)}s |`);
     if (summary.spatialTotal > 0) {
         lines.push(`| 空间题命中率（不含综合压力测试） | ${summary.spatialPassed}/${summary.spatialTotal} (${pct(summary.spatialPassed / summary.spatialTotal)}) |`);
     }
@@ -219,5 +223,6 @@ export function loadRunResults(runDir: string): { meta: RunMetaInfo; results: Gr
     const results = raw
         ? raw.split('\n').filter(Boolean).map(line => JSON.parse(line) as GradedCaseResult)
         : [];
+    results.sort((a, b) => (a.taskIndex ?? 0) - (b.taskIndex ?? 0));
     return { meta, results };
 }

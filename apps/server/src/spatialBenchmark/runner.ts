@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setImmediate as yieldToIO } from 'node:timers/promises';
+import { setMaxListeners } from 'node:events';
 import { Agent } from '@earendil-works/pi-agent-core';
 import type { AgentEvent, AgentTool, ThinkingLevel } from '@earendil-works/pi-agent-core';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
@@ -21,6 +23,8 @@ import { buildBenchmarkSummary, writeBenchmarkRunReport } from './report.js';
 import { getMapRepresentation } from './representations.js';
 import type {
     AssistProfile,
+    BattleSceneSeed,
+    ScenarioTurn,
     BenchmarkRunSummary,
     ContinuousScenario,
     GradedCaseResult,
@@ -37,6 +41,7 @@ export type DryRunMockStrategy = 'optimal' | 'null' | 'invalid';
 export type BenchmarkStreamEvent =
     | {
         type: 'run_start';
+        concurrency: number;
         runId: string;
         runDir: string;
         mode: 'dry-run' | 'live';
@@ -103,7 +108,18 @@ export type BenchmarkStreamEvent =
         summary: BenchmarkRunSummary;
     };
 
+export const DEFAULT_CONCURRENCY = 3;
+export const MAX_CONCURRENCY = 100;
+
+export function validateConcurrency(value: unknown = DEFAULT_CONCURRENCY): number {
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > MAX_CONCURRENCY) {
+        throw new RangeError(`并发数必须是 1 到 ${MAX_CONCURRENCY} 之间的整数`);
+    }
+    return value;
+}
+
 export interface BenchmarkRunOptions {
+    concurrency?: number;
     mode: 'dry-run' | 'live';
     mockStrategy?: DryRunMockStrategy;
     model?: string;
@@ -465,6 +481,8 @@ function gradeReply(params: {
 
 /** 运行单题与连续剧本空间基准，实时落盘 JSONL 并在结束时生成 summary.json / summary.md。 */
 export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise<BenchmarkRunOutput> {
+    const concurrency = validateConcurrency(options.concurrency);
+    const started = performance.now();
     const representation: MapRepresentation = getMapRepresentation(options.representationId ?? 'compact_world_state');
     const assist: AssistProfile = getAssistProfile(options.assistId ?? 'none');
     const modelName = options.mode === 'dry-run'
@@ -482,6 +500,7 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
 
     const resultsPath = join(runDir, 'results.jsonl');
     const meta = {
+        concurrency,
         runId,
         createdAt: new Date().toISOString(),
         mode: options.mode,
@@ -492,25 +511,16 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
     };
     writeFileSync(join(runDir, 'run-meta.json'), JSON.stringify(meta, null, 2) + '\n', 'utf8');
 
-    let activeTaskKey: string | null = null;
-    const callLog = options.mode === 'live'
-        ? new AiCallLog(runDir, () => ({
-            benchmark: 'spatial',
-            runId,
-            model: modelName,
-            repr: representation.id,
-            assist: assist.id,
-            taskKey: activeTaskKey,
-        }))
-        : undefined;
+    writeFileSync(resultsPath, '', 'utf8');
 
     const systemPrompt = buildSpatialBenchmarkSystemPrompt({ hasTools: assist.hasTools });
     const results: GradedCaseResult[] = [];
     const selectedStandalone = options.standaloneCases ?? [];
     const selectedScenarios = options.continuousScenarios ?? [];
     const totalTasks = selectedStandalone.length + selectedScenarios.reduce((sum, s) => sum + s.turns.length, 0);
-    let taskCounter = 0;
-    let aborted = Boolean(options.signal?.aborted);
+    const failure = new AbortController();
+    const signal = AbortSignal.any(options.signal ? [options.signal, failure.signal] : [failure.signal]);
+    setMaxListeners(Math.max(10, concurrency), signal);
 
     const makeTaskKey = (caseId: string, scenarioId?: string, turnIndex?: number): string =>
         scenarioId && turnIndex !== undefined ? `${scenarioId}#T${turnIndex}:${caseId}` : caseId;
@@ -541,6 +551,7 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
 
     emitStream({
         type: 'run_start',
+        concurrency,
         runId,
         runDir,
         mode: options.mode,
@@ -565,257 +576,146 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
         });
     };
 
-    try {
-        // 1) 单题独立测（每题干净上下文）
-        for (const caseItem of selectedStandalone) {
-            if (options.signal?.aborted) {
-                aborted = true;
-                break;
+    // 调度单位是完整会话。单题各自独立，剧本的所有轮次共用一个世界和 Agent。
+    interface Session {
+        scene: BattleSceneSeed;
+        scenario?: ContinuousScenario;
+        turns: readonly ScenarioTurn[];
+        firstIndex: number;
+    }
+    const sessions: Session[] = selectedStandalone.map((task, i) => ({
+        scene: task.scene, turns: [{ task, turnIndex: 1 }], firstIndex: i + 1,
+    }));
+    let firstIndex = sessions.length + 1;
+    for (const scenario of selectedScenarios) {
+        sessions.push({ scene: scenario.initialScene, turns: scenario.turns, scenario, firstIndex });
+        firstIndex += scenario.turns.length;
+    }
+
+    async function runSession({ scene, scenario, turns, firstIndex }: Session) {
+        const world = buildBenchmarkWorld(scene);
+        let cumulativeMockContextBytes = Buffer.byteLength(systemPrompt, 'utf8');
+        let taskKey = '';
+        const records: AiCallRecord[] = [];
+        const callLog = options.mode === 'live' ? new AiCallLog(runDir, () => ({
+            benchmark: 'spatial', runId, model: modelName, repr: representation.id, assist: assist.id, taskKey,
+        })) : undefined;
+        let instrumented: InstrumentedAgent | undefined;
+        try {
+            if (callLog) {
+                instrumented = createBenchmarkDeepSeekAgent(systemPrompt, assist.createTools(world, scene.viewerTeamId), modelName, thinkingLevel);
+                instrumented.setLog(callLog);
             }
-            taskCounter += 1;
-            const taskKey = makeTaskKey(caseItem.id);
-            activeTaskKey = taskKey;
+            for (const [offset, turn] of turns.entries()) {
+                if (signal.aborted) break;
+                const task = turn.task;
+                const index = firstIndex + offset;
+                const turnIndex = scenario ? turn.turnIndex : undefined;
+                taskKey = makeTaskKey(task.id, scenario?.id, turnIndex);
+                if (turn.deltaBeforeTurn) applyWorldDelta(world, turn.deltaBeforeTurn);
+                const groundTruth = task.evaluator.solve(world);
+                const renderedWorldState = representation.render(world, {
+                    viewerTeamId: scene.viewerTeamId, padding: scene.heightPadding,
+                });
+                const userPrompt = buildSpatialBenchmarkTurnPrompt({
+                    renderedWorldState, representationId: representation.id,
+                    question: task.question, answerKind: task.answerKind, requiredClaims: task.requiredClaims,
+                    turnHeader: scenario ? `连续战局「${scenario.title}」第 ${turnIndex} / ${turns.length} 轮` : undefined,
+                    deltaNarration: turn.deltaBeforeTurn?.narration,
+                });
+                emitStream({
+                    type: 'task_start', runId, taskKey, caseId: task.id, scenarioId: scenario?.id, turnIndex,
+                    title: scenario ? `${scenario.title} · T${turnIndex} ${task.title}` : task.title,
+                    index, totalTasks, systemPrompt, userPrompt,
+                });
+                if (signal.aborted) break;
 
-            const world = buildBenchmarkWorld(caseItem.scene);
-            const groundTruth = caseItem.evaluator.solve(world);
-            const renderedWorldState = representation.render(world, {
-                viewerTeamId: caseItem.scene.viewerTeamId,
-                padding: caseItem.scene.heightPadding,
-            });
-            const userPrompt = buildSpatialBenchmarkTurnPrompt({
-                renderedWorldState,
-                representationId: representation.id,
-                question: caseItem.question,
-                answerKind: caseItem.answerKind,
-                requiredClaims: caseItem.requiredClaims,
-            });
-
-            emitStream({
-                type: 'task_start',
-                runId,
-                taskKey,
-                caseId: caseItem.id,
-                title: caseItem.title,
-                index: taskCounter,
-                totalTasks,
-                systemPrompt,
-                userPrompt,
-            });
-
-            let rawReply = '';
-            let thinking: string[] = [];
-            let usage = emptyUsage();
-            let toolCalls: Array<{ toolName: string; args: unknown }> = [];
-            let callRecords: AiCallRecord[] | undefined;
-            let contextBytes = Buffer.byteLength(systemPrompt + userPrompt, 'utf8');
-
-            if (options.mode === 'dry-run') {
-                const startMs = performance.now();
-                const mockThought = `[dry-run:${mockStrategy}] 离线推演 ${caseItem.id}：${groundTruth.summaryText}`;
-                emitStream({ type: 'thinking_delta', runId, taskKey, delta: mockThought });
-                rawReply = buildMockReply(caseItem, groundTruth, mockStrategy);
-                emitStream({ type: 'text_delta', runId, taskKey, delta: rawReply });
-                usage = { ...emptyUsage(), calls: 1, durationMs: Math.max(0, performance.now() - startMs) };
-            } else {
-                const tools = assist.createTools(world, caseItem.scene.viewerTeamId);
-                const instrumented = createBenchmarkDeepSeekAgent(systemPrompt, tools, modelName, thinkingLevel);
-                if (callLog) instrumented.setLog(callLog);
-                instrumented.setStreamHandler(forwardAgentPayload(taskKey));
-                try {
-                    rawReply = await promptAgentWithTimeout(instrumented.agent, userPrompt, timeoutMs, options.signal);
+                let rawReply: string;
+                let thinking: string[] = [];
+                let usage: TokenUsageSummary;
+                let toolCalls: GradedCaseResult['toolCalls'] = [];
+                let callRecords: AiCallRecord[] | undefined;
+                cumulativeMockContextBytes += Buffer.byteLength(userPrompt, 'utf8');
+                let contextBytes = cumulativeMockContextBytes;
+                if (instrumented) {
+                    instrumented.setStreamHandler(forwardAgentPayload(taskKey));
+                    try {
+                        rawReply = await promptAgentWithTimeout(instrumented.agent, userPrompt, timeoutMs, signal);
+                    } catch (error) {
+                        rawReply = `[ERROR] ${error instanceof Error ? error.message : String(error)}`;
+                    } finally {
+                        instrumented.setStreamHandler(undefined);
+                    }
                     callRecords = instrumented.takeTurnRecords();
+                    records.push(...callRecords);
                     usage = summarizeRecords(callRecords);
                     toolCalls = instrumented.takeToolCalls();
                     thinking = instrumented.takeThinking();
                     contextBytes = instrumented.getLastContextBytes() || contextBytes;
-                } catch (error) {
-                    rawReply = `[ERROR] ${error instanceof Error ? error.message : String(error)}`;
-                    callRecords = instrumented.takeTurnRecords();
-                    usage = summarizeRecords(callRecords);
-                    toolCalls = instrumented.takeToolCalls();
-                    thinking = instrumented.takeThinking();
-                } finally {
-                    instrumented.setStreamHandler(undefined);
-                    instrumented.dispose();
+                } else {
+                    // 让离线跑测也能处理停止请求与交错的事件流。
+                    await yieldToIO();
+                    if (signal.aborted) break;
+                    const startMs = performance.now();
+                    const label = scenario ? `${scenario.id}#T${turnIndex}` : task.id;
+                    emitStream({ type: 'thinking_delta', runId, taskKey, delta: `[dry-run:${mockStrategy}] 离线推演 ${label}：${groundTruth.summaryText}` });
+                    rawReply = buildMockReply(task, groundTruth, mockStrategy);
+                    emitStream({ type: 'text_delta', runId, taskKey, delta: rawReply });
+                    cumulativeMockContextBytes += Buffer.byteLength(rawReply, 'utf8');
+                    usage = { ...emptyUsage(), calls: 1, durationMs: performance.now() - startMs };
                 }
+
+                if (signal.aborted) break;
+                const graded = gradeReply({
+                    kind: scenario ? 'continuous_turn' : 'standalone', task, world, groundTruth, thinking, rawReply,
+                    representationId: representation.id, assistId: assist.id, model: modelName,
+                    worldStateBytes: Buffer.byteLength(renderedWorldState, 'utf8'),
+                    contextBytes, usage, toolCalls, callRecords, scenarioId: scenario?.id, turnIndex,
+                });
+                graded.taskIndex = index;
+                if (callLog) graded.callLogFile = basename(callLog.path);
+                recordResult(graded, taskKey, index);
             }
-
-            if (options.signal?.aborted) {
-                aborted = true;
-                break;
+        } finally {
+            instrumented?.dispose();
+            if (callLog) {
+                const usage = summarizeRecords(records);
+                callLog.close({
+                    calls: usage.calls, failedCalls: usage.failedCalls,
+                    missingUsageCalls: records.filter(r => r.missingUsage).length,
+                    totalTokens: usage.totalTokens, outputTokens: usage.outputTokens,
+                    totalDurationMs: usage.durationMs,
+                    averageDurationMs: usage.calls ? usage.durationMs / usage.calls : 0,
+                    outputTokensPerSecond: usage.durationMs ? usage.outputTokens * 1000 / usage.durationMs : 0,
+                });
             }
-
-            const graded = gradeReply({
-                kind: 'standalone',
-                task: caseItem,
-                world,
-                groundTruth,
-                thinking,
-                rawReply,
-                representationId: representation.id,
-                assistId: assist.id,
-                model: modelName,
-                worldStateBytes: Buffer.byteLength(renderedWorldState, 'utf8'),
-                contextBytes,
-                usage,
-                toolCalls,
-                callRecords,
-            });
-            recordResult(graded, taskKey, taskCounter);
-        }
-
-        // 2) 连续多轮测（同一会话累计上下文 + 脚本锚定推进世界）
-        for (const scenario of selectedScenarios) {
-            if (options.signal?.aborted) {
-                aborted = true;
-                break;
-            }
-            const world = buildBenchmarkWorld(scenario.initialScene);
-            let instrumented: InstrumentedAgent | undefined;
-            let cumulativeMockContextBytes = Buffer.byteLength(systemPrompt, 'utf8');
-
-            if (options.mode === 'live') {
-                const initialTools = assist.createTools(world, scenario.initialScene.viewerTeamId);
-                instrumented = createBenchmarkDeepSeekAgent(systemPrompt, initialTools, modelName, thinkingLevel);
-                if (callLog) instrumented.setLog(callLog);
-            }
-
-            try {
-                for (const turn of scenario.turns) {
-                    if (options.signal?.aborted) {
-                        aborted = true;
-                        break;
-                    }
-                    taskCounter += 1;
-                    const taskKey = makeTaskKey(turn.task.id, scenario.id, turn.turnIndex);
-                    activeTaskKey = taskKey;
-
-                    if (turn.deltaBeforeTurn) {
-                        applyWorldDelta(world, turn.deltaBeforeTurn);
-                    }
-
-                    const groundTruth = turn.task.evaluator.solve(world);
-                    const renderedWorldState = representation.render(world, {
-                        viewerTeamId: scenario.initialScene.viewerTeamId,
-                        padding: scenario.initialScene.heightPadding,
-                    });
-                    const userPrompt = buildSpatialBenchmarkTurnPrompt({
-                        renderedWorldState,
-                        representationId: representation.id,
-                        question: turn.task.question,
-                        answerKind: turn.task.answerKind,
-                        requiredClaims: turn.task.requiredClaims,
-                        turnHeader: `连续战局「${scenario.title}」第 ${turn.turnIndex} / ${scenario.turns.length} 轮`,
-                        deltaNarration: turn.deltaBeforeTurn?.narration,
-                    });
-
-                    emitStream({
-                        type: 'task_start',
-                        runId,
-                        taskKey,
-                        caseId: turn.task.id,
-                        scenarioId: scenario.id,
-                        turnIndex: turn.turnIndex,
-                        title: `${scenario.title} · T${turn.turnIndex} ${turn.task.title}`,
-                        index: taskCounter,
-                        totalTasks,
-                        systemPrompt,
-                        userPrompt,
-                    });
-
-                    let rawReply = '';
-                    let thinking: string[] = [];
-                    let usage = emptyUsage();
-                    let toolCalls: Array<{ toolName: string; args: unknown }> = [];
-                    let callRecords: AiCallRecord[] | undefined;
-                    cumulativeMockContextBytes += Buffer.byteLength(userPrompt, 'utf8');
-                    let contextBytes = cumulativeMockContextBytes;
-
-                    if (options.mode === 'dry-run') {
-                        const startMs = performance.now();
-                        const mockThought = `[dry-run:${mockStrategy}] 离线推演 ${scenario.id}#T${turn.turnIndex}：${groundTruth.summaryText}`;
-                        emitStream({ type: 'thinking_delta', runId, taskKey, delta: mockThought });
-                        rawReply = buildMockReply(turn.task, groundTruth, mockStrategy);
-                        emitStream({ type: 'text_delta', runId, taskKey, delta: rawReply });
-                        cumulativeMockContextBytes += Buffer.byteLength(rawReply, 'utf8');
-                        usage = { ...emptyUsage(), calls: 1, durationMs: Math.max(0, performance.now() - startMs) };
-                    } else if (instrumented) {
-                        instrumented.setStreamHandler(forwardAgentPayload(taskKey));
-                        try {
-                            rawReply = await promptAgentWithTimeout(instrumented.agent, userPrompt, timeoutMs, options.signal);
-                            callRecords = instrumented.takeTurnRecords();
-                            usage = summarizeRecords(callRecords);
-                            toolCalls = instrumented.takeToolCalls();
-                            thinking = instrumented.takeThinking();
-                            contextBytes = instrumented.getLastContextBytes() || contextBytes;
-                        } catch (error) {
-                            rawReply = `[ERROR] ${error instanceof Error ? error.message : String(error)}`;
-                            callRecords = instrumented.takeTurnRecords();
-                            usage = summarizeRecords(callRecords);
-                            toolCalls = instrumented.takeToolCalls();
-                            thinking = instrumented.takeThinking();
-                        } finally {
-                            instrumented.setStreamHandler(undefined);
-                        }
-                    }
-
-                    if (options.signal?.aborted) {
-                        aborted = true;
-                        break;
-                    }
-
-                    const graded = gradeReply({
-                        kind: 'continuous_turn',
-                        task: turn.task,
-                        world,
-                        groundTruth,
-                        thinking,
-                        rawReply,
-                        representationId: representation.id,
-                        assistId: assist.id,
-                        model: modelName,
-                        worldStateBytes: Buffer.byteLength(renderedWorldState, 'utf8'),
-                        contextBytes,
-                        usage,
-                        toolCalls,
-                        callRecords,
-                        scenarioId: scenario.id,
-                        turnIndex: turn.turnIndex,
-                    });
-                    recordResult(graded, taskKey, taskCounter);
-                }
-            } finally {
-                instrumented?.dispose();
-            }
-        }
-    } finally {
-        if (callLog) {
-            const totalCalls = results.reduce((s, r) => s + r.usage.calls, 0);
-            const failedCalls = results.reduce((s, r) => s + r.usage.failedCalls, 0);
-            const totalTokens = results.reduce((s, r) => s + r.usage.totalTokens, 0);
-            const outputTokens = results.reduce((s, r) => s + r.usage.outputTokens, 0);
-            const totalDurationMs = results.reduce((s, r) => s + r.usage.durationMs, 0);
-            callLog.close({
-                calls: totalCalls,
-                failedCalls,
-                missingUsageCalls: 0,
-                totalTokens,
-                outputTokens,
-                totalDurationMs,
-                averageDurationMs: totalCalls > 0 ? totalDurationMs / totalCalls : 0,
-                outputTokensPerSecond: totalDurationMs > 0 ? outputTokens / (totalDurationMs / 1000) : 0,
-            });
         }
     }
 
-    const summary = buildBenchmarkSummary(meta, results);
+    let next = 0;
+    async function worker() {
+        try {
+            while (!signal.aborted && next < sessions.length) {
+                // CPU 求解在主线程上执行，取下一题前给网络回调和取消请求留出处理机会。
+                await yieldToIO();
+                if (signal.aborted || next >= sessions.length) return;
+                await runSession(sessions[next++]!);
+            }
+        } catch (error) {
+            failure.abort(error);
+            throw error;
+        }
+    }
+    const pool = Array.from({ length: Math.min(concurrency, sessions.length) }, worker);
+    await Promise.allSettled(pool);
+    if (failure.signal.aborted) throw failure.signal.reason;
+    const aborted = signal.aborted;
+    // JSONL 逐题完成即落盘，汇总与重读按原题序展示。
+    results.sort((a, b) => a.taskIndex! - b.taskIndex!);
+    const finalMeta = { ...meta, elapsedMs: performance.now() - started };
+    writeFileSync(join(runDir, 'run-meta.json'), JSON.stringify(finalMeta, null, 2) + '\n', 'utf8');
+    const summary = buildBenchmarkSummary(finalMeta, results);
     writeBenchmarkRunReport(runDir, summary, results);
-    emitStream({
-        type: 'run_done',
-        runId,
-        runDir,
-        aborted,
-        summary,
-    });
+    emitStream({ type: 'run_done', runId, runDir, aborted, summary });
     return { runId, runDir, aborted, summary, results };
 }

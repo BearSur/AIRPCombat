@@ -75,7 +75,7 @@ body { display: flex; flex-direction: column; }
 
 .topbar-actions { display: flex; align-items: center; gap: 10px; }
 .run-filter-wrap { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
-select, .btn, .btn-sm {
+select, .runner-concurrency input, .btn, .btn-sm {
   background: var(--panel-alt);
   color: var(--text);
   border: 1px solid var(--border);
@@ -416,6 +416,15 @@ details[open] > .summary-row .summary-label::before {
   width: 100%;
   max-width: none;
 }
+.runner-concurrency {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.runner-concurrency input { width: 62px; padding: 4px 6px; }
+#liveTaskSelect { width: 100%; max-width: none; margin-bottom: 6px; }
 .runner-actions {
   display: flex;
   align-items: center;

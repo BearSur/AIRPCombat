@@ -9,7 +9,7 @@ import { continuousScenarios, standaloneCases } from './cases/index.js';
 import { exportSceneSeedFromLog, mineBattleLogs } from './logMiner.js';
 import { buildBenchmarkSummary, formatBenchmarkSummaryMarkdown, loadRunResults, writeBenchmarkRunReport } from './report.js';
 import { getMapRepresentation, listMapRepresentations } from './representations.js';
-import { defaultSpatialBenchmarkLogRoot, runSpatialBenchmark } from './runner.js';
+import { defaultSpatialBenchmarkLogRoot, runSpatialBenchmark, validateConcurrency, DEFAULT_CONCURRENCY, MAX_CONCURRENCY } from './runner.js';
 import type { DryRunMockStrategy } from './runner.js';
 import { checkCatalogIds, verifyContinuousScenario, verifySpatialCase } from './verifier.js';
 
@@ -145,6 +145,7 @@ export async function main(argv: string[]): Promise<number> {
 
     if (command === 'dry-run' || command === 'run') {
         const { selectedCases, selectedScenarios } = selectTargets(flags);
+        const concurrency = validateConcurrency(flags.concurrency === undefined ? undefined : Number(flags.concurrency));
         const mode = command === 'dry-run' ? 'dry-run' : 'live';
         if (mode === 'live' && !process.env.DEEPSEEK_API_KEY) {
             console.error('缺少环境变量 DEEPSEEK_API_KEY（请检查 apps/server/.env）');
@@ -155,6 +156,7 @@ export async function main(argv: string[]): Promise<number> {
         const output = await runSpatialBenchmark({
             mode,
             mockStrategy,
+            concurrency,
             model: flags.model,
             thinkingLevel,
             representationId: flags.repr ?? 'compact_world_state',
@@ -172,6 +174,7 @@ export async function main(argv: string[]): Promise<number> {
         });
         console.log(`\nRun ID: ${output.runId}`);
         console.log(`报告目录: ${output.runDir}`);
+        console.log(`并发上限: ${concurrency}，整批耗时: ${(output.summary.elapsedMs! / 1000).toFixed(2)}s`);
         console.log(
             `结果: Pass ${output.summary.passedCount}/${output.summary.totalTasks} (${(output.summary.passRate * 100).toFixed(1)}%), HardValid ${output.summary.hardValidCount}/${output.summary.totalTasks}`,
         );
@@ -240,6 +243,7 @@ export async function main(argv: string[]): Promise<number> {
         '  dry-run [--mock optimal|null|invalid]         离线跑通完整判分与报告链路',
         '  run [--suite all|standalone|continuous]       调用 DeepSeek API 执行基准测试',
         '      [--case <id>] [--category <单题分类>] [--scenario <id>] [--model deepseek-chat] [--thinking high]',
+        `      [--concurrency <1..${MAX_CONCURRENCY}>]               并发会话数，默认 ${DEFAULT_CONCURRENCY}，同一剧本逐轮执行`,
         '      [--repr compact_world_state] [--assist none|engine_tools]',
         '  report --run <runDir>                         从已落盘的 results.jsonl 生成报告',
         '  prepare [--log-dir <dir>] [--out <dir>]       整理两处日志并刷新本地筛查进度',

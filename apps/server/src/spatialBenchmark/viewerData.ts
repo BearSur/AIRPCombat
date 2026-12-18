@@ -471,11 +471,12 @@ function loadAttemptTraceFromCallLog(
     runDir: string,
     taskKey: string,
     taskOrdinal: number,
+    callLogFile?: string,
 ): ViewerAttemptTrace | null {
     let aiLogFile: string | undefined;
     try {
         aiLogFile = readdirSync(runDir)
-            .filter(name => name.startsWith('ai-') && name.endsWith('.jsonl'))
+            .filter(name => name.startsWith('ai-') && name.endsWith('.jsonl') && (callLogFile === undefined || name === callLogFile))
             .sort()
             .at(-1);
     } catch {
@@ -617,7 +618,7 @@ function loadAttemptTraceFromCallLog(
     }
 
     const matchedTask = tasks.find(t => t.taskKey === taskKey)
-        ?? (taskOrdinal >= 0 && taskOrdinal < tasks.length ? tasks[taskOrdinal] : undefined);
+        ?? (callLogFile === undefined && tasks[taskOrdinal]?.taskKey === null ? tasks[taskOrdinal] : undefined);
     if (!matchedTask) return null;
 
     const inputMessages = (matchedTask.initialTranscript ?? [])
@@ -656,6 +657,6 @@ export function loadViewerAttemptDetail(
     );
     if (matchIndex === -1) return null;
     const match = results[matchIndex]!;
-    const trace = loadAttemptTraceFromCallLog(runDir, taskKey, matchIndex);
+    const trace = loadAttemptTraceFromCallLog(runDir, taskKey, matchIndex, match.callLogFile);
     return { ...match, trace };
 }

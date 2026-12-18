@@ -369,6 +369,8 @@ export interface TokenUsageSummary {
 }
 
 export interface GradedCaseResult {
+    taskIndex?: number;
+    callLogFile?: string;
     kind: 'standalone' | 'continuous_turn';
     caseId: string;
     scenarioId?: string;
@@ -427,6 +429,8 @@ export interface CategoryStatsBucket {
 }
 
 export interface BenchmarkRunSummary {
+    concurrency?: number;
+    elapsedMs?: number;
     runId: string;
     createdAt: string;
     mode: 'dry-run' | 'live';

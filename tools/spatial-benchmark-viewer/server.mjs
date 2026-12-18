@@ -1,3 +1,4 @@
+import { applyRunEvent, createJob } from './liveJob.mjs';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -18,7 +19,7 @@ if (!existsSync(fileURLToPath(viewerDataModuleUrl))) {
 }
 
 const { buildViewerCatalog, listViewerRuns, loadViewerAttemptDetail } = await import(viewerDataModuleUrl.href);
-const { runSpatialBenchmark } = await import(runnerModuleUrl.href);
+const { runSpatialBenchmark, validateConcurrency, DEFAULT_CONCURRENCY, MAX_CONCURRENCY } = await import(runnerModuleUrl.href);
 const { standaloneCases, continuousScenarios } = await import(casesModuleUrl.href);
 const { listAssistProfiles } = await import(assistModuleUrl.href);
 const { listMapRepresentations } = await import(reprModuleUrl.href);
@@ -106,24 +107,7 @@ export function createViewerServer(options = {}) {
 
     const sseClients = new Set();
     let activeController = null;
-    let jobState = {
-        status: 'idle', // 'idle' | 'running' | 'done' | 'aborted' | 'error'
-        runId: null,
-        runDir: null,
-        startedAt: null,
-        finishedAt: null,
-        config: null,
-        totalTasks: 0,
-        completedTasks: 0,
-        passedTasks: 0,
-        currentTask: null,
-        thinkingText: '',
-        replyText: '',
-        toolEvents: [],
-        recentResults: [],
-        summary: null,
-        error: null,
-    };
+    let jobState = createJob();
 
     function broadcast(event) {
         const payload = `data: ${JSON.stringify(event)}\n\n`;
@@ -136,86 +120,10 @@ export function createViewerServer(options = {}) {
         }
     }
 
-    function snapshotJob() {
-        return {
-            status: jobState.status,
-            runId: jobState.runId,
-            runDir: jobState.runDir,
-            startedAt: jobState.startedAt,
-            finishedAt: jobState.finishedAt,
-            config: jobState.config,
-            totalTasks: jobState.totalTasks,
-            completedTasks: jobState.completedTasks,
-            passedTasks: jobState.passedTasks,
-            currentTask: jobState.currentTask,
-            thinkingText: jobState.thinkingText,
-            replyText: jobState.replyText,
-            toolEvents: jobState.toolEvents,
-            recentResults: jobState.recentResults,
-            summary: jobState.summary,
-            error: jobState.error,
-        };
-    }
-
     function handleStreamEvent(event) {
-        if (event.type === 'run_start') {
-            jobState.runId = event.runId;
-            jobState.runDir = event.runDir;
-            jobState.totalTasks = event.totalTasks;
-        } else if (event.type === 'task_start') {
-            jobState.currentTask = {
-                taskKey: event.taskKey,
-                caseId: event.caseId,
-                scenarioId: event.scenarioId ?? null,
-                turnIndex: event.turnIndex ?? null,
-                title: event.title,
-                index: event.index,
-                totalTasks: event.totalTasks,
-                systemPrompt: event.systemPrompt ?? null,
-                userPrompt: event.userPrompt ?? null,
-            };
-            jobState.thinkingText = '';
-            jobState.replyText = '';
-            jobState.toolEvents = [];
-        } else if (event.type === 'thinking_delta') {
-            jobState.thinkingText += event.delta;
-        } else if (event.type === 'text_delta') {
-            jobState.replyText += event.delta;
-        } else if (event.type === 'tool_start') {
-            jobState.toolEvents.push({
-                toolName: event.toolName,
-                args: event.args,
-                status: 'running',
-            });
-        } else if (event.type === 'tool_end') {
-            const last = [...jobState.toolEvents].reverse().find(t => t.toolName === event.toolName && t.status === 'running');
-            if (last) {
-                last.status = event.isError ? 'error' : 'done';
-                if (event.result !== undefined) last.result = event.result;
-                if (typeof event.durationMs === 'number') last.durationMs = event.durationMs;
-            }
-        } else if (event.type === 'task_done') {
-            jobState.completedTasks += 1;
-            if (event.result.passed) jobState.passedTasks += 1;
-            jobState.recentResults.unshift({
-                taskKey: event.taskKey,
-                caseId: event.result.caseId,
-                title: event.result.title,
-                passed: event.result.passed,
-                hardValid: event.result.hardValid,
-                optimalHit: event.result.optimalHit,
-                durationMs: event.result.usage?.durationMs ?? 0,
-                totalTokens: event.result.usage?.totalTokens ?? 0,
-            });
-            if (jobState.recentResults.length > 50) {
-                jobState.recentResults.length = 50;
-            }
-        } else if (event.type === 'run_done') {
-            jobState.status = event.aborted ? 'aborted' : 'done';
-            jobState.finishedAt = new Date().toISOString();
-            jobState.summary = event.summary;
-            jobState.currentTask = null;
-        }
+        if (event.type === 'task_start') event.startedMs = Date.now();
+        applyRunEvent(jobState, event);
+        if (event.type === 'run_start') broadcast({ type: 'snapshot', job: jobState });
         broadcast(event);
     }
 
@@ -226,11 +134,12 @@ export function createViewerServer(options = {}) {
             const { pathname, searchParams } = url;
 
             if (req.method === 'POST' && pathname === '/api/run/start') {
+                const body = await readJsonBody(req);
                 if (jobState.status === 'running') {
                     sendJson(res, 409, { ok: false, error: '已有跑测正在运行，请先等待完成或点击停止' });
                     return;
                 }
-                const body = await readJsonBody(req);
+                const concurrency = validateConcurrency(body.concurrency);
                 const mode = body.mode === 'dry-run' ? 'dry-run' : 'live';
                 if (mode === 'live' && !process.env.DEEPSEEK_API_KEY) {
                     sendJson(res, 400, { ok: false, error: '未检测到 DEEPSEEK_API_KEY（请检查 apps/server/.env，或先切到 dry-run 体验）' });
@@ -263,6 +172,7 @@ export function createViewerServer(options = {}) {
                 activeController = controller;
                 const config = {
                     scope: body.scope ?? 'case',
+                    concurrency,
                     mode,
                     mockStrategy,
                     assistId,
@@ -270,27 +180,10 @@ export function createViewerServer(options = {}) {
                     thinkingLevel,
                     model: model ?? (mode === 'dry-run' ? `mock:${mockStrategy}` : (process.env.AGENT_MODEL || 'deepseek-chat')),
                 };
-                jobState = {
-                    status: 'running',
-                    runId: null,
-                    runDir: null,
-                    startedAt: new Date().toISOString(),
-                    finishedAt: null,
-                    config,
-                    totalTasks,
-                    completedTasks: 0,
-                    passedTasks: 0,
-                    currentTask: null,
-                    thinkingText: '',
-                    replyText: '',
-                    toolEvents: [],
-                    recentResults: [],
-                    summary: null,
-                    error: null,
-                };
-                broadcast({ type: 'snapshot', job: snapshotJob() });
+                jobState = createJob(config, totalTasks);
 
                 void runSpatialBenchmark({
+                    concurrency,
                     mode,
                     mockStrategy,
                     model,
@@ -305,18 +198,14 @@ export function createViewerServer(options = {}) {
                     onStreamEvent: handleStreamEvent,
                 }).catch(error => {
                     const message = error instanceof Error ? error.message : String(error);
-                    jobState.status = controller.signal.aborted ? 'aborted' : 'error';
-                    jobState.finishedAt = new Date().toISOString();
-                    jobState.error = message;
-                    jobState.currentTask = null;
-                    broadcast({ type: 'run_error', error: message, aborted: controller.signal.aborted });
+                    handleStreamEvent({ type: 'run_error', runId: jobState.runId, error: message, aborted: controller.signal.aborted });
                 }).finally(() => {
                     if (activeController === controller) {
                         activeController = null;
                     }
                 });
 
-                sendJson(res, 202, { ok: true, job: snapshotJob() });
+                sendJson(res, 202, { ok: true, job: jobState });
                 return;
             }
 
@@ -342,11 +231,13 @@ export function createViewerServer(options = {}) {
             if (pathname === '/api/run/status') {
                 sendJson(res, 200, {
                     ok: true,
+                    defaultConcurrency: DEFAULT_CONCURRENCY,
+                    maxConcurrency: MAX_CONCURRENCY,
                     hasApiKey: Boolean(process.env.DEEPSEEK_API_KEY),
                     defaultModel: process.env.AGENT_MODEL || 'deepseek-chat',
                     assistProfiles: listAssistProfiles().map(p => ({ id: p.id, description: p.description })),
                     representations: listMapRepresentations().map(r => ({ id: r.id, description: r.description })),
-                    job: snapshotJob(),
+                    job: jobState,
                 });
                 return;
             }
@@ -357,7 +248,7 @@ export function createViewerServer(options = {}) {
                     Connection: 'keep-alive',
                 });
                 sseClients.add(res);
-                res.write(`data: ${JSON.stringify({ type: 'snapshot', job: snapshotJob() })}\n\n`);
+                res.write(`data: ${JSON.stringify({ type: 'snapshot', job: jobState })}\n\n`);
                 const keepAlive = setInterval(() => {
                     try {
                         res.write(': ping\n\n');
@@ -394,7 +285,7 @@ export function createViewerServer(options = {}) {
             }
 
             let fileUrl;
-            if (['/', '/index.html', '/app.js', '/style.css'].includes(pathname)) {
+            if (['/', '/index.html', '/app.js', '/liveJob.mjs', '/style.css'].includes(pathname)) {
                 fileUrl = new URL(pathname === '/' ? 'index.html' : pathname.slice(1), import.meta.url);
             } else if (/^\/assets\/(maps|props)\/[^/\\]+$/.test(pathname)) {
                 const relative = decodeURIComponent(pathname.slice('/assets/'.length));

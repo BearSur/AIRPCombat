@@ -1,3 +1,5 @@
+import { applyRunEvent, selectedTask } from './liveJob.mjs';
+
 const CELL_SIZE = 38;
 const RULER = 24;
 
@@ -47,7 +49,7 @@ const state = {
     runnerInfo: { hasApiKey: false, defaultModel: 'deepseek-chat', assistProfiles: [] },
     liveJob: null,
     livePanelDismissed: false,
-    liveTaskStartedAt: null,
+    liveTaskKey: null,
     liveEventSource: null,
     readerModal: {
         open: false,
@@ -94,6 +96,8 @@ const el = {
     runScope: document.getElementById('runScope'),
     runAssist: document.getElementById('runAssist'),
     runThinking: document.getElementById('runThinking'),
+    runConcurrency: document.getElementById('runConcurrency'),
+    liveTaskSelect: document.getElementById('liveTaskSelect'),
     runMode: document.getElementById('runMode'),
     btnRunStart: document.getElementById('btnRunStart'),
     btnRunAbort: document.getElementById('btnRunAbort'),
@@ -480,7 +484,9 @@ function renderOverview() {
             <th>无解识别</th>
             <th>事实核验</th>
             <th>总 Token</th>
-            <th>题均耗时</th>
+            <th>并发上限</th>
+            <th>整批耗时</th>
+            <th>题均请求耗时</th>
           </tr>
         </thead>
         <tbody>
@@ -496,6 +502,8 @@ function renderOverview() {
               <td>${r.unsolvablePassed}/${r.unsolvableTotal}（误编 ${r.unsolvableFalsePositive}）</td>
               <td>${r.avgClaimAccuracy === null ? '-' : pct(r.avgClaimAccuracy)}</td>
               <td>${r.totalTokens}</td>
+              <td>${r.concurrency ?? 1}</td>
+              <td>${r.elapsedMs == null ? '—' : (r.elapsedMs / 1000).toFixed(2) + 's'}</td>
               <td>${(r.avgDurationMs / 1000).toFixed(2)}s</td>
             </tr>
           `).join('')}
@@ -1191,7 +1199,7 @@ function scrollPreToBottomIfNear(preEl) {
 }
 
 function renderLiveToolEvents() {
-    const tools = state.liveJob?.toolEvents ?? [];
+    const tools = selectedTask(state.liveJob, state.liveTaskKey)?.toolEvents ?? [];
     if (tools.length === 0) {
         el.liveToolEvents.classList.add('hidden');
         el.liveToolEvents.innerHTML = '';
@@ -1227,8 +1235,28 @@ function renderLiveResultsFeed() {
     `).join('');
 }
 
-function renderRunnerUI() {
+function liveView() {
     const job = state.liveJob;
+    if (!job) return null;
+    const task = selectedTask(job, state.liveTaskKey);
+    return { ...job, currentTask: task, thinkingText: task?.thinkingText, replyText: task?.replyText, toolEvents: task?.toolEvents };
+}
+
+function followLiveTask() {
+    const task = selectedTask(state.liveJob, state.liveTaskKey);
+    if (!task) return;
+    state.liveTaskKey = task.taskKey;
+    if (el.chkFollowLive.checked && getTask(task.taskKey)) handleTaskSelect(task.taskKey);
+}
+
+el.liveTaskSelect.addEventListener('change', () => {
+    state.liveTaskKey = el.liveTaskSelect.value;
+    followLiveTask();
+    renderRunnerUI();
+});
+
+function renderRunnerUI() {
+    const job = liveView();
     const isRunning = job?.status === 'running';
 
     el.btnRunStart.disabled = isRunning;
@@ -1238,13 +1266,15 @@ function renderRunnerUI() {
     el.runAssist.disabled = isRunning;
     el.runThinking.disabled = isRunning;
     el.runMode.disabled = isRunning;
+    el.runConcurrency.disabled = isRunning;
+    if (isRunning && job.config?.concurrency) el.runConcurrency.value = String(job.config.concurrency);
 
     if (!job || job.status === 'idle') {
         el.runStatusBadge.className = 'badge';
         el.runStatusBadge.textContent = '空闲';
     } else if (job.status === 'running') {
         el.runStatusBadge.className = 'badge info';
-        el.runStatusBadge.textContent = `运行中 ${job.completedTasks}/${job.totalTasks} · 通过 ${job.passedTasks}`;
+        el.runStatusBadge.textContent = `运行中 ${job.completedTasks}/${job.totalTasks} · 并行 ${job.activeTasks.length}/${job.config.concurrency} · 通过 ${job.passedTasks}`;
     } else if (job.status === 'done') {
         el.runStatusBadge.className = 'badge pass';
         el.runStatusBadge.textContent = `已完成 ${job.passedTasks}/${job.completedTasks}`;
@@ -1260,7 +1290,12 @@ function renderRunnerUI() {
     el.liveStreamPanel.classList.toggle('hidden', !shouldShowLive);
     if (!shouldShowLive) return;
 
-    if (job.currentTask) {
+    el.liveTaskSelect.classList.toggle('hidden', job.activeTasks.length < 2);
+    el.liveTaskSelect.innerHTML = job.activeTasks.map(task =>
+        `<option value="${esc(task.taskKey)}">[${task.index}] ${esc(task.title)}</option>`).join('');
+    if (job.currentTask) el.liveTaskSelect.value = job.currentTask.taskKey;
+    if (!isRunning || !job.activeTasks.length) el.liveElapsed.textContent = '';
+    if (isRunning && job.activeTasks.length) {
         el.liveTaskTitle.textContent = `[${job.currentTask.index}/${job.currentTask.totalTasks}] ${job.currentTask.caseId}`;
     } else if (job.status === 'done') {
         el.liveTaskTitle.textContent = `已完成（通过 ${job.passedTasks}/${job.completedTasks}）`;
@@ -1320,150 +1355,68 @@ async function refreshRunsAndSelect(runId, taskKey) {
     }
 }
 
+// 多题同时完成时合并历史列表刷新，避免并行读取整批日志和旧响应覆盖新进度。
+let pendingRefresh = null;
+let refreshing = false;
+async function refreshAfterResults(runId, taskKey) {
+    pendingRefresh = { runId, taskKey };
+    if (refreshing) return;
+    refreshing = true;
+    try {
+        while (pendingRefresh) {
+            await new Promise(resolve => setTimeout(resolve, 180));
+            const next = pendingRefresh;
+            pendingRefresh = null;
+            await refreshRunsAndSelect(next.runId, next.taskKey);
+        }
+    } finally {
+        refreshing = false;
+    }
+}
+
 function handleLiveSseEvent(event) {
-    if (!event || typeof event !== 'object') return;
     if (event.type === 'snapshot') {
+        if (state.liveJob?.runId !== event.job?.runId) state.liveTaskKey = null;
         state.liveJob = event.job;
         if (event.job?.status === 'running') {
             state.livePanelDismissed = false;
-            if (!state.liveTaskStartedAt) state.liveTaskStartedAt = Date.now();
+            followLiveTask();
         }
         renderRunnerUI();
         return;
     }
-    if (!state.liveJob) {
-        state.liveJob = {
-            status: 'running',
-            runId: event.runId ?? null,
-            totalTasks: event.totalTasks ?? 0,
-            completedTasks: 0,
-            passedTasks: 0,
-            currentTask: null,
-            thinkingText: '',
-            replyText: '',
-            toolEvents: [],
-            recentResults: [],
-        };
-    }
-
+    const job = state.liveJob;
+    if (!job || event.runId !== job.runId) return;
+    applyRunEvent(job, event);
     if (event.type === 'run_start') {
-        state.livePanelDismissed = false;
-        state.liveJob.status = 'running';
-        state.liveJob.runId = event.runId;
-        state.liveJob.totalTasks = event.totalTasks;
         showRunnerHint('');
-        renderRunnerUI();
-        return;
-    }
-
-    if (event.type === 'task_start') {
-        state.livePanelDismissed = false;
-        state.liveTaskStartedAt = Date.now();
-        state.liveJob.currentTask = {
-            taskKey: event.taskKey,
-            caseId: event.caseId,
-            scenarioId: event.scenarioId ?? null,
-            turnIndex: event.turnIndex ?? null,
-            title: event.title,
-            index: event.index,
-            totalTasks: event.totalTasks,
-            systemPrompt: event.systemPrompt ?? null,
-            userPrompt: event.userPrompt ?? null,
-        };
-        state.liveJob.thinkingText = '';
-        state.liveJob.replyText = '';
-        state.liveJob.toolEvents = [];
-        if (el.chkFollowLive.checked && getTask(event.taskKey) && state.selectedTaskKey !== event.taskKey) {
-            handleTaskSelect(event.taskKey);
-        }
-        renderRunnerUI();
-        return;
-    }
-
-    if (event.type === 'thinking_delta') {
-        state.liveJob.thinkingText = (state.liveJob.thinkingText ?? '') + event.delta;
-        if (!state.livePanelDismissed) {
-            el.liveThinkingText.textContent = state.liveJob.thinkingText;
-            scrollPreToBottomIfNear(el.liveThinkingText);
-        }
-        syncLiveReaderDelta('thinking');
-        return;
-    }
-
-    if (event.type === 'text_delta') {
-        state.liveJob.replyText = (state.liveJob.replyText ?? '') + event.delta;
-        if (!state.livePanelDismissed) {
-            el.liveReplyWrap.classList.remove('hidden');
-            el.liveReplyText.textContent = state.liveJob.replyText;
-            scrollPreToBottomIfNear(el.liveReplyText);
-        }
-        syncLiveReaderDelta('reply');
-        return;
-    }
-
-    if (event.type === 'tool_start') {
-        state.liveJob.toolEvents.push({
-            toolName: event.toolName,
-            args: event.args,
-            status: 'running',
-        });
-        renderLiveToolEvents();
-        if (state.readerModal.open && state.readerModal.source === 'live' && state.readerModal.tab === 'trace') {
-            renderReaderModal();
+    } else if (event.type === 'task_start' || event.type === 'task_done') {
+        if (!job.activeTasks.some(t => t.taskKey === state.liveTaskKey)) followLiveTask();
+        if (event.type === 'task_done') void refreshAfterResults(event.runId, state.selectedTaskKey);
+    } else if (event.type === 'run_done' || event.type === 'run_error') {
+        if (event.error) showRunnerHint(event.error, !event.aborted);
+        void refreshAfterResults(event.runId, state.selectedTaskKey);
+    } else {
+        if (event.taskKey !== state.liveTaskKey) return;
+        const task = selectedTask(job, state.liveTaskKey);
+        if (event.type === 'thinking_delta' || event.type === 'text_delta') {
+            const thinking = event.type === 'thinking_delta';
+            if (!state.livePanelDismissed) {
+                const pre = thinking ? el.liveThinkingText : el.liveReplyText;
+                if (!thinking) el.liveReplyWrap.classList.remove('hidden');
+                pre.textContent = thinking ? task.thinkingText : task.replyText;
+                scrollPreToBottomIfNear(pre);
+            }
+            syncLiveReaderDelta(thinking ? 'thinking' : 'reply');
+        } else {
+            renderLiveToolEvents();
+            if (state.readerModal.open && state.readerModal.source === 'live' && state.readerModal.tab === 'trace') {
+                renderReaderModal();
+            }
         }
         return;
     }
-
-    if (event.type === 'tool_end') {
-        const last = [...state.liveJob.toolEvents].reverse().find(t => t.toolName === event.toolName && t.status === 'running');
-        if (last) {
-            last.status = event.isError ? 'error' : 'done';
-            if (event.result !== undefined) last.result = event.result;
-            if (typeof event.durationMs === 'number') last.durationMs = event.durationMs;
-        }
-        renderLiveToolEvents();
-        if (state.readerModal.open && state.readerModal.source === 'live' && state.readerModal.tab === 'trace') {
-            renderReaderModal();
-        }
-        return;
-    }
-
-    if (event.type === 'task_done') {
-        state.liveJob.completedTasks += 1;
-        if (event.result?.passed) state.liveJob.passedTasks += 1;
-        state.liveJob.recentResults.unshift({
-            taskKey: event.taskKey,
-            caseId: event.result.caseId,
-            title: event.result.title,
-            passed: event.result.passed,
-            hardValid: event.result.hardValid,
-            optimalHit: event.result.optimalHit,
-            durationMs: event.result.usage?.durationMs ?? 0,
-            totalTokens: event.result.usage?.totalTokens ?? 0,
-        });
-        renderRunnerUI();
-        void refreshRunsAndSelect(event.runId, event.taskKey);
-        return;
-    }
-
-    if (event.type === 'run_done') {
-        state.liveJob.status = event.aborted ? 'aborted' : 'done';
-        state.liveJob.currentTask = null;
-        state.liveTaskStartedAt = null;
-        el.liveElapsed.textContent = '';
-        renderRunnerUI();
-        void refreshRunsAndSelect(event.runId, state.selectedTaskKey);
-        return;
-    }
-
-    if (event.type === 'run_error') {
-        state.liveJob.status = event.aborted ? 'aborted' : 'error';
-        state.liveJob.currentTask = null;
-        state.liveTaskStartedAt = null;
-        el.liveElapsed.textContent = '';
-        showRunnerHint(event.error || '跑测执行失败', !event.aborted);
-        renderRunnerUI();
-    }
+    renderRunnerUI();
 }
 
 async function initRunnerPanel() {
@@ -1483,12 +1436,9 @@ async function initRunnerPanel() {
         if (!state.runnerInfo.hasApiKey) {
             showRunnerHint('未检测到 DEEPSEEK_API_KEY（可切到「离线模拟」体验，或在 apps/server/.env 中配置密钥后重启查看器）');
         }
-        if (status.job) {
-            state.liveJob = status.job;
-            if (status.job.status === 'running') {
-                state.liveTaskStartedAt = Date.now();
-            }
-        }
+        el.runConcurrency.max = String(status.maxConcurrency);
+        el.runConcurrency.value = String(status.defaultConcurrency);
+        if (status.job) state.liveJob = status.job;
         renderRunnerUI();
     } catch {
         // ignore if server doesn't expose run status
@@ -1506,8 +1456,9 @@ async function initRunnerPanel() {
 }
 
 setInterval(() => {
-    if (state.liveJob?.status === 'running' && state.liveTaskStartedAt) {
-        const sec = ((Date.now() - state.liveTaskStartedAt) / 1000).toFixed(1);
+    const task = selectedTask(state.liveJob, state.liveTaskKey);
+    if (state.liveJob?.status === 'running' && task && state.liveJob.activeTasks.length) {
+        const sec = (Math.max(0, Date.now() - task.startedMs) / 1000).toFixed(1);
         el.liveElapsed.textContent = `${sec}s`;
     }
 }, 250);
@@ -1520,7 +1471,9 @@ el.btnRunStart.addEventListener('click', async () => {
     const mockStrategy = isDryRun ? modeRaw.split(':')[1] : 'optimal';
     const task = getTask(state.selectedTaskKey);
 
+    if (!el.runConcurrency.reportValidity()) return;
     const payload = {
+        concurrency: el.runConcurrency.valueAsNumber,
         mode,
         mockStrategy,
         assistId: el.runAssist.value,
@@ -1550,7 +1503,7 @@ el.btnRunStart.addEventListener('click', async () => {
         const count = payload.scope === 'all'
             ? state.catalog.tasks.length
             : state.catalog.tasks.filter(t => t.kind === 'standalone').length;
-        if (!window.confirm(`即将调用真模型（${payload.assistId} / thinking=${payload.thinkingLevel}）运行 ${count} 项任务，确定开始吗？`)) {
+        if (!window.confirm(`即将调用真模型（${payload.assistId} / thinking=${payload.thinkingLevel}）运行 ${count} 项任务，并发上限 ${payload.concurrency}，确定开始吗？`)) {
             return;
         }
     }
@@ -1568,9 +1521,8 @@ el.btnRunStart.addEventListener('click', async () => {
             showRunnerHint(data.error || `启动失败（HTTP ${res.status}）`, true);
             return;
         }
-        state.liveJob = data.job;
-        state.liveTaskStartedAt = Date.now();
-        renderRunnerUI();
+        // SSE 可能已经推送了新题或完成事件，不能用较早的 POST 响应覆盖。
+        if (state.liveJob?.runId !== data.job.runId) handleLiveSseEvent({ type: 'snapshot', job: data.job });
     } catch (error) {
         showRunnerHint(error instanceof Error ? error.message : String(error), true);
     }
@@ -1661,9 +1613,9 @@ function syncLiveReaderDelta(kind) {
     const pre = document.getElementById(preId);
     if (!pre) return;
     if (kind === 'thinking') {
-        pre.textContent = state.liveJob?.thinkingText ?? '';
+        pre.textContent = selectedTask(state.liveJob, state.liveTaskKey)?.thinkingText ?? '';
     } else {
-        pre.textContent = state.liveJob?.replyText ?? '';
+        pre.textContent = selectedTask(state.liveJob, state.liveTaskKey)?.replyText ?? '';
     }
     scrollPreToBottomIfNear(el.readerBody);
 }
@@ -1899,7 +1851,7 @@ function renderLiveTraceHtml(job) {
 
 function getReaderCopyText() {
     if (state.readerModal.source === 'live') {
-        const job = state.liveJob;
+        const job = liveView();
         if (!job) return '';
         if (state.readerModal.tab === 'reply') return job.replyText ?? '';
         if (state.readerModal.tab === 'trace') {
@@ -1939,7 +1891,7 @@ function renderReaderModal() {
     if (!state.readerModal.open) return;
 
     if (state.readerModal.source === 'live') {
-        const job = state.liveJob;
+        const job = liveView();
         const isRunning = job?.status === 'running';
         const title = job?.currentTask
             ? `实时思考 · [${job.currentTask.index}/${job.currentTask.totalTasks}] ${job.currentTask.caseId} ${job.currentTask.title ?? ''}`

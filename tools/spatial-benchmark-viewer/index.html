@@ -104,6 +104,11 @@
               <option value="dry-run:invalid">离线模拟 (invalid)</option>
             </select>
           </label>
+          <label class="runner-field runner-concurrency">
+            <span>并发上限</span>
+            <input id="runConcurrency" type="number" min="1" max="100" step="1" value="3" required>
+            <span>1–100，同一剧本按轮次执行</span>
+          </label>
         </div>
         <div class="runner-actions">
           <button id="btnRunStart" class="btn btn-primary">▶ 运行测试</button>
@@ -124,6 +129,7 @@
             <button id="btnHideLive" class="btn-sm" title="收起面板">收起</button>
           </div>
         </div>
+        <select id="liveTaskSelect" class="hidden" aria-label="切换正在运行的题目"></select>
         <div id="liveToolEvents" class="live-tool-list hidden"></div>
         <div class="live-sublabel">思考链 (thinking)</div>
         <pre id="liveThinkingText" class="thinking-block live-thinking"></pre>
