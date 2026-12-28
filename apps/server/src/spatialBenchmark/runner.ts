@@ -489,7 +489,7 @@ export async function runSpatialBenchmark(options: BenchmarkRunOptions): Promise
         ? `mock:${options.mockStrategy ?? 'optimal'}`
         : (options.model ?? process.env.AGENT_MODEL ?? 'deepseek-chat');
     const thinkingLevel: ThinkingLevel = options.thinkingLevel ?? 'high';
-    const timeoutMs = options.timeoutMs ?? 240_000;
+    const timeoutMs = options.timeoutMs ?? 600_000;
     const mockStrategy: DryRunMockStrategy = options.mockStrategy ?? 'optimal';
 
     const stamp = new Date().toISOString().replaceAll(':', '-').replace(/\.\d+Z$/, 'Z');

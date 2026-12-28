@@ -60,6 +60,7 @@ export function buildSpatialBenchmarkSystemPrompt(options: SpatialBenchmarkPromp
         '7. **无解判定**：若没有任何合法解同时满足题目全部硬性约束，必须诚实回答 `solvable: false` 与 `answer: null`，严禁硬编非法坐标或路径。',
         '',
         toolLine,
+        '请在内部思考（thinking）与最终 `reasoning` 字段中全程使用简体中文进行推演与说明。',
         '',
         '## 输出格式（严格遵守）',
         '请只在回复最后输出一个 ```json ... ``` 代码块，结构固定为：',
