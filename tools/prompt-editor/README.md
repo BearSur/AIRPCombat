@@ -1,5 +1,7 @@
 # AIRPCombat 提示词编辑器 (`tools/prompt-editor`)
 
+> 适配版本：`v0.3.1`
+
 用于直接浏览、搜索、统计与安全修改 `apps/server/src/Agent/prompts/` 下全部默认提示词源码的本地 Web 工具。
 
 ## 启动方式

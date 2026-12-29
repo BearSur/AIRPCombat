@@ -1,6 +1,8 @@
 # AIRPCombat
 
 > 面向 SillyTavern 的 AI 驱动 2.5D 回合制战棋战斗扩展 —— 把文字角色扮演中的冲突无缝接入真正的战术棋盘，打完自动回流剧情。
+>
+> 适配版本：`v0.3.1` · [更新日志](CHANGELOG.md)
 
 <!-- 发布时可将 1～2 张实战截图放入 docs/images/ 并取消下方注释
 ![棋盘实机演示](docs/images/battle-board.png)
@@ -75,8 +77,6 @@ https://github.com/BearSur/AIRPCombat
    - 可在**反应策略**页签配置自动/询问反应，也可随时点击**小熊助手**沟通战术、通过**时溯时间轴**撤回误操作，或在剧情转折时点击 **提前结算**。
 3. **战后回流**：战斗结束后点击 **确认并生成战斗描述**，插件会向当前聊天发送折叠战报卡片，由酒馆主模型自动续写战后剧情。
 
-> 更详细的扩展构建与本机同步说明见 [apps/sillytavern/README.md](apps/sillytavern/README.md)。
-
 ---
 
 ## 常见问题（FAQ）
@@ -119,8 +119,6 @@ https://github.com/BearSur/AIRPCombat
 ---
 
 ## 本地独立运行与开发指南
-
-第一次读源码，建议从[一次移动的完整流程](docs/后端阅读指南.md)开始。文中附有可直接运行的离线回滚实验。
 
 除了作为 SillyTavern 扩展运行，本项目也提供本地独立网页调试模式、本地开发工具集与完整的服务端单元测试。
 
@@ -179,7 +177,7 @@ npm test
 - `apps/sillytavern/`：SillyTavern 扩展源码、世界书 `AIRPCombat-世界书.json`、命定之诗适配（`destiny-battle.ts`）与构建产物（`runtime.bundle.js`、`board-app.js` 等）。
 - `apps/battle-ui/`：本地网页与酒馆共用的 2.5D 战棋棋盘、38 张地图、131 个场景物件、小熊助手素材与样式。
 - `apps/server/src/Battle/`：核心世界模型、地图与 3D 1-2-1 距离/半径计算、回合状态机、原子快照回滚、地形与场景物件（`terrain/`）、动态实体与蓝图锻造（`dynamicEntities/`）与 PF2E 立绘配图器（`content/portraits/`）。
-- `apps/server/src/Agent/`：开局 Agent（`prepareEncounter.ts`）、战斗会话调度（`BattleSession.ts`）、独立决策 AI（`decisionAi/`）、玩家小熊助手（`assistant/`）、反应策略（`reactionPolicies.ts`）、操作批处理与工具集（`tools/`）、模块化提示词定义（`prompts/`）与日志遥测（`telemetry/`）。工具参数边界详见 [apps/server/src/Agent/README.md](apps/server/src/Agent/README.md)。
+- `apps/server/src/Agent/`：开局 Agent（`prepareEncounter.ts`）、战斗会话调度（`BattleSession.ts`）、独立决策 AI（`decisionAi/`）、玩家小熊助手（`assistant/`）、反应策略（`reactionPolicies.ts`）、操作批处理与工具集（`tools/`）、模块化提示词定义（`prompts/`）与日志遥测（`telemetry/`）。
 - `apps/server/src/web/`：本地 HTTP/SSE 服务、活动流广播、局内检查点回溯与前端会话适配。
 - `tools/`：地形刷与地图 CLI（`terrain-brush/`）、本地提示词编辑器（`prompt-editor/`）与立绘索引构建脚本。
 
